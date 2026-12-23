@@ -602,6 +602,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         views: Option<&super::item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
         let QuestItemCommand { actor, command } = request;
+        use crate::durability::character_progression::CharacterProgressionError;
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
         };
@@ -629,17 +630,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             let encoded = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?;
-            if let Some(matches) = self
-                .root
-                .reconcile_quest_carried_use(
-                    self.character,
-                    item_fence.character_id,
-                    command_ref,
-                    encoded.clone(),
-                )
+            // The same receipt read as `use_carried_quest_item`: it precedes every write of
+            // this owner and meets the holder the previous owner is still returning.
+            let receipt = super::AdmissionRetryBudget::for_command(self.root)
+                .retry_durability("carried_quest_selected_receipt", || async {
+                    match self
+                        .root
+                        .reconcile_quest_carried_use(
+                            self.character,
+                            item_fence.character_id,
+                            command_ref,
+                            encoded.clone(),
+                        )
+                        .await
+                    {
+                        Err(CharacterProgressionError::Unavailable(error)) => {
+                            Err(super::command_write::repeat_cancelled_read(error))
+                        }
+                        result => Ok(result),
+                    }
+                })
                 .await
-                .map_err(|_| ())?
-            {
+                .map_err(|_| super::command_write::record_read_failed())?
+                .map_err(|_| ())?;
+            if let Some(matches) = receipt {
                 if matches {
                     self.resume_carried_quest_creature(command_ref, actor)
                         .await?;

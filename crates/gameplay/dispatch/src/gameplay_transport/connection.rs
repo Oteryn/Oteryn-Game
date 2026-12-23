@@ -1082,12 +1082,23 @@ enum LivenessEnd {
 
 /// Server-authoritative probe/ack state: only the receipt of the current probe's ack at this
 /// server counts; a late ack of an older probe restores nothing.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct Liveness {
     missed_limit: u32,
     last_sent: u64,
     awaiting: Option<u64>,
     missed: u32,
+    /// Last probe sent on this socket before the current scope.
+    scope_start: u64,
+    previous: Option<PreviousScope>,
+}
+
+/// The scope this socket served just before the current one. Its probes are numbered after
+/// `after`, up to and including the current scope's `scope_start`.
+#[derive(Debug, Clone, Copy)]
+struct PreviousScope {
+    generation: u64,
+    after: u64,
 }
 
 impl Liveness {
@@ -1097,7 +1108,38 @@ impl Liveness {
             last_sent: 0,
             awaiting: None,
             missed: 0,
+            scope_start: 0,
+            previous: None,
         }
+    }
+
+    /// The state for the scope that follows on this socket; `generation` is the one the ended
+    /// scope used. The probes keep counting: the ack of a probe sent just before the handoff
+    /// may arrive after it. The misses count on too, so handoffs do not extend the time a
+    /// silent client keeps control; the next tick counts a probe still unanswered here, once.
+    fn handed_off(self, generation: u64) -> Self {
+        Self {
+            scope_start: self.last_sent,
+            previous: Some(PreviousScope {
+                generation,
+                after: self.scope_start,
+            }),
+            ..self
+        }
+    }
+
+    /// Whether `envelope` is the late ack of a probe that the immediately previous scope of
+    /// this socket really sent, under that scope's generation. The caller drops it: it proves
+    /// nothing about the current scope, neither life nor an applied sequence.
+    fn answers_previous_scope(
+        &self,
+        envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
+    ) -> bool {
+        self.previous.is_some_and(|scope| {
+            envelope
+                .liveness_ack(scope.generation)
+                .is_ok_and(|ack| ack.probe_id > scope.after && ack.probe_id <= self.scope_start)
+        })
     }
 
     /// One cadence tick: an unanswered previous probe is missed. Returns the next probe ID.
@@ -1124,7 +1166,9 @@ impl Liveness {
         ack: oteryn_protocol_oteryn::LivenessAckView,
     ) -> Result<(), FoundationProtocolError> {
         self.ack(ack.probe_id)?;
-        if let Some(applied) = ack.last_applied_server_sequence
+        // The sequence of an ack from before the handoff counted another scope's frames.
+        if ack.probe_id > self.scope_start
+            && let Some(applied) = ack.last_applied_server_sequence
             && applied <= admitted.continuity.server_sequence
         {
             authority.npc_replies_acknowledged(admitted.game_session_id, applied);
@@ -1132,12 +1176,13 @@ impl Liveness {
         Ok(())
     }
 
-    /// An ack of a probe never sent is a protocol violation.
+    /// An ack of a probe never sent is a protocol violation. One of a probe from before the
+    /// handoff is no sign of life.
     fn ack(&mut self, probe_id: u64) -> Result<(), FoundationProtocolError> {
         if probe_id == 0 || probe_id > self.last_sent {
             return Err(FoundationProtocolError::InvalidWireIdentifier);
         }
-        if self.awaiting == Some(probe_id) {
+        if probe_id > self.scope_start && self.awaiting == Some(probe_id) {
             self.awaiting = None;
             self.missed = 0;
         }

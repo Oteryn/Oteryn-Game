@@ -40,6 +40,16 @@ impl CompanionState {
             .ok_or(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict)
     }
 }
+/// The facts of one [`CompanionSnapshot`], borrowed from the actor slot: a pass over every
+/// live creature reads them without copying each creature's policy.
+pub(super) struct CompanionView<'a> {
+    pub(super) state: &'a CompanionState,
+    pub(super) health: i64,
+    pub(super) maximum_health: i64,
+    pub(super) forge: Option<oteryn_gameplay_domain::domain::forge_creature::ForgeCreature>,
+    pub(super) position: &'a VersionedPosition,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanionSnapshot {
     pub actor: ExactActorRef,
@@ -858,11 +868,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
         let table = self.current_companion_policies()?;
         // Qualified exact identity always wins over the donor registration name.
-        if let Some(exact) = table
-            .policies()
-            .iter()
-            .find(|p| p.definition_key == name_or_key)
-        {
+        if let Some(exact) = table.by_definition_key(name_or_key) {
             return Ok(Arc::clone(exact));
         }
         table.by_registration_name(name_or_key).cloned().ok_or(
@@ -1044,6 +1050,38 @@ impl ChannelRuntimeV1 {
         &self,
         actor: ExactActorRef,
     ) -> Result<CompanionSnapshot, CarrierError> {
+        let view = self.companion_view_including_dead(actor)?;
+        Ok(CompanionSnapshot {
+            actor,
+            state: view.state.clone(),
+            health: view.health,
+            maximum_health: view.maximum_health,
+            forge: view.forge,
+            position: MovementLocalPosition {
+                x: view.position.position.x,
+                y: view.position.position.y,
+                floor: view.position.position.floor,
+            },
+            position_revision: view.position.revision,
+        })
+    }
+    /// [`Self::companion_snapshot`] without the copy.
+    pub(super) fn companion_view(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<CompanionView<'_>, CarrierError> {
+        let view = self.companion_view_including_dead(actor)?;
+        if view.health <= 0 {
+            return Err(
+                oteryn_gameplay_domain::domain::carrier_values::CarrierError::CreatureNotActionable,
+            );
+        }
+        Ok(view)
+    }
+    pub(super) fn companion_view_including_dead(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<CompanionView<'_>, CarrierError> {
         self.carrier.validate_current_continuity(&self.continuity)?;
         let index = usize::try_from(actor.0.actor_local_id.0.checked_sub(1).ok_or(
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidActorIdentity,
@@ -1079,18 +1117,12 @@ impl ChannelRuntimeV1 {
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
             );
         }
-        Ok(CompanionSnapshot {
-            actor,
-            state: state.as_ref().clone(),
+        Ok(CompanionView {
+            state: state.as_ref(),
             health: *health,
             maximum_health: spell_combat.maximum_health,
             forge: spell_combat.forge,
-            position: MovementLocalPosition {
-                x: position.position.x,
-                y: position.position.y,
-                floor: position.position.floor,
-            },
-            position_revision: position.revision,
+            position,
         })
     }
     pub fn owned_companions(
@@ -1113,7 +1145,7 @@ impl ChannelRuntimeV1 {
             session,
         };
         let mut out = Vec::new();
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             if let Slot::CreatureOccupied {
                 generation,
                 companion: Some(state),
@@ -1153,7 +1185,7 @@ impl ChannelRuntimeV1 {
             session,
         };
         let mut out = Vec::new();
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             if let Slot::CreatureOccupied {
                 generation,
                 companion: Some(state),
@@ -1190,7 +1222,7 @@ impl ChannelRuntimeV1 {
         self.carrier
             .player_slot_index(&self.continuity, owner.0, session)?;
         let mut cursor = 0;
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             let Slot::CreatureOccupied {
                 generation,
                 health: 1..,

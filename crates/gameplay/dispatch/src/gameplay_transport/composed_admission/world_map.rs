@@ -2,6 +2,9 @@ use super::*;
 #[path = "house_hireling_view.rs"]
 mod house_hireling_view;
 
+/// More columns and rows than any visibility rule reaches, its floor offsets included.
+const VIEW_REACH: u16 = 32;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Bundle runtimes own positive z; entry fixtures retain their authored frame.
     pub(in crate::gameplay_transport) fn runtime_floor(&self, floor: i16) -> i16 {
@@ -87,13 +90,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.runtime
                 .lock()
                 .await
-                .positioned_melee_census()
+                .positioned_melee_player_census()
                 .ok()
                 .and_then(|census| {
                     census
                         .into_iter()
                         .find(|(a, _, _)| *a == actor)
-                        .and_then(|(_, _, session)| session)
+                        .map(|(_, _, session)| session)
                 })
         } else {
             None
@@ -129,12 +132,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(view);
         }
         let frame = self.wire_position_frame(&runtime)?;
-        let visible = runtime.visible_entities();
-        let origin = visible
-            .players
-            .iter()
-            .find(|entry| entry.actor == actor)?
-            .position;
+        let origin = runtime.read_actor_position(actor).ok()?.position();
+        // Everything below is limited to the observer's screen by `in_view`.
+        let visible = runtime.visible_entities_near(origin, VIEW_REACH);
+        if !visible.players.iter().any(|entry| entry.actor == actor) {
+            return None;
+        }
         let origin =
             crate::movement::interest::VisibilityPosition::new(origin.x, origin.y, origin.floor)
                 .ok()?;
@@ -196,7 +199,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // of distant creatures; none need per-connection enrichment.
         // Reuse the same spell-state guard for visibility, source icons and
         // LIGHTS; never reacquire the held mutex during this projection.
-        let census = runtime.positioned_melee_census().ok();
+        let census = runtime.positioned_melee_player_census().ok();
         let timira = visible
             .players
             .iter()
@@ -228,7 +231,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 census.as_ref().and_then(|members| {
                     let (_, _, session) =
                         members.iter().find(|(actor, _, _)| *actor == entry.actor)?;
-                    states.get(&runtime, entry.actor, (*session)?)
+                    states.get(&runtime, entry.actor, *session)
                 })
             } else {
                 None
@@ -265,7 +268,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     let (_, _, session) = members
                                         .iter()
                                         .find(|(actor, _, _)| *actor == entry.actor)?;
-                                    let session = (*session)?;
+                                    let session = *session;
                                     let copy = sessions.get(&session)?.copy.as_ref()?;
                                     let shared =
                                         self.states.quest_callbacks.timira_shared_charge_active(
@@ -382,8 +385,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let now_us = self.owner_now().get();
         let mut lights = world_spatial::EntityLights::new();
         if let Some(census) = census {
-            for (actor, position, session) in census {
-                if !in_view(position.position()) {
+            let actors = census
+                .into_iter()
+                .map(|(actor, position, session)| (actor, position.position(), Some(session)))
+                .chain(
+                    visible
+                        .creatures
+                        .iter()
+                        .map(|entry| (entry.actor, entry.position, None)),
+                );
+            for (actor, position, session) in actors {
+                if !in_view(position) {
                     continue;
                 }
                 let spell = session
@@ -439,11 +451,11 @@ fn source_icons(
     let icons: Vec<_> = match kind {
         world_spatial::VisibleKind::Player => {
             let keys = runtime.rotten_blood_keyed_icons(actor).unwrap_or_default();
-            let hazard = runtime.positioned_actor_census().ok().and_then(|census| {
+            let hazard = runtime.positioned_player_census().ok().and_then(|census| {
                 let (_, _, session) = census
                     .iter()
                     .find(|(candidate, _, _)| *candidate == actor)?;
-                oteryn_gameplay_combat::hazard::effective_level(runtime, actor, (*session)?)
+                oteryn_gameplay_combat::hazard::effective_level(runtime, actor, *session)
             });
             project_player_source_icons(keys, hazard, torment, red_shield)
         }

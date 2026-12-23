@@ -20,8 +20,19 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         {
             return AtelierWireReply::Rejected;
         }
-        let fence = match self.current_quest_fence(admitted.game_session_id).await {
+        // A busy holder has not read the fence. Retry only that pre-read
+        // refusal under the existing item command budget, never the resource query.
+        let budget = super::super::AdmissionRetryBudget::for_item_command(self.root);
+        let fence = match crate::durability::with_pass_issuance_deadline(
+            budget.deadline,
+            budget.retry_durability("atelier_resources_fence", || {
+                self.current_quest_fence_durable(admitted.game_session_id)
+            }),
+        )
+        .await
+        {
             Ok(Some(fence)) => fence,
+            Err(error) if error.is_holder_unavailable() => return AtelierWireReply::Unavailable,
             _ => return AtelierWireReply::Rejected,
         };
         if expected.character_id != fence.character_id

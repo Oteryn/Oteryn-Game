@@ -77,7 +77,7 @@ use crate::qualification_wild_spawn as wild_spawn;
 #[path = "spell_book_sweep_tests.rs"]
 mod spell_book_sweep_tests;
 
-const PLATFORM_SOURCE: &str = "6b122337fbf36339d9cb845c70d049a50b357ca9";
+const PLATFORM_SOURCE: &str = "08a8b85756b52dc248ec46e02a4402a4ff7dc82a";
 /// Interpretation requested by the Platform intents that `run.sh` issues.
 /// Its content revision is also the served `readiness.content_revision`: the quest and Task Board
 /// owners refuse a Character whose stored progression content differs from the served one.

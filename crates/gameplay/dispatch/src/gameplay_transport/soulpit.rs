@@ -307,11 +307,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) => {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+            Ok(None) => return Err(()),
+            Err(error) => {
+                // A refused checkout issued nothing; any other failure may have.
+                let busy = super::checkout_outcome(&error).ok_or(())?;
                 super::park_command(busy);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            Ok(None) | Err(_) => return Err(()),
         };
         if result == UseDisposition::Committed {
             self.states.loop_ground.invalidate();

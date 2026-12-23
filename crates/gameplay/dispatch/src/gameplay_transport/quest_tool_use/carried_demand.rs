@@ -44,7 +44,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| ())?;
+            // Nothing is written yet: a busy holder repeats the command, any other failed
+            // read is an ordinary refusal.
+            .map_err(|error| {
+                if let crate::durability::item_use::ItemUseError::Unavailable(error) = error {
+                    crate::gameplay_transport::command_write::record_prewrite_read_error(&error);
+                }
+            })?;
         let key = format!("oteryn:item.tibia.i{}", DEMONS_LULLABY.item);
         let is_infant = |id| {
             inventory

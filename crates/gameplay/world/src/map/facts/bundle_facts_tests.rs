@@ -212,12 +212,27 @@ mod tests {
             }),
             None
         );
+        let tiles_by_house = |facts: &BundleFacts| {
+            let tiles = facts.tiles_by_house();
+            for (house, tiles) in &tiles {
+                assert_eq!(*tiles, facts.house_tiles(*house).collect::<Vec<_>>());
+            }
+            tiles
+        };
+        assert_eq!(
+            tiles_by_house(&facts),
+            BTreeMap::from([(3437, vec![at(100)]), (3438, vec![at(101)])])
+        );
         sector.tiles = vec![tile(100, 9999)];
         facts.push(&bundle.manifest, &sector, &mut BTreeSet::new());
         facts.finish();
         assert_eq!(facts.house_id(at(100)), None);
         assert!(facts.house_tile(at(100)));
         assert_eq!(facts.house_id(at(101)), Some(3438));
+        assert_eq!(
+            tiles_by_house(&facts),
+            BTreeMap::from([(3438, vec![at(101)])])
+        );
     }
 
     #[test]

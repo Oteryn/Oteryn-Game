@@ -165,22 +165,6 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     authority: &A,
     session: &mut ServeState,
 ) -> Result<(), ServeEnd> {
-    let deadline = crate::gameplay_transport::operation_deadline(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-    );
-    crate::gameplay_transport::within_operation(
-        deadline,
-        tick_with_deadline(stream, authority, session),
-    )
-    .await
-    .map_err(|_| ServeEnd::Disconnected)?
-}
-
-async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-) -> Result<(), ServeEnd> {
     session.chase_yielded = false;
     let Some(mut walk) = session.target_walk.take() else {
         return Ok(());
@@ -197,7 +181,12 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
     let actor = session.actor;
     let id = session.admitted.game_session_id;
     let mut stopped = false;
-    let result = tokio::time::timeout(Duration::from_secs(10), async {
+    // The window bounds the holder waits, not the connection: a step that met a busy store is
+    // parked and repeated, so a slow store never ends the session.
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    let walked = tokio::time::timeout(Duration::from_secs(10), async {
         let route = walk.route.as_mut()?;
         if !authority.item_walk_valid(actor, id, route.expected).await {
             return None;
@@ -274,7 +263,12 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             operator_event(&format!(
                 "event=qualification_target_step_refused session={} command_id={} server_sequence={} target={target} direction={direction:?} from_x={} from_y={} floor={} disposition={:?}",
                 super::super::super::format_connection_trace(*id.as_bytes()),
-                walk.command_id, session.sequence, at.x, at.y, at.floor, outcome.disposition,
+                walk.command_id,
+                session.sequence,
+                at.x,
+                at.y,
+                at.floor,
+                outcome.disposition,
             ));
         }
         let pace_from = if matches!(walk.target, AutoWalkTarget::Cell(_))
@@ -337,10 +331,30 @@ async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             }
         }
         Some(outcome)
-    })
-    .await
-    .map_err(|_| command::disconnected("target_move.tick.timeout", "elapsed"))?;
+    });
+    let result = crate::durability::with_holder_deadline(deadline, walked)
+        .await
+        .map_err(|_| command::disconnected("target_move.tick.timeout", "elapsed"))?;
     drop(input);
+    // The answer has its own window: the step may have used all of the first one.
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    crate::gameplay_transport::within_operation(
+        deadline,
+        publish_tick(stream, authority, session, result, stopped),
+    )
+    .await
+    .map_err(|_| command::disconnected("target_move.tick.publish_timeout", "elapsed"))?
+}
+
+async fn publish_tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    result: Option<StepOutcome>,
+    stopped: bool,
+) -> Result<(), ServeEnd> {
     if let Some(outcome) = result {
         if outcome.disposition == StepDisposition::Moved {
             authority

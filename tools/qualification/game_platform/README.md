@@ -7,7 +7,7 @@ PLATFORM_SOURCE=/absolute/path/to/Oteryn-Platform bash tools/qualification/game_
 ```
 
 The clean Platform checkout must be exactly
-`6b122337fbf36339d9cb845c70d049a50b357ca9`. No main merge, PHP fallback,
+`08a8b85756b52dc248ec46e02a4402a4ff7dc82a`. No main merge, PHP fallback,
 mock handler or tool installation is performed. Required tools remain Docker,
 Compose, OpenSSL, Python 3, Node 22+, psql, Cargo, timeout, setsid and sudo.
 The upstream harness requires its prepared Node pg dependency.

@@ -360,11 +360,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            Err(DurabilityError::HolderBusy(busy)) => {
+            Ok(None) => return Err(()),
+            Err(error) => {
+                // A refused checkout issued nothing; any other failure may have.
+                let busy = super::super::checkout_outcome(&error).ok_or(())?;
                 super::super::park_command(busy);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            Ok(None) | Err(_) => return Err(()),
         };
         drop(permit);
         if result.disposition == UseDisposition::Committed {

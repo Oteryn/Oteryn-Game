@@ -274,15 +274,20 @@ pub(super) async fn execute(
             DepotOutcome::Stale
         };
         if outcome == DepotOutcome::Moved {
-            page = admission
-                .root
-                .read_depot_page(
-                    admission.character,
-                    fence.character_id,
-                    town,
-                    intent.box_number,
-                    intent.page,
-                )
+            // The move is durable: a busy holder must not turn it into an unknown outcome.
+            page = super::AdmissionRetryBudget::for_command(admission.root)
+                .retry_command_guard(async || {
+                    admission
+                        .root
+                        .read_depot_page(
+                            admission.character,
+                            fence.character_id,
+                            town,
+                            intent.box_number,
+                            intent.page,
+                        )
+                        .await
+                })
                 .await
                 .ok()?;
             admission
@@ -297,8 +302,12 @@ pub(super) async fn execute(
     // displaces this connection. Retain the lane and recheck the full session
     // fence before publishing any current town/page identities. A committed
     // move still keeps its terminal result, without granting an open view.
-    let current = super::FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(command.game_session_id)
+    let current = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_command_guard(async || {
+            super::FreshAdmissionStore::from_root(admission.root.clone())
+                .current_session_at(command.game_session_id)
+                .await
+        })
         .await
         .ok()?
         .0;

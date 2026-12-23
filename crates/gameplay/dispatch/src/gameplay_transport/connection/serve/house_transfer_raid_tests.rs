@@ -221,6 +221,7 @@ async fn house_connection(
                 require_session_binding: false,
                 deadline: None,
                 repaired_io: None,
+                liveness: &mut Liveness::new(policy),
             },
         )
         .await;

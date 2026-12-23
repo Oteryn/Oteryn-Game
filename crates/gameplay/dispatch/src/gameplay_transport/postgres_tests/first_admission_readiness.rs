@@ -437,7 +437,7 @@ mod listener_path {
                 assert_eq!(reply.message_type(), MessageType::ProtocolError);
                 assert_eq!(reply.connection_generation(), 0);
                 let error = wire::decode_protocol_error(reply.payload()).map_err(debug)?;
-                assert_eq!(error.error_code, 1119);
+                assert_eq!(error.error_code, 1127);
                 assert_eq!(
                     wire::admission_refusal_class(error.error_code),
                     Some((

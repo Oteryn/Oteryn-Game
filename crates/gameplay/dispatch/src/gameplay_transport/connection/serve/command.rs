@@ -650,7 +650,11 @@ where
                 view.remember_plain_use(command.command_id, handle);
             }
             session.commands.track_reply_receipt(command);
-            let route = route::execute(stream, authority, session, command, outcome);
+            let selected = session.selected_capabilities;
+            let route = crate::durability::track_holder_use(async {
+                let dispatch = route::execute(stream, authority, session, command, outcome).await;
+                park_refused_route(command, &selected, dispatch)
+            });
             let dispatch = if let Some(deadline) = holder_deadline {
                 crate::durability::with_pass_issuance_deadline(
                     deadline,
@@ -675,6 +679,55 @@ where
             }
         }),
     ))
+}
+
+/// An owner that found the holder busy has no result to report, which used to end the connection
+/// although nothing was wrong with the command. Such an attempt is parked and repeated like every
+/// other busy command, within the command's unchanged deadline. The same holds for an owner that
+/// turned the busy holder into a rejection without a reason. A read may repeat whatever it read
+/// before. Any other command repeats only if each earlier pass of the attempt ended as a read, so
+/// it issued nothing.
+fn park_refused_route(
+    command: ClientCommandView<'_>,
+    selected: &SelectedCapabilities,
+    dispatch: Result<Dispatch, ServeEnd>,
+) -> Result<Dispatch, ServeEnd> {
+    let unexplained = match &dispatch {
+        Err(ServeEnd::Disconnected)
+        | Ok(Dispatch::Appearance(None) | Dispatch::House(None) | Dispatch::Vip(None)) => true,
+        Ok(Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason)) => {
+            reason.is_empty()
+        }
+        // A STEP parks its own busy holder and carries a typed result for every other refusal.
+        Ok(Dispatch::Unregistered) => command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        _ => false,
+    };
+    if !unexplained
+        || !repeats_after_refused_checkout(command.command_type)
+        || !crate::gameplay_transport::current_write().is_not_issued()
+    {
+        return dispatch;
+    }
+    match crate::durability::checkout_refusal_ended_attempt(is_read_request(command, selected)) {
+        Some(busy) => Ok(Dispatch::Retry(busy)),
+        None => dispatch,
+    }
+}
+
+/// Speech, NPC dialogue and casts change runtime state before their durable pass, and NPC trades
+/// keep their own result across holder waits. Their owners park a busy holder themselves.
+fn repeats_after_refused_checkout(command_type: u32) -> bool {
+    !matches!(
+        command_type,
+        COMMAND_TYPE_CHAT_INTENT
+            | wire::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            | wire::actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2
+            | wire::chat::console::COMMAND
+            | wire::npc_service::COMMAND_TYPE_NPC_TALK_INTENT
+            | wire::npc_service::COMMAND_TYPE_NPC_TRADE_INTENT
+            | wire::npc_shop::COMMAND_TYPE_NPC_SHOP
+            | wire::player_typing::COMMAND_TYPE_PLAYER_TYPING
+    )
 }
 
 async fn execute_inner<S, A>(
@@ -709,6 +762,7 @@ where
     }
     let command = match decode_wire_envelope(&frame) {
         Err(error) => return Err(close(stream, session.admitted, error).await),
+        Ok(envelope) if session.liveness.answers_previous_scope(&envelope) => return Ok(()),
         Ok(envelope) if envelope.connection_generation() != session.generation => {
             return Err(close(
                 stream,
@@ -2468,5 +2522,73 @@ mod consumable_recovery_tests {
         let (guard, _) = channel.split_once("fn guards").unwrap_or_default();
         assert!(guard.contains("ledger.awaiting_use_receipt("));
         assert!(include_str!("house_transfer.rs").contains("check_pending_use_receipt("));
+    }
+}
+
+#[cfg(test)]
+mod refused_route_tests {
+    use super::*;
+
+    async fn parks(command_type: u32, dispatch: fn() -> Result<Dispatch, ServeEnd>) -> bool {
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type,
+            payload: &[],
+        };
+        crate::durability::track_holder_use(async {
+            crate::durability::note_refused_checkout_for_test();
+            matches!(
+                park_refused_route(command, &SelectedCapabilities::NONE, dispatch()),
+                Ok(Dispatch::Retry(_))
+            )
+        })
+        .await
+    }
+
+    fn unexplained() -> Result<Dispatch, ServeEnd> {
+        Ok(Dispatch::Reply(CommandStatus::Rejected, Vec::new()))
+    }
+
+    fn unregistered() -> Result<Dispatch, ServeEnd> {
+        Ok(Dispatch::Unregistered)
+    }
+
+    #[tokio::test]
+    async fn a_busy_holder_parks_every_outcome_without_a_reason() {
+        let query = wire::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_QUERY;
+        assert!(parks(query, unexplained).await);
+        assert!(parks(query, unregistered).await);
+        assert!(parks(query, || Err(ServeEnd::Disconnected)).await);
+        // A result that says something is the command's answer.
+        assert!(
+            !parks(query, || Ok(Dispatch::Reply(
+                CommandStatus::Rejected,
+                vec![1]
+            )))
+            .await
+        );
+        assert!(
+            !parks(query, || Ok(Dispatch::Reply(
+                CommandStatus::Accepted,
+                Vec::new()
+            )))
+            .await
+        );
+        // These owners park a busy holder themselves.
+        assert!(!parks(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, unregistered).await);
+        assert!(!parks(COMMAND_TYPE_CHAT_INTENT, unexplained).await);
+        // Without a refused holder a rejection is final.
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type: query,
+            payload: &[],
+        };
+        assert!(matches!(
+            crate::durability::track_holder_use(async {
+                park_refused_route(command, &SelectedCapabilities::NONE, unexplained())
+            })
+            .await,
+            Ok(Dispatch::Reply(CommandStatus::Rejected, _))
+        ));
     }
 }

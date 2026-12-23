@@ -18,6 +18,7 @@ use crate::ability::AbilityOccurrence;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{QualifiedNativeEntryRoom, SpellTileLookupError};
 use crate::durability::DurabilityError;
+use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::character_build::{
     BuildChangeRequest, BuildOccurrence, CommittedBuildChange,
 };
@@ -382,6 +383,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         Box::pin(self.queued_spell_lane())
     }
 
+    /// [`Self::spell_lane_permit`] for a cast, which can refuse the player's command: it stops
+    /// waiting for a lane that another writer holds when the command's holder window ends.
+    /// Most other callers have no answer for that end, so they wait as long as the lane is held.
+    pub(in crate::gameplay_transport) fn cast_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+    > {
+        Box::pin(self.wait_for_spell_lane(true))
+    }
+
     pub(in crate::gameplay_transport) fn optional_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
@@ -398,18 +410,44 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn queued_spell_lane(
         &self,
     ) -> Result<SpellLanePermit, DurabilityError> {
+        self.wait_for_spell_lane(false).await
+    }
+
+    async fn wait_for_spell_lane(&self, bounded: bool) -> Result<SpellLanePermit, DurabilityError> {
         use super::super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
         let budget = AdmissionRetryBudget::for_command(self.root);
         loop {
-            match self.try_spell_lane_permit().await.checkout_outcome() {
+            // A first-run command has no holder deadline, so without the budget's deadline it
+            // waits for a lane that another writer holds until that writer releases it. A
+            // cancelled wait leaves the lane as it was.
+            let attempt: std::pin::Pin<Box<dyn std::future::Future<Output = _> + Send + '_>> =
+                if bounded {
+                    Box::pin(crate::durability::with_holder_deadline(
+                        budget.deadline,
+                        self.try_spell_lane_permit(),
+                    ))
+                } else {
+                    self.try_spell_lane_permit()
+                };
+            let (attempt, flagged) = super::super::observe_parking(attempt).await;
+            let error = match attempt.checkout_outcome() {
+                // A holder refusal that a later attempt recovered from must not park, and so
+                // repeat, the command which now runs under this permit.
                 CheckoutOutcome::Acquired(permit) => return Ok(permit),
                 CheckoutOutcome::Busy(_)
                     if budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await => {}
-                CheckoutOutcome::Busy(busy) => return Err(DurabilityError::HolderBusy(busy)),
-                CheckoutOutcome::Failed(error) => return Err(error),
+                        .await =>
+                {
+                    continue;
+                }
+                CheckoutOutcome::Busy(busy) => DurabilityError::HolderBusy(busy),
+                CheckoutOutcome::Failed(error) => error,
+            };
+            if let Some(busy) = flagged {
+                super::super::flag_busy(busy);
             }
+            return Err(error);
         }
     }
 
@@ -662,6 +700,74 @@ fn log_unresolved_spell_commit(
         )
         .detail(&detail),
     );
+}
+
+/// Who runs a cast pass. Only a fresh foreground cast may be refused before it starts; the
+/// other callers resolve an original whose outcome is still owed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CastCaller {
+    Foreground,
+    /// An item use, which answers with the USE dispositions.
+    Rune,
+    Reconcile,
+}
+
+impl CastCaller {
+    /// Keeps the command outstanding, which ends a foreground connection without a reply. The
+    /// line names the exit for the operator.
+    pub(in crate::gameplay_transport) fn keep_pending(
+        self,
+        exit: &'static str,
+        reason: &'static str,
+    ) -> NativeCastDispatch {
+        if self != Self::Reconcile {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=spell_cast_pending exit={exit} reason={reason}"
+            ));
+        }
+        NativeCastDispatch::Pending
+    }
+}
+
+/// The holder or its pass deadline ended the step, so no owner write can have started.
+pub(in crate::gameplay_transport) fn is_cast_contention(error: &CharacterAuthorityError) -> bool {
+    matches!(error, CharacterAuthorityError::Unavailable(error)
+        if error.is_holder_unavailable()
+            || matches!(error, DurabilityError::RootPassDeadlineExceeded))
+}
+
+/// After the marker is settled: no commit of this caster is owed and the cast's own fence
+/// still names the live owner.
+pub(in crate::gameplay_transport) fn still_owns_cast(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    attacker: CharacterId,
+    fence: &crate::durability::character_progression::CurrentCharacterGameplayFence,
+) -> bool {
+    !states.has_pending_spell_commit(actor, session)
+        && runtime.binding().runtime_scope() == fence.runtime_scope
+        && runtime.binding().scope_generation() == fence.scope_ownership_generation
+        && runtime
+            .bound_attacker_lease(actor, session)
+            .is_ok_and(|lease| {
+                lease.character_id() == attacker
+                    && lease.generation() == fence.character_lease_generation
+            })
+}
+
+pub(in crate::gameplay_transport) fn authority_error_token(
+    error: &CharacterAuthorityError,
+) -> &'static str {
+    match error {
+        CharacterAuthorityError::Rejected => "rejected",
+        CharacterAuthorityError::Conflict => "conflict",
+        CharacterAuthorityError::NameUnavailable => "name_unavailable",
+        CharacterAuthorityError::Unavailable(error) => {
+            crate::gameplay_transport::durability_error_token(error)
+        }
+    }
 }
 
 /// The outcome token a resolver logs when its attempt stays parked.
@@ -2697,10 +2803,29 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
     }
+    /// Answers a cast which could not reach its owner write. Contention refuses a fresh
+    /// foreground cast. Any other error, and every retained original, keeps its command.
+    pub(in crate::gameplay_transport) async fn settle_unreached_cast(
+        &self,
+        caller: CastCaller,
+        exit: &'static str,
+        error: &CharacterAuthorityError,
+        actor: ExactActorRef,
+        command: CommandRef,
+        native: &NativeGameplayState,
+    ) -> NativeCastDispatch {
+        if caller == CastCaller::Foreground && is_cast_contention(error) {
+            return self
+                .refuse_unstarted_native_cast(exit, actor, command, native)
+                .await;
+        }
+        caller.keep_pending(exit, authority_error_token(error))
+    }
     /// A failed read can refuse a fresh cast, but an original cast may
     /// already have a retained attempt or a committed result to replay.
-    async fn refuse_unstarted_native_cast(
+    pub(in crate::gameplay_transport) async fn refuse_unstarted_native_cast(
         &self,
+        exit: &'static str,
         actor: ExactActorRef,
         command: CommandRef,
         native: &NativeGameplayState,
@@ -2722,9 +2847,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None)
             )
         {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=spell_cast_refused_unstarted exit={exit}"
+            ));
             NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
         } else {
-            NativeCastDispatch::Pending
+            CastCaller::Foreground.keep_pending(exit, "original_unsettled")
         }
     }
 
@@ -2762,8 +2890,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
         }
-        let Some(mut permit) = self.optional_spell_lane_permit().await else {
-            return NativeCastDispatch::Pending;
+        let mut permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                return CastCaller::Rune
+                    .keep_pending("rune_lane", authority_error_token(&error.into()));
+            }
         };
         let mut rune = *rune;
         if rune.expected_state_revision == 0 {
@@ -2868,13 +3000,20 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         }
         let rejected = || NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected());
         let animate = native_companion_item_cast::applicable(spell);
+        let caller = if reconcile_only {
+            CastCaller::Reconcile
+        } else if rune.is_some() {
+            CastCaller::Rune
+        } else {
+            CastCaller::Foreground
+        };
         let retry_read = || {
             if legacy.is_some() && !reconcile_only {
                 NativeCastDispatch::RuneRefused(
                     oteryn_protocol_oteryn::world_object::UseDisposition::StaleState,
                 )
             } else {
-                NativeCastDispatch::Pending
+                caller.keep_pending("live_read", "owner_moved")
             }
         };
         if parameter.as_ref().is_some_and(|p| {
@@ -2928,8 +3067,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
             return rejected();
         };
-        let refuse_busy = rune.is_none() && parameter.is_none() && !reconcile_only;
-        use crate::durability::character_authority::CharacterAuthorityError;
         let read_fence = async {
             let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(session)
@@ -2959,16 +3096,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let fence = match read_fence.await {
             Ok(Some(fence)) => fence,
             Ok(None) => return rejected(),
-            Err(CharacterAuthorityError::Unavailable(error))
-                if refuse_busy
-                    && (error.is_holder_unavailable()
-                        || matches!(error, DurabilityError::RootPassDeadlineExceeded)) =>
-            {
+            Err(error) => {
                 return self
-                    .refuse_unstarted_native_cast(actor, command, native)
+                    .settle_unreached_cast(caller, "fence_read", &error, actor, command, native)
                     .await;
             }
-            Err(_) => return NativeCastDispatch::Pending,
         };
         let animate_snapshot = if animate {
             let runtime = self.runtime.lock().await;
@@ -3038,10 +3170,21 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                let Some(permit) = self.optional_spell_lane_permit().await else {
-                    return NativeCastDispatch::Pending;
+                acquired = match self.cast_spell_lane_permit().await {
+                    Ok(permit) => permit,
+                    Err(error) => {
+                        return self
+                            .settle_unreached_cast(
+                                caller,
+                                "spell_lane",
+                                &error.into(),
+                                actor,
+                                command,
+                                native,
+                            )
+                            .await;
+                    }
                 };
-                acquired = permit;
                 &mut acquired
             }
         };
@@ -3108,7 +3251,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         } else {
             let prepared = match self.capture_native_health_names(&runtime) {
                 Ok(prepared) => prepared,
-                Err(()) => return NativeCastDispatch::Pending,
+                Err(()) => return caller.keep_pending("health_names", "capture_refused"),
             };
             let read = if prepared.requires_sql() {
                 drop(states);
@@ -3120,7 +3263,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 states = if animate {
                     match self.states.spell_states.try_lock() {
                         Ok(states) => states,
-                        Err(_) => return NativeCastDispatch::Pending,
+                        Err(_) => return caller.keep_pending("health_names", "states_busy"),
                     }
                 } else {
                     self.states.spell_states.lock().await
@@ -3129,7 +3272,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     || runtime.owner_fence().is_err()
                     || runtime.content_pin().server_artifact_digest() != native.source_digest()
                 {
-                    return NativeCastDispatch::Pending;
+                    return caller.keep_pending("health_names", "owner_moved");
                 }
                 read
             } else {
@@ -3142,12 +3285,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 // Only the captured frame/owner authority mismatch is fatal
                 // here. Missing names leave no proof; an actually selected
                 // HealthForgotten target fails at numeric qualification.
-                Err(()) => return NativeCastDispatch::Pending,
+                Err(()) => return caller.keep_pending("health_names", "frame_moved"),
             }
         };
         let animate_objects = if animate {
             let Ok(objects) = self.door.try_lock() else {
-                return NativeCastDispatch::Pending;
+                return caller.keep_pending("animate", "objects_busy");
             };
             Some(objects)
         } else {
@@ -3155,7 +3298,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         };
         let animate_attack = if animate {
             let Ok(attack) = self.states.attack.try_lock() else {
-                return NativeCastDispatch::Pending;
+                return caller.keep_pending("animate", "attack_busy");
             };
             Some(attack)
         } else {
@@ -3170,12 +3313,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             Some(marker) => {
                 if marker.intent != marker_intent || marker.command != command {
-                    return NativeCastDispatch::Pending;
+                    return caller.keep_pending("marker", "other_original");
                 }
                 match marker.attempt.take() {
                     Some(attempt) => Some(attempt),
                     // The lane is held and holds nothing, so no pass or parked record owns it.
-                    None => return NativeCastDispatch::Pending,
+                    None => return caller.keep_pending("marker", "original_absent"),
                 }
             }
             None => {
@@ -3249,45 +3392,42 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             Some(attack) => attack,
             None => self.states.attack.lock().await,
         };
-        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
-            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+        let checkout = match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                None
+                Err(true)
             }
             crate::durability::CheckoutOutcome::Failed(error) => {
                 crate::gameplay_transport::report_checkout_failure(&error);
-                None
+                Err(is_cast_contention(&error.into()))
             }
-        }) else {
-            drop(attack);
-            drop(objects);
-            let (leftover, parked) = writer.finish();
-            let unstarted = leftover.is_none() && !parked;
-            super::PendingSpellMarker::settle(
-                &mut states.pending_native,
-                actor,
-                session,
-                command,
-                marker_intent,
-                leftover,
-                parked,
-            );
-            if refuse_busy
-                && unstarted
-                && !states.has_pending_spell_commit(actor, session)
-                && runtime.binding().runtime_scope() == fence.runtime_scope
-                && runtime.binding().scope_generation() == fence.scope_ownership_generation
-                && runtime
-                    .bound_attacker_lease(actor, session)
-                    .is_ok_and(|lease| {
-                        lease.character_id() == attacker
-                            && lease.generation() == fence.character_lease_generation
-                    })
-            {
-                return rejected();
+        };
+        let pass = match checkout {
+            Ok(pass) => pass,
+            Err(contended) => {
+                drop(attack);
+                drop(objects);
+                let (leftover, parked) = writer.finish();
+                let unstarted = leftover.is_none() && !parked;
+                super::PendingSpellMarker::settle(
+                    &mut states.pending_native,
+                    actor,
+                    session,
+                    command,
+                    marker_intent,
+                    leftover,
+                    parked,
+                );
+                if caller == CastCaller::Foreground
+                    && contended
+                    && unstarted
+                    && still_owns_cast(&runtime, &states, actor, session, attacker, &fence)
+                {
+                    return rejected();
+                }
+                return caller.keep_pending("checkout", "original_unsettled");
             }
-            return NativeCastDispatch::Pending;
         };
         let intent = *intent;
         // SPELL-TARGET-1: the held attack target (ATTACK-0 §4), read last in the lock order.
@@ -4009,7 +4149,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let _ = self.drain_native_quest_hits().await;
         match result {
             Ok(result) => result,
-            Err(_) => NativeCastDispatch::Pending,
+            Err(error) => caller.keep_pending(
+                "cast_pass",
+                crate::gameplay_transport::durability_error_token(&error),
+            ),
         }
     }
 }

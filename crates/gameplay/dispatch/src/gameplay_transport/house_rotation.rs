@@ -1,7 +1,9 @@
 //! W18: explicit, capability-gated rotation and current native House selection.
 use super::session_ingress::{ItemMutationReceipt, RotationReply};
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
-use crate::durability::consume_transform::{ConsumeTransformRequest, HouseActionContext, is_placed_house_rotatable};
+use crate::durability::consume_transform::{
+    ConsumeTransformRequest, HouseActionContext, is_placed_house_rotatable,
+};
 use crate::foundation::{CommandId, CommandRef};
 use crate::map::view::{self, MapFacts};
 use oteryn_protocol_oteryn::house_rotation as wire;
@@ -67,6 +69,12 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+/// A read that met a busy holder parks the command: nothing is written yet, so it runs again
+/// instead of telling the player that the furniture cannot be listed.
+fn checked_out<T>(read: Result<T, crate::durability::DurabilityError>) -> Option<T> {
+    read.map_err(super::flag_checkout).ok()
+}
+
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -88,9 +96,14 @@ pub(super) async fn execute(
         && let (Ok(command_id), Some(payload)) = (CommandId::new(id), request.encode())
     {
         let reference = CommandRef::new(admitted.game_session_id, command_id);
-        match owner.probe_owner_receipt(reference, wire::COMMAND, &payload, fence).await {
-            Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => return refuse(UseDisposition::StaleState),
-                Ok(Some(_)) => return refuse(UseDisposition::Committed),
+        match owner
+            .probe_owner_receipt(reference, wire::COMMAND, &payload, fence)
+            .await
+        {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => {
+                return refuse(UseDisposition::StaleState);
+            }
+            Ok(Some(_)) => return refuse(UseDisposition::Committed),
             Ok(None) => {}
             Err(_) => return refuse(UseDisposition::Rejected),
         }
@@ -116,7 +129,7 @@ pub(super) async fn execute(
             .await
             .map(|reply| wire::Reply::Applied(reply.disposition));
     }
-    let _lane = owner.optional_spell_lane_permit().await?;
+    let _lane = checked_out(owner.spell_lane_permit().await)?;
     let context = {
         let runtime = owner.runtime.lock().await;
         if super::item_ref_admission::pinned_index(&runtime, owner.active_generation).is_none() {
@@ -161,14 +174,12 @@ pub(super) async fn execute(
                 },
             );
             let reference = request.command;
-            let write = owner
-                .root
-                .consume_transform_in_house(
-                    owner.holder,
-                    context.with_rotation(expected_revision),
-                    request,
-                    native,
-                );
+            let write = owner.root.consume_transform_in_house(
+                owner.holder,
+                context.with_rotation(expected_revision),
+                request,
+                native,
+            );
             #[cfg(test)]
             let write = super::command_write::test_use_writer(write);
             match write.await {
@@ -177,8 +188,14 @@ pub(super) async fn execute(
                     owner.states.command_ingress.wait_for_use_receipt(reference);
                     refuse(UseDisposition::Rejected)
                 }
-                Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
-                    owner.states.command_ingress.set_use_receipt(reference, None);
+                Err(
+                    crate::durability::DurabilityError::CommitTransactionTimeout
+                    | crate::durability::DurabilityError::CommitRejected,
+                ) => {
+                    owner
+                        .states
+                        .command_ingress
+                        .set_use_receipt(reference, None);
                     refuse(UseDisposition::Rejected)
                 }
                 // The routing layer encodes the typed refusal through the sequencer.
@@ -204,11 +221,12 @@ async fn query(
     let native = owner.active_generation?.native_gameplay()?;
     let index = native.item_index()?;
     let at = context.position();
-    let snapshot = owner
-        .root
-        .read_house_action_items(owner.holder, context.clone())
-        .await
-        .ok()??;
+    let snapshot = checked_out(
+        owner
+            .root
+            .read_house_action_items(owner.holder, context.clone())
+            .await,
+    )??;
     let mut entries = Vec::new();
     for item in snapshot.items {
         let pos = HouseActionContext::decode_spatial_position(&item.spatial_position)?;
@@ -236,9 +254,11 @@ async fn query(
             },
         });
     }
-    let changes = owner
-        .house_base_decoration_facts(context, map.overlay.base().digest())
-        .await?;
+    let changes = checked_out(
+        owner
+            .house_base_decoration_facts_checked(context, map.overlay.base().digest())
+            .await,
+    )??;
     let base = map.facts.base_only();
     let facts = super::world_map::DecoratedFacts {
         base: &base,
@@ -294,12 +314,7 @@ async fn query(
         })
     });
     // Current authority is re-read after both independent owner projections.
-    if !owner
-        .root
-        .house_action_current(owner.holder, context)
-        .await
-        .ok()?
-    {
+    if !checked_out(owner.root.house_action_current(owner.holder, context).await)? {
         return None;
     }
     let start = usize::from(page).checked_mul(wire::PAGE_SIZE)?;

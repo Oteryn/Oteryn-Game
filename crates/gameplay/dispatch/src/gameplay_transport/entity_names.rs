@@ -141,10 +141,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 players.extend(
                     runtime
-                        .positioned_melee_census()
+                        .positioned_melee_player_census()
                         .ok()?
                         .into_iter()
-                        .filter_map(|(actor, _, session)| session.map(|session| (actor, session))),
+                        .map(|(actor, _, session)| (actor, session)),
                 );
             }
             let visible = runtime.visible_entities();

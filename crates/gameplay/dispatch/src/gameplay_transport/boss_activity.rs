@@ -273,7 +273,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && rotten.is_some()
             && let Err(reason) = self
-                .prepare_rotten_blood_catalogue(admitted, &intent.boss_key)
+                .prepare_rotten_blood_catalogue(admitted, &intent.boss_key, id)
                 .await
         {
             return refusal(reason);
@@ -284,7 +284,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             && rotten.is_none()
             && super::endgame_entry::encounter_for_boss_key(&intent.boss_key).is_some()
         {
-            match self.endgame_boss_entry(admitted, payload).await {
+            match self.endgame_boss_entry_retried(admitted, payload).await {
                 Ok(Err(reason)) => {
                     return refusal(reason.into());
                 }
@@ -292,6 +292,9 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     return refusal(ActivityRefusal::AuthorityRejected);
                 }
                 Ok(Ok(())) => {}
+                Err(CharacterProgressionError::Unavailable(cause)) => {
+                    return boss_read_refusal("endgame_entry", id, &cause, detail_selected);
+                }
                 Err(_) => return activity_unavailable("endgame_entry"),
             };
         }
@@ -600,33 +603,19 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     .activity_runtimes
                     .connection(participant.source.game_session_id)
                     .or_else(|| activity_unavailable("participant_connection"))?;
-                let retry = super::AdmissionRetryBudget::for_command(self.root);
-                loop {
-                    match self.endgame_boss_entry(member, payload).await {
-                        Ok(Ok(())) => break,
-                        Ok(Err(reason)) => return refusal(reason.into()),
-                        Err(error) => {
-                            if let CharacterProgressionError::Unavailable(cause) = &error
-                                && super::transient_preparation(cause)
-                            {
-                                if retry
-                                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
-                                    .await
-                                {
-                                    continue;
-                                }
-                                return boss_read_refusal(
-                                    "participant_entry",
-                                    id,
-                                    cause,
-                                    detail_selected,
-                                );
-                            }
-                            super::operator_event(&format!(
-                                "event=boss_activity_refused phase=participant_entry error={error:?} command_id={id}",
-                            ));
-                            return refusal(ActivityRefusal::AuthorityRejected);
-                        }
+                match self.endgame_boss_entry_retried(member, payload).await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(reason)) => return refusal(reason.into()),
+                    Err(CharacterProgressionError::Unavailable(cause))
+                        if super::transient_preparation(&cause) =>
+                    {
+                        return boss_read_refusal("participant_entry", id, &cause, detail_selected);
+                    }
+                    Err(error) => {
+                        super::operator_event(&format!(
+                            "event=boss_activity_refused phase=participant_entry error={error:?} command_id={id}",
+                        ));
+                        return refusal(ActivityRefusal::AuthorityRejected);
                     }
                 }
             }

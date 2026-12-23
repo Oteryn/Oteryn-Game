@@ -840,6 +840,7 @@ async fn serve_case(
                 require_session_binding: false,
                 deadline: None,
                 repaired_io: None,
+                liveness: &mut Liveness::new(IDLE_LIVENESS),
             },
         ))
         .await
@@ -1294,6 +1295,71 @@ fn busy_receipt_keeps_liveness(house: bool) -> TestResult {
     })?
     .join()
     .map_err(|_| "busy receipt liveness test panicked")?
+}
+
+/// The client answers a probe sent just before the House handoff only after it.
+#[test]
+fn house_accepts_the_ack_of_a_probe_sent_before_the_handoff() -> TestResult {
+    use oteryn_protocol_oteryn::encode_liveness_ack;
+
+    oteryn_task_supervisor::spawn_thread_supervised("handoff-liveness", 64 << 20, move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let admitted = admitted_for_matrix(SessionContinuity::FRESH.selected_capabilities)?;
+            let authority = Authority::default();
+            authority.commands.admit(admitted.game_session_id);
+            let (mut server, mut client) = tokio::io::duplex(1 << 17);
+            let mut integrity = integrity::Integrity::default();
+            let mut messages = None;
+            let mut channel = Liveness::new(IDLE_LIVENESS);
+            channel.last_sent = 7;
+            let mut liveness = channel.handed_off(1);
+            let serving = Box::pin(house_transfer::serve(
+                &mut server,
+                admitted,
+                &authority,
+                &authority,
+                &mut messages,
+                house_transfer::Join {
+                    policy: IDLE_LIVENESS,
+                    integrity: &mut integrity,
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                    liveness: &mut liveness,
+                },
+            ));
+            let drive = async {
+                write_frame(&mut client, &encode_liveness_ack(1, 7, 0)?).await?;
+                let next = read_probe(&mut client).await?;
+                // Probe 9 was never sent, before or after the handoff.
+                write_frame(&mut client, &encode_liveness_ack(1, 9, 0)?).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(next)
+            };
+            let (end, next) = tokio::time::timeout(IDLE_LIVENESS.interval * 3, async {
+                tokio::join!(serving, drive)
+            })
+            .await?;
+            assert_eq!(next?, 8, "the probes of one socket keep counting");
+            assert_eq!(liveness.last_sent, 8);
+            assert!(
+                matches!(
+                    end.as_ref().map_err(|end| &**end),
+                    Err(ConnectionEnd::AdmittedThenClosed(
+                        _,
+                        FoundationProtocolError::InvalidWireIdentifier
+                    ))
+                ),
+                "the ack of an unsent probe stays a protocol error"
+            );
+            Ok(())
+        })
+    })?
+    .join()
+    .map_err(|_| "handoff liveness test panicked")?
 }
 
 async fn read_probe(

@@ -1644,7 +1644,7 @@ jobs:
           set -euo pipefail
           python3 tools/qualification/node_boot/matrix.py plan --set pr > "$RUNNER_TEMP/shards.json"
           # Every shard boots against the reviewed Platform producer.
-          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = 6b122337fbf36339d9cb845c70d049a50b357ca9
+          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = 08a8b85756b52dc248ec46e02a4402a4ff7dc82a
           printf 'shards=%s\n' "$(cat "$RUNNER_TEMP/shards.json")" >> "$GITHUB_OUTPUT"
           variants="$(python3 tools/qualification/node_boot/prebuilt.py plan "$RUNNER_TEMP/shards.json")"
           printf 'build_variants=%s\n' "$variants" >> "$GITHUB_OUTPUT"
@@ -1984,12 +1984,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Oteryn/Oteryn-Platform
-          ref: 6b122337fbf36339d9cb845c70d049a50b357ca9
+          ref: 08a8b85756b52dc248ec46e02a4402a4ff7dc82a
           path: _platform
           persist-credentials: false
 
       - name: Verify exact Platform revision
-        run: test "$(git -C _platform rev-parse HEAD)" = 6b122337fbf36339d9cb845c70d049a50b357ca9
+        run: test "$(git -C _platform rev-parse HEAD)" = 08a8b85756b52dc248ec46e02a4402a4ff7dc82a
 
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal

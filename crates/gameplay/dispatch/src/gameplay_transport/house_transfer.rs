@@ -4,7 +4,8 @@ use super::connection::{
     AdmittedSession, ConnectionIdentifiers, FirstEntryOutcome, SessionContinuity,
     retained_fresh_capability_selection,
 };
-use super::{ComposedFreshAdmission, SecureIdentifiers};
+use super::timed_item_clock::ClockCheckpointError;
+use super::{CheckoutOutcome, ComposedFreshAdmission, SecureIdentifiers};
 use crate::durability::character_last_position::{
     LastPositionCell, LastPositionRecord, LastVitals,
 };
@@ -95,6 +96,7 @@ pub(super) struct HouseTransferLostResponses {
 tokio::task_local! {
     pub(super) static HOUSE_TRANSFER_LOST_RESPONSES: HouseTransferLostResponses;
     pub(super) static HOUSE_CHECKOUT_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
+    pub(super) static HOUSE_CLOCK_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
     pub(super) static HOUSE_TRANSFER_COMMIT_UNKNOWN: std::cell::Cell<bool>;
 }
 
@@ -123,8 +125,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: u64,
         body: &[u8],
     ) -> Option<(Option<AdmittedSession>, Vec<u8>)> {
-        let refusal = |reason: Refusal| Some((None, reason.encode().to_vec()));
-        let refuse = || refusal(Refusal::Unavailable);
+        // One typed refusal covers several checks, so the line names the one that refused.
+        #[track_caller]
+        fn refusal(reason: Refusal) -> Option<(Option<AdmittedSession>, Vec<u8>)> {
+            let source = std::panic::Location::caller();
+            super::operator_event(&format!(
+                "event=house_transfer_refused reason={reason:?} source={}:{}",
+                source.file(),
+                source.line()
+            ));
+            Some((None, reason.encode().to_vec()))
+        }
+        #[track_caller]
+        fn refuse() -> Option<(Option<AdmittedSession>, Vec<u8>)> {
+            refusal(Refusal::Unavailable)
+        }
         let Ok(intent) = wire::decode_house_transfer_intent(body) else {
             return refusal(Refusal::InvalidIntent);
         };
@@ -156,21 +171,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // A busy publication holder is retryable. A failed preflight leaves
         // the source in place, so the client can retry on the same route.
+        // Only the acceptance waits for the holder: Platform is asked once.
         let account = super::canonical_uuid(&controller.account_id);
         let budget = super::AdmissionRetryBudget::for_command(self.root);
-        if budget
-            .retry_unavailable(async || {
-                self.evidence
-                    .refresh_account(self.root, self.holder, &account)
-                    .await
-                    .map_err(|error| {
-                        if error.holder_busy() {
-                            super::connection::AdmissionRefusal::Unavailable
-                        } else {
-                            super::connection::AdmissionRefusal::Rejected
-                        }
-                    })
-            })
+        if self
+            .evidence
+            .refresh_account_until(self.root, self.holder, &account, budget.deadline)
             .await
             .is_err()
         {
@@ -214,12 +220,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .timed_items
             .imbuement_clocks()
             .contains_key(&admitted.game_session_id);
-        if (tracked_equipment || tracked_imbuements)
-            && !self
-                .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
-                .await
-        {
-            return refuse();
+        if tracked_equipment || tracked_imbuements {
+            // The spell lane is not held yet, so a busy holder is waited for here. Nothing
+            // has moved: after the window the client gets the retryable refusal.
+            #[cfg(test)]
+            let clock_barrier = HOUSE_CLOCK_BARRIER.try_with(Clone::clone).ok();
+            #[cfg(test)]
+            if let Some(barrier) = &clock_barrier {
+                barrier.ready.notify_one();
+                barrier.attempt.notified().await;
+            }
+            let budget = super::AdmissionRetryBudget::for_command(self.root);
+            loop {
+                match ClockCheckpointError::classify(
+                    self.checkpoint_equipment_clock(actor, admitted.game_session_id, true)
+                        .await,
+                ) {
+                    CheckoutOutcome::Acquired(()) => break,
+                    CheckoutOutcome::Busy(_) => {
+                        #[cfg(test)]
+                        if let Some(barrier) = &clock_barrier {
+                            barrier.busy.notify_one();
+                        }
+                        if !budget
+                            .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                            .await
+                        {
+                            return refusal(Refusal::Busy);
+                        }
+                    }
+                    CheckoutOutcome::Failed(error) => {
+                        error.report();
+                        return refuse();
+                    }
+                }
+            }
         }
         let fallback_vitals = if intent.exit
             && !self
@@ -663,8 +698,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // remaining clocks and pending authority are never reset or retargeted.
         spells.commit_house_transfer_views(&runtime, &mut attack, views)?;
         drop((clocks, attack, spells, runtime, lane));
-        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(destination)
+        // The transfer is durable from here: a busy holder is waited for, because an unknown
+        // outcome would end the connection of a character that already moved.
+        let settle = super::AdmissionRetryBudget::for_root(&destination, self.root);
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let (current, _) = settle
+            .retry_command_guard(async || store.current_session_at(destination).await)
             .await
             .ok()?;
         let mut checkpoint = saved_position;
@@ -718,7 +757,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if !intent.exit {
-            super::hireling::recall_lost_houses(self).await?;
+            super::hireling::recall_lost_houses(self, &settle).await?;
             super::hireling::refresh(
                 self,
                 actor,
@@ -1519,7 +1558,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(Unavailable)?;
             self.restore_house_admission_views(&admitted, Some(recovered.source))
                 .await?;
-            super::hireling::recall_lost_houses(self)
+            super::hireling::recall_lost_houses(self, &retry)
                 .await
                 .ok_or(Unavailable)?;
             super::hireling::refresh(

@@ -1,5 +1,6 @@
 use super::death_ml_loss_composed_fixtures::{current_fence, production_input_with_source};
 use super::fixture::{Harness, debug, id, run};
+use super::held_spell_lane_fixtures::HeldSpellLane;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::native_gameplay::test_support::cosmetics_fixture::cosmetics_test_packet;
 use crate::durability::character_build::{
@@ -286,6 +287,20 @@ async fn cast_gates(
     // The pinned source header records 100 mana and a 2 s spell/support cooldown.
     owner.states.test_owner_time.store(3_000_001, Relaxed);
     intent.parameter = Some("Purple Butterfly".into());
+    let lane = HeldSpellLane::take(owner).await?;
+    let busy = lane
+        .past_deadline(owner.cast_parameters(actor, session, 3, &intent, &access))
+        .await?;
+    assert!(
+        matches!(busy.cast, NativeCastDispatch::Outcome(outcome)
+            if outcome.disposition == SpellCastDisposition::Rejected),
+        "a busy lane refuses a fresh cast: {:?}",
+        busy.cast
+    );
+    assert!(busy.result.is_none());
+    assert_eq!(appearance(owner, admitted).await?.look, initial);
+    assert_eq!(mana(owner, admitted).await?, 500);
+    lane.release().await?;
     let accepted = owner
         .cast_parameters(actor, session, 3, &intent, &access)
         .await;
@@ -298,6 +313,26 @@ async fn cast_gates(
     );
     let transformed = appearance(owner, admitted).await?.look;
     assert_ne!(transformed, initial);
+
+    // The committed original is never refused: its command stays owed until it replays.
+    let lane = HeldSpellLane::take(owner).await?;
+    let owed = lane
+        .past_deadline(owner.cast_parameters(actor, session, 3, &intent, &access))
+        .await?;
+    assert!(
+        matches!(owed.cast, NativeCastDispatch::Pending),
+        "{:?}",
+        owed.cast
+    );
+    lane.release().await?;
+    let replay = owner
+        .cast_parameters(actor, session, 3, &intent, &access)
+        .await;
+    assert_eq!(
+        replay.result.ok_or("replayed result")?.disposition,
+        SpellCastDisposition::Cast
+    );
+    assert_eq!(mana(owner, admitted).await?, 400);
 
     intent.parameter = Some("Ancient Scarab".into());
     let cooling = owner

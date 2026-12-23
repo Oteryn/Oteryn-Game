@@ -43,6 +43,26 @@ pub fn plan_fiendish_tick(
     candidates: &[ForgeSpawnCandidate],
     population_cap: u8,
 ) -> FiendishTickPlan {
+    plan_with_draw(now_micros, existing, candidates, population_cap, |id| {
+        Sha256::new()
+            .chain_update(b"FORGECREATURE/fiend-selection/v1")
+            .chain_update(world_seed.to_be_bytes())
+            .chain_update(now_micros.to_be_bytes())
+            .chain_update(id.to_be_bytes())
+            .finalize()
+            .into()
+    })
+}
+
+/// The plan over `draw`, which runs at most once per candidate and never for a full population:
+/// the tick runs on the serving task over every live spawn of the Channel.
+fn plan_with_draw(
+    now_micros: u64,
+    existing: &[u64],
+    candidates: &[ForgeSpawnCandidate],
+    population_cap: u8,
+    mut draw: impl FnMut(u64) -> [u8; 32],
+) -> FiendishTickPlan {
     let mut selected: Vec<u64> = existing
         .iter()
         .copied()
@@ -56,23 +76,20 @@ pub fn plan_fiendish_tick(
     selected.dedup();
     selected.truncate(usize::from(population_cap));
 
-    let mut eligible: Vec<u64> = candidates
-        .iter()
-        .filter(|c| c.eligible && c.alive && !selected.contains(&c.spawn_identity))
-        .map(|c| c.spawn_identity)
-        .collect();
-    eligible.sort_unstable_by_key(|id| {
-        let draw: [u8; 32] = Sha256::new()
-            .chain_update(b"FORGECREATURE/fiend-selection/v1")
-            .chain_update(world_seed.to_be_bytes())
-            .chain_update(now_micros.to_be_bytes())
-            .chain_update(id.to_be_bytes())
-            .finalize()
-            .into();
-        (draw, *id)
-    });
     let missing = usize::from(population_cap).saturating_sub(selected.len());
-    selected.extend(eligible.into_iter().take(missing));
+    if missing > 0 {
+        let mut drawn: Vec<([u8; 32], u64)> = candidates
+            .iter()
+            .filter(|c| c.eligible && c.alive && !selected.contains(&c.spawn_identity))
+            .map(|c| (draw(c.spawn_identity), c.spawn_identity))
+            .collect();
+        if drawn.len() > missing {
+            drawn.select_nth_unstable(missing);
+            drawn.truncate(missing);
+        }
+        drawn.sort_unstable();
+        selected.extend(drawn.into_iter().map(|(_, id)| id));
+    }
     FiendishTickPlan {
         selected,
         next_tick_micros: now_micros.saturating_add(FIENDISH_RESPAWN_MICROS),
@@ -262,6 +279,39 @@ mod tests {
             vec![2, 5, 4]
         );
         assert_eq!(plan.next_tick_micros, 9 + FIENDISH_RESPAWN_MICROS);
+    }
+
+    #[test]
+    fn tick_draws_each_candidate_once_and_none_for_a_full_population() {
+        use super::ForgeSpawnCandidate;
+        let candidates: Vec<_> = (1..=500)
+            .map(|spawn_identity| ForgeSpawnCandidate {
+                spawn_identity,
+                eligible: true,
+                alive: true,
+            })
+            .collect();
+        let draw = |id: u64| {
+            let mut bytes = [0; 32];
+            bytes[..8].copy_from_slice(&id.wrapping_mul(0x9E37_79B9_7F4A_7C15).to_be_bytes());
+            bytes
+        };
+        let mut draws = 0;
+        let plan = super::plan_with_draw(9, &[7], &candidates, 3, |id| {
+            draws += 1;
+            draw(id)
+        });
+        assert_eq!(draws, 499);
+        let mut expected: Vec<u64> = (1..=500).filter(|id| *id != 7).collect();
+        expected.sort_by_key(|id| (draw(*id), *id));
+        assert_eq!(plan.selected, [7, expected[0], expected[1]]);
+
+        draws = 0;
+        let full = super::plan_with_draw(9, &[7, 8, 9], &candidates, 3, |id| {
+            draws += 1;
+            draw(id)
+        });
+        assert_eq!((draws, full.selected), (0, vec![7, 8, 9]));
     }
 
     #[test]

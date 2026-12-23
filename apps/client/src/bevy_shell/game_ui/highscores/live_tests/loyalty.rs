@@ -250,11 +250,17 @@ where
             let (link, commands, outbox) = play_channel();
             let task = runtime.spawn(run_session(session, commands, outbox.clone()))?;
             let deadline = std::time::Instant::now() + DEADLINE;
-            while !outbox.fixture_admission_open()
-                || !link.highscores_panel().selected
-                || (matches!(initial_request, Request::Catalogue)
-                    && !link.highscores_panel().catalogue_selected)
-            {
+            // The admission fence also reads as open before admission starts, and
+            // the panel is selected only behind the closed fence. Read the panel
+            // first: the other order can pair the fence from before admission with
+            // the panel from inside it, and the fence then refuses the request.
+            let admitted = || {
+                let panel = link.highscores_panel();
+                panel.selected
+                    && (!matches!(initial_request, Request::Catalogue) || panel.catalogue_selected)
+                    && outbox.fixture_admission_open()
+            };
+            while !admitted() {
                 if std::time::Instant::now() >= deadline {
                     return Err("highscores admission deadline".into());
                 }

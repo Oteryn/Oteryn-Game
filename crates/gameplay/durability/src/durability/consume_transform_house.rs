@@ -434,6 +434,7 @@ impl DurabilityRoot {
             probe,
             None,
             ActionContext::DispenserHouseTarget(context),
+            None,
         )
         .await
     }
