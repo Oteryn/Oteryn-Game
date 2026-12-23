@@ -249,6 +249,16 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin: serde_json::Value = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_world(clients, 0xb0).await?;
     let result: TestResult = async {
         if !client.selected_capabilities().contains(&timed::CAPABILITY_TIMED_ITEM_V1) {

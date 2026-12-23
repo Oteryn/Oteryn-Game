@@ -471,6 +471,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let letter = provisioning::item_reference(&definitions, 3505)?;
     let parcel = provisioning::item_reference(&definitions, 3503)?;
     let label = provisioning::item_reference(&definitions, 3507)?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_world(clients, 0xe9).await?;
     let mut recipient =
         super::full_e2ef4::keep_alive(&mut client, connect_character(clients, 0xeb, 0)).await?;
