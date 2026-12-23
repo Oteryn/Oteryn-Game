@@ -51,7 +51,9 @@ below the minimum is refused even with explicit rollback authorization, so the m
 only when no such rollback is wanted.
 
 Downloads channels map to release channels: `stable` to `stable`, `beta` to `preproduction`. `dev`
-builds have no Downloads release and no sequence. A client build checks this mapping at compile time.
+builds have no Downloads release and no sequence.
+The client derives its Downloads channel and Downloads release id from its release id at compile
+time; no other release value is a build input, except the pinned update root.
 
 The Downloads release id is `<x.y.z>-<stable|beta>.g<12 hex>`, at most 64 bytes including a `~n`
 suffix, because the updater also names the installed directory after it. The signed policy keeps its
@@ -61,10 +63,13 @@ release id. The client never compares the two ids with each other.
 The `~n` suffix exists only in the updater's local directory name, never in the signed policy or a
 target path.
 
-The coordinator picks the sequence together with the version, before the build, and records it in the
-release record: per channel, the next number above the highest one published or already picked. Gaps
+The client does not carry its own sequence and needs none. A refusal therefore always contains the
+update pointer (channel, download address, minimum sequence), also for a client that sends no
+`offer.release`.
+
+The coordinator picks the sequence together with the version and records it in the release record: per channel, the next number above the highest one published or already picked. Gaps
 are allowed. Releases of a channel are published in number order; an unpublished lower number can
-never be published later and needs a rebuild with a new one. A published release id keeps its
+never be published later and gets a new one. A published release id keeps its
 sequence, display text and files, except files that are later revoked.
 
 ## 5. Release manifest
@@ -92,8 +97,8 @@ the earlier server accepts the database at its current migration.
 ## 7. Work after the promotion
 
 1. Server lane: own server version, release id in the server, full build id in the audit rows.
-2. Client lane: own client version, update channel, release id and sequence in release
-   builds; the updater reads the build's own channel and compares sequences; the launcher's package
+2. Client lane: own client version; Downloads id and channel derived from the release id; the
+   updater compares Downloads ids in its own channel; the launcher's package
    check accepts the Downloads directory name.
 3. Platform lane: Platform release id, minimum client sequence per channel, manifest on the admin page.
 4. Content lane: read-only list of content changes between two commits, for release notes.
