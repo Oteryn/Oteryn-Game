@@ -232,9 +232,16 @@ async fn timed_clock_entry(h: &Harness, released: bool) -> TestResult {
                     .contains_key(&source)
             );
             assert_eq!(house_transfer_imbuement_remaining(h).await?, remaining);
+            // Read on the test's own pool: the live connection takes the holder once it returns.
+            let receipt: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT FROM game_house_transfer_receipts
+                 WHERE source_game_session_id=encode($1,'hex')::uuid)",
+            )
+            .bind(source.as_bytes().as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(!receipt, "a refused entry wrote a transfer receipt");
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-            h.root.await_ready().await?;
-            assert!(h.root.house_transfer_recovery(source).await?.is_none());
 
             // The same connection enters on its next command once the holder is back.
             let retry = entry_status(&mut client, generation, 2);
