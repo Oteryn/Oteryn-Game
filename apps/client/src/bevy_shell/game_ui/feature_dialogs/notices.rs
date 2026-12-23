@@ -292,8 +292,8 @@ pub(super) fn project(
         if new_death && !server_modal {
             focus.set(entity, FocusCause::Navigated);
         }
-        // The death notice lies above the owner dialogs, so an open one takes its place.
-        node.display = if dead.is_some() && !owner.dialogs.active() {
+        // The death notice lies above the logout dialog, so an open one takes its place.
+        node.display = if dead.is_some() && !owner.dialogs.logout_open() {
             Display::Flex
         } else {
             Display::None

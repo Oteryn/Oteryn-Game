@@ -119,6 +119,7 @@ pub(super) fn request_at(
     p.feedback = None;
     p.items.pending_offset = Some(offset);
     p.items.refused_request = None;
+    p.items.search_too_long = false;
     p.items.filtered_unavailable = false;
     p.items.pending_filters = filters.map(|(search, location)| (search.into(), location));
     Some(FeatureCommand {
