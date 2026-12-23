@@ -374,12 +374,16 @@ async fn observe_step_tile(
 
 async fn wait_damage(client: &mut DevClientSession, before: u32) -> TestResult<u32> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    // A regeneration tick can publish a gain before the damage lands; measure
+    // the loss against the latest published health, not the older sample.
+    let mut latest = before;
     loop {
         for event in client.take_events() {
-            if let SessionEvent::ActorVitals(delta) = event
-                && delta.value.health < before
-            {
-                return Ok(before - delta.value.health);
+            if let SessionEvent::ActorVitals(delta) = event {
+                if delta.value.health < latest {
+                    return Ok(latest - delta.value.health);
+                }
+                latest = delta.value.health;
             }
         }
         if tokio::time::Instant::now() >= deadline {
