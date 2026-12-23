@@ -14,7 +14,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W24_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W24_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -57,9 +59,10 @@ fn city(world: &BundleWorld, at: TilePos) -> bool {
     let Some(key) = area.key.strip_prefix("oteryn:content.area.") else {
         return false;
     };
-    let name = key
-        .strip_prefix("city.")
-        .or_else(|| key.strip_prefix("subregion.").and_then(|rest| rest.strip_suffix("_city")));
+    let name = key.strip_prefix("city.").or_else(|| {
+        key.strip_prefix("subregion.")
+            .and_then(|rest| rest.strip_suffix("_city"))
+    });
     matches!(
         name,
         Some("venore" | "thais" | "carlin" | "edron" | "kazordoon" | "port_hope")
@@ -73,6 +76,22 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         .contains(&oteryn_protocol_oteryn::presentation::CAPABILITY_AMBIENT_SOUND_V1)
     {
         return Err("step=admission ambient capability 288 not selected".into());
+    }
+    // The shared core character can stand in a supported city, whose join cue is that city's:
+    // walk out and join again so the outside join cue 0 is served.
+    let start = tile(client.world_spatial().actor_position)?;
+    if city(world, start) {
+        let path = route(world, start, |at| !city(world, at))
+            .ok_or("step=city-exit no compiled player route out of the supported city")?;
+        for direction in path {
+            let reply = client.step_retrying(direction).await?;
+            if reply.disposition != StepDisposition::Moved {
+                return Err(format!("step=walk disposition={:?}", reply.disposition).into());
+            }
+        }
+        super::full_row_p05::logout_after_combat(&mut client).await?;
+        drop(client);
+        client = connect_character(clients, 0x9e, 1).await?;
     }
     let outside = super::character_prep::await_state(
         &mut client,
@@ -115,18 +134,30 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         }
     };
     let city_cue = cue(&entry).ok_or("step=city-entry cue absent")?;
-    let outside_payload = encode_presentation_batch(&outside).map_err(|error| format!("encode {error:?}"))?;
-    let entry_payload = encode_presentation_batch(&entry).map_err(|error| format!("encode {error:?}"))?;
+    let outside_payload =
+        encode_presentation_batch(&outside).map_err(|error| format!("encode {error:?}"))?;
+    let entry_payload =
+        encode_presentation_batch(&entry).map_err(|error| format!("encode {error:?}"))?;
     capture("w24-outside.bin", &outside_payload);
     capture("w24-city.bin", &entry_payload);
-    capture("w24-expected.txt", format!("outside=0\ncity={city_cue}\n").as_bytes());
+    capture(
+        "w24-expected.txt",
+        format!("outside=0\ncity={city_cue}\n").as_bytes(),
+    );
     super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(format!("outside=0 city={city_cue}"))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
-    match verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients, world))).await {
-        Ok(Ok(observed)) => evidence(&format!("e2e_all scenario=W24.client status=CAPTURED evidence={observed}")),
+    match verdict::indexed_timeout(
+        Duration::from_secs(240),
+        verdict::observe(journey(clients, world)),
+    )
+    .await
+    {
+        Ok(Ok(observed)) => evidence(&format!(
+            "e2e_all scenario=W24.client status=CAPTURED evidence={observed}"
+        )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=W24.client status=FAIL evidence={}",
             error.to_string().replace(' ', "_")
