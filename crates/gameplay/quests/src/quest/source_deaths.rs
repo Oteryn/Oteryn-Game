@@ -218,19 +218,13 @@ struct Track {
     min: i64,
     max: i64,
 }
-const DREFIA_SERVANT_TRACK: &str =
-    "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission57";
-const DREFIA_SERVANT_TRANSITION: &str =
-    "oteryn:quest-transition/quest/u10_10/the_gravedigger_of_drefia/mission57/creature_event_1";
-const ROOKIE_GUARD_QUEST: &str = "oteryn:quest.the_rookie_guard_quest";
-const ROOKIE_GUARD_MISSION: &str = "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03";
-const ROOKIE_GUARD_RAT_COUNT: &str = "oteryn:quest-progress/quest/u9_1/the_rookie_guard/rat_kills";
-const ROOKIE_GUARD_RAT_DEATH: &str =
-    "oteryn:quest-transition/rookie-guard/rational-request-rat-death";
-
 const LIBRARY_DEATHS: &[u8] =
     include_bytes!("../../../../../content/quests/native-death-bindings/q115-secret-library.json");
+// The Arbaziloth rules stay the first rules of the registry.
 const DOCUMENTS: &[&[u8]] = &[
+    include_bytes!(
+        "../../../../../content/quests/native-death-bindings/no-rest-for-the-wicked.json"
+    ),
     include_bytes!("../../../../../content/quests/native-death-bindings/between-the-lines.json"),
     LIBRARY_DEATHS,
     include_bytes!("../../../../../content/quests/native-death-bindings/cradle-of-monsters.json"),
@@ -272,9 +266,17 @@ const DOCUMENTS: &[&[u8]] = &[
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/too-hot-finale.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/threatened-dreams.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/dark-trails.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/elemental-spheres.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/feaster-of-souls.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/kilmaresh.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/liquid-black.json"),
+    include_bytes!(
+        "../../../../../content/quests/native-death-bindings/gravedigger-of-drefia.json"
+    ),
+    include_bytes!("../../../../../content/quests/native-death-bindings/rookie-guard.json"),
 ];
-// The file-backed shared documents are followed by seven built-in shared documents.
-const SHARED_DOCUMENT_COUNT: usize = DOCUMENTS.len() + 7;
+const SHARED_DOCUMENT_COUNT: usize = DOCUMENTS.len();
 
 fn parse_document(bytes: &[u8]) -> Result<Document, String> {
     let doc: Document = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
@@ -289,167 +291,6 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
         .iter()
         .map(|bytes| parse_document(bytes))
         .collect::<Result<Vec<_>, _>>()?;
-    documents.push(dark_trails_deaths());
-    // Crystal 9f5a72c and 201189f8, elemental_spheres/creaturescripts_overlord_kill.lua:2-5,24-26.
-    // Every damaging player shares BossStorage (storages.lua:1084, numeric key 41652).
-    let track = "oteryn:quest-progress/quest/u8_2/elemental_spheres/boss_storage";
-    documents.push(Document {
-        schema: 1,
-        runtime_enabled: true,
-        quest: "oteryn:quest.elemental_spheres_quest".into(),
-        _inputs: IgnoredAny,
-        _scope: IgnoredAny,
-        tracks: vec![Track {
-            key: track.into(),
-            initial: -1,
-            min: -1,
-            max: 1,
-        }],
-        rules: ["earth", "energy", "fire", "ice"]
-            .into_iter()
-            .map(|element| Rule {
-                creature: format!("oteryn:creature.{element}_overlord"),
-                creature_aliases: Vec::new(),
-                transition: format!(
-                    "oteryn:quest-transition/elemental-spheres/{element}-overlord-death"
-                ),
-                effects: vec![Effect {
-                    track: track.into(),
-                    default: -1,
-                    from: Comparison {
-                        kind: "lt".into(),
-                        value: 1,
-                        maximum: 0,
-                    },
-                    set: Some(1),
-                    add: None,
-                    raise_to: None,
-                }],
-                outfit_reward: None,
-                room: None,
-                reward_destination: None,
-                encounter_source: None,
-                base_outfit: None,
-                achievement: None,
-                requires_damage: false,
-                top_damage_only: false,
-                top_damage_party: false,
-                protected_victory: None,
-                define_transition: true,
-                refine_computed: false,
-                completes: false,
-                encounter_only: false,
-                epoch_tracks: None,
-                _sources: IgnoredAny,
-                _chosen_stage: IgnoredAny,
-                quest: String::new(),
-            })
-            .collect(),
-    });
-    documents.push(feaster_of_souls_deaths());
-    documents.push(kilmaresh_demon_deaths());
-    documents.push(liquid_black_deaths());
-    // Reuse the published Mission57 transition for each damaging player.
-    documents.push(Document {
-        schema: 1,
-        runtime_enabled: true,
-        quest: "oteryn:quest.the_gravedigger_of_drefia_quest".into(),
-        _inputs: IgnoredAny,
-        _scope: IgnoredAny,
-        rules: vec![Rule {
-            creature: "oteryn:creature.necromancer_servant".into(),
-            creature_aliases: Vec::new(),
-            transition: DREFIA_SERVANT_TRANSITION.into(),
-            effects: vec![Effect {
-                track: DREFIA_SERVANT_TRACK.into(),
-                default: 0,
-                from: Comparison {
-                    kind: "lt".into(),
-                    value: 1,
-                    maximum: 0,
-                },
-                set: Some(1),
-                add: None,
-                raise_to: None,
-            }],
-            outfit_reward: None,
-            room: None,
-            reward_destination: None,
-            encounter_source: None,
-            base_outfit: None,
-            achievement: None,
-            requires_damage: false,
-            top_damage_only: false,
-            top_damage_party: false,
-            protected_victory: None,
-            define_transition: false,
-            refine_computed: false,
-            completes: false,
-            encounter_only: false,
-            epoch_tracks: None,
-            _sources: IgnoredAny,
-            _chosen_stage: IgnoredAny,
-            quest: String::new(),
-        }],
-        tracks: Vec::new(),
-    });
-    documents.push(Document {
-        schema: 1,
-        runtime_enabled: true,
-        quest: ROOKIE_GUARD_QUEST.into(),
-        _inputs: IgnoredAny,
-        _scope: IgnoredAny,
-        rules: vec![Rule {
-            creature: "oteryn:creature.rat".into(),
-            creature_aliases: Vec::new(),
-            transition: ROOKIE_GUARD_RAT_DEATH.into(),
-            effects: vec![
-                Effect {
-                    track: ROOKIE_GUARD_MISSION.into(),
-                    default: -1,
-                    from: Comparison {
-                        kind: "eq".into(),
-                        value: 1,
-                        maximum: 0,
-                    },
-                    set: Some(1),
-                    add: None,
-                    raise_to: None,
-                },
-                Effect {
-                    track: ROOKIE_GUARD_RAT_COUNT.into(),
-                    default: 0,
-                    from: Comparison {
-                        kind: "lt".into(),
-                        value: 5,
-                        maximum: 0,
-                    },
-                    set: None,
-                    add: Some(1),
-                    raise_to: None,
-                },
-            ],
-            outfit_reward: None,
-            room: None,
-            reward_destination: None,
-            encounter_source: None,
-            base_outfit: None,
-            achievement: None,
-            requires_damage: false,
-            top_damage_only: false,
-            top_damage_party: true,
-            protected_victory: None,
-            define_transition: true,
-            refine_computed: false,
-            completes: false,
-            encounter_only: false,
-            epoch_tracks: Some(vec![ROOKIE_GUARD_MISSION.into()]),
-            _sources: IgnoredAny,
-            _chosen_stage: IgnoredAny,
-            quest: String::new(),
-        }],
-        tracks: Vec::new(),
-    });
     documents.reserve(entries.len());
     for &(name, json) in entries {
         documents
@@ -458,259 +299,7 @@ fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
     Ok(documents)
 }
 
-fn dark_trails_deaths() -> Document {
-    use super::dark_trails;
-
-    Document {
-        schema: 1,
-        runtime_enabled: true,
-        quest: dark_trails::QUEST.into(),
-        _inputs: IgnoredAny,
-        _scope: IgnoredAny,
-        rules: [
-            (
-                "death_priest_shargon",
-                "death-priest-shargon-death",
-                "mission18",
-                true,
-            ),
-            ("the_ravager", "the-ravager-death", "mission11", false),
-        ]
-        .into_iter()
-        .map(|(creature, event, mission, party)| Rule {
-            creature: format!("oteryn:creature.{creature}"),
-            creature_aliases: Vec::new(),
-            transition: dark_trails::transition_key(event),
-            effects: vec![Effect {
-                track: format!("{}{mission}", dark_trails::TRACK_PREFIX),
-                default: -1,
-                from: Comparison {
-                    kind: "lt".into(),
-                    value: 1,
-                    maximum: 0,
-                },
-                set: Some(1),
-                add: None,
-                raise_to: None,
-            }],
-            outfit_reward: None,
-            room: None,
-            reward_destination: None,
-            encounter_source: None,
-            base_outfit: None,
-            achievement: None,
-            requires_damage: false,
-            top_damage_only: false,
-            top_damage_party: party,
-            protected_victory: None,
-            define_transition: true,
-            refine_computed: false,
-            completes: false,
-            encounter_only: false,
-            epoch_tracks: None,
-            _sources: IgnoredAny,
-            _chosen_stage: IgnoredAny,
-            quest: String::new(),
-        })
-        .collect(),
-        tracks: Vec::new(),
-    }
-}
-
-fn feaster_of_souls_deaths() -> Document {
-    let (tracks, rules) = [
-        ("the_dread_maiden", "dread_maiden_killed"),
-        ("the_fear_feaster", "fear_feaster_killed"),
-        ("the_pale_worm", "pale_worm_killed"),
-        ("the_unwelcome", "unwelcome_killed"),
-    ]
-    .into_iter()
-    .map(|(creature, flag)| {
-        let track =
-            format!("oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/{flag}");
-        (
-            Track {
-                key: track.clone(),
-                initial: -1,
-                min: -1,
-                max: 1,
-            },
-            Rule {
-                creature: format!("oteryn:creature.{creature}"),
-                creature_aliases: Vec::new(),
-                transition: format!("oteryn:quest-transition/feaster-of-souls/{creature}-death"),
-                effects: vec![Effect {
-                    track,
-                    default: -1,
-                    from: Comparison {
-                        kind: "any".into(),
-                        value: 0,
-                        maximum: 0,
-                    },
-                    set: Some(1),
-                    add: None,
-                    raise_to: None,
-                }],
-                outfit_reward: None,
-                room: None,
-                reward_destination: None,
-                encounter_source: None,
-                base_outfit: None,
-                achievement: None,
-                requires_damage: false,
-                top_damage_only: false,
-                top_damage_party: false,
-                protected_victory: None,
-                define_transition: true,
-                refine_computed: false,
-                completes: false,
-                encounter_only: false,
-                epoch_tracks: None,
-                _sources: IgnoredAny,
-                _chosen_stage: IgnoredAny,
-                quest: String::new(),
-            },
-        )
-    })
-    .unzip();
-    Document {
-        schema: 1,
-        runtime_enabled: true,
-        quest: "oteryn:quest.feaster_of_souls_quest".into(),
-        _inputs: IgnoredAny,
-        _scope: IgnoredAny,
-        rules,
-        tracks,
-    }
-}
-
-fn kilmaresh_demon_deaths() -> Document {
-    Document {
-        schema: 1,
-        runtime_enabled: true,
-        quest: "oteryn:quest.kilmaresh_quest".into(),
-        _inputs: IgnoredAny,
-        _scope: IgnoredAny,
-        rules: ["bragrumol", "mozradek", "xogixath"]
-            .into_iter()
-            .map(|boss| Rule {
-                creature: format!("oteryn:creature.{boss}"),
-                creature_aliases: Vec::new(),
-                transition: format!(
-                    "oteryn:quest-transition/crystalserver/kilmaresh/twelve/{boss}/creature_event_1"
-                ),
-                effects: vec![Effect {
-                    track: format!("oteryn:quest-progress/crystalserver/kilmaresh/twelve/{boss}"),
-                    default: 0,
-                    from: Comparison {
-                        kind: "eq".into(),
-                        value: 1,
-                        maximum: 0,
-                    },
-                    set: Some(2),
-                    add: None,
-                    raise_to: None,
-                }],
-                outfit_reward: None,
-                room: None,
-                reward_destination: None,
-                encounter_source: None,
-                base_outfit: None,
-                achievement: None,
-                requires_damage: false,
-                top_damage_only: false,
-                top_damage_party: false,
-                protected_victory: None,
-                define_transition: false,
-                refine_computed: false,
-                completes: false,
-                encounter_only: false,
-                epoch_tracks: None,
-                _sources: IgnoredAny,
-                _chosen_stage: IgnoredAny,
-                quest: String::new(),
-            })
-            .collect(),
-        tracks: Vec::new(),
-    }
-}
-
-fn liquid_black_deaths() -> Document {
-    const STATUS: &str = "oteryn:quest-progress/deepling_bosses/deepling_status";
-    let any = || Comparison {
-        kind: "any".into(),
-        value: 0,
-        maximum: 0,
-    };
-    let (tracks, rules) = [("jaul", 2), ("obujos", 4), ("tanjis", 3)]
-        .into_iter()
-        .map(|(boss, status)| {
-            let flag = format!("oteryn:quest-progress/deepling_bosses/{boss}");
-            (
-                Track {
-                    key: flag.clone(),
-                    initial: -1,
-                    min: -1,
-                    max: 1,
-                },
-                Rule {
-                    creature: format!("oteryn:creature.{boss}"),
-                    creature_aliases: Vec::new(),
-                    transition: format!("oteryn:quest-transition/liquid-black/{boss}-death"),
-                    effects: vec![
-                        Effect {
-                            track: STATUS.into(),
-                            default: 0,
-                            from: any(),
-                            set: None,
-                            add: None,
-                            raise_to: Some(status),
-                        },
-                        Effect {
-                            track: flag.clone(),
-                            default: -1,
-                            from: any(),
-                            set: Some(1),
-                            add: None,
-                            raise_to: None,
-                        },
-                    ],
-                    outfit_reward: None,
-                    room: None,
-                    reward_destination: None,
-                    encounter_source: None,
-                    base_outfit: None,
-                    achievement: None,
-                    requires_damage: false,
-                    top_damage_only: false,
-                    top_damage_party: false,
-                    protected_victory: None,
-                    define_transition: true,
-                    refine_computed: false,
-                    completes: false,
-                    encounter_only: false,
-                    // Another boss can raise the shared stage while this death is queued.
-                    epoch_tracks: Some(vec![flag]),
-                    _sources: IgnoredAny,
-                    _chosen_stage: IgnoredAny,
-                    quest: String::new(),
-                },
-            )
-        })
-        .unzip();
-    Document {
-        schema: 1,
-        runtime_enabled: true,
-        quest: "oteryn:quest.liquid_black_quest".into(),
-        _inputs: IgnoredAny,
-        _scope: IgnoredAny,
-        rules,
-        tracks,
-    }
-}
-
 pub const ARBAZILOTH_ENRAGED: &str = "oteryn:creature.enraged_arbaziloth";
-const ARBAZILOTH_QUEST: &str = "oteryn:quest.no_rest_for_the_wicked_quest";
 const HARD_KILLS: &str =
     "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/hard_kills";
 const DOOR: &str = "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/forgemaster_door/questline";
@@ -735,150 +324,6 @@ pub fn is_arbaziloth_first_clear(transition: &str) -> bool {
             | HARD_FIRST_CLEAR
             | HARD_FIRST_CLEAR_WITH_DOOR_PROGRESS
     )
-}
-
-// Crystal 201189f8 arbaziloth_death.lua:27-39. The first kill raises the
-// door stage only when it is still below one, including for imported saves.
-fn arbaziloth_first_clear_rules() -> [Rule; 3] {
-    const TRACK: &str = "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked";
-    let effect = |track, kind: &str, value, set| Effect {
-        track: format!("{TRACK}/{track}"),
-        default: 0,
-        from: Comparison {
-            kind: kind.into(),
-            value,
-            maximum: 0,
-        },
-        set: Some(set),
-        add: None,
-        raise_to: None,
-    };
-    let rule = |name, effects| Rule {
-        creature: "oteryn:creature.arbaziloth".into(),
-        creature_aliases: Vec::new(),
-        transition: String::from(name),
-        effects,
-        outfit_reward: None,
-        room: None,
-        reward_destination: None,
-        encounter_source: None,
-        base_outfit: None,
-        achievement: None,
-        requires_damage: false,
-        top_damage_only: false,
-        top_damage_party: false,
-        protected_victory: None,
-        define_transition: true,
-        refine_computed: false,
-        completes: false,
-        encounter_only: false,
-        epoch_tracks: None,
-        _sources: IgnoredAny,
-        _chosen_stage: IgnoredAny,
-        quest: ARBAZILOTH_QUEST.into(),
-    };
-    [
-        rule(
-            ARBAZILOTH_FIRST_CLEAR,
-            vec![
-                effect("kill_arbaziloth/questline", "lt", 2, 2),
-                effect("forgemaster_door/questline", "lt", 1, 1),
-            ],
-        ),
-        rule(
-            ARBAZILOTH_FIRST_CLEAR_WITH_DOOR_PROGRESS,
-            vec![
-                effect("kill_arbaziloth/questline", "lt", 2, 2),
-                Effect {
-                    set: None,
-                    add: Some(0),
-                    ..effect("forgemaster_door/questline", "ge", 1, 0)
-                },
-            ],
-        ),
-        rule(
-            "oteryn:quest-transition/native/no_rest_for_the_wicked/start_questlog",
-            vec![effect("questlog", "lt", 1, 1)],
-        ),
-    ]
-}
-
-fn arbaziloth_hard_rules() -> Vec<Rule> {
-    let effect = |track: &str, kind: &str, value, set, add| Effect {
-        track: track.into(),
-        default: 0,
-        from: Comparison {
-            kind: kind.into(),
-            value,
-            maximum: 0,
-        },
-        set,
-        add,
-        raise_to: None,
-    };
-    let hard_rule = |suffix: &str, effects| Rule {
-        creature: ARBAZILOTH_ENRAGED.into(),
-        creature_aliases: Vec::new(),
-        transition: format!("oteryn:quest-transition/native/no_rest_for_the_wicked/{suffix}"),
-        effects,
-        outfit_reward: None,
-        room: None,
-        reward_destination: None,
-        encounter_source: None,
-        base_outfit: None,
-        achievement: None,
-        requires_damage: false,
-        top_damage_only: false,
-        top_damage_party: false,
-        protected_victory: None,
-        define_transition: true,
-        refine_computed: false,
-        completes: false,
-        encounter_only: false,
-        epoch_tracks: Some(vec![DOOR.into()]),
-        _sources: IgnoredAny,
-        _chosen_stage: IgnoredAny,
-        quest: ARBAZILOTH_QUEST.into(),
-    };
-    // Crystal 201189f8 arbaziloth_death.lua:45-55. Try the tenth-win
-    // transition before the increment so a ninth win cannot advance both.
-    let mut rules = vec![
-        hard_rule(
-            "hard_unlock",
-            vec![
-                effect(HARD_KILLS, "eq", 9, Some(10), None),
-                effect(DOOR, "lt", 2, Some(2), None),
-            ],
-        ),
-        hard_rule(
-            "hard_increment",
-            vec![
-                effect(HARD_KILLS, "lt", 9, None, Some(1)),
-                effect(DOOR, "lt", 2, None, Some(0)),
-            ],
-        ),
-    ];
-    let first = arbaziloth_first_clear_rules();
-    rules.extend(
-        first
-            .into_iter()
-            .zip([
-                HARD_FIRST_CLEAR,
-                HARD_FIRST_CLEAR_WITH_DOOR_PROGRESS,
-                "oteryn:quest-transition/native/no_rest_for_the_wicked/hard_start_questlog",
-            ])
-            .map(|(mut rule, key)| {
-                rule.creature = ARBAZILOTH_ENRAGED.into();
-                rule.transition = key.into();
-                rule
-            }),
-    );
-    // Apply first-clear changes after the hard count, using the durable stage
-    // from the same death. Door progress never regresses.
-    for rule in &mut rules[2..4] {
-        rule.epoch_tracks = Some(vec![rule.effects[0].track.clone()]);
-    }
-    rules
 }
 
 pub fn arbaziloth_hard_transitions() -> impl Iterator<Item = &'static str> {
@@ -909,11 +354,10 @@ struct Registry {
 
 fn load_registry(entries: &[(&str, &str)]) -> Result<Registry, String> {
     let documents = load_documents(entries)?;
-    let mut rules = Vec::from(arbaziloth_first_clear_rules());
-    rules.extend(arbaziloth_hard_rules());
-    let mut transitions: BTreeSet<_> = rules.iter().map(|rule| rule.transition.clone()).collect();
-    let mut quests = BTreeSet::from([ARBAZILOTH_QUEST]);
-    let mut tracks = BTreeSet::from([HARD_KILLS]);
+    let mut rules = Vec::new();
+    let mut transitions = BTreeSet::new();
+    let mut quests = BTreeSet::new();
+    let mut tracks = BTreeSet::new();
     for (index, doc) in documents.iter().enumerate() {
         let name = index
             .checked_sub(SHARED_DOCUMENT_COUNT)
@@ -1169,16 +613,6 @@ fn extend_catalogue(
 ) -> Result<QuestStateCatalogue, String> {
     let mut tracks = catalogue.tracks;
     let mut transitions = catalogue.transitions;
-    tracks.insert(
-        HARD_KILLS.into(),
-        QuestTrack {
-            key: HARD_KILLS.into(),
-            quest: ARBAZILOTH_QUEST.into(),
-            initial: 0,
-            min: 0,
-            max: 10,
-        },
-    );
     for (index, doc) in registry.documents.iter().enumerate() {
         for track in &doc.tracks {
             let candidate = QuestTrack {
@@ -1353,6 +787,18 @@ mod r4a4_source_deaths;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const DREFIA_SERVANT_TRACK: &str =
+        "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission57";
+    const DREFIA_SERVANT_TRANSITION: &str =
+        "oteryn:quest-transition/quest/u10_10/the_gravedigger_of_drefia/mission57/creature_event_1";
+    const ROOKIE_GUARD_QUEST: &str = "oteryn:quest.the_rookie_guard_quest";
+    const ROOKIE_GUARD_MISSION: &str =
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03";
+    const ROOKIE_GUARD_RAT_COUNT: &str =
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/rat_kills";
+    const ROOKIE_GUARD_RAT_DEATH: &str =
+        "oteryn:quest-transition/rookie-guard/rational-request-rat-death";
 
     #[test]
     fn renegade_orc_credit_depends_only_on_quest_door() {

@@ -129,9 +129,20 @@ fn parse(raw: &str) -> Option<Vec<Event>> {
     Some(events)
 }
 
+fn embedded() -> Option<&'static [Event]> {
+    static EVENTS: OnceLock<Option<Vec<Event>>> = OnceLock::new();
+    EVENTS.get_or_init(|| parse(CATALOGUE_JSON)).as_deref()
+}
+
+/// The boot check: an invalid catalogue would leave every timed hatch out.
+pub fn check() -> Result<(), &'static str> {
+    embedded()
+        .map(|_| ())
+        .ok_or("world-change catalogue: invalid timed hatch")
+}
+
 pub fn events() -> &'static [Event] {
-    static EVENTS: OnceLock<Vec<Event>> = OnceLock::new();
-    EVENTS.get_or_init(|| parse(CATALOGUE_JSON).unwrap_or_default())
+    embedded().unwrap_or_default()
 }
 
 pub fn start(callback: &str, quest: &str) -> Option<(&'static Event, &'static Nest)> {
@@ -170,6 +181,15 @@ pub fn raid(key: &str) -> Option<&'static Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_invalid_catalogue_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(parse("{").is_none());
+        let unready = CATALOGUE_JSON.replace("\"delay_ms\": ", "\"delay_ms\": -");
+        assert_ne!(unready, CATALOGUE_JSON);
+        assert!(parse(&unready).is_none());
+    }
 
     #[test]
     fn seasonal_hatch_admits_only_its_window_and_native_bindings() -> Result<(), &'static str> {

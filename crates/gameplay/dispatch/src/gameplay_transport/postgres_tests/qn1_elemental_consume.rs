@@ -441,7 +441,7 @@ async fn exercise(h: &f::Harness, native: bool, loot: u8) -> f::TestResult {
             FOR EACH ROW EXECUTE FUNCTION qn1_elemental_reject_parent();")
             .execute(&h.pool).await?;
     }
-    let recipe = &rules::RECIPES[0];
+    let recipe = &rules::recipes()[0];
     let position = recipe.summon;
     let target_key = crate::map::view::placement_key(
         crate::map::overlay::TilePos {

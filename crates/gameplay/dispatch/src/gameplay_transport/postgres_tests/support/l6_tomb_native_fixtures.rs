@@ -109,7 +109,7 @@ pub(super) fn world(
     unique: u16,
     trigger: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    let recipe = oteryn_gameplay_quests::quest::carried_step::RECIPES
+    let recipe = oteryn_gameplay_quests::quest::carried_step::recipes()
         .iter()
         .find(|r| r.unique == unique)
         .ok_or("source carried recipe")?;

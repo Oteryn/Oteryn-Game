@@ -42,6 +42,8 @@ fn invalid_predecessor_documents_are_refused_with_their_file_name() -> Result<()
         vec![json!({"quest": PIRATE, "binding": null})],
         vec![json!({"quest": PIRATE, "binding": "extends"})],
         vec![json!({"quest": PIRATE, "binding": {"extends_stage": ""}})],
+        vec![json!({"quest": PIRATE, "before_quest_binding": {}})],
+        vec![json!({"quest": PIRATE, "before_quest_binding": {"rewards": ["reward"]}})],
         vec![changed("/before_death_objective/tracks", json!([]))?],
         vec![changed(
             "/before_death_objective/tracks",

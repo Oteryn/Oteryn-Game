@@ -1,13 +1,19 @@
 //! Crystal201189f rottenEssences.lua30-111: fixed targets and ordinary storage burn.
-use super::{ESSENCES, QUEST};
+use super::{QUEST, essences};
+use crate::quest::mechanic_tables::{self, Key, leaked};
 use crate::quest::world_callbacks::{Callback, Selector, Storage, Trigger};
+use serde::Deserialize;
 
 pub const PREFIX: &str = "oteryn:quest-callback/rotten-blood/prepare-";
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct FlameSource {
-    pub key: &'static str,
-    pub flavor: &'static str,
-    pub storage: &'static str,
+    #[serde(deserialize_with = "leaked")]
+    pub key: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub flavor: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub storage: Key,
     pub inactive: u16,
     pub active: u16,
     /// Literal donor positions; the qualified current World frame projects them.
@@ -16,53 +22,18 @@ pub struct FlameSource {
 }
 pub const PILLAR_INACTIVE: u16 = 43507;
 pub const PILLAR_ACTIVE: u16 = 43508;
-pub const FLAMES: [FlameSource; 4] = [
-    FlameSource {
-        key: "oteryn:quest-callback/rotten-blood/prepare-murcion",
-        flavor: "Murcion",
-        storage: "oteryn:quest-progress/storage/52280",
-        inactive: 43983,
-        active: 43984,
-        flame: [33085, 32398, 15],
-        pillar: [33081, 32398, 15],
-    },
-    FlameSource {
-        key: "oteryn:quest-callback/rotten-blood/prepare-ichgahal",
-        flavor: "Ichgahal",
-        storage: "oteryn:quest-progress/storage/52281",
-        inactive: 43497,
-        active: 43498,
-        flame: [33076, 32389, 15],
-        pillar: [33076, 32395, 15],
-    },
-    FlameSource {
-        key: "oteryn:quest-callback/rotten-blood/prepare-chagorz",
-        flavor: "Chagorz",
-        storage: "oteryn:quest-progress/storage/52282",
-        inactive: 43987,
-        active: 43988,
-        flame: [33067, 32398, 15],
-        pillar: [33071, 32398, 15],
-    },
-    FlameSource {
-        key: "oteryn:quest-callback/rotten-blood/prepare-vemiath",
-        flavor: "Vemiath",
-        storage: "oteryn:quest-progress/storage/52283",
-        inactive: 43985,
-        active: 43986,
-        flame: [33076, 32407, 15],
-        pillar: [33076, 32401, 15],
-    },
-];
+pub fn flames() -> &'static [FlameSource] {
+    &mechanic_tables::get().rotten_flames
+}
 pub fn by_key(key: &str) -> Option<&'static FlameSource> {
-    FLAMES.iter().find(|source| source.key == key)
+    flames().iter().find(|source| source.key == key)
 }
 pub fn by_inactive(id: u16) -> Option<&'static FlameSource> {
-    FLAMES.iter().find(|source| source.inactive == id)
+    flames().iter().find(|source| source.inactive == id)
 }
 
 pub(crate) fn callbacks() -> Vec<Callback> {
-    FLAMES.iter().map(|source| Callback {
+    flames().iter().map(|source| Callback {
         step_requirements: None,
         use_range: 1,
         disguise: None,
@@ -102,7 +73,7 @@ pub fn source_only_transition(transition: &crate::quest::QuestTransition) -> boo
     transition.key.starts_with(PREFIX)
         || transition.quest == QUEST
             && transition.effects.iter().any(|effect| {
-                ESSENCES.iter().any(|source| source.track == effect.track)
+                essences().iter().any(|source| source.track == effect.track)
                     && effect.effect == crate::quest::QuestEffectKind::Set(0)
             })
 }

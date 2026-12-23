@@ -1,7 +1,9 @@
 //! Registered bound transition ownership, including rejection of stripped/renamed aliases.
 use super::{QuestEffectKind, QuestTransition, reward_callbacks, world_callbacks};
+use crate::r4_entries::{R4_SHARED_WORLD_TRACKS, parse_rows};
+use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 mod resolved_world;
 mod shared_world;
@@ -19,6 +21,10 @@ struct Registry {
 
 fn changes(kind: QuestEffectKind) -> bool {
     !matches!(kind, QuestEffectKind::Add(0))
+}
+
+pub(super) fn check() -> Result<(), String> {
+    registry().map(|_| ())
 }
 
 fn registry() -> Result<&'static Registry, String> {
@@ -256,28 +262,38 @@ pub fn validate_for_catalogue(
     validate(transition, world_context)
 }
 
+/// One row of `content/quests/shared-world-tracks`: authored routes and the tracks they share.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SharedRoute {
+    transitions: Vec<String>,
+    tracks: Vec<String>,
+}
+
+static SHARED_ROUTES: LazyLock<Result<Vec<SharedRoute>, String>> = LazyLock::new(|| {
+    Ok(parse_rows(R4_SHARED_WORLD_TRACKS)?
+        .into_iter()
+        .map(|(_, row)| row)
+        .collect())
+});
+
+/// The lookup cannot report an invalid document, so the loader refuses it first.
+pub(super) fn check_shared_routes() -> Result<(), String> {
+    SHARED_ROUTES.as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
 fn shares_published_world_track(transition: &str, track: &str) -> bool {
     // These authored routes share progress with registered source programmes.
     // The caller still verifies the exact authored operation and its context.
+    if SHARED_ROUTES.as_ref().is_ok_and(|routes| {
+        routes.iter().any(|route| {
+            route.transitions.iter().any(|key| key == transition)
+                && route.tracks.iter().any(|key| key == track)
+        })
+    }) {
+        return true;
+    }
     match transition {
-        "oteryn:quest-callback/alawars-vault-cross-open-magic-wall" => {
-            track == "oteryn:quest-progress/alawars-vault/lever"
-        }
-        "oteryn:quest-callback/paradox-tower/native-skulls" => matches!(
-            track,
-            "oteryn:quest-progress/first_paradox_access"
-                | "oteryn:quest-progress/quest/u7_24/the_paradox_tower/the_feared_hugo"
-                | "oteryn:quest-progress/quest/u7_24/the_paradox_tower/mathemagics"
-        ),
-        "oteryn:quest-callback/authored-bewitched/ward"
-        | "oteryn:quest-callback/authored-bewitched/finish" => {
-            track == "oteryn:quest-progress/authored/bewitched/defense"
-        }
-        "oteryn:quest-transition/native-kills/authored-bewitched-bane-bringer" => matches!(
-            track,
-            "oteryn:quest-progress/authored/bewitched/defense"
-                | "oteryn:quest-progress/authored/bewitched/bane-bringer"
-        ),
         super::koshei_amulet::TOMB_SEAL => track == super::koshei_amulet::TRACK,
         key if key.starts_with("oteryn:quest-reward/explorer-society/")
             || key.starts_with("oteryn:quest-callback/explorer-society/") =>

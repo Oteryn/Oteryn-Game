@@ -19,6 +19,26 @@ MANIFEST = 'content/spells.manifest.json'
 FACTS = 'tools/content-schema/native-gameplay/weapon-equip-requirement-facts.json'
 SLOT_FACTS = 'content/items/equipment-requirement-facts.json'
 SCHEMA = 'OTERYN_NATIVE_WEAPON_EQUIP_REQUIREMENT_FACTS/v1'
+# A two-handed launcher also claims this group, so only a quiver can be held with it.
+OFF_HAND_GROUP = 'oteryn:equipment-group.non_quiver_left_hand'
+
+
+def apply_off_hand_group(records):
+    """Every shield and spellbook in the left hand claims the group, whichever source admitted it.
+
+    Source captures and the pinned base provider leave the groups empty; quivers have
+    neither weapon kind and stay free. UNKNOWN groups stay UNKNOWN (not equippable).
+    """
+    for record in records:
+        semantics = record['semantics']
+        kind = semantics.get('weapon', {}).get('value', {}).get('weapon_type', {}).get('value')
+        if kind not in ('SHIELD', 'SPELLBOOK'):
+            continue
+        patterns = semantics.get('equipment', {}).get('value', {}).get('patterns', {})
+        for pattern in patterns.get('value', []):
+            if (pattern['primary_slot'].get('value') == 'SHIELD'
+                    and pattern['mutually_exclusive_groups'] == {'state': 'KNOWN', 'value': []}):
+                pattern['mutually_exclusive_groups'] = {'state': 'KNOWN', 'value': [OFF_HAND_GROUP]}
 
 
 def complete(profiles, facts, packet=False):

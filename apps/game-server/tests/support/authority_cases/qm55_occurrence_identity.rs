@@ -158,7 +158,7 @@ async fn personal_cycle(h: &f::Harness) -> f::TestResult {
         .iter()
         .take(6)
         .map(|binding| binding.track)
-        .chain(shared_world_progress::ACTIVE_TRACKS)
+        .chain(shared_world_progress::ACTIVE_TRACKS.iter().copied())
         .chain([shared_world_progress::HATCHLINGS_TRACK])
         .collect();
     let seed_key = "oteryn:quest-transition/qm55-prior-mission-progress";

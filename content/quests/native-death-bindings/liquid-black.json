@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.liquid_black_quest",
+  "scope": {
+    "note": "Another boss can raise the shared stage while a death is queued, so only the boss's own flag guards the epoch."
+  },
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/deepling_bosses/jaul",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/deepling_bosses/obujos",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/deepling_bosses/tanjis",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    }
+  ],
+  "rules": [
+    {
+      "creature": "oteryn:creature.jaul",
+      "transition": "oteryn:quest-transition/liquid-black/jaul-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/deepling_bosses/deepling_status",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "raise_to": 2
+        },
+        {
+          "track": "oteryn:quest-progress/deepling_bosses/jaul",
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/deepling_bosses/jaul"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.obujos",
+      "transition": "oteryn:quest-transition/liquid-black/obujos-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/deepling_bosses/deepling_status",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "raise_to": 4
+        },
+        {
+          "track": "oteryn:quest-progress/deepling_bosses/obujos",
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/deepling_bosses/obujos"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.tanjis",
+      "transition": "oteryn:quest-transition/liquid-black/tanjis-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/deepling_bosses/deepling_status",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "raise_to": 3
+        },
+        {
+          "track": "oteryn:quest-progress/deepling_bosses/tanjis",
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/deepling_bosses/tanjis"
+      ]
+    }
+  ]
+}

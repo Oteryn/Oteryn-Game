@@ -337,11 +337,25 @@ impl Schedule {
     }
 }
 
-/// The committed schedule under `content/encounters/event-schedule/`. Its parse is pinned by a
-/// test; an unreadable schedule would leave every rate neutral.
+fn embedded_schedule() -> &'static Result<Schedule, ScheduleError> {
+    static SCHEDULE_CELL: OnceLock<Result<Schedule, ScheduleError>> = OnceLock::new();
+    SCHEDULE_CELL.get_or_init(|| Schedule::parse(SCHEDULE))
+}
+
+/// The boot check: it refuses an unreadable schedule, which would leave every rate neutral.
+pub fn check() -> Result<(), ScheduleError> {
+    embedded_schedule()
+        .as_ref()
+        .map(|_| ())
+        .map_err(Clone::clone)
+}
+
+/// The committed schedule under `content/encounters/event-schedule/`.
 pub fn content_schedule() -> &'static Schedule {
-    static SCHEDULE_CELL: OnceLock<Schedule> = OnceLock::new();
-    SCHEDULE_CELL.get_or_init(|| Schedule::parse(SCHEDULE).unwrap_or_default())
+    static NEUTRAL: OnceLock<Schedule> = OnceLock::new();
+    embedded_schedule()
+        .as_ref()
+        .unwrap_or_else(|_| NEUTRAL.get_or_init(Schedule::default))
 }
 
 /// The rates at a captured UTC second, for settlement against the original event window.
@@ -694,6 +708,8 @@ mod tests {
     fn w05d_content_schedule_parses_and_is_neutral_outside_events() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
+        assert_eq!(check(), Ok(()));
+        assert!(matches!(Schedule::parse("{"), Err(ScheduleError::Json(_))));
         assert_eq!(schedule.events.len(), 14);
         let outside_events = 1_704_067_200;
         assert_eq!(schedule.rates_at(outside_events), EventRates::default());

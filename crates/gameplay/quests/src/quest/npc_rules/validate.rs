@@ -77,6 +77,7 @@ fn program_sources(sources_list: &[String], schema: u32, quest: &str) -> bool {
 pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> {
     let mut quests = BTreeSet::new();
     let mut keys = BTreeSet::new();
+    let custody = super::programmes::custody().map_err(NpcRuleError::Invalid)?;
     for program in &catalogue.programs {
         let document = &program.document;
         if document.quest == super::questpc2_albinius_source::QUEST
@@ -119,65 +120,8 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
         {
             return Err(invalid("invalid NPC program schema, identity or size"));
         }
-        if document.quest == "oteryn:quest.marlin_trophy_quest"
-            && (document.source_files.len() != 1
-                || document.source_files.iter().any(|file| {
-                    file.revision != "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
-                        || file.path != "data-global/npc/pemaret.lua"
-                        || file.sha256
-                            != "7860edb917cf36e43f2f675b9a2f9b8bbbc0821051ef20e4a9443cf04649489c"
-                }))
-        {
-            return Err(invalid("Pemaret source custody"));
-        }
-        if document.program_key.as_deref() == Some("oteryn:quest-npc-program.draconia")
-            && (document.quest != "oteryn:quest.draconia_quest"
-                || document.source_files.len() != 1
-                || document.source_files.iter().any(|file| {
-                    file.revision != "201189f871d23597b82caf88fd611454a2ddefb8"
-                        || file.path != "data-global/npc/an_old_dragon_lord.lua"
-                        || file.sha256
-                            != "85016cc08856f49d94c507f43bc84f54801d3a2844946ae391015a0d8c84a052"
-                }))
-        {
-            return Err(invalid("Draconia source custody"));
-        }
-        if document.program_key.as_deref() == Some("oteryn:quest-npc-program.m41_kilmaresh_finale")
-            && (document.quest != "oteryn:quest.kilmaresh_quest"
-                || document.source_files.len() != 1
-                || document.source_files.iter().any(|file| {
-                    file.revision != "201189f871d23597b82caf88fd611454a2ddefb8"
-                        || file.path != "data-global/npc/alyxo.lua"
-                        || file.sha256
-                            != "86f3cf5aa793d5ccffd14bdf35bda841bb00f8c3ce3352826b088f4f25c4b008"
-                }))
-        {
-            return Err(invalid("M41 Alyxo source custody"));
-        }
-        // Crystal 201189f Tamoril and Gelidrazah's Thirst callbacks.
-        if document.program_key.as_deref() == Some("oteryn:quest-npc-program.first-dragon-calendar")
-            && (document.quest != "oteryn:quest.the_first_dragon_quest"
-                || document.source_files.len() != 2
-                || document
-                    .source_files
-                    .iter()
-                    .zip([
-                        (
-                            "data-global/npc/tamoril.lua",
-                            "d5d55a74c2bb9ade413c23442924b46ee6e5b05c9daf73ed8259e67f04576969",
-                        ),
-                        (
-                            "data-global/npc/gelidrazahs_thirst.lua",
-                            "e376c7ae56eaef9dcc7ffb63904dea469ae39fbfe2e821f739cdfb4edbfc5de8",
-                        ),
-                    ])
-                    .any(|(file, (path, hash))| {
-                        file.revision != "201189f871d23597b82caf88fd611454a2ddefb8"
-                            || file.path != path
-                            || file.sha256 != hash
-                    }))
-        {
-            return Err(invalid("First Dragon NPC source custody"));
+        if let Some(row) = custody.iter().find(|row| row.refuses(document)) {
+            return Err(invalid(row.refusal.as_str()));
         }
         if !super::hidden_threats::custody(document) {
             return Err(invalid("Corym source custody"));

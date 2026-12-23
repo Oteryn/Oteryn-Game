@@ -38,7 +38,7 @@ impl QualifiedRottenAreaSource {
             return None;
         }
         let snapshot = runtime.companion_snapshot(occurrence.actor).ok()?;
-        if !oteryn_gameplay_quests::quest::rotten_blood::area_icons::MINIONS
+        if !oteryn_gameplay_quests::quest::rotten_blood::area_icons::minions()
             .contains(&snapshot.state.policy.definition_key.as_str())
             || !native
                 .policies()

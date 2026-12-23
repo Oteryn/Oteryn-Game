@@ -179,7 +179,7 @@ impl crate::durability::quest_state::rotten_flame::phase::BakPublicResetRead for
     }
     fn reset_slots(&self) -> Option<[Option<FlameVisualRef>; 8]> {
         let mut result = [None; 8];
-        for (i, source) in flames::FLAMES.iter().enumerate() {
+        for (i, source) in flames::flames().iter().enumerate() {
             for (role, (position, before, after)) in [
                 (source.flame, source.active, source.inactive),
                 (

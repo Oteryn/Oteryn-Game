@@ -55,10 +55,10 @@ fn run_flame_case(mode: FlameCase) -> TestResult {
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-bakragore-flame", move || {
         run(async |admin| {
             super::reset();
-            use oteryn_gameplay_quests::quest::rotten_blood::{ESSENCES, flames};
+            use oteryn_gameplay_quests::quest::rotten_blood::{essences, flames};
             let index = match mode { FlameCase::Interrupted(i) => i, _ => 0 };
-            let source = flames::FLAMES[index];
-            let item = ESSENCES.iter().find(|item| item.track == source.storage).ok_or("source essence")?.item;
+            let source = flames::flames()[index];
+            let item = essences().iter().find(|item| item.track == source.storage).ok_or("source essence")?.item;
             let [x, y, floor] = source.flame;
             let start = MovementLocalPosition {
                 x: x + (source.pillar[0] - x).signum(),
@@ -184,7 +184,7 @@ fn run_flame_case(mode: FlameCase) -> TestResult {
                     sqlx::query_scalar::<_, i64>(
                         "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1"
                     )
-                    .bind(oteryn_gameplay_quests::quest::rotten_blood::ESSENCES[0].transition)
+                    .bind(oteryn_gameplay_quests::quest::rotten_blood::essences()[0].transition)
                     .fetch_one(&h.pool)
                     .await?,
                     1
