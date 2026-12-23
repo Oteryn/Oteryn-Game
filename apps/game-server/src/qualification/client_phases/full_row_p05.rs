@@ -886,12 +886,6 @@ async fn buy_talisman_from_hanna(
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
-    let hanna = metadata
-        .npcs
-        .npcs
-        .iter()
-        .find(|npc| npc.key == "oteryn:npc.hanna")
-        .ok_or("authored Hanna placement missing")?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -899,17 +893,9 @@ async fn buy_talisman_from_hanna(
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let from = tile(client.world_spatial().actor_position)?;
-    // NPCs wander and may stand behind a counter: `live_npc` closes to talk range.
-    let near_hanna = |at: TilePos| {
-        hanna
-            .placements
-            .iter()
-            .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
-    };
-    let path = route(world, from, near_hanna).ok_or("Hanna has no walking route")?;
-    walk(client, world, &path).await?;
-    let actor = npc_lookup::live_npc(client, world, hanna).await?;
+    // Hanna may be on another floor or behind a counter: take floor changes on the way.
+    let actor =
+        full_row_p20::approach_npc(client, world, &metadata.npcs, "oteryn:npc.hanna").await?;
     for text in ["hi", "trade"] {
         let response = npc_shop::talk(
             client.session_mut(),
