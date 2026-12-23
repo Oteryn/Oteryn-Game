@@ -4985,6 +4985,9 @@ async fn boot_and_serve(
     // The controller holds the active generation for the whole serve lifetime; the Channel
     // runtime pins exactly that generation.
     boot_report::start(Step::Reset);
+    if let Err(refusal) = world_reset::check_schedules() {
+        return boot_report::complete_detailed(Step::Reset, Err(refusal));
+    }
     let Some(reset_recovery) = first(
         world_reset::recover_retiring(
             root,
