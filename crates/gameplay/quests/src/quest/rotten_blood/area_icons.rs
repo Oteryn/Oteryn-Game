@@ -1,5 +1,6 @@
 //! Crystal201189f monster_onthink_area_icons.lua120-174 persistent player KV.
 use crate::quest::QuestStateCatalogue;
+use crate::quest::mechanic_tables::{self, List};
 pub const QUEST: &str = "oteryn:quest/rotten-blood/area-icons";
 pub const PREFIX: &str = "oteryn:quest-transition/rotten-blood/area-icons/";
 pub const TRACKS: [&str; 3] = [
@@ -11,23 +12,9 @@ pub const TRACKS: [&str; 3] = [
 pub const AREA_STEP_SECONDS: u64 = 20;
 pub const SECONDS: [i64; 3] = [8, AREA_STEP_SECONDS as i64, 1];
 
-pub const MINIONS: [&str; 15] = [
-    "oteryn:creature.bloated_man_maggot",
-    "oteryn:creature.converter",
-    "oteryn:creature.darklight_construct",
-    "oteryn:creature.darklight_emitter",
-    "oteryn:creature.darklight_matter",
-    "oteryn:creature.darklight_source",
-    "oteryn:creature.darklight_striker",
-    "oteryn:creature.meandering_mushroom",
-    "oteryn:creature.mycobiontic_beetle",
-    "oteryn:creature.oozing_carcass",
-    "oteryn:creature.rotten_man_maggot",
-    "oteryn:creature.sopping_carcass",
-    "oteryn:creature.sopping_corpus",
-    "oteryn:creature.walking_pillar",
-    "oteryn:creature.wandering_pillar",
-];
+pub fn minions() -> &'static [&'static str] {
+    mechanic_tables::get().list(List::RottenAreaMinions)
+}
 
 pub fn in_upper_left_source_cell(x: i32, y: i32, floor: i16) -> bool {
     (14..=15).contains(&floor) && (33800..=33941).contains(&x) && (31653..=31771).contains(&y)

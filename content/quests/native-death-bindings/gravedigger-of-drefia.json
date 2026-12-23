@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+  "scope": {
+    "note": "Reuses the published Mission57 transition for each damaging player."
+  },
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.necromancer_servant",
+      "transition": "oteryn:quest-transition/quest/u10_10/the_gravedigger_of_drefia/mission57/creature_event_1",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission57",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": false
+    }
+  ]
+}
