@@ -26,7 +26,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         return;
     }
     match verdict::observe(capture(clients)).await {
-        Ok(()) => evidence("e2e_all scenario=M07.client status=CAPTURED evidence=rope-ascent-delta"),
+        Ok(()) => {
+            evidence("e2e_all scenario=M07.client status=CAPTURED evidence=rope-ascent-delta")
+        }
         Err(error) => evidence(&format!(
             "e2e_all scenario=M07.client status=FAIL evidence={error}"
         )),
@@ -77,31 +79,43 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         }
         Ok(())
     })?;
-    let mut client = connect_world(clients, 0xa7).await?;
+    // The rope ascent needs a carried rope (Item 3003).
+    let mut client =
+        super::character_prep::connect_world_with_items(clients, 0xa7, &[(3003, 1)]).await?;
     let from = tile(client.world_spatial().actor_position)?;
-    let (spot, ordinal, path) = spots
-        .into_iter()
-        .find_map(|(spot, ordinal)| {
-            route(world, from, |at| {
-                at.floor == spot.floor && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) <= 1
-            })
-            .map(|path| (spot, ordinal, path))
-        })
-        .ok_or("M07 client capture has no reachable rope spot")?;
+    let goals: Vec<TilePos> = spots.iter().map(|(spot, _)| *spot).collect();
+    let near = |at: TilePos, spot: TilePos| {
+        at.floor == spot.floor && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) <= 1
+    };
+    // One search for the nearest rope spot, off the session task: a search per spot outlasts
+    // server liveness.
+    let path = crate::qualification::client_world::walk_off_session(&mut client, &[], move |_| {
+        Ok(route(world, from, |at| {
+            goals.iter().any(|spot| near(at, *spot))
+        }))
+    })
+    .await?
+    .ok_or("M07 client capture has no reachable rope spot")?;
     walk(&mut client, world, &path).await?;
+    let reached = tile(client.world_spatial().actor_position)?;
+    let (spot, ordinal) = spots
+        .into_iter()
+        .find(|(spot, _)| near(reached, *spot))
+        .ok_or("M07 client route ended away from every rope spot")?;
     // Walk deltas are behind the snapshot the replay starts from.
     client.take_events();
     let before = client.world_spatial().actor_position;
-    let entities = client.world_entities().ok_or("M07 entity snapshot absent")?;
-    let snapshot_bytes = encode_world_spatial_entities_snapshot_with_item_handles(
-        &WorldSpatialEntitiesSnapshot {
+    let entities = client
+        .world_entities()
+        .ok_or("M07 entity snapshot absent")?;
+    let snapshot_bytes =
+        encode_world_spatial_entities_snapshot_with_item_handles(&WorldSpatialEntitiesSnapshot {
             content_generation: client.world_spatial().content_generation,
             actor_position: before,
             own_identity: *entities.own_identity(),
             entities: entities.iter().copied().collect(),
-        },
-    )
-    .map_err(|error| format!("M07 snapshot encode: {error:?}"))?;
+        })
+        .map_err(|error| format!("M07 snapshot encode: {error:?}"))?;
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, 3003)?;
     let rope = client
@@ -127,10 +141,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         use_with_position: None,
     })
     .map_err(|error| format!("M07 rope intent: {error:?}"))?;
-    let result = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let result = client.session_mut().world_context_use(&payload).await?;
     if result.status != CommandStatus::Accepted
         || decode_use_result(&result.payload)
             .map_err(|error| format!("M07 rope result: {error:?}"))?
