@@ -633,7 +633,7 @@ where
             let selected = session.selected_capabilities;
             let route = crate::durability::track_holder_use(async {
                 let dispatch = route::execute(stream, authority, session, command, outcome).await;
-                park_refused_route(command, selected.as_slice(), dispatch)
+                park_refused_route(command, &selected, dispatch)
             });
             let dispatch = if let Some(deadline) = holder_deadline {
                 crate::durability::with_pass_issuance_deadline(
@@ -669,7 +669,7 @@ where
 /// it issued nothing.
 fn park_refused_route(
     command: ClientCommandView<'_>,
-    selected: &[u32],
+    selected: &SelectedCapabilities,
     dispatch: Result<Dispatch, ServeEnd>,
 ) -> Result<Dispatch, ServeEnd> {
     let unexplained = match &dispatch {
@@ -2517,7 +2517,7 @@ mod refused_route_tests {
         crate::durability::track_holder_use(async {
             crate::durability::note_refused_checkout_for_test();
             matches!(
-                park_refused_route(command, &[], dispatch()),
+                park_refused_route(command, &SelectedCapabilities::NONE, dispatch()),
                 Ok(Dispatch::Retry(_))
             )
         })
@@ -2564,7 +2564,7 @@ mod refused_route_tests {
         };
         assert!(matches!(
             crate::durability::track_holder_use(async {
-                park_refused_route(command, &[], unexplained())
+                park_refused_route(command, &SelectedCapabilities::NONE, unexplained())
             })
             .await,
             Ok(Dispatch::Reply(CommandStatus::Rejected, _))

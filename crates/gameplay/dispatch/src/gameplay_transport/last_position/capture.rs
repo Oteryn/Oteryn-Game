@@ -23,11 +23,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let revision = super::AdmissionRetryBudget::for_root(&destination, self.root)
             .retry_command_guard(async || {
-                self.root
+                match self
+                    .root
                     .read_current_character(self.character, character)
                     .await
+                {
+                    Err(
+                        crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                            error,
+                        ),
+                    ) => Err(error),
+                    current => Ok(current),
+                }
             })
             .await
+            .ok()?
             .ok()?
             .revision;
         self.states
