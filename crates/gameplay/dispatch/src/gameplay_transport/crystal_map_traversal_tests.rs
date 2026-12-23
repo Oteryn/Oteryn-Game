@@ -50,8 +50,7 @@ fn position((x, y, z): Cell) -> Option<TilePos> {
 }
 
 fn world() -> Result<BundleWorld, Box<dyn Error + Send + Sync>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let regions: BTreeSet<_> = FLOORS
+    let regions = FLOORS
         .iter()
         .chain(TELEPORTS)
         .flat_map(|&(from, _, to)| [from, to])
@@ -59,6 +58,16 @@ fn world() -> Result<BundleWorld, Box<dyn Error + Send + Sync>> {
         .filter_map(position)
         .map(|pos| (pos.x / 256, pos.y / 256))
         .collect();
+    world_of(regions)
+}
+
+/// The repository map of `regions`, plus the region of the shared start tile.
+pub(super) fn world_of(
+    mut regions: BTreeSet<(u16, u16)>,
+) -> Result<BundleWorld, Box<dyn Error + Send + Sync>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let start = position(TELEPORTS[0].2).ok_or("entry tile")?;
+    regions.insert((start.x / 256, start.y / 256));
     let project = source::project_regions(&root, &regions.into_iter().collect::<Vec<_>>())?;
     let (registry, palette) = source::registry(&root, &project)?;
     let identity: bundle::Identity = serde_json::from_slice(&std::fs::read(
@@ -109,7 +118,7 @@ fn world() -> Result<BundleWorld, Box<dyn Error + Send + Sync>> {
         &BootPins {
             bundle: crate::map::BundlePins { digest, ..pins },
             map_revision,
-            start: position(TELEPORTS[0].2).ok_or("entry tile")?,
+            start,
         },
         world,
         channel,

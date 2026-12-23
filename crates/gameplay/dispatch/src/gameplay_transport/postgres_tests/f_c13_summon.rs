@@ -479,7 +479,14 @@ async fn run_fixture(h: &Harness, case: Case, level: u32, max_mana: u32) -> Test
                     0,
                 )
                 .map_err(debug)?;
-            exercise_familiar_refusal(h, &owner, admitted, 1).await?;
+            exercise_familiar_refusal(
+                h,
+                &owner,
+                admitted,
+                1,
+                (CommandStatus::Rejected, SpellCastDisposition::Rejected),
+            )
+            .await?;
         }
         Case::LowLevel | Case::ExpiredPremium => {
             if let Some(expire) = expire_premium {
@@ -488,7 +495,13 @@ async fn run_fixture(h: &Harness, case: Case, level: u32, max_mana: u32) -> Test
                 expire();
                 assert!(!coordinator.premium_gate(id(40)).await.premium_current());
             }
-            exercise_familiar_refusal(h, &owner, admitted, 0).await?;
+            // The level gate answers its typed disposition; Premium stays generic.
+            let refusal = if matches!(case, Case::LowLevel) {
+                (CommandStatus::Accepted, SpellCastDisposition::LevelTooLow)
+            } else {
+                (CommandStatus::Rejected, SpellCastDisposition::Rejected)
+            };
+            exercise_familiar_refusal(h, &owner, admitted, 0, refusal).await?;
         }
     }
     drop(clock);
@@ -621,7 +634,8 @@ async fn exercise_summon(
         .iter()
         .find(|entry| entry.actor != second)
         .ok_or("native summon")?;
-    assert_eq!(summoned.state.policy.definition_key, "canary:creature/rat");
+    // Named summons prefer the active `oteryn:` registration (`summon_companion_policy`).
+    assert_eq!(summoned.state.policy.definition_key, "oteryn:creature.rat");
     let frame = owner.wire_position_frame(&runtime).ok_or("summon wire frame")?;
     let spawn = runtime.read_actor_position(summoned.actor).map_err(debug)?.position();
     assert_eq!(effects, [(13, frame.project(origin).ok_or("caster wire position")?),
@@ -671,7 +685,7 @@ async fn exercise_summon(
     .bind(session.as_bytes().as_slice())
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(receipt.0, "canary:creature/rat");
+    assert_eq!(receipt.0, "oteryn:creature.rat");
     assert_eq!(receipt.1, summoned.actor.placement_identity());
     assert_eq!(receipt.2, command.to_string());
 
@@ -1110,6 +1124,7 @@ async fn exercise_familiar_refusal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
     expected_companions: usize,
+    refusal: (CommandStatus, SpellCastDisposition),
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("refused familiar owner")?;
     let session = admitted.game_session_id;
@@ -1137,10 +1152,7 @@ async fn exercise_familiar_refusal(
         .map_err(debug)?;
     assert_eq!(owned.len(), expected_companions);
 
-    assert_eq!(
-        cast_familiar(owner, &mut admitted).await?,
-        (CommandStatus::Rejected, SpellCastDisposition::Rejected)
-    );
+    assert_eq!(cast_familiar(owner, &mut admitted).await?, refusal);
     assert_eq!(
         owner
             .observe_vitals(actor, session)

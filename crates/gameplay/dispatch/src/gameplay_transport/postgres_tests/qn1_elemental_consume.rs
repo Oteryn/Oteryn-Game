@@ -167,6 +167,10 @@ fn run(native: bool, loot: u8) -> f::TestResult {
     let Some(admin) = f::configured_admin() else {
         return Ok(());
     };
+    // Boot loads this catalogue; here the first carried drop would parse it inside its held pass.
+    if !native {
+        oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()?;
+    }
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || -> Result<(), String> {

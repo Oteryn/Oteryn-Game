@@ -1624,6 +1624,8 @@ async fn admit_recovery(h: &Harness) -> TestResult {
         .recovery
         .begin_recovery(predecessor, id(95 + u8::try_from(predecessor)?), issued_at)
         .map_err(fixture::debug)?;
+    // The preceding admin delivery returns its holder asynchronously; reconciliation never waits.
+    assert!(h.root.maintain_ready_once().await?);
     h.root
         .reconcile_character_recovery(&transition)
         .await

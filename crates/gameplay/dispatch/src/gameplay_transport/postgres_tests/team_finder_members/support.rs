@@ -204,6 +204,24 @@ impl Peer {
     }
 }
 
+/// Runs one direct owner call as the command loop does: a busy holder parks the
+/// attempt and the command budget runs it again.
+pub(super) async fn as_command<T>(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut command: impl AsyncFnMut() -> Option<T>,
+) -> TestResult<Option<T>> {
+    use crate::durability::DurabilityError;
+    use crate::gameplay_transport::{AdmissionRetryBudget, detect_parked_command};
+
+    Ok(AdmissionRetryBudget::for_command(owner.root)
+        .retry_command_guard(async || {
+            detect_parked_command(command())
+                .await
+                .map_err(|_| DurabilityError::RootNotReady)
+        })
+        .await?)
+}
+
 // Force the background-read/command overlap without sleeps or a larger deadline.
 async fn busy_holder<T>(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -464,18 +482,34 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
         let lane = owner.spell_lane_permit().await.map_err(debug)?;
         let mut view = SessionTeamFinderView::default();
         let query = wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?;
-        let mut publish =
-            std::pin::pin!(owner.team_finder_leader(leader, 100, Some(super::cases::LISTING),));
-        let mut browse = std::pin::pin!(owner.team_finder_members_command(
-            leader,
-            101,
-            wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
-            &query,
-            &mut view,
-        ));
+        // Both commands use one holder after the lane is free, so the later one
+        // may find it busy. Until then neither attempt may end: a refused one
+        // would also look pending while it waits to run again.
+        let ended = std::cell::Cell::new(0);
+        let mut publish = std::pin::pin!(as_command(&owner, async || {
+            let reply = owner
+                .team_finder_leader(leader, 100, Some(super::cases::LISTING))
+                .await;
+            ended.set(ended.get() + 1);
+            reply
+        }));
+        let mut browse = std::pin::pin!(as_command(&owner, async || {
+            let reply = owner
+                .team_finder_members_command(
+                    leader,
+                    101,
+                    wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
+                    &query,
+                    &mut view,
+                )
+                .await;
+            ended.set(ended.get() + 1);
+            reply
+        }));
         std::future::poll_fn(|cx| {
             assert!(publish.as_mut().poll(cx).is_pending());
             assert!(browse.as_mut().poll(cx).is_pending());
+            assert_eq!(ended.get(), 0, "both commands wait for the lane");
             std::task::Poll::Ready(())
         })
         .await;
@@ -490,8 +524,8 @@ pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::Team
         let (publish, browse) = tokio::join!(publish, browse);
         assert_eq!(
             (
-                publish,
-                browse,
+                publish?,
+                browse?,
                 h.count("game_team_finder_active_listings").await?
             ),
             (Some(false), Some((false, Vec::new())), 0),

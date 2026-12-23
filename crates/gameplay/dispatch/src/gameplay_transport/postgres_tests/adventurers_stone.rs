@@ -50,6 +50,7 @@ enum Case {
     BattleSign,
     Return,
     LostOutcome,
+    BusyLookup,
 }
 
 #[test]
@@ -84,6 +85,14 @@ fn adventurers_stone_unknown_outcome_keeps_the_landing_until_resume_postgres() -
     on_stack(admin, "guild_stone_lost", Case::LostOutcome)
 }
 
+#[test]
+fn adventurers_stone_busy_lookup_after_a_lost_commit_keeps_the_landing_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_stack(admin, "guild_stone_busy_lookup", Case::BusyLookup)
+}
+
 fn on_stack(admin: String, name: &'static str, case: Case) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -96,6 +105,9 @@ fn on_stack(admin: String, name: &'static str, case: Case) -> TestResult {
 }
 
 async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
+    // The server parses this content at boot. Without it the first USE or STEP pays the
+    // parse inside its own one-second command window.
+    crate::gameplay_transport::load_step_content()?;
     let h = Harness::create_with_admission_seed(admin, name, false, false).await?;
     prepare_current_session(&h).await?;
     seed_stone(&h).await?;
@@ -199,15 +211,22 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
             owner.owner_now(),
         );
     }
-    if matches!(case, Case::LostOutcome) {
+    if matches!(case, Case::LostOutcome | Case::BusyLookup) {
         use std::sync::atomic::Ordering::SeqCst;
         let carlin = MovementLocalPosition {
             x: i32::from(CARLIN.x),
             y: i32::from(CARLIN.y),
             floor: 7,
         };
-        // The Enter commit lands, then its outcome and the receipt lookup are both lost.
-        owner.states.guild_stone_moves.lose_outcome.store(true, SeqCst);
+        // The commit lands and its outcome is lost. The receipt lookup is lost as well, or
+        // finds the holder busy.
+        let moves = &owner.states.guild_stone_moves;
+        let fault = if matches!(case, Case::BusyLookup) {
+            &moves.busy_lookup
+        } else {
+            &moves.lose_outcome
+        };
+        fault.store(true, SeqCst);
         let use_outcome = owner
             .use_backpack_item(
                 actor,
@@ -235,15 +254,29 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
             "an unknown outcome keeps the capture hold"
         );
         // The reconnect join's callback preparation settles through this point.
+        // A resume that finds the holder busy keeps the record for the next one.
+        moves.busy_lookup.store(true, SeqCst);
+        assert!(!owner.resume_dawnport_departure(actor, session).await);
+        assert_eq!(live_position(&owner, actor).await?, carlin);
+        assert!(owner.states.guild_stone_moves.held(session));
         assert!(owner.resume_dawnport_departure(actor, session).await);
         assert_eq!(live_position(&owner, actor).await?, ARRIVAL);
         assert!(!owner.states.guild_stone_moves.held(session));
 
         // The Guild exit consumes the origin, and its outcome is lost in the same way.
-        owner.states.guild_stone_moves.lose_outcome.store(true, SeqCst);
+        fault.store(true, SeqCst);
         let _ = owner
             .ordinary_paced_step(actor, session, StepDirection::East, None, None)
             .await;
+        // STEP can acknowledge the exit tile before its pending publication travels.
+        assert!(
+            crate::gameplay_transport::within_operation(
+                tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+                owner.settle_step_publications(actor, session),
+            )
+            .await?,
+            "Guild exit publication must settle"
+        );
         assert_eq!(stored_origin(&h).await?, None);
         assert_eq!(saved_position(&owner, current).await?, carlin);
         assert_ne!(live_position(&owner, actor).await?, carlin);

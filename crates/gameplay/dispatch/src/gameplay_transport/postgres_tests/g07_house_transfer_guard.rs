@@ -69,17 +69,20 @@ async fn check_transfer_guards(h: &Harness) -> TestResult {
         source.continuity.selected_capabilities.as_slice(),
         &capabilities
     );
-    source.continuity.house_input_pending = Some(false);
+    // A Channel session with an unjournaled transfer receipt runs the House guard on
+    // its first command. An ordinary session skips the activity guard, whose busy path
+    // `activity_guard_raid_schedule` covers.
+    source.continuity.house_input_pending = Some(true);
     let (inside, status, ack) = transfer_after_busy_guard(
         &h.root,
-        TransferGuard::Activity,
+        TransferGuard::House,
         drive(&owner, source, false),
     )
     .await?;
     assert_eq!(
         status,
         CommandStatus::Accepted,
-        "first House transfer must survive a busy activity guard"
+        "first House transfer must survive a busy house guard"
     );
     assert!(!ack.is_empty());
 

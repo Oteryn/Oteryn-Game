@@ -153,7 +153,8 @@ async fn exercise(h: &Harness) -> TestResult {
         .bind(destination.ack.session.as_slice())
         .fetch_one(&mut *tx)
         .await?;
-        assert_eq!(queued, 2);
+        // Removing the last teammate also disbands the Party (migration 3779).
+        assert_eq!(queued, 3);
         tx.commit().await?;
         eprintln!("SW2_PARTY_HOUSE_POSTGRES_QUEUED");
 

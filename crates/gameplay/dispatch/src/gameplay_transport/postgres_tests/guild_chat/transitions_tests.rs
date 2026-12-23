@@ -67,6 +67,17 @@ pub(super) async fn move_and_disband(
         world_id: admitted.world_id,
         guild_id: gid(91)?,
     };
+    // The guild bank pays the leader in its own step before any member is removed.
+    assert_eq!(
+        h.root
+            .advance_guild_disband(owner.character, &h.node, step.clone())
+            .await
+            .map_err(debug)?,
+        GuildDisbandOutcome::Advanced {
+            step: 1,
+            removed: 0
+        }
+    );
     assert!(matches!(
         h.root
             .advance_guild_disband(owner.character, &h.node, step)

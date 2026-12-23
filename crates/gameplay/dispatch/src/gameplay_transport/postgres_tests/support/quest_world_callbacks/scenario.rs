@@ -699,7 +699,14 @@ fn scenario_case(
         Position { x, y, floor }
     } else if m49 {
         super::super::m49_elemental_arrival_fixtures::start(name)?
-    } else if qm03 || qm47 || gravedigger || m44_children || sea_serpent_telescope {
+    } else if gravedigger || inquisition_reward {
+        // USE from the south: the tile east of the amphora is solid (Crystal Item
+        // collision), and the tiles west and east of the Inquisition chest are walls.
+        Position {
+            y: trigger.y + 1,
+            ..trigger
+        }
+    } else if qm03 || qm47 || m44_children || sea_serpent_telescope {
         Position {
             x: trigger.x + 1,
             ..trigger
@@ -5266,7 +5273,10 @@ fn scenario_case(
                 &mut owner, &mut admitted, &h, fence, &callback, trigger,
             )).await?;
         } else if outfit_world
-            || (callback.effects != Default::default() && !name.starts_with("crystal-stairs-"))
+            || (callback.effects != Default::default()
+                && !name.starts_with("crystal-stairs-")
+                // Blood Brothers has its own wire driver further down this chain.
+                && !blood_brothers)
             || callback.quest == "oteryn:quest.waterfall_quest" && stateless_destination.is_none()
         {
             pin_scenario_future!(super::super::qengine_access_fixtures::exercise(

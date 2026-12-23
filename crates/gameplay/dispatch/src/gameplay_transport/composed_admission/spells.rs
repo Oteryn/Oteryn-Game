@@ -225,32 +225,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if find_fiend && fiend_origin.is_none() {
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
-        if self
+        if let Some(conjure) = self
             .spells
             .source_indexed(intent.spell)
-            .is_some_and(|(spell, _)| spell.aggressive)
+            .filter(|(spell, _)| spell.aggressive)
+            .map(|(spell, _)| matches!(spell.execution, crate::spell::Execution::Conjure { .. }))
         {
             let (mut runtime, states, _) = self.lock_spell_cast_owners(false).await;
             // Do not replace a retained commit's result with a new protection-zone refusal.
-            if states.get(&runtime, actor, game_session_id).is_some()
+            let in_protection_zone = states.get(&runtime, actor, game_session_id).is_some()
                 && !states.has_pending_spell_commit(actor, game_session_id)
                 && actor_spell::qualified_protection_zone(
                     &mut runtime,
                     self.movement_cells(),
                     actor,
-                ) == Some(true)
-            {
-                drop(states);
-                drop(runtime);
-                use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
-                self.states.tutorial_sessions.notice(
-                    game_session_id,
-                    TutorialNotice::StatusText(
-                        "This action is not permitted in a protection zone.".into(),
-                    ),
-                );
-                return Some(actor_spell::SpellCastOutcome::rejected());
-            }
+                ) == Some(true);
+            // Crystal 201189f8 spells.cpp:433,439 checks the stairhop exhaust before the zone.
             if states
                 .get(&runtime, actor, game_session_id)
                 .is_some_and(|state| {
@@ -266,6 +256,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::CoolingDown,
                     vitals: None,
                 });
+            }
+            if in_protection_zone {
+                drop(states);
+                drop(runtime);
+                use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
+                self.states.tutorial_sessions.notice(
+                    game_session_id,
+                    TutorialNotice::StatusText(
+                        "This action is not permitted in a protection zone.".into(),
+                    ),
+                );
+                // A conjure continues: the item writer refuses a black skull first, without
+                // detail, and reports the protection zone itself otherwise.
+                if !conjure {
+                    return Some(actor_spell::SpellCastOutcome {
+                        refusal_detail: Some(
+                            oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail::ProtectionZone,
+                        ),
+                        ..actor_spell::SpellCastOutcome::rejected()
+                    });
+                }
             }
         }
         if !self.ensure_source_map_initialized().await {

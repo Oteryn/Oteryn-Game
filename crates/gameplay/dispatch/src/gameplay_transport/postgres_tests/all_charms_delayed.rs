@@ -360,8 +360,29 @@ async fn scenario_with_harness(
                 y: p.y,
                 floor: p.floor,
             };
+            let mut policies = native.policies().clone();
+            if charm == "fatal_hold" {
+                // Keep the creature ordinary: the hold outlasts a Forge population tick, and a
+                // Forge classification restores full health.
+                policies =
+                    crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
+                        policies.source_digest(),
+                        policies
+                            .policies()
+                            .iter()
+                            .map(|policy| {
+                                let mut policy = policy.as_ref().clone();
+                                if policy.definition_key == race {
+                                    policy.forge_difficulty = None;
+                                }
+                                policy
+                            })
+                            .collect(),
+                    )
+                    .map_err(debug)?;
+            }
             runtime
-                .install_companion_policies(native.policies().clone())
+                .install_companion_policies(policies)
                 .map_err(debug)?;
             let health = runtime
                 .companion_policy(race)

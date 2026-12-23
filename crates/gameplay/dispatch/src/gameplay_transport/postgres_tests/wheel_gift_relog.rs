@@ -7,7 +7,12 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::item_fence_of;
 use crate::gameplay_transport::last_position::AdmissionPosition;
+use crate::spell::{
+    Vocation,
+    cast::{CharacterCastFacts, PlayerSpellState},
+};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
+use oteryn_gameplay_progression::{wheel::WHEEL_LEVEL_OFFSET, wheel_effects::WheelRuntimeEffects};
 use oteryn_protocol_oteryn::{CommandStatus, logout::LogoutResult, wheel_presentation};
 use std::future::{Future, poll_fn};
 use std::task::Poll;
@@ -133,6 +138,38 @@ async fn scenario(admin: String) -> TestResult {
         );
     }
     let clock = owner.freeze_owner_clock_for_test();
+    // wheel-presentation-v1: stage zero is inactive and carries a zero timer, so an
+    // unallocated character needs no durable read.
+    assert_eq!(
+        route_wheel_gift_status_for_test(&owner, &readmitted).await,
+        Some((
+            CommandStatus::Accepted,
+            vec![0; wheel_presentation::GIFT_OF_LIFE_STATUS_BYTES]
+        )),
+        "no allocation makes Gift inactive"
+    );
+    // With the perk active the saved timer is needed.
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states
+            .get_mut(&runtime, actor, session)
+            .ok_or("re-admitted spell state")?;
+        let facts = CharacterCastFacts {
+            vocation: Vocation::EliteKnight,
+            level: WHEEL_LEVEL_OFFSET + 1,
+            ..state.character_facts()
+        };
+        let mut active = PlayerSpellState::new(facts, 0, 0).ok_or("Wheel-eligible character")?;
+        active
+            .apply_owner_promotion_transition(true, true, Some(u64::MAX))
+            .map_err(debug)?;
+        let mut effects = WheelRuntimeEffects::default();
+        effects.revelation_stages.insert("gift_of_life".into(), 1);
+        active.install_wheel_effects(effects);
+        assert!(!active.wheel_gift_loaded());
+        *state = active;
+    }
     let (disposition, status) = {
         let mut query = std::pin::pin!(route_wheel_gift_status_for_test(&owner, &readmitted));
         assert!(
@@ -148,7 +185,7 @@ async fn scenario(admin: String) -> TestResult {
         "a current status request must recover the saved timer after a missed join load"
     );
     assert_eq!(status.len(), wheel_presentation::GIFT_OF_LIFE_STATUS_BYTES);
-    assert_eq!(status[0], 0, "no allocation makes Gift inactive");
+    assert_eq!(status[0], 1, "the active revelation stage");
     let remaining = u64::from_le_bytes(status[1..].try_into()?);
     assert_eq!(
         remaining,

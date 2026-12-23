@@ -204,6 +204,7 @@ fn scenario(canonical: bool, shipped: bool) -> TestResult {
         owner.active_generation = Some(generation);
         owner.premium_coordinator = Some(&premium);
         deps.initialize(&owner).await;
+        super::first_step_statics::load_first_step_statics(&owner)?;
         assert!(
             owner.cyclopedia_available(),
             "authored area must be admitted"

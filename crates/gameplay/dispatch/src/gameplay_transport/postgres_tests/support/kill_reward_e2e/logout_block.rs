@@ -10,7 +10,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
-    capabilities::{PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities},
+    capabilities::{ITEM_VIEW_OFFERED_CAPABILITIES, SelectedCapabilities},
 };
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, attack, decode_command_result, decode_snapshot_chunk,
@@ -50,7 +50,9 @@ pub(super) async fn qualify(
     admitted.item_fence =
         Some(crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?);
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        PRODUCTION_OFFERED_CAPABILITIES,
+        // The generation pins Items, so production offers this set; the other one has no item
+        // view (4), and a session without it sees no corpse.
+        ITEM_VIEW_OFFERED_CAPABILITIES,
         &[
             item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
             entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
