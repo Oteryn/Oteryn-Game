@@ -252,10 +252,11 @@ pub(super) async fn authorize(
             }
             // A pinned entry, as a Channel switch, already names its character.
             let explicit_id = if pinned.is_none() {
-                config.character_id.as_str()
+                named_character(&rows, &config.character_id)
             } else {
-                ""
+                String::new()
             };
+            let explicit_id = explicit_id.as_str();
             let quick_choice = device
                 .as_ref()
                 .filter(|_| quick && pinned.is_none())
@@ -460,6 +461,19 @@ async fn account_services(
         }
     }
     Ok(())
+}
+
+/// The id of the character the login form names, by id or by name; other text stays as typed.
+fn named_character(rows: &[CharacterRow], typed: &str) -> String {
+    let typed = typed.trim();
+    rows.iter()
+        .find(|row| row.character.character_id == typed)
+        .or_else(|| {
+            rows.iter()
+                .find(|row| row.character.name.to_lowercase() == typed.to_lowercase())
+        })
+        .map_or(typed, |row| row.character.character_id.as_str())
+        .to_owned()
 }
 
 /// Validate every credential request against the revalidated roster and explicit preselection.
