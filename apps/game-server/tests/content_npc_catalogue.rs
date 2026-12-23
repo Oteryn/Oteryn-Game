@@ -34,7 +34,7 @@ fn repository_import_preserves_all_data_and_approximation_flags() {
     );
     assert_eq!(catalogue.npc_count(), 1296);
     assert_eq!(catalogue.dialogue_count(), 859);
-    assert_eq!(catalogue.service_count(), 407);
+    assert_eq!(catalogue.service_count(), 420);
     assert_eq!(catalogue.sources(), sources);
     assert_eq!(catalogue.source_identity_bindings(), bindings);
     let (reference, imported) = catalogue
