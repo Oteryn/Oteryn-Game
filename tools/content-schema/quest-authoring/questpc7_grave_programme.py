@@ -221,6 +221,8 @@ BOSS_LEVERS = {
 }
 # Source relic the Scarlett lever-use is bound to; the map has no lever item there.
 SCARLETT_RELIC = 31484
+SCARLETT_WALL = (33395, 32667, -6)
+SCARLETT_WALL_EXIT = (33395, 32668, -6)
 
 
 def pos(p):
@@ -469,15 +471,25 @@ def build(root):
         "use",
         COBRA_POSITION,
         COBRA_APPEARANCE,
-        [
-            state(TRACK, 2, 2, 3),
-            state(COBRA, 1, 1, 1, True),
-            state(counter(7), -1, -1, 0),
-        ],
+        [],
         "You have investigated the Cobra Bastion. Confront Scarlett Etzel.",
     )
-    row["activation"] = {"track": TRACK, "minimum": 2, "maximum": 2}
+    # A player who died or left returns to the lever. A credited Scarlett kill (1)
+    # is retained: the counter is only raised from -1 to 0.
+    row["storage"] = [
+        state(TRACK, 2, 3, 3),
+        state(COBRA, 1, 1, 1, True),
+        {**state(counter(7), -1, 1, 0), "at_least": True},
+    ]
+    row["activation"] = {"track": TRACK, "minimum": 2, "maximum": 3}
     row["teleport"] = pos(staging(7))
+    worlds.append(row)
+    # Source wall of the Scarlett alcove, the only way out of it. The source sends a
+    # player on y 32666 out to y 32668; a callback has one destination, so only that
+    # direction is bound.
+    row = callback("scarlett-wall", "use", SCARLETT_WALL, 31449, [], None)
+    row.update(teleport=pos(SCARLETT_WALL_EXIT), requirements=None)
+    row["sources"].append(CRYSTAL + BOSS_LEVERS[7]["source"])
     worlds.append(row)
     scar = BOSSES[7]
     row = callback(
@@ -528,6 +540,9 @@ def build(root):
         )
         if i in BOSS_LEVERS:
             del objectives[-1]["guardian"]
+            # A kill counts anywhere in the sealed room.
+            room = BOSS_LEVERS[i]["room"]
+            objectives[-1].update(minimum=pos(room[0]), maximum=pos(room[1]))
         if i == 6:
             del objectives[-1]["guardian"]
             objectives[-1]["state_ops"] = [report_ready]

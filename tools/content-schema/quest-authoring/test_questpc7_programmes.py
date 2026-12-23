@@ -234,8 +234,8 @@ class QuestPc7QuestRewards(unittest.TestCase):
         ]
         ritual_routes = [r for r in rows if "-zelos-tunnel-" in r["key"] or "-zelos-corner-" in r["key"]]
         self.assertEqual(len(ritual_routes), 2 * len(programme.ZELOS_TUNNELS) + 4)
-        # 23 journey rows plus the four source boss levers.
-        self.assertEqual(len(rows), 27 + len(ritual_routes))
+        # 23 journey rows, the four source boss levers and the Scarlett alcove wall.
+        self.assertEqual(len(rows), 28 + len(ritual_routes))
         lever = next(r for r in rows if r["key"].endswith("-zelos-lever"))
         self.assertEqual(lever["effects"]["encounter"]["phase"], "king_zelos")
         self.assertEqual(lever["selector"]["position"], programme.pos(programme.ZELOS_LEVER))
@@ -259,6 +259,33 @@ class QuestPc7QuestRewards(unittest.TestCase):
             },
             cobra["storage"],
         )
+        self.assertEqual(
+            cobra["activation"], {"track": programme.TRACK, "minimum": 2, "maximum": 3}
+        )
+        self.assertIn(
+            {
+                "track": programme.counter(7),
+                "minimum": -1,
+                "maximum": 1,
+                "set": 0,
+                "at_least": True,
+            },
+            cobra["storage"],
+        )
+        wall = next(r for r in rows if r["key"].endswith("-scarlett-wall"))
+        self.assertEqual(wall["teleport"], programme.pos(programme.SCARLETT_WALL_EXIT))
+        objectives = json.loads(
+            self.outputs["content/quests/questpc7-death-objectives.json"]
+        )["objectives"]
+        for boss_index, data in programme.BOSS_LEVERS.items():
+            name = programme.BOSSES[boss_index][0]
+            boss = next(
+                o for o in objectives if o["key"].endswith("questpc7-grave-" + name)
+            )
+            self.assertEqual(
+                (boss["minimum"], boss["maximum"]),
+                tuple(programme.pos(p) for p in data["room"]),
+            )
 
     def test_hero_selected_bindings_exist_in_unchanged_source_map(self):
         rows = json.loads(self.outputs["content/quests/questpc7-world-callbacks.json"])[
@@ -1511,8 +1538,9 @@ class FeasterRouteOwnership(unittest.TestCase):
         unrelated = [row for row in original if row["quest"] != feaster.QUEST]
         # merge base 107, q115 train 1 +64, q115 train 3 +55 (non-Feaster
         # rows of questpc7-world-callbacks.json, counted at each head).
-        # The four Grave Danger boss levers and the crackler room lever add five.
-        self.assertEqual(len(unrelated), 231)
+        # The four Grave Danger boss levers and the crackler room lever add five,
+        # the Scarlett alcove wall one.
+        self.assertEqual(len(unrelated), 232)
         worlds, _, _ = feaster.build(q.ROOT)
         worlds = unrelated + worlds
         unchanged = copy.deepcopy(worlds)
@@ -1534,8 +1562,8 @@ class FeasterRouteOwnership(unittest.TestCase):
             "callbacks"
         ]
         phase = json.loads(result[self.PHASE_OUTPUT])["callbacks"]
-        # The 231 unrelated rows plus the 11 Feaster world callbacks.
-        self.assertEqual((len(main), len(phase)), (242, 2))
+        # The 232 unrelated rows plus the 11 Feaster world callbacks.
+        self.assertEqual((len(main), len(phase)), (243, 2))
         self.assertEqual(
             main, [row for row in unchanged if row["key"] not in self.KEYS]
         )
@@ -1544,8 +1572,8 @@ class FeasterRouteOwnership(unittest.TestCase):
         phase_keys = {row["key"] for row in phase}
         self.assertEqual(phase_keys, self.KEYS)
         self.assertTrue(main_keys.isdisjoint(phase_keys))
-        # The 242 main rows plus the 2 phase rows, all keys distinct.
-        self.assertEqual(len(main_keys | phase_keys), 244)
+        # The 243 main rows plus the 2 phase rows, all keys distinct.
+        self.assertEqual(len(main_keys | phase_keys), 245)
         self.assertEqual(worlds, unchanged)
         self.assertEqual(
             result["content/world/placements/index.json"], b"fixture index"

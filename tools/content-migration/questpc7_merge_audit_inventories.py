@@ -83,11 +83,12 @@ def check_callback_inventory(root=ROOT):
     if (len(train3) != 55 or hashlib.sha256(train3_bytes).hexdigest()
             != '65beadc774c320935c9d438de01e82d5e8ce1a66c8cba33569e8989e038a013f'):
         raise ValueError('QUESTPC7_CALLBACK_TRAIN3_KEYSET')
-    # The Grave Danger boss levers and the crackler room lever are one exact cohort.
+    # The Grave Danger boss levers, alcove wall and crackler lever are one exact cohort.
     boss_levers = {
         *(f'oteryn:quest-callback/questpc7-grave-{name}-lever'
           for name in ('azaram', 'krule', 'osam', 'scarlett')),
         'oteryn:quest-callback/questpc7-heart-crackler-lever',
+        'oteryn:quest-callback/questpc7-grave-scarlett-wall',
     }
     if not boss_levers <= main:
         raise ValueError('QUESTPC7_CALLBACK_BOSS_LEVERS')
@@ -143,9 +144,9 @@ def check_callback_inventory(root=ROOT):
         'let phase_callbacks = parse(include_str!(',
         '"../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"',
         # The Rust counts include the 55 q115 train 3 callbacks and five boss levers.
-        'assert_eq!((callbacks.len(), phase_callbacks.len()), (242, 2));',
+        'assert_eq!((callbacks.len(), phase_callbacks.len()), (243, 2));',
         'assert!(keys.is_disjoint(&phase_keys));',
-        'assert_eq!(keys.len() + phase_keys.len(), 244);',
+        'assert_eq!(keys.len() + phase_keys.len(), 245);',
     )
     if any(lines.count(guard) != 1 for guard in guards):
         raise ValueError('QUESTPC7_CALLBACK_FIXTURE_GUARD')

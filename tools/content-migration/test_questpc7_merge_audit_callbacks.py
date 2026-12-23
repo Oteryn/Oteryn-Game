@@ -46,8 +46,8 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
             else:
                 # q115 train 3 adds 55 main-owner keys outside the legacy residual; the
                 # boss levers add five.
-                self.assertEqual(audit.check_callback_inventory(root), (242, 2, 244, 148))
-                self.assertEqual(audit.check_callback_inventory(root), (242, 2, 244, 148))
+                self.assertEqual(audit.check_callback_inventory(root), (243, 2, 245, 148))
+                self.assertEqual(audit.check_callback_inventory(root), (243, 2, 245, 148))
             self.assertEqual({path: (root / path).read_bytes() for path in original}, original,
                              'validation and refusal must preserve both owners and the Rust guards')
 
@@ -103,9 +103,9 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
     def test_missing_commented_or_monolithic_runtime_guards_are_refused(self):
         # Staging's q115 train 3 runtime guards include its 55 main-owner callbacks.
         guards = (
-            'assert_eq!((callbacks.len(), phase_callbacks.len()), (242, 2));',
+            'assert_eq!((callbacks.len(), phase_callbacks.len()), (243, 2));',
             'assert!(keys.is_disjoint(&phase_keys));',
-            'assert_eq!(keys.len() + phase_keys.len(), 244);',
+            'assert_eq!(keys.len() + phase_keys.len(), 245);',
         )
         for guard in guards:
             self.assertEqual(self.fixture.count(guard), 1)

@@ -475,8 +475,8 @@
       "counter": "oteryn:quest-progress/questpc7/grave/boss_1",
       "required": 1,
       "minimum": {
-        "x": 33448,
-        "y": 31465,
+        "x": 33447,
+        "y": 31464,
         "floor": -13
       },
       "maximum": {
@@ -499,13 +499,13 @@
       "counter": "oteryn:quest-progress/questpc7/grave/boss_2",
       "required": 1,
       "minimum": {
-        "x": 33480,
-        "y": 31433,
+        "x": 33479,
+        "y": 31429,
         "floor": -13
       },
       "maximum": {
-        "x": 33496,
-        "y": 31449,
+        "x": 33497,
+        "y": 31446,
         "floor": -13
       },
       "sources": [
@@ -524,7 +524,7 @@
       "required": 1,
       "minimum": {
         "x": 33416,
-        "y": 31465,
+        "y": 31463,
         "floor": -13
       },
       "maximum": {
@@ -648,13 +648,13 @@
       "counter": "oteryn:quest-progress/questpc7/grave/boss_7",
       "required": 1,
       "minimum": {
-        "x": 33388,
-        "y": 32635,
+        "x": 33385,
+        "y": 32638,
         "floor": -6
       },
       "maximum": {
-        "x": 33404,
-        "y": 32651,
+        "x": 33406,
+        "y": 32660,
         "floor": -6
       },
       "sources": [

@@ -243,10 +243,11 @@ mod tests {
         // Skeleton Decoration and Wedding Ring chest journey entries. q115 train 6 adds nine.
         // q116 adds the Krailos Floating Green Flask callback.
         // The Dream Courts nexus portals add two.
-        // The four Grave Danger boss levers and the crackler room lever add five.
+        // The four Grave Danger boss levers and the crackler room lever add five, the
+        // Scarlett alcove wall one.
         // The per-entry World documents are counted from their files.
         let entry_rows = crate::r4_entries::rows("world-callbacks", "callbacks")?.len();
-        assert_eq!(base.len(), 2_468 + entry_rows);
+        assert_eq!(base.len(), 2_469 + entry_rows);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -289,8 +290,8 @@ mod tests {
         // the 20 First Dragon source callbacks. Awash adds three. q115 train 5 adds six
         // base and six authored callbacks. q115 train 6 adds 22. q116 adds the Krailos
         // Floating Green Flask callback. The four Grave Danger boss levers and the
-        // crackler room lever add five.
-        assert_eq!(callbacks.len(), 2_898 + entry_rows + bound_rows);
+        // crackler room lever add five, the Scarlett alcove wall one.
+        assert_eq!(callbacks.len(), 2_899 + entry_rows + bound_rows);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         // The authored ring reset replaces its base callback in the composed registry.
