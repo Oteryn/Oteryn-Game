@@ -42,7 +42,7 @@ async fn scenario(admin: String) -> TestResult {
     let mut owner = deps.owner(&h, &authority);
     owner.evidence = &recovery.evidence;
     // Logout saves the actor's monk values, which the relog checks against the stored vocation.
-    super::f_s06_earned_apply::initialize_saved_cast_state(&deps, &owner).await?;
+    super::saved_cast_state_fixtures::initialize_saved_cast_state(&deps, &owner).await?;
     owner
         .runtime
         .lock()
