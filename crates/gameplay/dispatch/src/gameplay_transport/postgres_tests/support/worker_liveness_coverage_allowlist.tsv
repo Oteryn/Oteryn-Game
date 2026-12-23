@@ -1,7 +1,7 @@
 activity lifecycle pass with	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:23	Needs opposed lifecycle units with observable progress across phase rotation.
 activity room lifecycle pass	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:43	Needs two registered rooms with different lifecycle phases.
 bazaar transport snapshot	crates/gameplay/durability/src/durability/bazaar/publication.rs:205	Needs mixed retained Bazaar decisions with a scripted transport acknowledgement.
-boss respawn claims	crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs:172	Needs two registered boss timers under the same World fence.
+boss respawn claims	crates/gameplay/dispatch/src/gameplay_transport/world_respawns.rs:182	Needs two registered boss timers under the same World fence.
 checkpoint native source publication	crates/gameplay/durability/src/durability/native_admission_source.rs:729	Needs independently fenced publication slots and a committed successor checkpoint.
 departed activity ground	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:210	Needs two departed Instances with independently verified Ground custody.
 departed activity participants	crates/gameplay/dispatch/src/gameplay_transport/activity_departed.rs:57	Needs two departed Instances with retained participant return proofs.
