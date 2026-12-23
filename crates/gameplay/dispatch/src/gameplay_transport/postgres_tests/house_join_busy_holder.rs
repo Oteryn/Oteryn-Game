@@ -6,7 +6,7 @@ use super::house_transfer_fixtures::{
     prepare_owned_session, prepare_transfer_scene,
 };
 use super::*;
-use crate::durability::{DurabilityRoot, ROOT_RECOVERY_WINDOW};
+use crate::durability::{CheckoutOutcome, DurabilityRoot, ROOT_RECOVERY_WINDOW};
 use crate::foundation::{MessageType, decode_wire_envelope};
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
@@ -54,10 +54,10 @@ impl FreshAdmissionAuthority for Bootstrap<'_, '_, '_, '_> {
             // The acknowledgement read has ended and nothing is refused yet.
             self.kept_place.set(self.owner.root.has_holder_waiter());
             hold_holder(self.owner.root, Duration::from_millis(300)).ok()?;
-            let checkout = crate::gameplay_transport::fixture_checkout(
-                self.owner.root.checkout_semantic_pass(),
-            );
-            self.refused.set(checkout.is_err());
+            self.refused.set(matches!(
+                self.owner.root.checkout_semantic_pass().checkout_outcome(),
+                CheckoutOutcome::Busy(_)
+            ));
             return None;
         }
         // Proves that the repeated read has the holder again.
