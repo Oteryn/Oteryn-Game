@@ -151,9 +151,11 @@ dispatch on protected main also selects cache warming, and a run every three
 days refills an evicted entry. No cache job or save is
 allowed on an unprotected ref.
 
-The selected cache producer builds and runs strict Clippy, compiles workspace
-tests with `cargo test --no-run`, then runs bounded synthetic/native smoke before
-trimming and saving the cache. It does not execute the full workspace,
+The same selection starts two independent jobs. One runs strict Clippy on the
+whole workspace. The other, the cache producer, builds the workspace, checks the
+dependencies that pull-request Clippy reuses, compiles workspace tests with
+`cargo test --no-run`, then runs bounded synthetic/native smoke before trimming
+and saving the cache. It does not execute the full workspace,
 PostgreSQL or Windows test suites after merge. Supply-chain qualification remains
 in the PR gate and the post-merge full gate; dedicated workflows retain their accepted checks.
 

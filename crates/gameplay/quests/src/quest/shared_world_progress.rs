@@ -6,8 +6,12 @@
 //! they are not donor map coordinates. Task markers never award world progress:
 //! only the actual Orockle completed-task receipt may do so.
 use super::QuestTrackChange;
+use crate::r4_entries::{R4_SHARED_PROGRESS, parse_rows};
+use serde::Deserialize;
+use std::{collections::BTreeSet, sync::LazyLock};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SharedAction {
     HiveTask(u8),
     HeartDestroyed,
@@ -25,105 +29,91 @@ pub struct NativeBinding {
     pub required: i64,
     pub achievement_progress: &'static [(&'static str, u32)],
 }
+/// One row of `content/quests/shared-progress`: the Hive tasks first, in task order.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Row {
+    key: String,
+    action: SharedAction,
+    position: (u16, u16, i8),
+    appearance: u16,
+    track: String,
+    #[serde(default)]
+    active_track: Option<String>,
+    required: i64,
+    achievement_progress: Vec<(String, u32)>,
+    /// The source mission tool used on the object.
+    #[serde(default)]
+    tool: Option<u16>,
+}
+
+#[derive(Default)]
+struct Table {
+    bindings: Vec<NativeBinding>,
+    active_tracks: Vec<&'static str>,
+    tools: Vec<Option<u16>>,
+}
+
+const HIVE_TASKS: usize = 6;
+
+// The rows live as long as the process: each text is kept once.
+fn leak(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+fn parse(documents: &[(&str, &str)]) -> Result<Table, String> {
+    let mut table = Table::default();
+    let mut keys = BTreeSet::new();
+    for (name, row) in parse_rows::<Row>(documents)? {
+        let index = table.bindings.len();
+        let task = match row.action {
+            SharedAction::HiveTask(task) => Some(usize::from(task)),
+            _ => None,
+        };
+        let expected = (index < HIVE_TASKS).then_some(index);
+        if task != expected
+            || row.active_track.is_some() != task.is_some()
+            || !keys.insert(row.key.clone())
+        {
+            return Err(format!("{name}: invalid shared progress row {}", row.key));
+        }
+        let achievements: Vec<_> = row
+            .achievement_progress
+            .into_iter()
+            .map(|(key, progress)| (leak(key), progress))
+            .collect();
+        table.bindings.push(NativeBinding {
+            key: leak(row.key),
+            action: row.action,
+            position: row.position,
+            appearance: row.appearance,
+            track: leak(row.track),
+            required: row.required,
+            achievement_progress: Box::leak(achievements.into_boxed_slice()),
+        });
+        table.active_tracks.extend(row.active_track.map(leak));
+        table.tools.push(row.tool);
+    }
+    if table.active_tracks.len() != HIVE_TASKS {
+        return Err("shared progress: missing Hive tasks".into());
+    }
+    Ok(table)
+}
+
+static TABLE: LazyLock<Result<Table, String>> = LazyLock::new(|| parse(R4_SHARED_PROGRESS));
+
+/// The lookups cannot report an invalid document, so the loader refuses it first.
+pub(super) fn check() -> Result<(), String> {
+    TABLE.as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
 /// Geometry/interaction choice only. Source mechanics retain their original units.
 /// Hive Kollos progress MUST originate in credited Kollos deaths, not marker USE.
-pub const BINDINGS: [NativeBinding; 10] = [
-    NativeBinding {
-        key: "oteryn:quest-transition/hive/antenna-turn-in",
-        action: SharedAction::HiveTask(0),
-        position: (33443, 31310, -7),
-        appearance: 14076,
-        track: "oteryn:quest-progress/hive/antennae",
-        required: 8,
-        // TibiaWiki 62567@845167, 62454@845031 and 62853@845112.
-        achievement_progress: &[
-            ("oteryn:achievement/minor_disturbance", 10),
-            ("oteryn:achievement/dazzler", 50),
-            ("oteryn:achievement/hive_blinder", 100),
-        ],
-    },
-    NativeBinding {
-        key: "oteryn:quest-transition/hive/digestion-turn-in",
-        action: SharedAction::HiveTask(1),
-        position: (33446, 31309, -7),
-        appearance: 13976,
-        track: "oteryn:quest-progress/hive/blobs",
-        required: 7,
-        achievement_progress: &[],
-    },
-    NativeBinding {
-        key: "oteryn:quest-transition/hive/chitin-turn-in",
-        action: SharedAction::HiveTask(2),
-        position: (33447, 31310, -7),
-        appearance: 14053,
-        track: "oteryn:quest-progress/hive/chitin",
-        required: 8,
-        achievement_progress: &[],
-    },
-    NativeBinding {
-        key: "oteryn:quest-transition/hive/pores-turn-in",
-        action: SharedAction::HiveTask(3),
-        position: (33449, 31309, -7),
-        appearance: 14064,
-        track: "oteryn:quest-progress/hive/pores",
-        required: 7,
-        achievement_progress: &[],
-    },
-    NativeBinding {
-        key: "oteryn:quest-transition/hive/kollos-turn-in",
-        action: SharedAction::HiveTask(4),
-        position: (33450, 31310, -7),
-        appearance: 14077,
-        track: "oteryn:quest-progress/hive/kollos",
-        required: 9,
-        achievement_progress: &[],
-    },
-    NativeBinding {
-        key: "oteryn:quest-transition/hive/monolith-turn-in",
-        action: SharedAction::HiveTask(5),
-        position: (33451, 31310, -7),
-        appearance: 14074,
-        track: "oteryn:quest-progress/hive/monoliths",
-        required: 5,
-        achievement_progress: &[],
-    },
-    NativeBinding {
-        key: "oteryn:quest-callback/deeplings-native-heart",
-        action: SharedAction::HeartDestroyed,
-        position: (33637, 31378, -9),
-        appearance: 14018,
-        track: "oteryn:quest-progress/deeplings-native/heart",
-        required: 1,
-        achievement_progress: &[],
-    },
-    NativeBinding {
-        key: "oteryn:quest-callback/deeplings-native-soul-net",
-        action: SharedAction::SoulNetDestroyed,
-        position: (33638, 31378, -9),
-        appearance: 14020,
-        track: "oteryn:quest-progress/deeplings-native/soul-net",
-        required: 1,
-        achievement_progress: &[],
-    },
-    NativeBinding {
-        key: "oteryn:quest-callback/deeplings-native-coral",
-        action: SharedAction::CoralPathCompleted,
-        position: (33640, 31379, -9),
-        appearance: 14163,
-        track: "oteryn:quest-progress/deeplings-native/coral",
-        required: 1,
-        achievement_progress: &[],
-    },
-    NativeBinding {
-        key: "oteryn:quest-callback/deeplings-native-stair",
-        action: SharedAction::StairPathCompleted,
-        position: (33641, 31378, -9),
-        appearance: 14164,
-        track: "oteryn:quest-progress/deeplings-native/stair",
-        required: 1,
-        achievement_progress: &[],
-    },
-];
+pub static BINDINGS: LazyLock<&'static [NativeBinding]> = LazyLock::new(|| {
+    TABLE
+        .as_ref()
+        .map_or(&[], |table| table.bindings.as_slice())
+});
 
 pub fn binding(key: &str) -> Option<&'static NativeBinding> {
     BINDINGS.iter().find(|binding| binding.key == key)
@@ -133,14 +123,11 @@ pub fn binding(key: &str) -> Option<&'static NativeBinding> {
 /// the once-per-source/save World receipt owns their consumption.
 /// No client-supplied quantity or unrelated quest change can generate credit.
 pub const HATCHLINGS_TRACK: &str = "oteryn:quest-progress/hive/hatchlings";
-pub const ACTIVE_TRACKS: [&str; 6] = [
-    "oteryn:quest-progress/hive/antennae-active",
-    "oteryn:quest-progress/hive/blobs-active",
-    "oteryn:quest-progress/hive/chitin-active",
-    "oteryn:quest-progress/hive/pores-active",
-    "oteryn:quest-progress/hive/kollos-active",
-    "oteryn:quest-progress/hive/monoliths-active",
-];
+pub static ACTIVE_TRACKS: LazyLock<&'static [&'static str]> = LazyLock::new(|| {
+    TABLE
+        .as_ref()
+        .map_or(&[], |table| table.active_tracks.as_slice())
+});
 pub fn accept_key(index: usize) -> String {
     format!("oteryn:quest-transition/hive-native-accept-{index}")
 }
@@ -231,7 +218,7 @@ pub fn hive_mission_tracks() -> impl Iterator<Item = &'static str> {
         .iter()
         .filter(|binding| matches!(binding.action, SharedAction::HiveTask(_)))
         .map(|binding| binding.track)
-        .chain(ACTIVE_TRACKS)
+        .chain(ACTIVE_TRACKS.iter().copied())
         .chain([HATCHLINGS_TRACK])
 }
 
@@ -296,11 +283,10 @@ pub fn records_counter_progress(transition: &super::QuestTransition) -> bool {
 /// Tool appearances are source mission tools, retained across a successful action.
 pub fn callbacks() -> Vec<super::world_callbacks::Callback> {
     use super::world_callbacks::{Callback, ItemOnTarget, Position, Selector, Storage, Trigger};
-    let tools = [13974_u16, 13976, 14052, 14051, 0, 14055];
     let mut result:Vec<_>=BINDINGS.iter().enumerate().filter(|(index,_)|*index!=4).map(|(index,binding)| {
         let hive=index<6;
         let key=if hive {format!("{HIVE_OBJECTIVE_PREFIX}{index}")}else{binding.key.to_owned()};
-        let tool=tools.get(index).copied().filter(|tool|*tool!=0);
+        let tool=TABLE.as_ref().ok().and_then(|table|table.tools.get(index).copied().flatten());
         Callback {
         step_requirements: None,
         remote_teleport: None,
@@ -403,6 +389,7 @@ pub const FLUID_TRACK: &str = "oteryn:quest-progress/hive/fluid-preparation";
 /// Replaces only our own callback transitions after the normal callback extension.
 pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestStateCatalogue, String> {
     use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTrack, QuestTransition};
+    check()?;
     let mut tracks = catalogue.tracks.clone();
     let mut transitions = catalogue.transitions.clone();
     for (index, binding) in BINDINGS.iter().enumerate() {
@@ -641,7 +628,7 @@ mod tests {
     use super::*;
     #[test]
     fn worldchg_shared_native_progress_requires_complete_objective_receipt() {
-        for source in BINDINGS {
+        for source in BINDINGS.iter() {
             let (before, after) = match source.action {
                 SharedAction::HiveTask(_) => (source.required, 0),
                 _ => (0, 0),
@@ -693,7 +680,7 @@ mod native_cycle_tests {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let catalogue = lowered.catalogue();
-        for binding in BINDINGS {
+        for binding in BINDINGS.iter() {
             assert!(records_counter_progress(
                 catalogue.transition(binding.key).ok_or("native binding")?
             ));

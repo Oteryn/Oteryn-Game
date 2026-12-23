@@ -9,11 +9,11 @@ pub(crate) mod embedded;
 pub mod hits;
 mod imported_recipe;
 mod occurrence;
-pub(super) use occurrence::retain_horse_station_predecessor;
 pub use occurrence::{
     HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_MOUNTS, HORSE_RENTAL_TRACK, HORSE_STATION_QUEST,
     Occurrence, bored_witch_exchange, personal_event_offered, wyda_blood_herb_opening,
 };
+pub(super) use occurrence::{blood_herb_opening, retain_horse_station_predecessor};
 pub(super) mod personal_events;
 pub use personal_events::{
     PersonalEventProfile, counter_canonical_quest, counter_helper_quest, personal_event_profile,

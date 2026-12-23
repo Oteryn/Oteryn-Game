@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "topic": 1,
+      "line": "line-154",
+      "transition": "oteryn:quest-transition/classic/dawnport/start-the-lost-amulet"
+    },
+    {
+      "topic": 2,
+      "line": "line-164",
+      "transition": "oteryn:quest-transition/classic/dawnport/start-logbook"
+    },
+    {
+      "topic": 3,
+      "line": "line-173",
+      "transition": "oteryn:quest-transition/classic/dawnport/start-the-rare-herb"
+    },
+    {
+      "topic": 4,
+      "line": "line-184",
+      "transition": "oteryn:quest-transition/classic/dawnport/start-the-dorm-key"
+    },
+    {
+      "topic": 6,
+      "line": "line-194",
+      "transition": "oteryn:quest-transition/classic/dawnport/start-morrisk-troll",
+      "hunt": {
+        "word": "trolls",
+        "active": "morrisk_troll",
+        "count": "morris_troll_count",
+        "offer": "line-228",
+        "unfinished": "line-241"
+      }
+    },
+    {
+      "topic": 7,
+      "line": "line-204",
+      "transition": "oteryn:quest-transition/classic/dawnport/start-morris-goblin",
+      "hunt": {
+        "word": "goblins",
+        "active": "morris_goblin",
+        "count": "morris_goblin_count",
+        "offer": "line-246",
+        "unfinished": "line-259"
+      }
+    },
+    {
+      "topic": 8,
+      "line": "line-214",
+      "transition": "oteryn:quest-transition/classic/dawnport/start-morris-minos",
+      "hunt": {
+        "word": "minotaur",
+        "active": "morris_minos",
+        "count": "morris_minos_count",
+        "offer": "line-264",
+        "unfinished": "line-277"
+      }
+    }
+  ]
+}

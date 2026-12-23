@@ -16,6 +16,7 @@ use crate::content::{
 use crate::content::{ProjectV2SpeechMode, ProjectV2Voices};
 use crate::foundation::speech::{ChatPosition, SpeechMode};
 use crate::foundation::{MovementLocalPosition, ThinkOccurrence};
+use crate::r4_entries::R4_NPCS_VOICE_LINES;
 use oteryn_protocol_oteryn::chat::{ChatLine, ChatSpeaker, ChatSpeechMode};
 use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 use oteryn_simulation_determinism::{
@@ -23,6 +24,7 @@ use oteryn_simulation_determinism::{
 };
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
+use std::sync::LazyLock;
 
 const PPM: u64 = 1_000_000;
 const PURPOSE: &str = "NPC_VOICE";
@@ -220,6 +222,60 @@ pub fn profile_from_presence(
     profile_from_npc_presence(None, name, fields, qualify_text)
 }
 
+/// One row of `content/npcs/voice-lines`: an NPC's source line and the text spoken instead.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VoiceReplacement {
+    npc: String,
+    line: String,
+    text: String,
+}
+
+fn parse_replacements(documents: &[(&str, &str)]) -> Result<Vec<VoiceReplacement>, String> {
+    let mut rows: Vec<VoiceReplacement> = Vec::new();
+    for &(name, document) in documents {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Document {
+            schema: u32,
+            rows: Vec<VoiceReplacement>,
+        }
+        let document: Document =
+            serde_json::from_str(document).map_err(|error| format!("{name}: {error}"))?;
+        if document.schema != 1 || document.rows.is_empty() {
+            return Err(format!("{name}: entry schema or empty rows"));
+        }
+        for row in document.rows {
+            if rows
+                .iter()
+                .any(|known| known.npc == row.npc && known.line == row.line)
+            {
+                return Err(format!("{name}: duplicate voice line of {}", row.npc));
+            }
+            rows.push(row);
+        }
+    }
+    Ok(rows)
+}
+
+static REPLACEMENTS: LazyLock<Result<Vec<VoiceReplacement>, String>> =
+    LazyLock::new(|| parse_replacements(R4_NPCS_VOICE_LINES));
+
+/// The profile builder cannot report an invalid document, so the boot binding refuses it first.
+pub(crate) fn check_voice_lines() -> Result<(), &'static str> {
+    REPLACEMENTS.as_ref().map(|_| ()).map_err(String::as_str)
+}
+
+fn replacement(key: Option<&str>, line: &str) -> Option<String> {
+    let key = key?;
+    REPLACEMENTS
+        .as_ref()
+        .ok()?
+        .iter()
+        .find(|row| row.npc == key && row.line == line)
+        .map(|row| row.text.clone())
+}
+
 fn profile_from_npc_presence(
     key: Option<&str>,
     name: &str,
@@ -247,17 +303,7 @@ fn profile_from_npc_presence(
         entries: lines
             .into_iter()
             .map(|line| ProjectV2Voice {
-                // Crystal 201189f8 rapanaio_boat.lua:25-29 and
-                // rapanaio_isle_of_evil.lua:25-29 wrap literal destinations in topic markup.
-                text: match (key, line.text.as_str()) {
-                    (Some("oteryn:npc.rapanaio_boat"), "Passage to {Evil Isle}.") => {
-                        "Passage to Evil Isle.".to_owned()
-                    }
-                    (Some("oteryn:npc.rapanaio_isle_of_evil"), "Passage to {Kazordoon}.") => {
-                        "Passage to Kazordoon.".to_owned()
-                    }
-                    _ => line.text,
-                },
+                text: replacement(key, &line.text).unwrap_or(line.text),
                 mode: if line.yell {
                     ProjectV2SpeechMode::Yell
                 } else {

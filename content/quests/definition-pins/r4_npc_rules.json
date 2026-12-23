@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "npc_rules",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "hash": "b19e1d3f99ecdaf123501f7ba3a54ca184be811b7e4e6a9f8c6f3307f32a0acb"
+    },
+    {
+      "kind": "npc_rules",
+      "quest": "oteryn:quest.the_beginning_quest",
+      "hash": "e7262552558e41f8213c5f4a8dd38f9b976f772606b06df3ba258b3fd545e0ec"
+    },
+    {
+      "kind": "npc_rules",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "hash": "0af6fe65e65acefeb85edaee7d134251217cb9b5ae12e92c95b374d38ceff05d"
+    },
+    {
+      "kind": "npc_rules",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "hash": "c6e3da7c90c9beafdf23c4061a46750ba413930af6cdaea826196c0848516be8"
+    },
+    {
+      "kind": "npc_rules",
+      "quest": "oteryn:quest.the_postman_missions_quest",
+      "hash": "9f64528b3c6c06afa5c56d2c83f76c34e198451f4f0378698c788702df5f8368"
+    },
+    {
+      "kind": "npc_rules",
+      "quest": "oteryn:quest.children_of_the_revolution_quest",
+      "hash": "42f19e449f681042976a398141a147d3e0a9f48c312c7a756f528b25fb7520b4"
+    },
+    {
+      "kind": "npc_rules",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "hash": "5054575cd55c76480522bdc31bab711873fc7dd859b3832d4bcacbeeede0259e"
+    },
+    {
+      "kind": "npc_rules",
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "hash": "a4ef0e5a69d1e2b40ae78dc42bd1c93f4de8e8c3b72961cc590558ee47c7b202"
+    }
+  ]
+}

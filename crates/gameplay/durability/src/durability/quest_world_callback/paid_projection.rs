@@ -226,7 +226,7 @@ mod tests {
         use oteryn_gameplay_quests::quest::{carried_step, world_callbacks};
 
         let callbacks = world_callbacks::load()?;
-        for recipe in carried_step::RECIPES {
+        for recipe in carried_step::recipes() {
             let callback = callbacks
                 .iter()
                 .find(|callback| callback.key == recipe.key)

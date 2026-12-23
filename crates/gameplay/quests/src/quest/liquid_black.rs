@@ -244,10 +244,18 @@ fn parse_dialogue(text: &str) -> Result<Vec<Keyword>, String> {
     Ok(result)
 }
 
-#[must_use]
-pub fn reply(key: Reply) -> Option<&'static [String]> {
+fn dialogue() -> &'static Result<Vec<Keyword>, String> {
     static DATA: OnceLock<Result<Vec<Keyword>, String>> = OnceLock::new();
     DATA.get_or_init(|| parse_dialogue(DIALOGUE))
+}
+
+pub(super) fn check() -> Result<(), String> {
+    dialogue().as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+#[must_use]
+pub fn reply(key: Reply) -> Option<&'static [String]> {
+    dialogue()
         .as_ref()
         .ok()?
         .iter()
@@ -418,6 +426,8 @@ mod tests {
     #[test]
     fn source_text_is_complete_and_does_not_create_a_gold_reward() -> Result<(), String> {
         assert_eq!(parse_dialogue(DIALOGUE)?.len(), 8);
+        assert!(parse_dialogue("{").is_err());
+        assert_eq!(check(), Ok(()));
         assert_eq!(reply(Reply::SpectulusYes21).ok_or("yes21")?.len(), 6);
         assert!(reply(Reply::SpectulusYes22).ok_or("yes22")?[2].contains("take this gold"));
         let state = super::super::loader::parse_quest_state(STATE, "source")

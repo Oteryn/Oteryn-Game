@@ -1,29 +1,34 @@
 //! Crystal hammer.lua:13-20,64-101. Bind the six broken walls on the retained map.
+use super::mechanic_tables::{self, List};
 use super::world_callbacks::{
     Callback, CallbackEffectSet, ItemOnTarget, NativeSelector, Position, Selector, Storage, Trigger,
 };
+use serde::Deserialize;
 use std::sync::LazyLock;
 
 pub const PREFIX: &str = "oteryn:quest-callback/rottin-repair-";
 pub const QUEST: &str = "oteryn:quest.rottin_wood_and_the_married_men_quest";
 
+/// One broken wall and the appearance that a repair gives it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Wall {
+    action: u16,
+    position: Position,
+    ordinal: u8,
+    appearance: u16,
+    repaired: u16,
+}
+
 /// Admit only the published hammer bindings to the carried-tool route.
 pub fn accepts(callback: &Callback) -> bool {
-    static BINDINGS: LazyLock<[Callback; 6]> = LazyLock::new(callbacks);
+    static BINDINGS: LazyLock<Vec<Callback>> = LazyLock::new(callbacks);
     callback.key.starts_with(PREFIX) && BINDINGS.contains(callback)
 }
 
-pub(crate) fn callbacks() -> [Callback; 6] {
-    [
-        (42501, 32647, 32216, -7, 2, 12183, 6474),
-        (42502, 32660, 32213, -7, 2, 12183, 6474),
-        (42503, 32644, 32183, -6, 2, 12185, 6473),
-        (42504, 32660, 32201, -7, 2, 12184, 6473),
-        (42505, 32652, 32200, -5, 2, 12185, 6473),
-        (42506, 32679, 32210, -6, 4, 12185, 6473),
-    ]
-    .map(|(action, x, y, floor, ordinal, appearance, repaired)| {
-        let position = Position { x, y, floor };
+pub(crate) fn callbacks() -> Vec<Callback> {
+    mechanic_tables::get().rottin_walls.iter().map(|wall| {
+        let Wall { action, position, ordinal, appearance, repaired } = *wall;
         let mut effects = CallbackEffectSet::default();
         effects.transform = Some(repaired);
         effects.reset_after_ms = Some(120_000);
@@ -107,24 +112,15 @@ pub(crate) fn callbacks() -> [Callback; 6] {
             world_change: None,
             world_requirements: Vec::new(),
         }
-    })
+    }).collect()
 }
 
 /// Retain both shipped definitions for characters who already started Disrepair.
 pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> Result<(), String> {
     use super::classic_talk::ROTTIN_WALLCOUNT;
 
-    let legacy_track = |key: &str| {
-        !matches!(
-            key,
-            "oteryn:quest-progress/crystalserver/kv/handyman-task"
-                | "oteryn:quest-progress/crystalserver/kv/lucky-loop-task"
-                | "oteryn:quest-progress/crystalserver/kv/nest-timer"
-                | "oteryn:quest-progress/crystalserver/kv/rottinwood-corpsecount"
-                | "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count"
-                | "oteryn:quest-progress/rottin-wood/net-replacements"
-        )
-    };
+    let later = mechanic_tables::get().list(List::RottinLaterTracks);
+    let legacy_track = |key: &str| !later.contains(&key);
     for before_hammer in [true, false] {
         let tracks: Vec<_> = catalogue
             .tracks

@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "reward_extension",
+      "quest": "oteryn:quest.citizen_outfits_quest_on_rook",
+      "hash": "b7fb183d7dfa0ad88b806eccb3cfc7db3b949b1908963c935a57fb99244def4a"
+    },
+    {
+      "kind": "reward_extension",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "hash": "f03faa35abd9af89c281d3b4f7db2dd569ae32eadd9187727e7882e4c90e3ccf"
+    },
+    {
+      "kind": "reward_extension",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "hash": "ce65daca1c0a3c499c3f23fe60ae01aeb517e1aaea4689022c055971de786e6f"
+    },
+    {
+      "kind": "full_outfit_reward",
+      "quest": "oteryn:quest.battle_mage_outfits_quest",
+      "hash": "5ad0bfbad1d580750ff170af788693571ddf9dcd7cd544a4a001c315e74f38b9"
+    },
+    {
+      "kind": "full_outfit_reward",
+      "quest": "oteryn:quest.elementalist_outfits_quest",
+      "hash": "43d2f618765c66ed20979372602ba44303e3f7670a550f054a4e13a91df7404e"
+    },
+    {
+      "kind": "full_outfit_reward",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "hash": "ce65daca1c0a3c499c3f23fe60ae01aeb517e1aaea4689022c055971de786e6f"
+    },
+    {
+      "kind": "full_outfit_reward",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "hash": "e947f2485cdf2c3094ba301e71369a208d98b017d08aef8e727705a992b6f0be"
+    },
+    {
+      "kind": "full_outfit_reward",
+      "quest": "oteryn:quest.wayfarer_outfits_quest",
+      "hash": "68a6045ea88cf241d8ec6f881245131a9076d8d423722544573e9c3b45dae42c"
+    },
+    {
+      "kind": "source_reward",
+      "quest": "oteryn:quest.nightmare_outfits_quest",
+      "hash": "34b34208aeb0321bb2a60bb20de7521a3485153d0338c1e8b71269c22e836d9d"
+    },
+    {
+      "kind": "source_reward",
+      "quest": "oteryn:quest.oramond_quest",
+      "hash": "8ffb414209f642f1fe046e244768457c3d68225e289eb20720edb38c25c19ed6"
+    },
+    {
+      "kind": "outfit_source_action_track",
+      "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/wolf_tooth_chain"
+    },
+    {
+      "kind": "outfit_source_action_track",
+      "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow"
+    },
+    {
+      "kind": "outfit_source_action_track",
+      "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet01"
+    },
+    {
+      "kind": "outfit_source_action_track",
+      "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet02"
+    },
+    {
+      "kind": "outfit_source_action_track",
+      "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet03"
+    },
+    {
+      "kind": "outfit_source_action_track",
+      "track": "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_music_sheet04"
+    }
+  ]
+}

@@ -32,23 +32,28 @@ pub(super) struct Messages {
     pub(super) walkaway: String,
 }
 
+fn parse(text: &str) -> Option<Document> {
+    let data: Document = serde_json::from_str(text).ok()?;
+    let speakers: BTreeSet<&str> = ordinary::data().with_role(Role::IsleOfEvil).collect();
+    (data.schema == "OTERYN_ISLE_OF_EVIL_DIALOGUE_V1"
+        && data.source_revision == "201189f871d23597b82caf88fd611454a2ddefb8"
+        && data.npcs.len() == speakers.len()
+        && data
+            .npcs
+            .iter()
+            .map(|npc| npc.key.as_str())
+            .collect::<BTreeSet<_>>()
+            == speakers)
+        .then_some(data)
+}
+
 fn data() -> Option<&'static Document> {
     static DATA: OnceLock<Option<Document>> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let data: Document = serde_json::from_str(TEXT).ok()?;
-        let speakers: BTreeSet<&str> = ordinary::data().with_role(Role::IsleOfEvil).collect();
-        (data.schema == "OTERYN_ISLE_OF_EVIL_DIALOGUE_V1"
-            && data.source_revision == "201189f871d23597b82caf88fd611454a2ddefb8"
-            && data.npcs.len() == speakers.len()
-            && data
-                .npcs
-                .iter()
-                .map(|npc| npc.key.as_str())
-                .collect::<BTreeSet<_>>()
-                == speakers)
-            .then_some(data)
-    })
-    .as_ref()
+    DATA.get_or_init(|| parse(TEXT)).as_ref()
+}
+
+pub(super) fn check() -> Result<(), &'static str> {
+    data().map(|_| ()).ok_or("isle-of-evil.json is invalid")
 }
 
 pub(super) fn messages(key: &str) -> Option<Messages> {
@@ -83,6 +88,13 @@ pub(super) fn revision_material() -> &'static str {
 mod tests {
     use super::*;
     use crate::npc_talk::{NpcTalkBook, TalkNpc, talk};
+
+    #[test]
+    fn a_malformed_document_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(parse("{").is_none());
+        assert!(parse("{}").is_none());
+    }
 
     #[test]
     fn isle_real_npc_book_opens_five_conversations_and_preserves_main_services()

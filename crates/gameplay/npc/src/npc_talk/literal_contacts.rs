@@ -52,17 +52,26 @@ pub(super) struct RegionalMessages {
     pub(super) keywords: Vec<ProjectV2DialogueKeyword>,
 }
 
-pub(super) fn regional_messages(key: &str, dialogue: &NpcBankDialogue) -> Option<RegionalMessages> {
+fn parse(text: &str) -> Option<RegionalDocument> {
+    let document: RegionalDocument = serde_json::from_str(text).ok()?;
+    (document.schema == "OTERYN_REGIONAL_NPC_TALK/v1"
+        && document.source_revision == "201189f871d23597b82caf88fd611454a2ddefb8")
+        .then_some(document)
+}
+
+fn document() -> Option<&'static RegionalDocument> {
     static REGIONAL: OnceLock<Option<RegionalDocument>> = OnceLock::new();
-    let document = REGIONAL
-        .get_or_init(|| {
-            let document: RegionalDocument = serde_json::from_str(REGIONAL_SOURCE).ok()?;
-            (document.schema == "OTERYN_REGIONAL_NPC_TALK/v1"
-                && document.source_revision == "201189f871d23597b82caf88fd611454a2ddefb8")
-                .then_some(document)
-        })
-        .as_ref()?;
-    let source = document.contacts.get(key)?;
+    REGIONAL.get_or_init(|| parse(REGIONAL_SOURCE)).as_ref()
+}
+
+pub(super) fn check() -> Result<(), &'static str> {
+    document()
+        .map(|_| ())
+        .ok_or("six-region-talk.json is invalid")
+}
+
+pub(super) fn regional_messages(key: &str, dialogue: &NpcBankDialogue) -> Option<RegionalMessages> {
+    let source = document()?.contacts.get(key)?;
     Some(RegionalMessages {
         greet: source
             .greet
@@ -125,6 +134,13 @@ mod tests {
     use super::*;
     use crate::foundation::speech::ChatPosition;
     use crate::npc_talk::{NpcTalkBook, TalkNpc, talk};
+
+    #[test]
+    fn a_malformed_document_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(parse("{").is_none());
+        assert!(parse("{}").is_none());
+    }
 
     fn model() -> crate::content::NpcServiceModel {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content"));

@@ -11,17 +11,23 @@ pub const INVITE: &str = "oteryn:quest-transition/monk-pilgrimage/invitation";
 pub const START: &str = "oteryn:quest-transition/monk-pilgrimage/start";
 pub const FINISH: &str = "oteryn:quest-transition/monk-pilgrimage/finish";
 
-/// The final reward is derived by the Wheel owner from the once-only report flag.
-pub fn final_points() -> Option<u32> {
+fn parse_final_points(text: &str) -> Option<u32> {
     #[derive(serde::Deserialize)]
     struct Rewards {
         final_promotion_points: u32,
     }
-    let data: Rewards = serde_json::from_str(include_str!(
-        "../../../../../content/quests/monk-pilgrimage.json"
-    ))
-    .ok()?;
+    let data: Rewards = serde_json::from_str(text).ok()?;
     Some(data.final_promotion_points)
+}
+
+/// The final reward is derived by the Wheel owner from the once-only report flag.
+pub fn final_points() -> Option<u32> {
+    static POINTS: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *POINTS.get_or_init(|| {
+        parse_final_points(include_str!(
+            "../../../../../content/quests/monk-pilgrimage.json"
+        ))
+    })
 }
 
 pub(super) fn extend(
@@ -120,6 +126,13 @@ pub fn derive_count(tracks: &mut BTreeMap<String, i64>) {
 mod tests {
     use crate::quest::{QuestRefusal, loader, world_callbacks};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn a_malformed_reward_document_is_refused() {
+        assert!(super::final_points().is_some());
+        assert!(super::parse_final_points("{").is_none());
+        assert!(super::parse_final_points("{}").is_none());
+    }
 
     #[test]
     fn monk_shrine_rewards_declare_xp_items_and_explicit_spell_learning() -> Result<(), String> {

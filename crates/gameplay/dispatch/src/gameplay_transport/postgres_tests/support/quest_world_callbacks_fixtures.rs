@@ -703,7 +703,7 @@ pub(super) fn world_cells(
         .or_else(|| distinct_seals.then_some(7178))
         .unwrap_or(appearance);
     if callback.key == "oteryn:quest-callback/l6-carried-step-fixture"
-        && let Some(recipe) = oteryn_gameplay_quests::quest::carried_step::RECIPES
+        && let Some(recipe) = oteryn_gameplay_quests::quest::carried_step::recipes()
             .iter()
             .find(|recipe| Some(recipe.unique) == callback.selector.unique)
     {

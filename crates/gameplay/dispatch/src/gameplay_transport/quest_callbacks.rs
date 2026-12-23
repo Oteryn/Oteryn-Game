@@ -395,6 +395,7 @@ fn changes_carried_items(callback: &Callback) -> bool {
             .is_some_and(|reward| reward.item_source_id.is_some())
 }
 
+/// The boot refuses invalid embedded callbacks with the quest state catalogue.
 fn callbacks() -> &'static [Callback] {
     world_callbacks::embedded_callbacks().unwrap_or_default()
 }
