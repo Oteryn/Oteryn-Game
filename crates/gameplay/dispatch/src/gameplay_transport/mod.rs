@@ -1657,6 +1657,22 @@ fn periodic_read_contention(
     }
 }
 
+/// Whether a read that wrote nothing can be repeated: the holder was busy, or its 1 ms lock
+/// budget met another writer. Neither says that the data is missing.
+pub(super) fn repeatable_read_refusal(
+    error: &crate::durability::DurabilityError,
+) -> Option<HolderBusy> {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    if matches!(
+        error,
+        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    ) {
+        operator_event("event=holder_wait stage=ground_projection kind=periodic_lock");
+        return Some(HolderBusy::deadline());
+    }
+    checkout_outcome(error)
+}
+
 /// The retry budget of one fresh admission or resume (DEFLAKE-2). Every durable pass shares
 /// the single, non-blocking durability holder, which background passes also take, so a busy
 /// holder fails a step at once with nothing written. Such an `Unavailable` step is retried

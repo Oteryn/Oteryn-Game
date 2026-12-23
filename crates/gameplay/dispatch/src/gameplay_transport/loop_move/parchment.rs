@@ -74,7 +74,7 @@ pub(super) async fn reconcile(
     {
         Ok(removal) => removal,
         Err(crate::durability::map_item_mint::MapItemMintError::Unavailable(error)) => {
-            return super::super::checkout_outcome(&error).map_or(Ok(false), Err);
+            return super::super::repeatable_read_refusal(&error).map_or(Ok(false), Err);
         }
         Err(_) => return Ok(false),
     };

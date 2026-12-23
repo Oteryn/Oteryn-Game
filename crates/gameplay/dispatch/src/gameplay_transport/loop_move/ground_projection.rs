@@ -311,6 +311,14 @@ async fn loop_ground_with_policy(
             busy
         }
     };
+    // Only the lane step has a caller that repeats a read whose rows were locked.
+    let refusal = |error: &crate::durability::DurabilityError| {
+        if lane_held {
+            super::repeatable_read_refusal(error)
+        } else {
+            super::checkout_outcome(error)
+        }
+    };
     let items = projection_read(
         || async {
             let read = async || {
@@ -341,7 +349,7 @@ async fn loop_ground_with_policy(
                 result
             }
         },
-        |error| retry_busy(super::checkout_outcome(error)),
+        |error| retry_busy(refusal(error)),
     )
     .await?;
     let (taken, seal_reset_at) = if let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -369,7 +377,7 @@ async fn loop_ground_with_policy(
             |error| {
                 retry_busy(match error {
                     crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
-                        super::checkout_outcome(error)
+                        refusal(error)
                     }
                     _ => None,
                 })
