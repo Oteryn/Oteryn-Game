@@ -102,6 +102,40 @@ pub(crate) fn scoped_worlds(
     Ok(worlds)
 }
 
+/// The Nodes that hold a Channel of `worlds` now.
+pub(crate) async fn live_nodes(
+    worlds: &[String],
+    pool: &PgPool,
+    deadline: Instant,
+) -> Result<Vec<String>, E> {
+    let mut tx = begin(pool, deadline).await?;
+    let live = topology::live_holders(&mut tx, &world_ids(worlds)).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(live.into_iter().map(|(_, node)| node.to_string()).collect())
+}
+
+/// With no fixed Node list, refuse a Node that does not hold one of the
+/// request's Worlds now, such as the one a restart replaced.
+pub(crate) async fn check_live_node(
+    op: Operation,
+    target: &Target,
+    config: &Config,
+    policy: &Policy,
+    pool: Option<&PgPool>,
+    deadline: Instant,
+) -> Result<(), E> {
+    let Some(node) = target.node_id.as_ref().filter(|_| config.nodes.is_empty()) else {
+        return Ok(());
+    };
+    let worlds = scoped_worlds(op, target, config, policy)?;
+    let live = live_nodes(&worlds, pool.ok_or(E::AdmTargetUnavailable)?, deadline).await?;
+    if live.contains(node) {
+        Ok(())
+    } else {
+        Err(E::AdmTargetNotFound)
+    }
+}
+
 fn world_ids(worlds: &[String]) -> Vec<Uuid> {
     worlds
         .iter()
@@ -140,7 +174,7 @@ pub(crate) async fn execute(
         return activity::execute(op, request, &worlds, deadline).await;
     }
     let world_ids = world_ids(&worlds);
-    let nodes: Vec<_> = config
+    let mut nodes: Vec<_> = config
         .nodes
         .iter()
         .filter(|id| target.node_id.as_ref().is_none_or(|node| node == *id))
@@ -152,22 +186,41 @@ pub(crate) async fn execute(
             character_deletion_status::execute(request, pool, deadline).await?,
         ));
     }
+    let live = if config.nodes.is_empty()
+        && matches!(op, Operation::OpsMetricsSeries | Operation::OpsLogsTail)
+    {
+        let mut tx = begin(pool.ok_or(E::AdmTargetUnavailable)?, deadline).await?;
+        let live = topology::live_holders(&mut tx, &world_ids).await?;
+        tx.commit().await.map_err(db_error)?;
+        Some(live)
+    } else {
+        None
+    };
     if op == Operation::OpsMetricsSeries {
         return Ok(R::OpsMetricsSeries(ops::metrics(
             config,
             &worlds,
             target,
+            live.as_deref(),
             parse(params)?,
         )?));
     }
     if op == Operation::OpsLogsTail {
         return Ok(R::OpsLogsTail(
-            ops::logs(config, &worlds, target, parse(params)?).await?,
+            ops::logs(config, &worlds, target, live.as_deref(), parse(params)?).await?,
         ));
     }
     if op == Operation::OpsOverviewGet {
         return Ok(R::OpsOverviewGet(
-            topology::overview(pool, &worlds, &world_ids, &nodes, deadline).await?,
+            topology::overview(
+                pool,
+                &worlds,
+                &world_ids,
+                (!config.nodes.is_empty()).then_some(nodes.as_slice()),
+                target,
+                deadline,
+            )
+            .await?,
         ));
     }
     let mut tx = match (snapshot, pool) {
@@ -175,7 +228,16 @@ pub(crate) async fn execute(
         (None, Some(pool)) => Some(begin(pool, deadline).await?),
         (None, None) => None,
     };
-    let conn = tx.as_deref_mut();
+    let mut conn = tx.as_deref_mut();
+    if config.nodes.is_empty()
+        && matches!(
+            op,
+            Operation::NodeGet | Operation::NodeList | Operation::OpsAlertsList
+        )
+        && let Some(conn) = conn.as_deref_mut()
+    {
+        nodes = topology::live_targets(conn, &world_ids, target).await?;
+    }
     let first_page = || Page {
         limit: 1,
         cursor: None,
