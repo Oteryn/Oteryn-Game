@@ -122,6 +122,17 @@ impl ChannelRuntimeV1 {
             let Some(waves) = &spell_combat.linked_waves else {
                 continue;
             };
+            #[cfg(any(test, feature = "test-support"))]
+            eprintln!(
+                "diag linked_wave stage={} health={health} maximum={} gate_alive={} content_match={} slot_reserved={}",
+                waves.stage,
+                spell_combat.maximum_health,
+                waves
+                    .gate
+                    .is_some_and(|gate| self.live_creature_health(gate).is_some()),
+                waves.content == content,
+                self.carrier.assert_slot_spell_unreserved(index).is_err(),
+            );
             if waves.content != content
                 || !wave_due(
                     waves.plan.thresholds.get(waves.stage),
@@ -138,20 +149,29 @@ impl ChannelRuntimeV1 {
             let plan = Arc::clone(&waves.plan);
             let children = plan.companions.iter().chain(std::iter::once(&plan.gate));
             if !children.clone().all(|(_, at)| map_admits(*at)) {
+                #[cfg(any(test, feature = "test-support"))]
+                eprintln!("diag linked_wave skipped=child_cell_not_admitted");
                 continue;
             }
             let mut spawned = Vec::with_capacity(plan.companions.len() + 1);
             for (key, at) in children {
                 let policy = self.companion_policy(key)?;
                 // The source uses forced placement on authored, existing map cells.
-                let Ok(child) = self.admit_native_masterless_with_placement(
+                let admitted = self.admit_native_masterless_with_placement(
                     key,
                     &policy.definition_revision,
                     content,
                     *at,
                     true,
                     |_, _| Some(true),
-                ) else {
+                );
+                #[cfg(any(test, feature = "test-support"))]
+                if let Err(error) = &admitted {
+                    eprintln!(
+                        "diag linked_wave skipped=child_admission_error child={key:?} error={error:?}"
+                    );
+                }
+                let Ok(child) = admitted else {
                     for child in spawned.drain(..) {
                         self.remove_encounter_actor(child)?;
                     }
