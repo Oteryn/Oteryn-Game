@@ -205,6 +205,51 @@ where
     ))
 }
 
+/// Prepares the House services, again when the busy holder ended one of their reads before the
+/// join deadline (the appearance read has a shorter window of its own). The reads publish
+/// nothing and `staged` takes only a complete preparation. Any other failure is final.
+async fn prepare_services<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    staged: &mut AdmittedSession,
+) -> Result<
+    (
+        house_hireling::State,
+        Vec<crate::gameplay_transport::item_view::ItemViewSnapshotDomain>,
+    ),
+    ServeEnd,
+> {
+    use crate::gameplay_transport::AdmissionRetryBudget;
+    let budget = authority
+        .admission_durability_root()
+        .map(AdmissionRetryBudget::for_initial_read);
+    loop {
+        let mut attempt = *staged;
+        let (prepared, refused) = crate::durability::observe_checkout_refusal(Box::pin(
+            house_hireling::State::prepare(authority, actor, &mut attempt),
+        ))
+        .await;
+        let end = match prepared {
+            Ok(ready) => {
+                *staged = attempt;
+                return Ok(ready);
+            }
+            Err(end) => end,
+        };
+        let repeat = match budget.as_ref().filter(|_| refused.is_some()) {
+            Some(budget) => {
+                budget
+                    .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                    .await
+            }
+            None => false,
+        };
+        if !repeat {
+            return Err(end);
+        }
+    }
+}
+
 pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
     mut admitted: AdmittedSession,
@@ -228,6 +273,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     // Names the read that refused the join; the client is told only the code.
     let mut stage = "scope_ack";
     let bootstrap = async {
+        // Each read below waits for a busy holder on its own, within the join deadline, but
+        // gives its queue place up when it ends. One place over all of them keeps owners
+        // refused later from passing between two reads and spending the whole join window.
+        let place = authority.admission_durability_root().and_then(|root| {
+            root.holder_waiter_by(Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW)
+        });
         let (_, projection) = authority
             .house_scope_ack(staged)
             .await
@@ -241,7 +292,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         let actor = staged.runtime_actor.ok_or(ServeEnd::Disconnected)?;
         stage = "services";
         let (mut services, mut item_domains) =
-            house_hireling::State::prepare(authority, actor, &mut staged).await?;
+            prepare_services(authority, actor, &mut staged).await?;
         if selected.domain_selected(STATE_DOMAIN_WORLD_OBJECT_OVERLAY) {
             // The House has no legacy Channel door overlay. The join still needs
             // a complete empty domain unless the negotiated map replaces it.
@@ -274,6 +325,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         )
         .await
         .map_err(|()| ServeEnd::Disconnected)?;
+        drop(place);
         stage = "snapshot";
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,

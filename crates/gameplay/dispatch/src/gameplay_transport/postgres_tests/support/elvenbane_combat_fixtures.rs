@@ -254,17 +254,52 @@ async fn fight_using_owner_turns(
         identity: target.placement_identity(),
         generation,
     };
+    let attack = encode_attack_target_intent(Some(&entity)).map_err(debug)?;
     super::annihilator_combat::command(
         owner,
         member,
         COMMAND_TYPE_ATTACK_TARGET_INTENT,
-        encode_attack_target_intent(Some(&entity)).map_err(debug)?,
+        attack.clone(),
     )
     .await?;
     let mut death_position = None;
     let mut dealt_damage = false;
     let mut last_target_at = None;
+    let mut swings_without_damage = 0;
     for _ in 0..512 {
+        // A target that flees out of view is dropped, and the chase ends with it. A player
+        // walks up to it and selects it again.
+        if chase == ChaseMode::Chase && swings_without_damage >= 16 {
+            swings_without_damage = 0;
+            let (player_at, target_at) = {
+                let runtime = owner.runtime.lock().await;
+                (
+                    runtime
+                        .read_actor_position(player)
+                        .map_err(debug)?
+                        .position(),
+                    runtime
+                        .read_actor_position(target)
+                        .map_err(debug)?
+                        .position(),
+                )
+            };
+            if player_at.floor == target_at.floor {
+                let dx = player_at.x.abs_diff(target_at.x);
+                let dy = player_at.y.abs_diff(target_at.y);
+                if dx.max(dy) > 1 {
+                    super::desert_earned_route_fixtures::walk_to_adjacent(owner, member, target_at)
+                        .await?;
+                }
+                super::annihilator_combat::command(
+                    owner,
+                    member,
+                    COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                    attack.clone(),
+                )
+                .await?;
+            }
+        }
         if chase == ChaseMode::Stand {
             // The Shaman can retreat again after the first hit. Follow its live
             // position with wire steps so the next shot has no intervening tile.
@@ -317,6 +352,11 @@ async fn fight_using_owner_turns(
             .map(|s| s.health)
             .unwrap_or(0);
         dealt_damage |= after < before;
+        swings_without_damage = if after < before {
+            0
+        } else {
+            swings_without_damage + 1
+        };
         owner.drain_monster_melee().await;
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;

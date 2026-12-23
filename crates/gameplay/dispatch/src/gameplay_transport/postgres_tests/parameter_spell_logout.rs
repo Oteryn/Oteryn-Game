@@ -52,6 +52,7 @@ async fn cast_and_logout(
         CONDITION_RELEASE_PROBE, HolderCheckoutProbe,
     };
     use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult};
+    use crate::gameplay_transport::store::{STORE_LOOKUP_PROBE, StoreLookupProbe};
     use oteryn_protocol_oteryn::logout::{
         CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
     };
@@ -86,6 +87,7 @@ async fn cast_and_logout(
     });
 
     let probe = Arc::new(HolderCheckoutProbe::default());
+    let teardown = Arc::new(StoreLookupProbe::default());
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let drive = async {
         loop {
@@ -126,8 +128,16 @@ async fn cast_and_logout(
         let started = tokio::time::Instant::now();
         send(&mut client, command_id, COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
         if exhaust {
-            return Ok(Some((probe.take_holder(&harness.root).await?, started)));
+            let held = probe.take_holder(&harness.root).await?;
+            // The logout has given up when its connection ends; the teardown needs the holder.
+            teardown.actor_ended.notified().await;
+            let waited = started.elapsed();
+            // A pass that outlived its deadline may retire the holder; readiness replaces it.
+            let _ = held.run(|_, _| Box::pin(async { Ok(()) })).await;
+            teardown.continue_teardown.notify_one();
+            return Ok(Some(waited));
         }
+        teardown.continue_teardown.notify_one();
         let (_, payload) = tokio::try_join!(
             async {
                 probe.contend_until_waiting(&harness.root).await?;
@@ -147,20 +157,21 @@ async fn cast_and_logout(
         join_two(
             CONDITION_RELEASE_PROBE.scope(
                 Cell::new(Some(Arc::clone(&probe))),
-                serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+                STORE_LOOKUP_PROBE.scope(
+                    Arc::clone(&teardown),
+                    serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+                ),
             ),
             drive,
         ),
     )
     .await?;
-    if let Some((held, started)) = result? {
-        assert!(started.elapsed() >= crate::durability::ROOT_RECOVERY_WINDOW);
+    if let Some(waited) = result? {
+        assert!(waited >= crate::durability::ROOT_RECOVERY_WINDOW);
         let lost = match end {
             ConnectionEnd::AdmittedThenDisconnected(lost) => lost,
             end => return Err(format!("logout without a known outcome: {end:?}").into()),
         };
-        // A pass that outlived its deadline may retire the holder; readiness replaces it.
-        let _ = held.run(|_, _| Box::pin(async { Ok(()) })).await;
         super::maintain_authority_ready(owner).await;
         assert_eq!(
             store.current_session(session).await?.session_state(),

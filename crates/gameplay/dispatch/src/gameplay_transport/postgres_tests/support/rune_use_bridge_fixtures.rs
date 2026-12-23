@@ -472,10 +472,7 @@ async fn client_cast(
                 modes.modes.secure = false;
                 modes.expert = oteryn_protocol_oteryn::pvp_expert::ExpertMode::RedFist;
                 assert_eq!(
-                    owner
-                        .set_expert_fight_modes(actor, session, command_id, modes)
-                        .await
-                        .map_err(debug)?,
+                    set_expert_modes_when_ready(owner, actor, session, command_id, modes).await?,
                     oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
                 );
             }
@@ -918,9 +915,8 @@ async fn serve_cast(
             other => Err(format!("unexpected connection end: {other:?}").into()),
         }
     };
-    let (admitted, cast) = join_two(
-        serving,
-        client_cast(
+    let (admitted, cast) = join_two(serving, async {
+        let cast = client_cast(
             &mut client,
             owner,
             harness,
@@ -928,8 +924,15 @@ async fn serve_cast(
             case,
             original,
             first_id,
-        ),
-    )
+        )
+        .await;
+        if let Err(error) = &cast {
+            // Show the error and end the connection: a later timeout can hide it.
+            eprintln!("rune client stopped: {error}");
+            let _ = client.shutdown().await;
+        }
+        cast
+    })
     .await;
     if owner.root.has_ready_demand() {
         owner.root.maintain_ready_once().await.map_err(debug)?;
@@ -988,3 +991,32 @@ pub(super) async fn run_case_with_reward_holder(
 #[path = "rune_use_bridge_fixtures/fixture_run.rs"]
 mod fixture_run;
 use fixture_run::run_fixture;
+
+/// Sets the caster's modes beside its serving connection, whose cadence shares the one
+/// durability holder. This direct call has no command retry, so a refused checkout is repeated
+/// here at the holder's return; every other failure ends the case.
+pub(super) async fn set_expert_modes_when_ready(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    command_id: u64,
+    modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+) -> TestResult<oteryn_protocol_oteryn::attack::AttackIntentDisposition> {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match owner
+                .set_expert_fight_modes(actor, session, command_id, modes)
+                .await
+            {
+                Err(error) if error.is_holder_unavailable() => {}
+                result => return result.map_err(debug),
+            }
+            let now = tokio::time::Instant::now();
+            owner
+                .root
+                .wait_holder_retry(now, now + std::time::Duration::from_millis(25))
+                .await;
+        }
+    })
+    .await?
+}

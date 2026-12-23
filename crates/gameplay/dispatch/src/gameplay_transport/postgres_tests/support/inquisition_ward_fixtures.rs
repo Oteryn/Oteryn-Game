@@ -112,16 +112,40 @@ pub(super) async fn exercise(
         callback.failure_teleport
     }
     .ok_or("ward landing")?;
-    assert_eq!(
-        owner
-            .runtime
-            .lock()
-            .await
-            .read_actor_position(actor)
-            .map_err(debug)?
-            .position(),
-        local(expected)
-    );
+    let landing = local(expected);
+    // Name each landing rule in the failure text: a refused teleport reports only `Blocked`.
+    let (position, landing_facts) = {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let cells = owner.movement_cells();
+        let cell = crate::content::LogicalCell {
+            x: landing.x,
+            y: landing.y,
+            z: i32::from(landing.floor),
+        };
+        (
+            runtime
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            format!(
+                "ground={:?} zone={:?} occupied={:?} pz_blocked={}",
+                cells.index().lookup(cells.scope(), cell),
+                cells
+                    .spell_tiles()
+                    .lookup(cells.scope(), cell)
+                    .map(|tile| tile.flags().protection_zone),
+                runtime.position_occupied_by_other(actor, landing),
+                crate::gameplay_transport::pvp_live::pz_blocked(
+                    &states,
+                    actor,
+                    session,
+                    owner.owner_now()
+                ),
+            ),
+        )
+    };
+    assert_eq!(position, landing, "{variant} landing: {landing_facts}");
     let fence = owner
         .current_quest_fence(session)
         .await

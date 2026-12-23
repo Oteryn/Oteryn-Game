@@ -249,8 +249,9 @@ async fn busy_entry(
     wait_for(transfer.as_mut(), committed).await?;
 
     // Take the holder again whenever it is free and return it once the entry waits for it.
+    // Another owner does that: a returned holder is the waiting entry's turn first.
     let refusals = std::cell::Cell::new(0_u32);
-    let contend = async {
+    let contend = crate::durability::DurabilityRoot::with_holder_owner(async {
         let mut published = false;
         loop {
             let mut held = loop {
@@ -270,7 +271,7 @@ async fn busy_entry(
             )
             .await;
         }
-    };
+    });
     let (inside, reply) = tokio::select! {
         entered = tokio::time::timeout(Duration::from_secs(8), transfer) => entered?,
         ended = contend => return Err(format!("holder fixture ended: {ended:?}").into()),
