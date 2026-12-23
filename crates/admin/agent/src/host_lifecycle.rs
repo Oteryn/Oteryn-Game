@@ -767,7 +767,7 @@ async fn switch_release(
         .store()
         .cloned()
         .ok_or(SelectError::Refused(HostError::PreconditionFailed))?;
-    let deadline = (Instant::now() + RELEASE_BUDGET).into_std();
+    let deadline = file_deadline(RELEASE_BUDGET);
     // A lost worker leaves the links unproven.
     spawn_blocking(move || {
         store.switch_release(
@@ -786,7 +786,7 @@ async fn install(machine: &impl Machine, installation: Installation, state: Host
     let Some(store) = machine.store().cloned() else {
         return Effect::NotIssued(HostError::PreconditionFailed);
     };
-    let deadline = (Instant::now() + READ_BUDGET).into_std();
+    let deadline = file_deadline(READ_BUDGET);
     let current = installation.target().clone();
     let installed = spawn_blocking(move || installation.install(&store, deadline)).await;
     match installed.map(|selection| selection.map_err(SelectError::from)) {
@@ -807,7 +807,7 @@ async fn install_profile(machine: &impl Machine, provision: Provision) -> Effect
     let Some(store) = machine.store().cloned() else {
         return Effect::NotIssued(HostError::PreconditionFailed);
     };
-    let deadline = (Instant::now() + READ_BUDGET).into_std();
+    let deadline = file_deadline(READ_BUDGET);
     let Provision {
         profile_id,
         nodespec,
@@ -823,6 +823,12 @@ async fn install_profile(machine: &impl Machine, provision: Provision) -> Effect
     }
 }
 
+/// The deadline of file work, on the clock that the file work reads. The tokio
+/// clock stands still in a test that pauses it, while files take real time.
+fn file_deadline(budget: Duration) -> std::time::Instant {
+    std::time::Instant::now() + budget
+}
+
 /// Point the stopped unit at the launch it will consume.
 async fn select(machine: &impl Machine, next: Option<&str>) -> Result<(), SelectError> {
     if let Some(next) = next {
@@ -835,8 +841,7 @@ async fn select(machine: &impl Machine, next: Option<&str>) -> Result<(), Select
             })?;
     }
     if let Some(store) = machine.store() {
-        let deadline = Instant::now() + READ_BUDGET;
-        store.select_launch(&machine.binding(), deadline.into_std())?;
+        store.select_launch(&machine.binding(), file_deadline(READ_BUDGET))?;
     }
     Ok(())
 }

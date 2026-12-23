@@ -817,7 +817,7 @@ fn verify_signed(raw: &[u8], public: &[u8; 32]) -> bool {
 async fn register_trust(tx: &mut Tx<'_>, p: &Policy) -> Result<bool, DurabilityError> {
     // A restored configuration cannot re-authorize signing keys implicitly. The
     // operator must provision the trust set for this admitted recovery generation.
-    let generation: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1 FOR SHARE")
+    let generation: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY game_character_recovery_admissions.recovery_generation DESC LIMIT 1 FOR SHARE")
         .fetch_optional(&mut **tx)
         .await?;
     if !matches!(
@@ -1079,3 +1079,6 @@ mod key_file_tests {
         result
     }
 }
+
+#[cfg(test)]
+mod trust_generation_tests;

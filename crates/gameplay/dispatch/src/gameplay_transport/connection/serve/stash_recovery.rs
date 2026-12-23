@@ -82,6 +82,58 @@ pub(in crate::gameplay_transport) async fn reconcile(
         .is_some())
 }
 
+/// Settle a retained original that `reconcile` found no receipt for. Its owner reads again
+/// under the recovery fence and the command's locks, after any COMMIT still in flight, so
+/// a second miss proves that nothing was written and the command ends rejected.
+pub(in crate::gameplay_transport) async fn settle_absent(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> Result<bool, DurabilityError> {
+    use crate::gameplay_transport::{depot_search, stash as stash_reply};
+    let commands = &owner.states.command_ingress;
+    let Some(pending) = commands.pending_owner_receipt(session) else {
+        return Ok(true);
+    };
+    let (fence, wire) = (pending.fence, pending.payload.as_slice());
+    let command = crate::foundation::CommandRef::new(fence.game_session_id, pending.command);
+    let (root, character) = (owner.root, owner.character);
+    let (status, payload) = match pending.command_type {
+        stash::COMMAND_TYPE_STASH_INTENT => {
+            let (intent, _) =
+                stash::decode_stash_query(wire).map_err(|_| DurabilityError::InvalidStoredState)?;
+            let receipt = root
+                .read_stash_conversion_receipt(character, fence, command, wire)
+                .await?;
+            let reply = match receipt {
+                Some(receipt) => stash_reply::receipt_reply(intent.page, receipt),
+                None => stash_reply::rejected_reply(intent.page),
+            };
+            stash_reply::encode_command_reply(&reply)
+                .map_err(|_| DurabilityError::InvalidStoredState)?
+        }
+        stash::COMMAND_TYPE_STASH_ROW_ACTION => root
+            .read_stash_row_receipt(character, fence, command, wire)
+            .await?
+            .map_or((CommandStatus::Rejected, Vec::new()), |payload| {
+                (CommandStatus::Accepted, payload)
+            }),
+        COMMAND_TYPE_DEPOT_SEARCH => {
+            let receipt = root
+                .read_depot_search_receipt(character, fence, command, wire)
+                .await?;
+            let reply = depot_search::settled_reply(receipt);
+            let payload = oteryn_protocol_oteryn::depot_search::encode_reply(&reply)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            // A live refusal of command 182 is also an accepted command with this outcome.
+            (CommandStatus::Accepted, payload)
+        }
+        _ => return Err(DurabilityError::InvalidStoredState),
+    };
+    Ok(commands
+        .complete_owner_receipt(&pending, status == CommandStatus::Rejected, &payload)
+        .is_some())
+}
+
 #[inline(never)]
 pub(super) fn probe_issued<'a>(
     authority: &'a impl FreshAdmissionAuthority,

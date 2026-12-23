@@ -96,7 +96,7 @@ async fn candidate_tiers(
     if ids.is_empty() {
         return Ok(tiers);
     }
-    let rows = sqlx::query("SELECT item_instance_id::text,tier FROM game_item_tiers WHERE item_instance_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) ORDER BY item_instance_id FOR UPDATE")
+    let rows = sqlx::query("SELECT item_instance_id::text,tier FROM game_item_tiers WHERE item_instance_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) ORDER BY game_item_tiers.item_instance_id FOR UPDATE")
         .bind(sqlx::types::Json(ids)).fetch_all(&mut **tx).await?;
     for row in rows {
         let tier = u8::try_from(row.try_get::<i16, _>("tier")?)
@@ -193,7 +193,7 @@ pub(super) async fn resolve(
                     .collect::<String>()
             })
             .collect();
-        let rows = sqlx::query("SELECT item_instance_id::text,charges,remaining_ms FROM game_item_timed_states WHERE item_instance_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) ORDER BY item_instance_id FOR UPDATE")
+        let rows = sqlx::query("SELECT item_instance_id::text,charges,remaining_ms FROM game_item_timed_states WHERE item_instance_id IN (SELECT value::uuid FROM jsonb_array_elements_text($1::jsonb)) ORDER BY game_item_timed_states.item_instance_id FOR UPDATE")
             .bind(sqlx::types::Json(ids)).fetch_all(&mut **tx).await?;
         for row in rows {
             let charges: Option<i32> = row.try_get("charges")?;

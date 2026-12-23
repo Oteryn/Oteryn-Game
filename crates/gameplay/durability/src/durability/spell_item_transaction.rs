@@ -80,6 +80,14 @@ pub async fn begin_spell_owner_transaction<'a>(
     super::db::begin_semantic_transaction(holder, deadline).await
 }
 
+/// Waits for the session's writers before a receipt is read as absent.
+pub async fn lock_session_writers(
+    tx: &mut Transaction<'_, Postgres>,
+    session: crate::foundation::GameSessionId,
+) -> std::result::Result<(), DurabilityError> {
+    super::db::lock_session_writers(tx, session).await
+}
+
 /// Field harm may expire a protective Item. Take the canonical type-2 fence
 /// before recovery, session, scope or Item locks, just as the timed Item owner.
 pub async fn begin_field_owner_transaction<'a>(
@@ -3394,7 +3402,7 @@ pub async fn verify_spell_item_chain(
     }
     let mut cursor = String::from("00000000-0000-0000-0000-000000000000");
     loop {
-        let rows=sqlx::query("SELECT transaction_id::text,cause_kind,cost,intent,binding,cost_binding FROM game_spell_item_receipts WHERE transaction_id>$1::uuid ORDER BY transaction_id LIMIT 256")
+        let rows=sqlx::query("SELECT transaction_id::text,cause_kind,cost,intent,binding,cost_binding FROM game_spell_item_receipts WHERE transaction_id>$1::uuid ORDER BY game_spell_item_receipts.transaction_id LIMIT 256")
         .bind(&cursor).fetch_all(&mut **tx).await?;
         if rows.is_empty() {
             break;
@@ -3710,7 +3718,7 @@ async fn prepare_contained_retirements(
     let mut seen = std::collections::BTreeSet::from([root]);
     let mut result = Vec::new();
     while let Some((parent, depth)) = pending.pop_front() {
-        let rows=sqlx::query("SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,true AS corpse_entry FROM game_item_corpse_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid UNION ALL SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,false AS corpse_entry FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid ORDER BY placement_ordinal LIMIT 501")
+        let rows=sqlx::query("SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,corpse_entry FROM (SELECT item_instance_id,parent_item_instance_id,placement_ordinal,true AS corpse_entry FROM game_item_corpse_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid UNION ALL SELECT item_instance_id,parent_item_instance_id,placement_ordinal,false FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid) AS entries ORDER BY entries.placement_ordinal LIMIT 501")
             .bind(parent.as_slice()).fetch_all(&mut **tx).await?;
         if result.len() + rows.len() > 499 {
             return Err(SpellItemError::Rejected(

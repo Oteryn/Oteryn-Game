@@ -71,7 +71,7 @@ async fn audit_stash_consumption(
     maximum: u64,
 ) -> Result<(), DurabilityError> {
     let (_, cause, ordinal) = state::cause_key(request.cause);
-    let rows=sqlx::query("SELECT transaction_id::text,entry_id::text,event_id::text,occurred_at,before_balance,amount FROM game_task_board_stash_sources WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric ORDER BY transaction_id LIMIT $4")
+    let rows=sqlx::query("SELECT transaction_id::text,entry_id::text,event_id::text,occurred_at,before_balance,amount FROM game_task_board_stash_sources WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric ORDER BY game_task_board_stash_sources.transaction_id LIMIT $4")
         .bind(fence.character_id.as_bytes().as_slice()).bind(cause.as_slice()).bind(ordinal.to_string())
         .bind(i64::try_from(maximum.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?).map_err(|_|DurabilityError::InvalidStoredState)?)
         .fetch_all(&mut ***tx).await?;

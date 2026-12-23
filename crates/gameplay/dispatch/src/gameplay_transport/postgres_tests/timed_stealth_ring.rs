@@ -133,6 +133,8 @@ async fn scenario(admin: String, end: End) -> TestResult {
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(active.identity().server_artifact_digest().as_slice()).bind(active.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+    // The equipment clock requires the lease that a normal first entry binds.
+    deps.bind_lease(fence.item_fence()).await?;
     {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;

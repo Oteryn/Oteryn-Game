@@ -230,6 +230,25 @@ pub(in crate::durability) async fn verify_track_history(
     }
     Ok(tracks)
 }
+/// Every track with its modification rows. The caller holds the Character root lock.
+pub(in crate::durability) async fn read_tracks_in_transaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    definitions: Option<&dyn super::ProficiencyDefinitions>,
+) -> StoredResult<Vec<StoredProficiencyTrack>> {
+    let mut tracks =
+        verify_character_proficiency_history_with_definitions(tx, character, definitions).await?;
+    let mut modifications = load_track_modifications(tx, character).await?;
+    for track in &mut tracks {
+        if let Some(rows) = modifications.remove(track.state.item_key()) {
+            track.modifications = rows;
+        }
+    }
+    if !modifications.is_empty() {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    Ok(tracks)
+}
 impl DurabilityRoot {
     /// Explicit recovery-fenced inert load. Empty means no rows: the future content owner
     /// supplies the zero/unfilled seed. No level, Mastery or effects are inferred here.
@@ -302,12 +321,7 @@ impl DurabilityRoot {
             let root = sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
                 .bind(character.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             if root.is_none() { return Err(DurabilityError::InvalidStoredState); }
-            let mut tracks = verify_character_proficiency_history_with_definitions(&mut tx, character, definitions.as_deref()).await?;
-            let mut modifications = load_track_modifications(&mut tx, character).await?;
-            for track in &mut tracks {
-                if let Some(rows) = modifications.remove(track.state.item_key()) { track.modifications = rows; }
-            }
-            if !modifications.is_empty() { return Err(DurabilityError::InvalidStoredState); }
+            let tracks = read_tracks_in_transaction(&mut tx, character, definitions.as_deref()).await?;
             let receipt = if let Some(occurrence_id) = requested {
                 let row = sqlx::query("SELECT *, character_id::text AS character, proficiency_occurrence_id::text AS occurrence, \
                     original_character_revision::text AS original_revision, committed_character_revision::text AS revision \

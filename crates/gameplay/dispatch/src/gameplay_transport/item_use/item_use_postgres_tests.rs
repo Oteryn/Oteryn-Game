@@ -725,6 +725,15 @@ async fn scenario(
         command_id,
         item_fence: Some(fence),
     };
+    // The first serving must be digested, or a second long one exceeds the food cap.
+    let serving_seconds = food_override
+        .map(|(_, seconds)| u64::try_from(seconds))
+        .transpose()?
+        .unwrap_or_default();
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(serving_seconds))
+        .expect("clock");
     assert_eq!(
         owner
             .use_item_by_definition(actor, command(5), food_index)
@@ -756,10 +765,6 @@ async fn scenario(
             .push(id(120));
     }
     // Let both servings expire before the independent reserved-item test.
-    let serving_seconds = food_override
-        .map(|(_, seconds)| u64::try_from(seconds))
-        .transpose()?
-        .unwrap_or_default();
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(120 + 2 * serving_seconds))
         .expect("clock");

@@ -2205,7 +2205,7 @@ impl DurabilityRoot {
                                 "SELECT reward_occurrence_id::text \
                                    FROM game_character_quest_xp_obligations \
                                   WHERE character_id = encode($1,'hex')::uuid \
-                                  ORDER BY reward_occurrence_id",
+                                  ORDER BY game_character_quest_xp_obligations.reward_occurrence_id",
                             )
                             .bind(id)
                             .fetch_all(&mut *tx)

@@ -96,6 +96,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 // Ordinary movement released its lane. The kit helper takes that same lane
                 // for its equipment mutation; admission retries a temporarily refused grant.
+                // A step writes worn items only here, so the command's own drop does not cover it.
+                let _writing = self.states.owner_copies.writing(
+                    super::owner_copy::Whose::Session(session),
+                    super::owner_copy::Part::Worn,
+                );
                 let _ = self.grant_newhaven_starter(fence.item_fence()).await;
             }
         }

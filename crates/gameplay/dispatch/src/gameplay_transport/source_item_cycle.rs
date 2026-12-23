@@ -523,6 +523,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut change = DeadlineChange {
             ground: super::loop_move::GroundChange(Some(&self.states.loop_ground)),
             inventory: Some(&self.states.item_deadline_epoch),
+            worn: Some(&self.states.owner_copies),
         };
         let result = self
             .root
@@ -548,6 +549,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if matches!(result, Ok((0, _))) || holder_unavailable {
             change.ground.0 = None;
             change.inventory = None;
+            change.worn = None;
         }
         drop(change);
         if holder_unavailable {
@@ -568,12 +570,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 struct DeadlineChange<'a> {
     ground: super::loop_move::GroundChange<'a>,
     inventory: Option<&'a std::sync::atomic::AtomicU64>,
+    // The sweep does not name the Characters whose worn items it changed.
+    worn: Option<&'a super::owner_copy::OwnerCopies>,
 }
 
 impl Drop for DeadlineChange<'_> {
     fn drop(&mut self) {
         if let Some(epoch) = self.inventory {
             epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
+        if let Some(copies) = self.worn {
+            copies.drop_part(
+                super::owner_copy::Whose::Everyone,
+                super::owner_copy::Part::Worn,
+            );
         }
     }
 }

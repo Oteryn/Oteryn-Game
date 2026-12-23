@@ -121,7 +121,7 @@ async fn reorder<C: ContainerSortContent>(
          ), tree AS ( \
            SELECT e.*,1 AS depth FROM edges e WHERE parent_item_instance_id=encode($1,'hex')::uuid \
            UNION ALL SELECT e.*,t.depth+1 FROM edges e JOIN tree t ON e.parent_item_instance_id=t.item_instance_id WHERE t.depth<$2 \
-         ) SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,nested,depth FROM tree ORDER BY item_instance_id LIMIT $3"
+         ) SELECT item_instance_id::text,parent_item_instance_id::text,placement_ordinal::text,nested,depth FROM tree ORDER BY tree.item_instance_id LIMIT $3"
     )
     .bind(target.as_slice())
     // Fetch one row beyond each accepted bound so an oversized tree is

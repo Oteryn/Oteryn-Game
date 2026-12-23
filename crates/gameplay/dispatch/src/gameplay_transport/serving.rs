@@ -473,6 +473,7 @@ pub async fn serve_gameplay(
     ));
     let mut respawns_done = false;
     let mut owner_failed = false;
+    let mut owner_watch = Box::pin(authority.run_owner_watch());
     let mut countdown = pin!(authority.run_server_save_countdown(shutdown));
     let mut countdown_done = false;
     let mut quiesce = pin!(async {
@@ -526,6 +527,12 @@ pub async fn serve_gameplay(
                 owner_failed = true;
                 return Poll::Ready(());
             }
+        }
+        // Ends only when another owner holds this scope: the Channel stops at once.
+        if owner_watch.as_mut().poll(context).is_ready() {
+            log_owner_unavailable("channel_owner_replaced", scope);
+            owner_failed = true;
+            return Poll::Ready(());
         }
         if !countdown_done && countdown.as_mut().poll(context).is_ready() {
             countdown_done = true;

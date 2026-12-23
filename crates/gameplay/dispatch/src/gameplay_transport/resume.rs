@@ -631,16 +631,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(resume_read_refusal)?;
         if !stash_reconciled {
-            use super::use_receipt_recovery::HouseCommandReceipt;
-            // An inline miss is not proof of absence. The House owner can
-            // recheck the ordinal under the original fence and command lock.
-            let can_recheck = matches!(
-                self.states.command_ingress.pending_use_receipt(session_id, lost.item_fence),
-                Some(Some((_, _, UseReceipt::HouseCommand(original, receipt))))
-                    if Some(original) == lost.item_fence
-                        && matches!(receipt.as_ref(), HouseCommandReceipt::Stash(..) | HouseCommandReceipt::StashRow(_))
-            );
-            if !can_recheck {
+            // An inline miss is not proof of absence. The owner rechecks the ordinal
+            // under the original fence and its command locks, then settles it.
+            let settled = retry
+                .retry_durability("resume_stash_absence", || {
+                    super::connection::serve::stash_recovery::settle_absent(self, session_id)
+                })
+                .await
+                .map_err(resume_read_refusal)?;
+            if !settled {
                 return Err(Unavailable);
             }
         }

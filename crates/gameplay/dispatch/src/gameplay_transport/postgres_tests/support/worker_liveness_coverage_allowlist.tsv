@@ -12,7 +12,7 @@ drain source house dispositions	crates/gameplay/dispatch/src/gameplay_transport/
 drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:321	Needs two due parties and observable expiry under refusal.
 due	crates/admin/agent/src/store/reconcile.rs:77	Needs an admin journal fixture with two operations and an observable retry clock.
 edit guest	crates/gameplay/durability/src/durability/guild_chat/guests.rs:149	Edits one Guild chat guest for one request; SKIP LOCKED skips a target holding its own session fence. No scheduled worker case covers it.
-freeze	crates/gameplay/durability/src/durability/server_save_sweep.rs:607	Censuses one Channel Ground sweep within one server-save occurrence. Needs a caller-level recovery case.
+freeze	crates/gameplay/durability/src/durability/server_save_sweep.rs:606	Censuses one Channel Ground sweep within one server-save occurrence. Needs a caller-level recovery case.
 evaluate stored skull	crates/gameplay/durability/src/durability/pvp_skull_storage.rs:8	Evaluates a player skull history at one read cut. Needs an owning caller fixture.
 grizzly boss pass	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:25	Needs two Grizzly lifecycle phases with independently observable results.
 grizzly entry units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:95	Needs two entry attempts with retained native and durable entry proofs.
@@ -50,4 +50,4 @@ verify all character proficiency histories	crates/gameplay/durability/src/durabi
 verify character audit payloads	crates/gameplay/durability/src/durability/character_authority.rs:1585	Walks an audit cut within one authority validation. Needs a caller-level recovery case.
 verify familiar chain	crates/gameplay/durability/src/durability/character_familiar.rs:1085	Validates one Character familiar chain. Needs a caller-level recovery case.
 verify familiar group	crates/gameplay/durability/src/durability/spell_familiar_group.rs:255	Validates one familiar group history. Needs a caller-level recovery case.
-verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3293	Validates one spell item history. Needs a caller-level recovery case.
+verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3301	Validates one spell item history. Needs a caller-level recovery case.

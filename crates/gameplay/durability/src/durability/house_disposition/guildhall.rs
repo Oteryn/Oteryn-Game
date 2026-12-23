@@ -36,12 +36,6 @@ pub(super) async fn candidates(
                 )
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
-                // Discovery runs on every sweep, even in a World with no Guildhalls.
-                // PostgreSQL can spend more time compiling the eligibility query than
-                // executing it while this transaction holds the shared holder.
-                sqlx::query("SET LOCAL jit = off")
-                    .execute(&mut *tx)
-                    .await?;
                 let result = job(&mut tx, &discover_node, "candidates", &discover_p).await?;
                 let candidates = result
                     .as_array()

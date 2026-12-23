@@ -1570,24 +1570,26 @@ async fn verify_house_door_steps(
         (StepDirection::West, 32309),
     ] {
         let command = admitted.continuity.next_command_id;
-        assert!(
-            exchange(
-                owner,
-                admitted,
-                command,
-                COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-                &encode_step_intent(direction)
-            )
-            .await?
-            .is_some()
-        );
+        let reply = exchange(
+            owner,
+            admitted,
+            command,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            &encode_step_intent(direction),
+        )
+        .await?
+        .ok_or("House step reply")?;
         let state = owner
             .runtime
             .lock()
             .await
             .house_actor_state(actor, admitted.game_session_id)
             .map_err(debug)?;
-        assert_eq!((state.position.x, state.position.y), (expected_x, 32804));
+        assert_eq!(
+            (state.position.x, state.position.y),
+            (expected_x, 32804),
+            "{direction:?} {reply:?}"
+        );
         if expected_x == 32310 {
             set_door_guild_membership(h, direction == StepDirection::West).await?;
         }
