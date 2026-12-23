@@ -46,7 +46,7 @@ quest/last_creep_native.rs 2
 quest/lightbearer.rs 2
 quest/lions_rock.rs 6
 quest/liquid_black.rs 5
-quest/loader.rs 41
+quest/loader.rs 36
 quest/log.rs 5
 quest/log/journal_source.rs 2
 quest/log/loader.rs 4
