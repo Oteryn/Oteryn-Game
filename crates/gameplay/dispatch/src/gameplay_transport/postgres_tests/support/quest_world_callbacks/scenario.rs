@@ -2723,6 +2723,10 @@ fn scenario_case(
             } else if name == "qengine-rewards-grimvale-story" {
                 // Player, two retained afflicted guardians, two contacts, one active hunt.
                 6
+            } else if name == "questpc7-ferumbras" {
+                // Player, the retained previous guardian, one unowned Shell, and the final
+                // fight's eight Splinters, eight Essences, Destabilized form and Shell.
+                21
             } else if name == "questpc7-friends" {
                 // Thirteen selected vendors/priests and one player; charge every actor slot.
                 14
