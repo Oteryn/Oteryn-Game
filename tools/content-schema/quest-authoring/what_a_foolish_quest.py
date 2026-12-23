@@ -16,6 +16,7 @@ TRACK = "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/"
 PIN = "201189f871d23597b82caf88fd611454a2ddefb8"
 BOZO = f"crystal:{PIN}:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
 CARINA = f"crystal:{PIN}:data-global/npc/carina.lua:66-89:sha256:fbcf368bddf995d0b0af70fbb4ee7dc02017ad150f7ab71db10f55a277619ba7"
+FLASK = "crystal:6ebc58ad675547f3febb466bfa9bf8f1444e5c5c:data-global/scripts/lib/register_actions.lua"
 BASKET = f"crystal:{PIN}:data-global/scripts/quests/what_a_foolish_quest/action_cat_basket.lua:18-39:sha256:417b31d6ae6f7ac377357e7745b32d2b220c534da8b656c3c583052b6b00410e"
 OUTFIT = "oteryn:outfit.jester"
 NPC_SOURCES = {
@@ -356,6 +357,9 @@ def npc_callbacks():
             reply, carried_item=item(135)["item"], creature_target="oteryn:creature." + species,
             fresh_corpse=True, per_occurrence_mint=True,
             take=[item(135)], give=dict(item(filled), contents=[]))
+    for row in rows:
+        if item(126)["item"] in [entry["item"] for entry in [*row["take"], row["give"] or {"item": None}]]:
+            row["sources"] = [*row["sources"], FLASK]
     return rows
 
 

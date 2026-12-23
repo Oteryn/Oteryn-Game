@@ -1352,6 +1352,9 @@ def build():
             f"https://tibia.fandom.com/index.php?curid={page}&oldid={revision}"
         )
         # Palimuth takes the crest with the addon (Crystal 86818a4).
+        callbacks[-1]["sources"].append(
+            "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
+        )
         callbacks[-1]["take"] = [{"item": "oteryn:item.tibia.i9041", "count": 1}]
         offers.append(
             {
