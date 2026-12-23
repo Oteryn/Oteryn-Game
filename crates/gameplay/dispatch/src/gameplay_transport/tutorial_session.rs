@@ -117,8 +117,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.tutorial_enabled().await {
             return true;
         }
-        let Ok(Some(fence)) = self.current_quest_fence_within(budget, session).await else {
-            return super::refuse_arrival("tutorial_fence", "unavailable");
+        let fence = match self.current_quest_fence_within(budget, session).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return super::refuse_arrival("tutorial_fence", "session_ended"),
+            Err(()) => return super::refuse_arrival("tutorial_fence", "unavailable"),
         };
         let stored = match budget
             .retry_unavailable(async || {

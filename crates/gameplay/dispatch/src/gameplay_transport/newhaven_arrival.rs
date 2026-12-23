@@ -36,8 +36,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .complete_tutorial_islet_admission(budget, actor, session)
                 .await;
         };
-        let Ok(Some(mut fence)) = self.current_quest_fence_within(budget, session).await else {
-            return refuse_arrival("arrival_fence", "unavailable");
+        let mut fence = match self.current_quest_fence_within(budget, session).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return refuse_arrival("arrival_fence", "session_ended"),
+            Err(()) => return refuse_arrival("arrival_fence", "unavailable"),
         };
         let placed = {
             let runtime = self.runtime.lock().await;
