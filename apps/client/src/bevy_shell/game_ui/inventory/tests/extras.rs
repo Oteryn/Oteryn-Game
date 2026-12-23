@@ -108,6 +108,28 @@ fn catalogue(definition: u32) -> ProficiencyCataloguePage {
     }
 }
 
+/// Request the weapon catalogue as the HUD does and answer it with one weapon.
+fn load_catalogue(
+    owner: &HostOwner,
+    commands: &mut Receiver,
+    outbox: &crate::play::Outbox,
+    definition: u32,
+) -> TestResult {
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    while commands.try_recv().is_ok() {}
+    link.weapon_proficiency_request(oteryn_client_ui::weapon_proficiency::Intent::Catalogue);
+    outbox
+        .fixture_feature_command(commands.try_recv()?)
+        .ok_or("catalogue request")?;
+    outbox.bevy_proficiency_result(&GatedCommandResult {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: catalogue(definition).encode().ok_or("catalogue")?,
+    });
+    Ok(())
+}
+
 fn filters(
     outbox: &crate::play::Outbox,
     accepted: &[u32],
@@ -127,7 +149,7 @@ fn filters(
 
 #[test]
 fn item_menu_window_entries_follow_capability_and_item_state() -> TestResult {
-    let (owner, _commands, outbox, item, backpack) = fixture()?;
+    let (owner, mut commands, outbox, item, backpack) = fixture()?;
     assert!(offered(item, &owner).is_empty());
     assert!(offered(backpack, &owner).is_empty());
 
@@ -164,12 +186,7 @@ fn item_menu_window_entries_follow_capability_and_item_state() -> TestResult {
 
     outbox.bevy_proficiency_initialize();
     for (definition, weapon) in [(43, false), (42, true)] {
-        outbox.bevy_proficiency_result(&GatedCommandResult {
-            command_id: 1,
-            status: CommandStatus::Accepted,
-            server_sequence: 1,
-            payload: catalogue(definition).encode().ok_or("catalogue")?,
-        });
+        load_catalogue(&owner, &mut commands, &outbox, definition)?;
         assert_eq!(
             offered(item, &owner).contains(&"Weapon Proficiency"),
             weapon
@@ -288,12 +305,7 @@ fn item_menu_cyclopedia_and_proficiency_open_the_items_own_pages() -> TestResult
     assert_eq!(panel.catalogue_definition, "42");
 
     outbox.bevy_proficiency_initialize();
-    outbox.bevy_proficiency_result(&GatedCommandResult {
-        command_id: 1,
-        status: CommandStatus::Accepted,
-        server_sequence: 1,
-        payload: catalogue(42).encode().ok_or("catalogue")?,
-    });
+    load_catalogue(&owner, &mut commands, &outbox, 42)?;
     choose(
         Control::Proficiency(item),
         &owner,

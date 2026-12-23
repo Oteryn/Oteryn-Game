@@ -168,8 +168,7 @@ pub(super) fn context(
     position: Vec2,
     extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
-    rotate: bool,
-    more: ItemExtras,
+    (rotate, more): (bool, ItemExtras),
 ) {
     let entries = menu_entries(slot, extra, parent, more);
     let entries = if rotate {

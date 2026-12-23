@@ -213,7 +213,7 @@ fn invited_player_menu_joins_their_party() -> Result {
         &mut commands,
         &events,
         vec![],
-        vec![entry(5, "Friend", true, 9)],
+        vec![entry(5, "Friend", false, 9)],
     )?;
     open(&mut app, OTHER);
     assert_eq!(shown(&mut app), ["Join Friend's party"]);

@@ -279,8 +279,7 @@ pub(super) fn project(
             position,
             (snapshot.write, snapshot.timed, snapshot.quick_loot),
             slot.parent_container(&snapshot.containers),
-            snapshot.rotate,
-            snapshot.more,
+            (snapshot.rotate, snapshot.more),
         );
     }
     previous.0 = Some(snapshot);
