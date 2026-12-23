@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "fire_feathered_orb",
+      "key": "oteryn:quest-callback/fire-feathered-native-darkness",
+      "track": "oteryn:quest-progress/fire-feathered-native/darkness",
+      "position": {
+        "x": 33552,
+        "y": 31623,
+        "floor": -14
+      },
+      "appearance": 21804,
+      "input": "oteryn:item.tibia.i3062",
+      "consumed": true
+    },
+    {
+      "kind": "fire_feathered_orb",
+      "key": "oteryn:quest-callback/fire-feathered-native-life",
+      "track": "oteryn:quest-progress/fire-feathered-native/life",
+      "position": {
+        "x": 33553,
+        "y": 31623,
+        "floor": -14
+      },
+      "appearance": 21812,
+      "input": "oteryn:item.tibia.i21747",
+      "consumed": true
+    },
+    {
+      "kind": "fire_feathered_orb",
+      "key": "oteryn:quest-callback/fire-feathered-native-light",
+      "track": "oteryn:quest-progress/fire-feathered-native/light",
+      "position": {
+        "x": 33554,
+        "y": 31623,
+        "floor": -14
+      },
+      "appearance": 21805,
+      "input": "oteryn:item.tibia.i21803",
+      "consumed": false
+    }
+  ]
+}

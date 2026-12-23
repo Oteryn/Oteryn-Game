@@ -76,29 +76,38 @@ impl Occurrence {
     }
 }
 
-/// Match Wyda's authored Blood Herb opening while keeping the event mission unavailable.
-pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
-    const KEY: &str = "oteryn:quest-reward/r4-d06-bored-wyda-mission";
-    if callback.quest != "oteryn:quest.bored_mini_world_change"
-        || callback.npc != "oteryn:npc.wyda"
-        || callback.key != KEY
-    {
-        return false;
-    }
+const BLOOD_HERB_KEY: &str = "oteryn:quest-reward/r4-d06-bored-wyda-mission";
+
+pub(super) fn parse_blood_herb_opening(document: &str) -> Option<RewardCallback> {
+    let bindings = super::Bindings::parse(document.as_bytes()).ok()?;
+    bindings
+        .reward_callbacks()
+        .find(|row| row.key == BLOOD_HERB_KEY)
+        .cloned()
+}
+
+/// Wyda's authored Blood Herb opening; the boot refuses its absence.
+pub(in crate::quest) fn blood_herb_opening() -> Option<&'static RewardCallback> {
     static OPENING: OnceLock<Option<RewardCallback>> = OnceLock::new();
     OPENING
         .get_or_init(|| {
             let (_, document) = crate::r4_entries::R4_AUTHORED_BINDINGS
                 .iter()
                 .find(|(name, _)| *name == "r4_d06_bored_mini_world_change.json")?;
-            let bindings = super::Bindings::parse(document.as_bytes()).ok()?;
-            bindings
-                .reward_callbacks()
-                .find(|row| row.key == KEY)
-                .cloned()
+            parse_blood_herb_opening(document)
         })
         .as_ref()
-        == Some(callback)
+}
+
+/// Match Wyda's authored Blood Herb opening while keeping the event mission unavailable.
+pub fn wyda_blood_herb_opening(callback: &RewardCallback) -> bool {
+    if callback.quest != "oteryn:quest.bored_mini_world_change"
+        || callback.npc != "oteryn:npc.wyda"
+        || callback.key != BLOOD_HERB_KEY
+    {
+        return false;
+    }
+    blood_herb_opening() == Some(callback)
 }
 
 /// Wyda's Blood Herb prompt, paid turn-in and decline under the Bored event quest.

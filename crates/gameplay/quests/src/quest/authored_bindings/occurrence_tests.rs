@@ -2,6 +2,12 @@ use super::*;
 use crate::quest::{QuestComparison, QuestEffectKind};
 
 #[test]
+fn a_malformed_blood_herb_document_is_refused() {
+    assert!(blood_herb_opening().is_some());
+    assert!(occurrence::parse_blood_herb_opening("{").is_none());
+}
+
+#[test]
 fn wyda_blood_herb_opening_is_offered_without_enabling_the_personal_event() -> Result<(), String> {
     use crate::quest::{loader, reward_callbacks};
 

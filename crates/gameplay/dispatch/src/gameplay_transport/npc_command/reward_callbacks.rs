@@ -417,14 +417,14 @@ pub(super) fn prepare(
         quest_now,
     } = observation;
     let catalogue = admission.quest_catalogue.as_deref()?;
-    let callbacks = reward_callbacks::offered_for(catalogue).ok()?;
+    let callbacks = reward_callbacks::offered_rows(catalogue).ok()?;
     #[cfg(test)]
     let callbacks = admission
         .states
         .npc_conversations
         .fixture_callback_rows
         .get()
-        .unwrap_or(&callbacks);
+        .map_or(callbacks, |rows| rows.iter().collect());
     let offers = offers::load(admission)?;
     let context = admission.states.npc_conversations.current_npc(
         &admission.states.chat,
@@ -603,6 +603,7 @@ pub(super) fn prepare(
             });
             let callbacks = callbacks
                 .iter()
+                .copied()
                 .filter(|callback| {
                     cartography_map_available
                         || !matches!(
@@ -1614,7 +1615,7 @@ pub(super) fn unhandled_confirmation(
         command.game_session_id,
         intent.npc_actor,
     );
-    reward_callbacks::offered_for(catalogue).is_ok_and(|callbacks| {
+    reward_callbacks::offered_rows(catalogue).is_ok_and(|callbacks| {
         callbacks.iter().any(|callback| {
             callback.npc == context.2
                 && (callback.quest != TWENTY_MILES || placement)

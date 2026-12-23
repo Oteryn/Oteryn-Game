@@ -395,9 +395,9 @@ fn changes_carried_items(callback: &Callback) -> bool {
             .is_some_and(|reward| reward.item_source_id.is_some())
 }
 
+/// The boot refuses invalid embedded callbacks with the quest state catalogue.
 fn callbacks() -> &'static [Callback] {
-    static DATA: OnceLock<Vec<Callback>> = OnceLock::new();
-    DATA.get_or_init(|| world_callbacks::load().unwrap_or_default())
+    world_callbacks::embedded_callbacks().unwrap_or_default()
 }
 #[cfg(test)]
 pub(super) fn held_counterspell_step_ins() -> Result<Vec<Callback>, serde_json::Error> {

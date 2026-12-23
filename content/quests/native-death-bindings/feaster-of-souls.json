@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.feaster_of_souls_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/dread_maiden_killed",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/fear_feaster_killed",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/pale_worm_killed",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/unwelcome_killed",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    }
+  ],
+  "rules": [
+    {
+      "creature": "oteryn:creature.the_dread_maiden",
+      "transition": "oteryn:quest-transition/feaster-of-souls/the_dread_maiden-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/dread_maiden_killed",
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true
+    },
+    {
+      "creature": "oteryn:creature.the_fear_feaster",
+      "transition": "oteryn:quest-transition/feaster-of-souls/the_fear_feaster-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/fear_feaster_killed",
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true
+    },
+    {
+      "creature": "oteryn:creature.the_pale_worm",
+      "transition": "oteryn:quest-transition/feaster-of-souls/the_pale_worm-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/pale_worm_killed",
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true
+    },
+    {
+      "creature": "oteryn:creature.the_unwelcome",
+      "transition": "oteryn:quest-transition/feaster-of-souls/the_unwelcome-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/unwelcome_killed",
+          "default": -1,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true
+    }
+  ]
+}

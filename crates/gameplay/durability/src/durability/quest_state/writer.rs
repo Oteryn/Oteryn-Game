@@ -1182,7 +1182,7 @@ impl DurabilityRoot {
         if native_claim && (context.is_none() || !matches!(request.cause, QuestCause::Use(_))) {
             return Err(CharacterProgressionError::InvalidInput);
         }
-        let essence_key = oteryn_gameplay_quests::quest::rotten_blood::ESSENCES
+        let essence_key = oteryn_gameplay_quests::quest::rotten_blood::essences()
             .iter()
             .any(|source| source.transition == request.transition_key);
         if essence_key != essence.is_some()

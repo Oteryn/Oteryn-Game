@@ -16,7 +16,7 @@ pub const CROSS_DAMAGE_MIN: u32 = 1_300;
 pub const CROSS_DAMAGE_MAX: u32 = 1_500;
 
 /// The 15 creature keys whose think runs this helper (sorted).
-pub use oteryn_gameplay_quests::quest::rotten_blood::area_icons::MINIONS as ROTTEN_AREA_MINIONS;
+pub use oteryn_gameplay_quests::quest::rotten_blood::area_icons::minions as rotten_area_minions;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum RottenAreaIcon {
@@ -86,7 +86,7 @@ pub enum RottenAreaRefusal {
 }
 
 pub fn is_rotten_area_minion(creature_key: &str) -> bool {
-    ROTTEN_AREA_MINIONS.binary_search(&creature_key).is_ok()
+    rotten_area_minions().binary_search(&creature_key).is_ok()
 }
 
 pub fn donor_taint_level(state: &RottenBloodState) -> u8 {

@@ -359,7 +359,7 @@ pub(super) fn prepare(
             .iter()
             .any(|name| message_contains(&intent.text, name))
         && !message_contains(&intent.text, "souvenir")
-        && !oteryn_gameplay_quests::quest::reward_callbacks::offered_for(
+        && !oteryn_gameplay_quests::quest::reward_callbacks::offered_rows(
             admission.quest_catalogue.as_deref()?,
         )
         .ok()?
@@ -748,10 +748,11 @@ pub(super) async fn apply(
     ) else {
         return rejected();
     };
-    let reward_callback = oteryn_gameplay_quests::quest::reward_callbacks::load_for(catalogue)
-        .ok()
-        .and_then(|callbacks| callbacks.into_iter().find(|c| c.key == transition));
-    let changes_inventory = reward_callback.as_ref().is_some_and(|callback| {
+    let reward_callback =
+        oteryn_gameplay_quests::quest::reward_callbacks::resolved_callbacks(catalogue)
+            .ok()
+            .and_then(|callbacks| callbacks.iter().find(|c| c.key == transition));
+    let changes_inventory = reward_callback.is_some_and(|callback| {
         !callback.take.is_empty() || callback.give.is_some() || callback.fee.is_some()
     });
     let trade_permit = if changes_inventory {
@@ -849,13 +850,6 @@ pub(super) async fn apply(
         transition_key: transition,
         cause: QuestCause::Command(CommandRef::new(command.game_session_id, id)),
     };
-    let reward_callback = oteryn_gameplay_quests::quest::reward_callbacks::load_for(catalogue)
-        .ok()
-        .and_then(|callbacks| {
-            callbacks
-                .into_iter()
-                .find(|c| c.key == request.transition_key)
-        });
     {
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
             return rejected();
@@ -886,20 +880,15 @@ pub(super) async fn apply(
             failure_topic: step.failure_topic,
             clear_topic_on_refusal: step.clear_topic_on_refusal,
             reply: step.reply.clone(),
-            weighted: reward_callback
-                .as_ref()
-                .is_some_and(|row| row.weighted_exchange.is_some()),
+            weighted: reward_callback.is_some_and(|row| row.weighted_exchange.is_some()),
             greeting: reward_callback
-                .as_ref()
                 .filter(|callback| !callback.greeting_encounter.is_empty())
                 .map(|callback| Arc::new(callback.clone())),
         });
     }
     let value_callback = reward_callback.is_some();
-    let weighted = reward_callback
-        .as_ref()
-        .is_some_and(|row| row.weighted_exchange.is_some());
-    let fee_payment = if reward_callback.as_ref().is_some_and(|c| c.fee.is_some()) {
+    let weighted = reward_callback.is_some_and(|row| row.weighted_exchange.is_some());
+    let fee_payment = if reward_callback.is_some_and(|c| c.fee.is_some()) {
         match super::endgame::prepare_reward_fee(admission, command, fence, &intent).await {
             Ok(payment) => Some(payment),
             Err(outcome) => {
@@ -1024,9 +1013,7 @@ pub(super) async fn apply(
                 Completion::Committed(selected_reply),
             );
             if newly_committed
-                && let Some(callback) = reward_callback
-                    .as_ref()
-                    .filter(|c| !c.greeting_encounter.is_empty())
+                && let Some(callback) = reward_callback.filter(|c| !c.greeting_encounter.is_empty())
                 && super::greeting_encounter::publish(
                     admission,
                     &mut runtime,
@@ -1039,7 +1026,7 @@ pub(super) async fn apply(
             {
                 return rendered;
             }
-            if newly_committed && let Some(callback) = &reward_callback {
+            if newly_committed && let Some(callback) = reward_callback {
                 super::magic_effects::publish(
                     admission,
                     &runtime,
@@ -1077,9 +1064,7 @@ pub(super) async fn apply(
                 Ok(QuestTransitionOutcome::Refused(reason)) => Some(reason),
                 _ => None,
             };
-            let key = reward_callback
-                .as_ref()
-                .map_or("", |callback| callback.key.as_str());
+            let key = reward_callback.map_or("", |callback| callback.key.as_str());
             let (completion, failure_reply) =
                 known_refusal(reason, key, step.failure_topic, step.failure_reply);
             finish(admission, command.game_session_id, completion);
