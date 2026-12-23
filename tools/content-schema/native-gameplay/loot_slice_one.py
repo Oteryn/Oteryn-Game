@@ -55,26 +55,6 @@ def project_tables(definitions, tables, facts):
     ]
     shield["probability_ppm"] = 4_000
 
-    # Crystal201189f8 data-global/monster/bosses/glitterscale.lua:70–72.
-    definition = definitions[GLITTERSCALE]
-    key = "oteryn:loot.creature.glitterscale"
-    if definition["loot"] is not None or key in tables:
-        raise ValueError("Glitterscale already has canonical loot")
-    reference = {"family": "Loot", "key": key, "revision": "definition-r1"}
-    definition["loot"] = reference
-    tables[key] = {
-        "identity": reference,
-        "algorithm": "IndependentBernoulliPpm",
-        "entries": [
-            {
-                "item": facts["oteryn:item.tibia.i11550"]["item"],
-                "min_count": 1,
-                "max_count": 1,
-                "probability_ppm": 700_000,
-            },
-        ],
-    }
-
 
 def corpse_profiles(root, source, raw_xml, client, appearances, bindings):
     """Qualify the exact death bodies and every source decay target."""
