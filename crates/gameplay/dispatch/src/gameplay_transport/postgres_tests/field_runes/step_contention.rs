@@ -18,34 +18,32 @@ pub(super) enum Contention {
 
 #[test]
 fn field_step_tile_sql_wait_leaves_peer_position_available() -> TestResult {
-    scenario(Contention::Tile)
+    large_stack(|| scenario(Contention::Tile))
 }
 
 #[test]
 fn field_step_recollects_after_a_contended_peer_position_reader() -> TestResult {
-    scenario(Contention::PeerPosition)
+    large_stack(|| scenario(Contention::PeerPosition))
 }
 
 #[test]
 fn field_step_ends_while_other_owners_keep_taking_the_lane() -> TestResult {
-    scenario(Contention::Lane)
+    large_stack(|| scenario(Contention::Lane))
 }
 
 fn scenario(contention: Contention) -> TestResult {
-    large_stack(move || {
-        run(async move |admin| {
-            field_scenario(
-                admin,
-                3188,
-                1,
-                2118,
-                true,
-                false,
-                false,
-                Scenario::StepContention(contention),
-            )
-            .await
-        })
+    run(async move |admin| {
+        field_scenario(
+            admin,
+            3188,
+            1,
+            2118,
+            true,
+            false,
+            false,
+            Scenario::StepContention(contention),
+        )
+        .await
     })
 }
 
