@@ -114,6 +114,10 @@ pub(super) async fn hunt_with_loot(
             })
             .copied()
         {
+            // A one-hit kill publishes no partial health; the target's own new corpse shows it.
+            damaged |= client
+                .world_entities()
+                .is_some_and(|entities| entities.get(&target.entity).is_none());
             break corpse;
         }
         if tokio::time::Instant::now() >= deadline {
