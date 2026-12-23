@@ -879,7 +879,7 @@ async fn seed_december_robbery(h: &Harness, world: crate::foundation::WorldId) -
                december.local_time AT TIME ZONE 'Europe/Berlin',to_char(december.local_time,'YYYY-MM')
         FROM game_world_reset_epochs
         CROSS JOIN LATERAL (
-            SELECT make_timestamp(EXTRACT(YEAR FROM activated_at AT TIME ZONE 'Europe/Berlin')::int+1,12,13,6,0,0) AS local_time
+            SELECT make_timestamp(EXTRACT(YEAR FROM activated_at AT TIME ZONE 'Europe/Berlin')::int+1,12,13,10,0,0) AS local_time
         ) december
         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=0")
         .bind(world_id).bind(&epoch_id).execute(&h.pool).await?;
