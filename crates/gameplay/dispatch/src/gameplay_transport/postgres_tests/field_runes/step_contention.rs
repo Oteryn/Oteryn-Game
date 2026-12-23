@@ -9,19 +9,31 @@ use crate::gameplay_transport::{
 use std::{cell::Cell, sync::Arc, time::Duration};
 use tokio::sync::Notify;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Contention {
+    Tile,
+    PeerPosition,
+    Lane,
+}
+
 #[test]
 fn field_step_tile_sql_wait_leaves_peer_position_available() -> TestResult {
-    scenario::<true>()
+    scenario(Contention::Tile)
 }
 
 #[test]
 fn field_step_recollects_after_a_contended_peer_position_reader() -> TestResult {
-    scenario::<false>()
+    scenario(Contention::PeerPosition)
 }
 
-fn scenario<const TILE: bool>() -> TestResult {
-    large_stack(|| {
-        run(async |admin| {
+#[test]
+fn field_step_ends_while_other_owners_keep_taking_the_lane() -> TestResult {
+    scenario(Contention::Lane)
+}
+
+fn scenario(contention: Contention) -> TestResult {
+    large_stack(move || {
+        run(async move |admin| {
             field_scenario(
                 admin,
                 3188,
@@ -30,7 +42,7 @@ fn scenario<const TILE: bool>() -> TestResult {
                 true,
                 false,
                 false,
-                Scenario::StepContention { tile: TILE },
+                Scenario::StepContention(contention),
             )
             .await
         })
@@ -44,7 +56,7 @@ pub(super) async fn assert_peer_position_available(
     session: GameSessionId,
     creator: GameSessionId,
     damage: u32,
-    tile: bool,
+    contention: Contention,
 ) -> TestResult {
     let peer = owner
         .states
@@ -58,7 +70,22 @@ pub(super) async fn assert_peer_position_available(
         .ok_or("field creator")?;
     let before = player_health(owner, actor, session).await?;
     let step = owner.ordinary_paced_step(actor, session, StepDirection::West, None, None);
-    let outcome = if tile {
+    let outcome = if matches!(contention, Contention::Lane) {
+        // A lane owner passes at every turn of the step's task, as creature work does.
+        let passing = async {
+            loop {
+                drop(owner.spell_lane.try_acquire());
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), async {
+            tokio::select! {
+                outcome = step => outcome,
+                () = passing => unreachable!("the passing owner never ends"),
+            }
+        })
+        .await?
+    } else if matches!(contention, Contention::Tile) {
         let mut blocker = h.pool.begin().await?;
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(&mut *blocker)
