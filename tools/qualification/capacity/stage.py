@@ -34,7 +34,7 @@ TARGET_SHARE_PERCENT = 95
 TARGET_MS = 3000.0
 # Above this the generator, not the server, may have shaped the result.
 MAX_GENERATOR_MS = 100.0
-# The driver's wall clock may move this much against its monotonic clock.
+# Time since boot may move this much against the monotonic clock of either process.
 MAX_CLOCK_STEP_MS = 5.0
 MAX_GRANT_AGE_S = 20.0
 # An access token has to outlive the start of the burst by this much.
@@ -158,17 +158,17 @@ class IdentityPacer:
             raise Refused("identity_budget_cancelled_or_deadline")
 
 
-class WallClock:
-    """Wall time that cannot jump inside a run; the driver derives its own the same way."""
+class HostClock:
+    """Time since boot, as the driver reads it. A virtual machine's wall clock can jump inside a run."""
 
     def __init__(self):
-        self.offset = time.time() - time.monotonic()
+        self.offset = time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
 
-    def unix_ms(self, monotonic):
+    def boot_ms(self, monotonic):
         return (self.offset + monotonic) * 1000
 
     def step_ms(self):
-        return abs(time.time() - time.monotonic() - self.offset) * 1000
+        return abs(time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic() - self.offset) * 1000
 
 
 class LagProbe:
@@ -520,7 +520,7 @@ def instants(data, requested):
         if type(index) is not int or not 0 <= index < requested or index in result:
             raise Refused("driver_player_index")
         row = {"failure": player.get("failure")}
-        for key in ("grant_ready_unix_ms", "connect_unix_ms", "in_game_unix_ms"):
+        for key in ("grant_ready_boot_ms", "connect_boot_ms", "in_game_boot_ms"):
             value = player.get(key)
             if value is not None and (type(value) not in (int, float) or not math.isfinite(value)
                                       or value <= 0):
@@ -533,20 +533,20 @@ def instants(data, requested):
 def burst_receipt(mode, data, requested, start_ms, starts_ms, lags_ms, steps_ms):
     """Judge one burst. A player without an arrival is a miss, never missing data."""
     players = instants(data, requested)
-    connects = [row["connect_unix_ms"] for row in players.values()
-                if row["connect_unix_ms"] is not None]
+    connects = [row["connect_boot_ms"] for row in players.values()
+                if row["connect_boot_ms"] is not None]
     if mode == "burst-game":
         # The driver releases this cohort, so the burst starts with its first connect.
         starts_ms = connects
         start_ms = min(connects, default=start_ms)
     totals, ready, game = [], [], []
     for row in players.values():
-        if row["grant_ready_unix_ms"] is not None and mode == "burst-full":
-            ready.append(row["grant_ready_unix_ms"] - start_ms)
-        if row["in_game_unix_ms"] is None or row["connect_unix_ms"] is None:
+        if row["grant_ready_boot_ms"] is not None and mode == "burst-full":
+            ready.append(row["grant_ready_boot_ms"] - start_ms)
+        if row["in_game_boot_ms"] is None or row["connect_boot_ms"] is None:
             continue
-        game.append(row["in_game_unix_ms"] - row["connect_unix_ms"])
-        totals.append(row["in_game_unix_ms"] - start_ms)
+        game.append(row["in_game_boot_ms"] - row["connect_boot_ms"])
+        totals.append(row["in_game_boot_ms"] - start_ms)
     disconnects = sum(row["failure"] in ("unexpected_disconnect", "pre_measurement_disconnect")
                       for row in players.values())
     spread = max(starts_ms) - min(starts_ms) if len(starts_ms) == requested else None
@@ -572,8 +572,8 @@ def burst_receipt(mode, data, requested, start_ms, starts_ms, lags_ms, steps_ms)
         "connect_to_in_game_ms": percentiles(game),
         "burst_to_in_game_ms": percentiles(totals),
         "per_player_burst_to_in_game_ms": [
-            None if (row := players.get(i)) is None or row["in_game_unix_ms"] is None
-            else round(row["in_game_unix_ms"] - start_ms, 3) for i in range(requested)],
+            None if (row := players.get(i)) is None or row["in_game_boot_ms"] is None
+            else round(row["in_game_boot_ms"] - start_ms, 3) for i in range(requested)],
         "verdict": "invalid_generator" if not valid else "target_met" if met else "target_missed",
     }
 
@@ -692,7 +692,7 @@ def run_burst(args):
                         raise Refused("driver_not_ready")
                     time.sleep(0.01)
                 check_token_lifetimes(prepared, time.monotonic())
-                clock = WallClock()
+                clock = HostClock()
                 issued = [None] * len(accounts)
 
                 def enter(index):
@@ -722,12 +722,12 @@ def run_burst(args):
                 output.seek(0)
                 data = body_json(output.read(), "driver_receipt_invalid")
                 receipt = safe_receipt(data, args.stage)
-                arrivals = [row["in_game_unix_ms"] / 1000 - clock.offset
+                arrivals = [row["in_game_boot_ms"] / 1000 - clock.offset
                             for row in instants(data, args.stage).values()
-                            if row["in_game_unix_ms"] is not None]
+                            if row["in_game_boot_ms"] is not None]
                 receipt["burst"] = burst_receipt(
-                    args.start_mode, data, args.stage, clock.unix_ms(released),
-                    [clock.unix_ms(value) for value in starts],
+                    args.start_mode, data, args.stage, clock.boot_ms(released),
+                    [clock.boot_ms(value) for value in starts],
                     [probe.worst_ms(released, max(arrivals, default=math.inf)),
                      receipt.get("burst_scheduler_lag_max_ms", math.inf)],
                     [clock.step_ms(), receipt.get("clock_step_ms", math.inf)])

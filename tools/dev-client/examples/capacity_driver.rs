@@ -13,7 +13,7 @@ use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout_at};
@@ -105,36 +105,50 @@ struct Runtime {
     pace: Duration,
     admit_until: Instant,
     grant_poll: Duration,
-    clock: WallClock,
+    clock: HostClock,
 }
 
-/// Wall time that cannot jump inside a run: one reading of the wall clock, advanced by the
-/// monotonic clock. The issuer does the same, which lets both processes compare instants.
+/// Time since boot, which the issuer reads too, so both processes can compare instants. The wall
+/// clock cannot do this: a virtual machine whose host corrects it can move by half a second in a run.
 #[derive(Clone, Copy)]
-struct WallClock {
+struct HostClock {
     base: Instant,
-    unix_ms: f64,
+    boot_ms: f64,
 }
 
-impl WallClock {
-    fn now() -> Self {
-        Self {
-            base: Instant::now(),
-            unix_ms: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0.0, |since| since.as_secs_f64() * 1_000.0),
+impl HostClock {
+    /// The kernel prints hundredths of a second. Reading until the value changes makes it exact.
+    fn now() -> io::Result<Self> {
+        let first = uptime_ms()?;
+        loop {
+            let boot_ms = uptime_ms()?;
+            if boot_ms > first {
+                return Ok(Self {
+                    base: Instant::now(),
+                    boot_ms,
+                });
+            }
+            std::hint::spin_loop();
         }
     }
 
     fn at(&self, instant: Instant) -> f64 {
-        self.unix_ms + instant.saturating_duration_since(self.base).as_secs_f64() * 1_000.0
+        self.boot_ms + instant.saturating_duration_since(self.base).as_secs_f64() * 1_000.0
     }
 
-    /// How far the wall clock moved against the monotonic clock since the start.
+    /// How far the two clocks moved apart since the start. A suspended machine shows up here.
     fn step_ms(&self) -> f64 {
-        let now = Self::now();
-        (now.unix_ms - self.at(now.base)).abs()
+        Self::now().map_or(f64::MAX, |now| (now.boot_ms - self.at(now.base)).abs())
     }
+}
+
+fn uptime_ms() -> io::Result<f64> {
+    fs::read_to_string("/proc/uptime")?
+        .split_whitespace()
+        .next()
+        .and_then(|seconds| seconds.parse::<f64>().ok())
+        .map(|seconds| seconds * 1_000.0)
+        .ok_or_else(|| io::ErrorKind::InvalidData.into())
 }
 
 /// The one instant at which a `burst-game` cohort may connect.
@@ -182,9 +196,9 @@ struct PlayerReport {
     server_replies: usize,
     refused_or_unmoved: usize,
     scheduler_lag_max_ms: f64,
-    grant_ready_unix_ms: Option<f64>,
-    connect_unix_ms: Option<f64>,
-    in_game_unix_ms: Option<f64>,
+    grant_ready_boot_ms: Option<f64>,
+    connect_boot_ms: Option<f64>,
+    in_game_boot_ms: Option<f64>,
     #[serde(skip)]
     accepted: Vec<(f64, u32)>,
 }
@@ -204,9 +218,9 @@ impl PlayerReport {
             server_replies: 0,
             refused_or_unmoved: 0,
             scheduler_lag_max_ms: 0.0,
-            grant_ready_unix_ms: None,
-            connect_unix_ms: None,
-            in_game_unix_ms: None,
+            grant_ready_boot_ms: None,
+            connect_boot_ms: None,
+            in_game_boot_ms: None,
             accepted: Vec::new(),
         }
     }
@@ -510,13 +524,13 @@ async fn player_task(
         Ok(grant) => grant,
         Err(code) => return report.fail(code),
     };
-    report.grant_ready_unix_ms = Some(runtime.clock.at(Instant::now()));
+    report.grant_ready_boot_ms = Some(runtime.clock.at(Instant::now()));
     if let Some(mut start) = start
         && let Err(code) = wait_for_start(&mut start, runtime.admit_until).await
     {
         return report.fail(code);
     }
-    report.connect_unix_ms = Some(runtime.clock.at(Instant::now()));
+    report.connect_boot_ms = Some(runtime.clock.at(Instant::now()));
     let join_end = (Instant::now() + JOIN_TIMEOUT).min(runtime.admit_until);
     let mut session = match timeout_at(
         join_end,
@@ -547,7 +561,7 @@ async fn player_task(
         }
         Err(_) => return report.fail("admission_deadline"),
     };
-    report.in_game_unix_ms = Some(runtime.clock.at(Instant::now()));
+    report.in_game_boot_ms = Some(runtime.clock.at(Instant::now()));
     drop(grant);
     report.admitted = true;
     if ready.send(index).await.is_err() {
@@ -626,7 +640,7 @@ async fn run(config: Config) -> Result<Report, &'static str> {
         pace: Duration::from_millis(config.step_delay_ms),
         admit_until: Instant::now() + Duration::from_secs(config.admission_timeout_seconds),
         grant_poll: if burst { BURST_POLL } else { POLL },
-        clock: WallClock::now(),
+        clock: HostClock::now().map_err(|_| "clock_unavailable")?,
     });
     let (ready_tx, mut ready_rx) = mpsc::channel(count);
     let (gate_tx, gate_rx) = watch::channel(Gate::Waiting);

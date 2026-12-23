@@ -127,12 +127,12 @@ def arrivals(requested, within, late=0, spread=0.0):
     """A driver report: `within` players in time, `late` too late, the rest refused."""
     players = []
     for index in range(requested):
-        row = {"index": index, "failure": None, "grant_ready_unix_ms": BASE + 200,
-               "connect_unix_ms": BASE + (spread if index else 0), "in_game_unix_ms": BASE + 2900}
+        row = {"index": index, "failure": None, "grant_ready_boot_ms": BASE + 200,
+               "connect_boot_ms": BASE + (spread if index else 0), "in_game_boot_ms": BASE + 2900}
         if index >= within:
-            row["in_game_unix_ms"] = BASE + 3001
+            row["in_game_boot_ms"] = BASE + 3001
         if index >= within + late:
-            row.update(failure="game_wire_refusal", in_game_unix_ms=None)
+            row.update(failure="game_wire_refusal", in_game_boot_ms=None)
         players.append(row)
     return {"players": players}
 
@@ -174,14 +174,14 @@ class BurstTest(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertEqual(judged(good, 20, **change)["verdict"], "invalid_generator")
         early = arrivals(20, 20)
-        early["players"][0]["in_game_unix_ms"] = BASE - 50
+        early["players"][0]["in_game_boot_ms"] = BASE - 50
         self.assertEqual(judged(early, 20)["verdict"], "invalid_generator")
 
     def test_burst_game_starts_with_its_first_connect(self):
         data = arrivals(20, 20)
         for player in data["players"]:
-            player["connect_unix_ms"] += 10_000
-            player["in_game_unix_ms"] += 10_000
+            player["connect_boot_ms"] += 10_000
+            player["in_game_boot_ms"] += 10_000
         receipt = judged(data, 20, mode="burst-game")
         self.assertEqual(receipt["verdict"], "target_met")
         self.assertEqual(receipt["burst_to_in_game_ms"]["max"], 2900)
@@ -198,8 +198,8 @@ class BurstTest(unittest.TestCase):
                                  {"count": count, "p50": p50, "p95": p95, "p99": p99, "max": count})
 
     def test_malformed_player_rows_are_refused(self):
-        for change in ({"index": 0}, {"index": 20}, {"index": True}, {"in_game_unix_ms": "soon"},
-                       {"connect_unix_ms": float("nan")}):
+        for change in ({"index": 0}, {"index": 20}, {"index": True}, {"in_game_boot_ms": "soon"},
+                       {"connect_boot_ms": float("nan")}):
             data = arrivals(20, 20)
             data["players"][1].update(change)
             with self.subTest(change=change), self.assertRaises(stage.Refused):
@@ -286,10 +286,10 @@ for index, player in enumerate(config["players"]):
     grant = pathlib.Path(player["grant_file"])
     while not grant.exists():
         time.sleep(0.001)
-    row = {"index": index, "failure": None, "grant_ready_unix_ms": time.time() * 1000,
-           "connect_unix_ms": time.time() * 1000, "in_game_unix_ms": time.time() * 1000 + 5}
+    row = {"index": index, "failure": None, "grant_ready_boot_ms": time.clock_gettime(time.CLOCK_BOOTTIME) * 1000,
+           "connect_boot_ms": time.clock_gettime(time.CLOCK_BOOTTIME) * 1000, "in_game_boot_ms": time.clock_gettime(time.CLOCK_BOOTTIME) * 1000 + 5}
     if not grant.read_text():
-        row.update(failure="malformed_grant_file", connect_unix_ms=None, in_game_unix_ms=None)
+        row.update(failure="malformed_grant_file", connect_boot_ms=None, in_game_boot_ms=None)
     row["leak"] = grant.read_text()
     players.append(row)
 n, failed = len(players), sum(p["failure"] is not None for p in players)

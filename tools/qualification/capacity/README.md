@@ -32,7 +32,7 @@ their own.
 - `target_met`: at least 95% of all **requested** players in game within 3000 ms of the burst start, and
   nobody refused or disconnected. A player that failed is a miss and never missing data.
 - `target_missed`: anything else.
-- `invalid_generator`: spread or lag above 100 ms, or the wall clock moved during the run. The generator
+- `invalid_generator`: spread or lag above 100 ms, or the machine was suspended during the run. The generator
   may have caused the result, so it is neither a pass nor a fail.
 
 The process fails unless the verdict is `target_met` and the movement phase after it passed.
