@@ -75,7 +75,26 @@ pub(crate) fn context(message: String, error: impl Into<Box<dyn Error>>) -> Box<
 }
 
 /// No boxing/coercion of the result: reporters retain their concrete step fields.
-pub(crate) async fn observe<T, E: IndexedError>(
+#[track_caller]
+pub(crate) fn observe<T, E: IndexedError>(
+    journey: impl Future<Output = Result<T, E>>,
+) -> impl Future<Output = Result<T, E>> {
+    size_note("observe", &journey);
+    observe_inner(journey)
+}
+
+#[track_caller]
+pub(crate) fn size_note<F>(kind: &str, journey: &F) {
+    let mark = 0_u8;
+    eprintln!(
+        "DBG_STACK kind={kind} bytes={} stack={} at={}",
+        std::mem::size_of_val(journey),
+        std::ptr::from_ref(&mark).addr(),
+        std::panic::Location::caller()
+    );
+}
+
+async fn observe_inner<T, E: IndexedError>(
     journey: impl Future<Output = Result<T, E>>,
 ) -> Result<T, E> {
     let result = journey.await;
@@ -88,11 +107,20 @@ pub(crate) async fn observe<T, E: IndexedError>(
 /// Preserve both error parameters, including Elapsed for callers' timeout arms.
 /// Only a row's actual deadline is observed here; quiet negative probes continue
 /// using their ordinary timeout API and are judged by their owning assertion.
-pub(crate) async fn indexed_timeout<T, E: IndexedError>(
+#[track_caller]
+pub(crate) fn indexed_timeout<T, E: IndexedError>(
+    budget: Duration,
+    journey: impl Future<Output = Result<T, E>>,
+) -> impl Future<Output = Result<Result<T, E>, tokio::time::error::Elapsed>> {
+    size_note("timeout", &journey);
+    indexed_timeout_inner(budget, journey)
+}
+
+async fn indexed_timeout_inner<T, E: IndexedError>(
     budget: Duration,
     journey: impl Future<Output = Result<T, E>>,
 ) -> Result<Result<T, E>, tokio::time::error::Elapsed> {
-    let result = tokio::time::timeout(budget, observe(journey)).await;
+    let result = tokio::time::timeout(budget, observe_inner(journey)).await;
     if let Err(error) = &result {
         record_error(error);
     }

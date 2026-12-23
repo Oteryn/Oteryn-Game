@@ -84,6 +84,7 @@ pub(crate) fn indexed(
     scenario: &'static str,
     journey: impl Future<Output = TestResult>,
 ) -> impl Future<Output = ()> {
+    super::indexed_result::size_note(scenario, &journey);
     // Each row owns its future on the heap; hundreds of inline row temporaries
     // otherwise accumulate in journeys' debug-build poll frame.
     Box::pin(async move {
