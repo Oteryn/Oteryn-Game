@@ -2723,6 +2723,12 @@ fn scenario_case(
             } else if name == "qengine-rewards-grimvale-story" {
                 // Player, two retained afflicted guardians, two contacts, one active hunt.
                 6
+            } else if name == "qengine-rewards-forgotten-story" {
+                // Player, two contacts, ten slain Replicas, Lloyd and three forms of each of
+                // his four prisms, and the five other retained guardians.
+                31
+            } else if variant == "revision_push" {
+                3 // Player, Vascalir and the pushing peer.
             } else if name == "questpc7-ferumbras" {
                 // Player, the retained previous guardian, one unowned Shell, and the final
                 // fight's eight Splinters, eight Essences, Destabilized form and Shell.
