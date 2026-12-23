@@ -319,6 +319,33 @@ class SharedDetailsGeneration(unittest.TestCase):
             [[], [], ["oteryn:service.trade.kiru"]],
         )
 
+    def test_weak_ammunition_takes_the_wiki_attack(self):
+        import item_detail_source_facts
+
+        raw = (ROOT / "content/items/definitions/spell-native-profiles.json").read_bytes()
+        keys = {"oteryn:item.tibia.i22046", "oteryn:item.tibia.i22050"}
+        profiles = {
+            "records": [
+                row
+                for row in json.loads(raw)["records"]
+                if row["production_definition"]["production_key"] in keys
+            ]
+        }
+        item_detail_source_facts.apply_global_item_values(profiles, {})
+        self.assertEqual(
+            [
+                (
+                    row["semantics"]["weapon"]["value"]["attack"]["value"],
+                    row["authoring"]["ranged"]["attack"],
+                )
+                for row in sorted(
+                    profiles["records"],
+                    key=lambda row: row["production_definition"]["production_key"],
+                )
+            ],
+            [(24, 24), (16, 16)],
+        )
+
     def test_baltim_wrap_quote_has_exact_full_charge_evidence(self):
         baltim = next(
             row["declaration"]

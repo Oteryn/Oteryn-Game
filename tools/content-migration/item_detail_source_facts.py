@@ -122,6 +122,9 @@ KEPT_SKILL_MODIFIERS = frozenset(
 )
 # TibiaWiki infobox `range`; the donor entries carry 3 or 5.
 GLOBAL_WEAPON_RANGES = dict.fromkeys((3072, 3075, 8092, 25700, 25735, 34152), 4)
+# TibiaWiki infobox `attack`: Bolt (Weak) revision 1008508, Simple Arrow (Weak)
+# revision 1016056. Crystal gives its whole 22043-22050 range one value, 20.
+GLOBAL_AMMUNITION_ATTACK = {22046: 24, 22050: 16}
 
 
 def _point_modifier(fact):
@@ -144,6 +147,10 @@ def apply_global_item_values(profiles, capture):
             cells = GLOBAL_WEAPON_RANGES[identifier]
             semantics["weapon"]["value"]["range"] = known(cells)
             record["authoring"]["ranged"]["range_cells"] = cells
+        if identifier in GLOBAL_AMMUNITION_ATTACK:
+            attack = GLOBAL_AMMUNITION_ATTACK[identifier]
+            semantics["weapon"]["value"]["attack"] = known(attack)
+            record["authoring"]["ranged"]["attack"] = attack
         row = capture.get(identifier)
         if not row:
             continue
