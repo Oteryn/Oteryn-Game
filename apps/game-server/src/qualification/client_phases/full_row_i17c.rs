@@ -11,7 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(600), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -68,7 +70,7 @@ async fn wait_quantity(
 
 async fn acquire(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     id: u32,
     amount: u32,
 ) -> TestResult<u64> {
@@ -97,23 +99,28 @@ async fn acquire(
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = metadata
-        .npcs
-        .npcs
-        .iter()
-        .filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            route(world, here, |at| {
-                npc.placements
-                    .iter()
-                    .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
+    let candidates = metadata.npcs.npcs.clone();
+    let wanted = sellers.clone();
+    // A route search per seller would outlast server liveness on the session task.
+    let found = off_session_task(client, move || {
+        candidates
+            .into_iter()
+            .filter(|npc| wanted.contains(&npc.key))
+            .filter_map(|npc| {
+                let path = route(world, here, |at| {
+                    npc.placements.iter().any(|p| {
+                        p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+                    })
+                })?;
+                Some((npc, path))
             })
-            .map(|path| (npc, path))
-        })
-        .min_by_key(|(_, path)| path.len())
+            .min_by_key(|(_, path)| path.len())
+    })
+    .await?;
+    let (npc, path) = found
         .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
     walk(client, world, &path).await?;
-    let actor = npc_lookup::live_npc(client, world, npc).await?;
+    let actor = npc_lookup::live_npc(client, world, &npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -251,7 +258,7 @@ async fn expect(
 
 async fn buy(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     id: u32,
     amount: u32,
 ) -> TestResult<()> {
