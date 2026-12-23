@@ -101,8 +101,8 @@ fn replay(text: &str) -> Result<Vec<String>, Error> {
                     other => return Err(format!("unknown intent {other}").into()),
                 };
                 let command = request(&mut panel, intent).ok_or("tracker command")?;
-                assert_eq!(command.capability, capability.parse()?, "{label}");
-                assert_eq!(command.kind, kind.parse()?, "{label}");
+                assert_eq!(command.capability, capability.parse::<u32>()?, "{label}");
+                assert_eq!(command.kind, kind.parse::<u32>()?, "{label}");
                 assert_eq!(command.payload, unhex(sent)?, "{label}");
                 let accepted = match *status {
                     "Accepted" => true,

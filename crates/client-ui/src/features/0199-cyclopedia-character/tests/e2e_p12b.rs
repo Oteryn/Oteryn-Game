@@ -118,10 +118,10 @@ fn e2e_p12b_replays_badge_visibility_and_foreign_refusal() -> Result<(), Error> 
         let prepared = PreparedRequest::character(target, intent).ok_or("badge command")?;
         assert_eq!(
             prepared.command().capability,
-            capability.parse()?,
+            capability.parse::<u32>()?,
             "{label}"
         );
-        assert_eq!(prepared.command().kind, kind.parse()?, "{label}");
+        assert_eq!(prepared.command().kind, kind.parse::<u32>()?, "{label}");
         assert_eq!(prepared.command().payload, unhex(sent)?, "{label}");
         prepared.mark_pending(target);
         let result = GatedCommandResult {
