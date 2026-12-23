@@ -111,6 +111,8 @@ pub mod phase;
 mod puzzle;
 pub use puzzle::{EjectPlayers, MAX_SWAP_ITEMS, MAX_SWAP_TILES, SwapTile, TimedSwap};
 #[cfg(test)]
+mod puzzle_tests;
+#[cfg(test)]
 mod quarry_survey_tests;
 mod questpc7_compat;
 mod random_outcome;
