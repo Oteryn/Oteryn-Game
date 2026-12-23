@@ -103,6 +103,9 @@ fn q115_rookie_lost_items_recover_through_npc_dispatch() -> TestResult {
             match name {
                 "book" => tracks.extend([("library_chest", 1), ("library_door", 1)]),
                 "bone" => tracks.push(("sarcophagus", 1)),
+                // The wasp mission follows the finished catapult mission; without
+                // it Vascalir still offers to start the questline on "yes".
+                "poison" => tracks.push(("mission02", 5)),
                 _ => {}
             }
             npc(name, &tracks, speaker, words, item, (stage.0, after), xp)?;
