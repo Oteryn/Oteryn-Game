@@ -81,6 +81,8 @@ pub(super) async fn run(
             }
         },
     };
+    // I07 can end far from the temple, where neither the bag rows nor the gold route start.
+    reset_to_town(&mut client, clients).await;
     for ((row, id, constant, prerequisite), used) in SEEDED_BAGS.into_iter().zip([primal, covet]) {
         if used {
             evidence(&format!(
@@ -90,7 +92,7 @@ pub(super) async fn run(
         }
         character_prep::declare_seeded(row, prerequisite, "bag conversion and persistence");
         let check = Check::new(row, "seed-use-and-reload-bag");
-        let result = async {
+        let result: TestResult = async {
             character_prep::grant_item(&client, id, 1).await?;
             super::e2ei_a::relogin_starter(&mut client, clients).await?;
             if !super::reward_bag(&mut client, constant).await? {
@@ -107,7 +109,12 @@ pub(super) async fn run(
             Ok(())
         }
         .await;
+        let failed = result.is_err();
         check.finish(result);
+        // A fixture grant's command id does not depend on the item: the next needs a new session.
+        if failed {
+            reset_to_town(&mut client, clients).await;
+        }
     }
     let setup = load_hunt_world(clients)
         .and_then(|(metadata, world)| Ok((metadata, world, provisioning::item_index()?)));
@@ -125,6 +132,15 @@ pub(super) async fn run(
         }
     }
     Ok(client)
+}
+
+/// Put the character back at the temple in a new session. The rows report their own failures.
+async fn reset_to_town(client: &mut DevClientSession, clients: &SeamClients<'_>) {
+    if let Err(error) = rejoin(client, clients, Some(TOWN)).await {
+        evidence(&format!(
+            "E2EF3_OBSERVATION reset-to-town=failed observed={error}"
+        ));
+    }
 }
 
 pub(super) fn load_hunt_world(
