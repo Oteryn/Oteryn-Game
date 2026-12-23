@@ -87,7 +87,7 @@ still need Rust:
 9. `content/quests/kill-counters/` holds the fixed native kill counters and, per row, their
    rule. A new rule kind needs Rust.
 10. `content/quests/kill-objectives/` holds the native kill objectives and the Spike party hunts.
-11. Each with its own README: `content/quests/definition-pins/`, `hunting-tasks/`, `shared-progress/`,
+11. Each with its own README: `content/quests/definition-pins/`, `mechanic-tables/`, `hunting-tasks/`, `shared-progress/`,
     `shared-world-tracks/`, `personal-world-programs/`, `npc-programmes/`, `npc-source-custody/`
     and `classic-talk/`, and `content/npcs/voice-lines/`.
 
