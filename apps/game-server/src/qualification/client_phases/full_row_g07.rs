@@ -180,13 +180,17 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
             &request,
         )
         .await?;
-    let ack = transfer::decode_house_transfer_ack(&reply.payload).map_err(|error| {
-        format!(
-            "step=house-entry status={:?} decode={error:?}",
-            reply.status
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!(
+            "step=house-entry status={:?} refusal={:?}",
+            reply.status,
+            transfer::decode_house_transfer_refusal(&reply.payload)
         )
-    })?;
-    if reply.status != CommandStatus::Accepted || ack.house.as_deref() != Some(HOUSE) {
+        .into());
+    }
+    let ack = transfer::decode_house_transfer_ack(&reply.payload)
+        .map_err(|error| format!("step=house-entry decode={error:?}"))?;
+    if ack.house.as_deref() != Some(HOUSE) {
         return Err("step=house-entry observed=missing-authorized-house-scope".into());
     }
     evidence("G07_CHECK step=house-transfer status=PASS");
