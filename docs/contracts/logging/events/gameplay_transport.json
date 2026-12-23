@@ -1150,6 +1150,16 @@
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Session resume bootstrap failed in a phase (activity_scope); code is the protocol refusal code sent to the client."
     },
     {
+      "event": "reward_bag_write_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A reward bag use ended without a known result of its durable write; reason is the durability error. No player identity."
+    },
+    {
       "event": "rotten_wave_refused",
       "level": "warn",
       "span": false,
