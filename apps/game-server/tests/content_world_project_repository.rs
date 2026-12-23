@@ -169,7 +169,8 @@ const NPC_RECORDS: usize = 2_589;
 // S10 adds one bank, three promotion and six blessing Service declarations.
 // N3 adds Buddel’s travel Service.
 // q115 train 2 adds the Battlemart, Cael and The Lootmonger trade Services (2559 before).
-const NPC_DECLARATIONS: usize = 2562;
+// The Cyclopedia trade capture adds thirteen trade Services (2562 before).
+const NPC_DECLARATIONS: usize = 2575;
 const NPC_DIALOGUES: usize = 859;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).

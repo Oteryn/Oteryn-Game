@@ -727,13 +727,6 @@
       "source_member": "CONST_ME_POISONAREA"
     },
     {
-      "client_id": 265,
-      "key": "canary.appearance:effect/powerful_hearts",
-      "kind": "effect",
-      "source": "opentibiabr/canary",
-      "source_member": "CONST_ME_POWERFUL_HEARTS"
-    },
-    {
       "client_id": 48,
       "key": "canary.appearance:effect/purpleenergy",
       "kind": "effect",
