@@ -150,6 +150,14 @@ fn query_request() -> WheelAllocationRequest {
     request(0, [0; 16], 0, [0; 36])
 }
 
+/// The current-state frame is a query reply, so it never carries a refused receipt's flag.
+fn current_after(receipt: &WheelAllocationReply) -> WheelAllocationReply {
+    WheelAllocationReply {
+        refused: false,
+        ..receipt.clone()
+    }
+}
+
 fn validate_current(response: &WheelResponse, expected: &WheelAllocationReply) -> TestResult {
     let current = response
         .wheel
@@ -351,7 +359,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             format!("step 4 stale save was not a state-preserving refusal: {stale:?}").into(),
         );
     }
-    validate_current(&response, &stale)?;
+    validate_current(&response, &current_after(&stale))?;
     if client.actor_vitals().copied() != Some(full_vitals) {
         return Err("step 4 refused stale save changed actor vitals".into());
     }
@@ -391,7 +399,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             )
             .into());
         }
-        validate_current(&response, &refused)?;
+        validate_current(&response, &current_after(&refused))?;
         Some(format!(
             "step 6 revelation attempt observed semantic refusal with player level={level}, available Wheel points={available}, reply={refused:?}; need a legitimate level>=300 for the 250-point domain allocation"
         ))
