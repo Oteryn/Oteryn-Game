@@ -2,15 +2,16 @@
 use super::TestResult;
 use super::fixture::{Harness, debug, id};
 use super::house_transfer_fixtures::{
-    RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, create_other_house_owner,
+    RecoverySource, TRANSFER_TEST_HOUSE as HOUSE, assert_on_house_entry_threshold,
+    create_other_house_owner, house_transfer_imbuement_remaining, initialize_transfer_source,
     initialize_transfer_source_for_owner, prepare_owned_session, prepare_transfer_scene,
-    assert_on_house_entry_threshold,
+    seed_house_transfer_imbuement,
 };
 use crate::foundation::{GameSessionId, MessageType, decode_wire_envelope};
 use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
 use crate::gameplay_transport::house_transfer::{
-    HOUSE_CHECKOUT_BARRIER, HOUSE_TRANSFER_COMMIT_UNKNOWN, HOUSE_TRANSFER_LOST_RESPONSES,
-    HouseCheckoutBarrier, HouseTransferLostResponses,
+    HOUSE_CHECKOUT_BARRIER, HOUSE_CLOCK_BARRIER, HOUSE_TRANSFER_COMMIT_UNKNOWN,
+    HOUSE_TRANSFER_LOST_RESPONSES, HouseCheckoutBarrier, HouseTransferLostResponses,
 };
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::house_transfer::{self as wire, COMMAND_TYPE_HOUSE_TRANSFER};
@@ -67,6 +68,219 @@ fn house_exit_rolled_back_with_unreadable_source_settles_on_resume_postgres() ->
         return Ok(());
     };
     scenario(admin, EntryCase::ExitRolledBack)
+}
+
+#[test]
+fn house_entry_timed_clock_waits_for_a_returned_holder_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    clock_scenario(admin, true)
+}
+
+#[test]
+fn house_entry_timed_clock_past_the_window_answers_busy_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    clock_scenario(admin, false)
+}
+
+fn clock_scenario(admin: String, released: bool) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "house-entry-timed-clock",
+        64 << 20,
+        move || {
+            let runtime = crate::bestiary_postgres_harness::runtime()?;
+            runtime.block_on(async {
+                let h = Harness::create_with_admission_seed(
+                    admin,
+                    "house_entry_timed_clock",
+                    true,
+                    false,
+                )
+                .await?;
+                let result = Box::pin(timed_clock_entry(&h, released)).await;
+                h.cleanup().await?;
+                result
+            })
+        },
+    )
+}
+
+/// The entry checkpoints a live imbuement clock before anything moves. A holder returned
+/// within the command window lets the entry succeed; one held past it gets the retryable
+/// Busy refusal and leaves the source session as it was.
+async fn timed_clock_entry(h: &Harness, released: bool) -> TestResult {
+    let evidence = RecoverySource::start(h).await?;
+    prepare_owned_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let (controller, cells, deps) = prepare_transfer_scene(h).await?;
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = controller.active();
+    owner.movement_cells = (&cells).into();
+    owner.evidence = &evidence.evidence;
+    let mut admitted =
+        initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?;
+    admitted.continuity.house_input_pending = Some(false);
+    let source = admitted.game_session_id;
+
+    // A live clock: an imbuement on the worn backpack with two seconds not yet charged.
+    seed_house_transfer_imbuement(h).await?;
+    let fence = owner
+        .current_quest_fence(source)
+        .await
+        .map_err(|()| "source gameplay fence")?
+        .ok_or("source gameplay fence")?;
+    let permit = owner
+        .optional_spell_lane_permit()
+        .await
+        .ok_or("source spell lane")?;
+    assert!(
+        owner
+            .checkpoint_imbuement_equipment(deps.actor, source, fence)
+            .await
+    );
+    drop(permit);
+    owner.clock_origin -= Duration::from_secs(2);
+    assert!(
+        owner
+            .states
+            .timed_items
+            .imbuement_clocks()
+            .contains_key(&source)
+    );
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let barrier = Arc::new(HouseCheckoutBarrier::default());
+    let serving = async {
+        let end = HOUSE_CLOCK_BARRIER
+            .scope(
+                Arc::clone(&barrier),
+                Box::pin(serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS)),
+            )
+            .await;
+        drop(server);
+        Ok(end)
+    };
+    let driving = async {
+        read_message(&mut client, MessageType::SnapshotCommit).await?;
+        let generation = admitted.continuity.connection_generation;
+        let entry = entry_status(&mut client, generation, 1);
+        let (status, payload) = if released {
+            let contention = async {
+                barrier.ready.notified().await;
+                let held =
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+                barrier.attempt.notify_one();
+                // Three refused checkouts span two retry backoffs.
+                for _ in 0..3 {
+                    barrier.busy.notified().await;
+                }
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            tokio::try_join!(entry, contention)?.0
+        } else {
+            // The entry future borrows the client; it ends with this block.
+            let (held, remaining, (status, payload)) = {
+                let mut entry = std::pin::pin!(entry);
+                let (held, remaining) = tokio::select! {
+                    result = &mut entry => {
+                        return Err(Box::<dyn std::error::Error>::from(format!(
+                            "entry ended before the clock checkpoint: {result:?}"
+                        )));
+                    }
+                    taken = async {
+                        barrier.ready.notified().await;
+                        let remaining = house_transfer_imbuement_remaining(h).await?;
+                        let held = crate::gameplay_transport::fixture_checkout(
+                            h.root.checkout_semantic_pass(),
+                        )?;
+                        barrier.attempt.notify_one();
+                        Ok::<_, Box<dyn std::error::Error>>((held, remaining))
+                    } => taken?,
+                };
+                (held, remaining, entry.await?)
+            };
+            assert_eq!(status, CommandStatus::Rejected);
+            assert_eq!(
+                wire::decode_house_transfer_refusal(&payload),
+                Some(wire::HouseTransferRefusal::Busy)
+            );
+            // The holder is still out, and nothing of the source session has moved.
+            assert!(!h.root.is_ready());
+            assert!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .unfenced_player_lease(deps.actor, source)
+                    .map_err(debug)?
+                    .is_some()
+            );
+            assert!(
+                owner
+                    .states
+                    .timed_items
+                    .imbuement_clocks()
+                    .contains_key(&source)
+            );
+            assert_eq!(house_transfer_imbuement_remaining(h).await?, remaining);
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            h.root.await_ready().await?;
+            assert!(h.root.house_transfer_recovery(source).await?.is_none());
+
+            // The same connection enters on its next command once the holder is back.
+            let retry = entry_status(&mut client, generation, 2);
+            let go = async {
+                barrier.ready.notified().await;
+                barrier.attempt.notify_one();
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            tokio::try_join!(retry, go)?.0
+        };
+        assert_eq!(
+            status,
+            CommandStatus::Accepted,
+            "refusal payload {payload:?}"
+        );
+        read_message(&mut client, MessageType::SnapshotCommit).await?;
+        let recovery = h
+            .root
+            .house_transfer_recovery(source)
+            .await?
+            .ok_or("committed house entry")?;
+        let destination = GameSessionId::decode(&recovery.ack.session).map_err(debug)?;
+        let inside = owner
+            .runtime
+            .lock()
+            .await
+            .house_actor_state(deps.actor, destination)
+            .map_err(debug)?;
+        assert_eq!(inside.house, HOUSE);
+        assert!(house_transfer_imbuement_remaining(h).await? < 72_000_000);
+        assert!(
+            owner
+                .states
+                .timed_items
+                .imbuement_clocks()
+                .contains_key(&destination)
+        );
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    tokio::time::timeout(Duration::from_secs(20), async {
+        tokio::try_join!(serving, driving)
+    })
+    .await??;
+    eprintln!("HOUSE_TIMED_CLOCK_ENTRY_POSTGRES_COMPLETED released={released}");
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
