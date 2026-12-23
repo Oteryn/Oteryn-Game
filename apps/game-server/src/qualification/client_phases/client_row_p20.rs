@@ -10,7 +10,9 @@ pub(super) fn capture(row: &str, name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("{row}_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "{row}_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -26,11 +28,16 @@ pub(super) async fn approach_npc(
         .iter()
         .find(|npc| npc.key == key)
         .ok_or_else(|| format!("{key} absent from the compiled world"))?;
-    let path = town_action_route(world, tile(client.world_spatial().actor_position)?, |at| {
-        npc.placements.iter().any(|place| {
-            place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
-        })
-    }, false)
+    let path = town_action_route(
+        world,
+        tile(client.world_spatial().actor_position)?,
+        |at| {
+            npc.placements.iter().any(|place| {
+                place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
+            })
+        },
+        false,
+    )
     .ok_or_else(|| format!("{key} unreachable"))?;
     walk_town_actions(client, world, &path).await?;
     npc_lookup::live_npc(client, world, npc).await
@@ -74,7 +81,11 @@ pub(super) async fn talk(
         if conversation.open.map(|(actor, _)| actor) != Some(npc) {
             return Err(format!("{text} delta belonged to another NPC").into());
         }
-        if conversation.lines.iter().any(|line| line.contains(['|', '\n'])) {
+        if conversation
+            .lines
+            .iter()
+            .any(|line| line.contains(['|', '\n']))
+        {
             return Err("conversation line contains a reserved separator".into());
         }
         return Ok((delta.payload, conversation.lines));
@@ -96,18 +107,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0x52, 0).await?;
-    let npc = approach_npc(&mut client, world, &metadata.npcs, "oteryn:npc.king_tibianus").await?;
+    let npc = approach_npc(
+        &mut client,
+        world,
+        &metadata.npcs,
+        "oteryn:npc.king_tibianus",
+    )
+    .await?;
     let (greeting_bytes, greeting) = talk(&mut client, npc, "Hail King!").await?;
     if greeting.is_empty() {
         return Err("hi produced an empty conversation".into());
     }
     capture("P20", "p20-greeting.bin", &greeting_bytes);
-    let (quote_bytes, quote) = talk(&mut client, npc, "promotion").await?;
-    if quote != ["Do you want to be promoted for 20000 gold coins?"] {
-        return Err(format!("promotion quote observed={quote:?}").into());
-    }
+    // A busy durable holder refuses "yes" as `RateLimited` and the server has already taken the
+    // pending offer, so the quote is asked again before the next confirmation.
+    let busy = format!(
+        "talk \"yes\" refused: {:?}",
+        wire::NpcIntentDisposition::RateLimited
+    );
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let (quote_bytes, quote, confirm_bytes, confirm) = loop {
+        let (quote_bytes, quote) = talk(&mut client, npc, "promotion").await?;
+        if quote != ["Do you want to be promoted for 20000 gold coins?"] {
+            return Err(format!("promotion quote observed={quote:?}").into());
+        }
+        match talk(&mut client, npc, "yes").await {
+            Ok((confirm_bytes, confirm)) => break (quote_bytes, quote, confirm_bytes, confirm),
+            Err(error) if error.to_string() == busy && tokio::time::Instant::now() < deadline => {}
+            Err(error) => return Err(error),
+        }
+    };
     capture("P20", "p20-quote.bin", &quote_bytes);
-    let (confirm_bytes, confirm) = talk(&mut client, npc, "yes").await?;
     capture("P20", "p20-confirm.bin", &confirm_bytes);
     if confirm.is_empty() || confirm.iter().any(|line| line == "You are now promoted.") {
         return Err(format!("promotion was not refused observed={confirm:?}").into());
@@ -126,7 +156,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P20.client status=CAPTURED evidence={expected}"
         )),
