@@ -1,4 +1,4 @@
-quest/admission_binding.rs 12
+quest/admission_binding.rs 4
 quest/admission_binding/resolved_world.rs 16
 quest/arena_completion.rs 9
 quest/authored_bindings.rs 4
@@ -62,7 +62,7 @@ quest/native_kills/phase_settlements.rs 3
 quest/native_kills/registry.rs 2
 quest/native_rules.rs 1
 quest/nimmersatt.rs 1
-quest/npc_rules.rs 37
+quest/npc_rules.rs 5
 quest/npc_rules/completion_predecessors.rs 9
 quest/npc_rules/equipped_storage.rs 5
 quest/npc_rules/evaluate.rs 2
@@ -77,7 +77,7 @@ quest/npc_rules/questpc2_henricus_source.rs 1
 quest/npc_rules/questpc2_oldrak_source.rs 1
 quest/npc_rules/renown.rs 2
 quest/npc_rules/teleport.rs 1
-quest/npc_rules/validate.rs 15
+quest/npc_rules/validate.rs 11
 quest/pick_quest.rs 1
 quest/planegazer_finale.rs 4
 quest/podzilla.rs 3
@@ -137,5 +137,5 @@ quest/world_callbacks/timira_chest.rs 1
 quest/world_callbacks/timira_group.rs 3
 quest/world_callbacks/timira_water.rs 1
 quest/world_callbacks/treasure_source.rs 2
-quest/world_change_journals.rs 33
+quest/world_change_journals.rs 26
 quest/wrath_sleeping_dragon.rs 5

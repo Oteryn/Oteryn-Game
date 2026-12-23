@@ -27,8 +27,12 @@ entries!(R4_NATIVE_COUNTERPARTS, "native_counterparts");
 entries!(R4_NATIVE_DEATH_BINDINGS, "native_death_bindings");
 entries!(R4_NATIVE_REWARD_CALLBACKS, "native_reward_callbacks");
 entries!(R4_NPC_CALLBACKS, "npc_callbacks");
+entries!(R4_NPC_PROGRAMMES, "npc_programmes");
+entries!(R4_NPC_SOURCE_CUSTODY, "npc_source_custody");
 entries!(R4_PERSONAL_EVENTS, "personal_events");
+entries!(R4_PERSONAL_WORLD_PROGRAMS, "personal_world_programs");
 entries!(R4_PUBLISHED_PINS, "published_pins");
+entries!(R4_SHARED_WORLD_TRACKS, "shared_world_tracks");
 entries!(R4_WORLD_CALLBACKS, "world_callbacks");
 entries!(R4_WORLD_CONTRIBUTIONS, "world_contributions");
 
@@ -170,8 +174,12 @@ fn embedded_entries_equal_their_directories() -> Result<(), String> {
         ("native-death-bindings", R4_NATIVE_DEATH_BINDINGS),
         ("native-reward-callbacks", R4_NATIVE_REWARD_CALLBACKS),
         ("npc-callbacks", R4_NPC_CALLBACKS),
+        ("npc-programmes", R4_NPC_PROGRAMMES),
+        ("npc-source-custody", R4_NPC_SOURCE_CUSTODY),
         ("personal-events", R4_PERSONAL_EVENTS),
+        ("personal-world-programs", R4_PERSONAL_WORLD_PROGRAMS),
         ("published-pins", R4_PUBLISHED_PINS),
+        ("shared-world-tracks", R4_SHARED_WORLD_TRACKS),
         ("world-callbacks", R4_WORLD_CALLBACKS),
         ("world-contributions", R4_WORLD_CONTRIBUTIONS),
     ] {
