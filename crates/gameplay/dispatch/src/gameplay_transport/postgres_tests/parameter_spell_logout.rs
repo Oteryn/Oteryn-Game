@@ -15,14 +15,34 @@ use tokio::io::AsyncWriteExt;
 fn spell_cast_with_active_cooldown_releases_on_one_logout_postgres() -> TestResult {
     // Case 1 supplies a solo druid and current controller and item fences.
     parameter_spell_fixtures::scenario_with_driver(1, async |h, owner, admitted| {
-        Some(cast_and_logout(owner, h, admitted).await)
+        Some(cast_and_logout(owner, h, admitted, false).await)
     })
+}
+
+/// The holder stays away until the logout has given up, so its condition save fails for the
+/// whole window. The lost connection then finishes that logout, with the conditions saved.
+#[test]
+fn a_logout_whose_condition_save_failed_for_its_whole_window_is_finished_postgres() -> TestResult {
+    parameter_spell_fixtures::scenario_with_driver(1, async |h, owner, admitted| {
+        Some(cast_and_logout(owner, h, admitted, true).await)
+    })
+}
+
+async fn conditions_saved_at(harness: &Harness) -> TestResult<Option<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT saved_at::text FROM game_character_condition_snapshots \
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(super::fixture::id(41).as_slice())
+    .fetch_optional(&harness.pool)
+    .await?)
 }
 
 async fn cast_and_logout(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     mut admitted: AdmittedSession,
+    exhaust: bool,
 ) -> TestResult {
     use super::autowalk_fixtures::{read, send};
     use super::watch_use_fixtures::accepted_reply;
@@ -31,7 +51,7 @@ async fn cast_and_logout(
     use crate::gameplay_transport::composed_admission::{
         CONDITION_RELEASE_PROBE, HolderCheckoutProbe,
     };
-    use crate::gameplay_transport::connection::ConnectionEnd;
+    use crate::gameplay_transport::connection::{ConnectionEnd, ControlLossResult};
     use oteryn_protocol_oteryn::logout::{
         CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
     };
@@ -103,7 +123,11 @@ async fn cast_and_logout(
             );
         }
         let command_id = command_id + 1;
+        let started = tokio::time::Instant::now();
         send(&mut client, command_id, COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
+        if exhaust {
+            return Ok(Some((probe.take_holder(&harness.root).await?, started)));
+        }
         let (_, payload) = tokio::try_join!(
             async {
                 probe.contend_until_waiting(&harness.root).await?;
@@ -116,7 +140,7 @@ async fn cast_and_logout(
             decode_logout_result(&payload).map_err(debug)?,
             LogoutResult::Accepted
         );
-        Ok::<_, Box<dyn std::error::Error>>(())
+        Ok::<_, Box<dyn std::error::Error>>(None)
     };
     let (end, result) = tokio::time::timeout(
         Duration::from_secs(30),
@@ -129,8 +153,27 @@ async fn cast_and_logout(
         ),
     )
     .await?;
-    result?;
-    assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)));
+    if let Some((held, started)) = result? {
+        assert!(started.elapsed() >= crate::durability::ROOT_RECOVERY_WINDOW);
+        let lost = match end {
+            ConnectionEnd::AdmittedThenDisconnected(lost) => lost,
+            end => return Err(format!("logout without a known outcome: {end:?}").into()),
+        };
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(
+            store.current_session(session).await?.session_state(),
+            GameSessionState::Active
+        );
+        let before = conditions_saved_at(harness).await?;
+        assert_eq!(
+            Box::pin(owner.lose_control(lost, Duration::ZERO, None)).await,
+            ControlLossResult::Terminal
+        );
+        let after = conditions_saved_at(harness).await?;
+        assert!(after.is_some() && after != before, "the retry must save");
+    } else {
+        assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)));
+    }
     assert_eq!(
         store.current_session(session).await?.session_state(),
         GameSessionState::Terminal

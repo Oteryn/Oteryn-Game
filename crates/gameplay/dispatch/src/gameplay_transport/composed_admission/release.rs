@@ -31,6 +31,17 @@ impl HolderCheckoutProbe {
         holder.run(|_, _| Box::pin(async { Ok(()) })).await
     }
 
+    /// Take the holder at the selected checkout. The caller decides when it comes back.
+    pub(in crate::gameplay_transport) async fn take_holder(
+        &self,
+        root: &DurabilityRoot,
+    ) -> Result<crate::durability::IssuedSemanticPass, crate::durability::DurabilityError> {
+        self.before_read.notified().await;
+        let holder = super::super::fixture_checkout(root.checkout_semantic_pass())?;
+        self.proceed.notify_one();
+        Ok(holder)
+    }
+
     pub(in crate::gameplay_transport) async fn contend_until_waiting(
         &self,
         root: &DurabilityRoot,
