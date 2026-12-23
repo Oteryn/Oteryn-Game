@@ -1,0 +1,9 @@
+# Restore notice to Platform (`ops character restore --notice-config`). Host path
+# /opt/oteryn-game-ops/restore-notice.toml, root:root 0600. No placeholder.
+endpoint = "172.18.0.12:8443"
+peer_name = "platform-internal.test.oteryn.internal"
+trust_roots_file = "/srv/oteryn/game-ops/platform-roots.pem"
+# game-restore.test.oteryn.internal [agreed, not tested on a host]
+client_certificate_file = "/srv/oteryn/game-ops/restore-notice.crt"
+client_key_file = "/srv/oteryn/game-ops/restore-notice.key"
+source_authority = "oteryn-game-test-restore"

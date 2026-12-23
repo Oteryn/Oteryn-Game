@@ -1,0 +1,17 @@
+# Scope-assignment reports to Platform. Host path /opt/oteryn-game-ops/report.toml,
+# root:root 0600. endpoint, peer_name, roots and assignment_epoch must equal node.toml.
+endpoint = "172.18.0.12:8443"
+peer_name = "platform-internal.test.oteryn.internal"
+trust_roots_file = "/srv/oteryn/game-ops/platform-roots.pem"
+# game-ops.test.oteryn.internal [agreed, not tested on a host]
+client_certificate_file = "/srv/oteryn/game-ops/authority.crt"
+client_key_file = "/srv/oteryn/game-ops/authority.key"
+assignment_epoch = 1
+
+[node_certificate_files]
+"node-1.test.oteryn.internal" = "/srv/oteryn/game-ops/runtime-status.crt"
+
+[[scope]]
+world_id = "01a2a271-e280-750b-b5ab-8e2544e287b3"
+channel_id = "01a2a271-e28a-7d98-8fba-602bdd9fb205"
+node_identities = ["node-1.test.oteryn.internal"]

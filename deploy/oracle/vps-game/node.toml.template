@@ -1,0 +1,152 @@
+# Oteryn Game TEST node on the VPS. Host path /opt/oteryn-game/node/node.toml, 1001:1001 0600,
+# as Platform's supervisor writes it. Paths below are container paths: Platform's
+# game-runtime.compose.yml mounts /opt/oteryn-game at /srv/oteryn/game.
+# install-game.sh replaces the two <PLACEHOLDERS>. No secret value belongs in this file.
+#
+# [agreed]   agreed with Platform, not tested on the host.
+# [platform] fixed by a file in Platform deploy/oracle at 96f23d31.
+# [pin]      from content/world/pins/oteryn.json at Game e6ec9e19; re-read it for the SHA you build.
+# [proposal] our own choice; nothing confirms it on the Platform side yet.
+
+[listener]
+# Private address on oteryn-oracle_private [platform]. The edge relays encrypted TCP to it.
+address = "172.18.0.11:7172"
+entry_deadline_ms = 20000
+max_connections = 256
+max_handshake_units = 64
+# Platform's supervisor writes this pair from the certificate of the edge; do not place it by hand.
+certificate_chain_file = "/srv/oteryn/game/node/secrets/gameplay.crt"
+private_key_file = "/srv/oteryn/game/node/secrets/gameplay.key"
+
+[scope]
+# [agreed] UUIDv7. Must equal migration-baseline.json, or the supervisor stops.
+world_id = "01a2a271-e280-750b-b5ab-8e2544e287b3"
+channel_id = "01a2a271-e28a-7d98-8fba-602bdd9fb205"
+# The node exits when no assignment arrives in this time. The template default is 120000;
+# 15 minutes leaves time to type the first assignment by hand.
+assignment_wait_ms = 900000
+preproduction_actor_capacity = 131072
+
+[database]
+transport_ip = "172.30.84.10"
+port = 5432
+tls_server_name = "game-postgres"
+database = "oteryn_game"
+username = "oteryn_game_runtime_login"                # [platform]
+password_file = "/srv/oteryn/game/node/secrets/pg-password"
+root_ca_file = "/srv/oteryn/game/node/secrets/db-ca.pem"
+holder_slot = 0
+
+[boot]
+pass_deadline_ms = 15000
+
+[character]
+fence_directory = "/srv/oteryn/game/fence-parent/fence"
+authority_scope_id = "character-primary"
+issuer_identity = "game-ops"
+
+[control]
+socket_path = "/srv/oteryn/game/run/control.sock"
+
+[audit_collector]
+enabled = true
+directory = "/srv/oteryn/game/node/audit"
+batch_size = 32
+interval_ms = 1000
+rotation_bytes = 16777216
+rotation_count = 4
+
+[readiness]
+# Must differ from [platform] source_authority. [proposal]
+source_authority = "oteryn-game-test-runtime"
+# Copy it from the receipt of Platform's route publication. We calculated
+# rt.1.5ffe3990179dac7507e11ccf838c0a85 for test-game.oteryn.com:443 and route version 1.
+route_revision = "<ROUTE_REVISION>"
+runtime_observation_revision = "runtime-test-1"      # [proposal]
+ruleset_revision = "oteryn-test-ruleset-1"           # [agreed], equals the interpretation token
+content_revision = "s3b-content-1"                   # equals the content interpretation token
+map_revision = "ebd49bdf87a4c9adb74a8c242faf95dd2382595fbccb2ec7211d64ea9d9c220a"  # [pin] bundle digest
+world_policy_revision = "policy-test-1"              # [proposal] equals the field policy row
+required_gameplay_capabilities = [11, 18, 30]
+offer_revision = "offer-test-1"                      # [proposal]
+
+[platform]
+source_authority = "platform"                        # [agreed]
+endpoint = "172.18.0.12:8443"                        # [agreed]
+peer_name = "platform-internal.test.oteryn.internal" # [agreed]
+trust_roots_file = "/srv/oteryn/game/node/secrets/platform-roots.pem"
+# Native evidence: game-evidence.test.oteryn.internal [agreed]
+client_certificate_file = "/srv/oteryn/game/node/secrets/platform-client.crt"
+client_key_file = "/srv/oteryn/game/node/secrets/platform-client.key"
+# Raise descriptor_revision and run `ops s2 revision` when endpoint, name, roots or identity change.
+descriptor_revision = 1
+installed_at = <INSTALLED_AT_UNIX_SECONDS>
+services_v2_enabled = true
+
+[platform.runtime_status]
+# node-1.test.oteryn.internal [agreed]; this DNS SAN is the node identity.
+client_certificate_file = "/srv/oteryn/game/node/secrets/runtime-status.crt"
+client_key_file = "/srv/oteryn/game/node/secrets/runtime-status.key"
+assignment_epoch = 1
+
+# No [platform.bootstrap_intents]: the first Character comes from a portal command, and the
+# Platform identity setting for intents stays empty [agreed].
+
+[platform.account_characters]
+# game-characters.test.oteryn.internal [agreed]
+client_certificate_file = "/srv/oteryn/game/node/secrets/projection.crt"
+client_key_file = "/srv/oteryn/game/node/secrets/projection.key"
+source_authority = "oteryn-game-test-characters"     # [agreed]
+epoch_fence_file = "/srv/oteryn/game/projection/epoch-fence"
+
+[platform.character_commands]
+# game-character-commands.test.oteryn.internal [agreed]
+client_certificate_file = "/srv/oteryn/game/node/secrets/character-commands.crt"
+client_key_file = "/srv/oteryn/game/node/secrets/character-commands.key"
+source_authority = "oteryn-game-test-commands"       # [agreed]
+
+[platform.character_commands.account_deletion]
+# On by default. The default fence path does not exist in this container, so it is set here.
+enabled = true
+epoch_fence_file = "/srv/oteryn/game/account-closure/epoch-fence"
+
+[platform.character_services]
+# game-character-services.test.oteryn.internal [agreed]
+client_certificate_file = "/srv/oteryn/game/node/secrets/character-services.crt"
+client_key_file = "/srv/oteryn/game/node/secrets/character-services.key"
+source_authority = "oteryn-game-test-services"       # [agreed]
+# Must be the same file as [platform.account_characters].
+epoch_fence_file = "/srv/oteryn/game/projection/epoch-fence"
+
+[platform.store]
+# game-store.test.oteryn.internal [agreed]
+client_certificate_file = "/srv/oteryn/game/node/secrets/store-client.crt"
+client_key_file = "/srv/oteryn/game/node/secrets/store-client.key"
+
+# Defaults to enabled, and has no agreed identity: keep this explicit false.
+[platform.world_event_outcomes]
+enabled = false
+
+# Premium (game-premium.test.oteryn.internal) is set by three environment variables of the
+# game service, not here (RUNBOOK.md step 6). Bazaar and public projections are left out: no agreed identity.
+
+[launch]
+# Single use. The supervisor replaces the first line at every start. It accepts exactly one
+# line of this form, without a comment behind the value.
+authorization_file = "/srv/oteryn/game/state/launch-initial.json"
+s2_authorization_file = "/srv/oteryn/game/state/s2-fresh-store.json"
+
+[world_bundle]
+# Baked in the image; every value below is [pin].
+path = "/opt/oteryn-game/world.otbundle"
+digest = "ebd49bdf87a4c9adb74a8c242faf95dd2382595fbccb2ec7211d64ea9d9c220a"
+project_format_version = "OTERYN_WORLD_PROJECT_ROOT/v2"
+world_schema_version = "reference-schema-v1"
+content_revision = "cyclopedia-creatures-crystal-201189f-r1"
+production = false
+start_x = 32534
+start_y = 32513
+start_floor = 7
+
+[chat_relay]
+keys_file = "/srv/oteryn/game/node/secrets/chat-relay.keys"

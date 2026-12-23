@@ -1,0 +1,45 @@
+# Host path /opt/oteryn-game-ops/ops.toml, root:root 0600; container path /srv/oteryn/game-ops/ops.toml.
+# The login names come from Platform's prepare-game-db.py. No placeholder, no secret value.
+[operator]
+state_directory = "/srv/oteryn/game/state"
+service_uid = 1001
+
+[database]
+holder_slot = 1
+transport_ip = "172.30.84.10"
+port = 5432
+tls_server_name = "game-postgres"
+database = "oteryn_game"
+username = "oteryn_game_control_login"
+password_file = "/srv/oteryn/game-ops/pg-password"
+root_ca_file = "/srv/oteryn/game-ops/db-ca.pem"
+
+[character]
+fence_directory = "/srv/oteryn/game/fence-parent/fence"
+authority_scope_id = "character-primary"
+issuer_identity = "game-ops"
+
+[projection]
+epoch_fence_file = "/srv/oteryn/game/projection/epoch-fence"
+
+[projection.database]
+# Schema owner. The superuser has no TCP login in Platform's pg_hba.conf.
+holder_slot = 2
+transport_ip = "172.30.84.10"
+port = 5432
+tls_server_name = "game-postgres"
+database = "oteryn_game"
+username = "oteryn_game_owner"
+password_file = "/srv/oteryn/game-ops/projection-pg-password"
+root_ca_file = "/srv/oteryn/game-ops/db-ca.pem"
+
+[store_services.database]
+# The node's runtime login; used only by character restore-services and character restore.
+holder_slot = 3
+transport_ip = "172.30.84.10"
+port = 5432
+tls_server_name = "game-postgres"
+database = "oteryn_game"
+username = "oteryn_game_runtime_login"
+password_file = "/srv/oteryn/game-ops/store-services-pg-password"
+root_ca_file = "/srv/oteryn/game-ops/db-ca.pem"
