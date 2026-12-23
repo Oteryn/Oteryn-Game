@@ -48,6 +48,30 @@ class WeaponEquipRequirements(unittest.TestCase):
                              ({'state': 'KNOWN', 'value': 0}, {'state': 'KNOWN', 'value': []}))
 
 
+class EnchantedElementalWeapons(unittest.TestCase):
+    """Source: TibiaWiki hands/levelrequired/vocrequired (items-stats.json)."""
+
+    def test_every_enchanted_weapon_is_wearable_and_two_handed_ones_stay_so(self):
+        overlay = json.loads((weapons.ROOT / 'tools/content-schema/native-gameplay/enchanting-item-profiles.json').read_bytes())
+        by_id = {int(r['production_binding']['external_id']): r['semantics'] for r in overlay['records']}
+        wiki = json.loads((weapons.ROOT / 'imports/tibiawiki/facts/items-stats.json').read_bytes())['records']
+        ids = [*range(660, 675), *range(679, 694), *range(779, 799), *range(801, 811)]
+        two_handed = []
+        for item in ids:
+            fields = wiki[f'oteryn:item.tibia.i{item}']['observations'][-1]['fields']
+            pattern = by_id[item]['equipment']['value']['patterns']['value'][0]
+            self.assertEqual(pattern['primary_slot']['value'], 'WEAPON', item)
+            self.assertEqual(pattern['level']['value'], int(fields.get('levelrequired') or 0), item)
+            self.assertEqual(pattern['vocations']['value'],
+                             ['KNIGHT'] if fields.get('vocrequired') == 'knights' else [], item)
+            self.assertEqual(pattern['additional_reserved_slots']['value'],
+                             ['SHIELD'] if fields['hands'] == 'Two' else [], item)
+            if fields['hands'] == 'Two':
+                two_handed.append(item)
+            self.assertEqual(by_id[item]['charges']['value']['count']['value'], 1000, item)
+        self.assertEqual((len(ids), len(two_handed)), (60, 24))
+
+
 class SweepEquipmentRequirements(unittest.TestCase):
     def test_zaoan_helmet_keeps_its_vocations_with_no_minimum_level(self):
         profiles = json.loads((weapons.ROOT / weapons.PROFILE).read_bytes())
