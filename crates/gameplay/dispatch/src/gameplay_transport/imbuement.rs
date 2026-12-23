@@ -426,6 +426,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Direct shrine use needs the Forgotten Knowledge tomes (IMBUE-FORGE0 §3 Access).
     /// A failed or superseded read opens nothing.
     async fn shrine_knowledge(&self, admitted: AdmittedSession) -> UseDisposition {
+        use crate::durability::character_progression::CharacterProgressionError;
+
         // Both reads change nothing, so a busy holder is retried within the command budget.
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         let Ok(Some(current)) = budget
@@ -442,15 +444,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match budget
             .retry_command_guard(async || {
-                self.root
+                match self
+                    .root
                     .read_character_quest_state(self.character, current.character_id)
                     .await
+                {
+                    Err(CharacterProgressionError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
             })
             .await
         {
-            Ok(quests) if knows_shrines(&quests) => UseDisposition::Committed,
-            Ok(_) => UseDisposition::RequirementNotMet,
-            Err(_) => UseDisposition::Rejected,
+            Ok(Ok(quests)) if knows_shrines(&quests) => UseDisposition::Committed,
+            Ok(Ok(_)) => UseDisposition::RequirementNotMet,
+            Ok(Err(_)) | Err(_) => UseDisposition::Rejected,
         }
     }
 

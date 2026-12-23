@@ -4,7 +4,7 @@
 DO $migration$
 DECLARE
     body TEXT := pg_get_functiondef('game_item_craft_admit()'::regprocedure);
-    anchor CONSTANT TEXT := 'ELSIF (NOT NEW.consume_source OR NEW.recipe=''oteryn:gathering.crystal'') AND NEW.recipe<>''oteryn:skinning.crystal'' THEN';
+    anchor CONSTANT TEXT := 'ELSIF (NOT NEW.consume_source OR NEW.recipe=''oteryn:gathering.crystal'') AND NEW.recipe NOT IN (''oteryn:skinning.crystal'',''oteryn:fishing.corpse'') THEN';
     replacement CONSTANT TEXT := $craft$
     ELSIF NEW.recipe = 'oteryn:quest-craft/within-the-tides/mango-juice' THEN
         IF NEW.consume_source
