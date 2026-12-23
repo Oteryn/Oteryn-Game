@@ -5,7 +5,7 @@
 //! 1. Admit the node-boot character and send TIMED_ITEM Inspect for an unknown
 //!    server handle; expect an accepted command frame containing a Rejected result
 //!    and no inventory delta (the refusal path must not mutate custody).
-//! 2. Earn 5,000 gold through ordinary rat combat/corpse looting, walk to a compiled
+//! 2. With 5,000 gold seeded as carried platinum (mode=seeded), walk to a compiled
 //!    world NPC who sells energy ring 3051, say `hi` and `trade`, buy one, and require
 //!    the Ok trade reply plus the inventory delta that adds it.
 //! 3. Send ITEM_MOVE for that carried ring into the ring equipment slot; expect
@@ -109,27 +109,27 @@ fn carried_gold(client: &oteryn_dev_client::DevClientSession) -> TestResult<u64>
     }).sum())
 }
 
-async fn earn_gold(
+async fn seed_gold(
     client: &mut oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
+    clients: &SeamClients<'_>,
 ) -> TestResult {
     let starting_gold = carried_gold(client)?;
     if starting_gold >= PRICE {
         return Err(format!(
-            "step-2-combat-required-but-skipped:starting-gold={starting_gold}:required={PRICE}"
+            "step-2-seed-already-present:starting-gold={starting_gold}:required={PRICE}"
         )
         .into());
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(300);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    while carried_gold(client)? < PRICE {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("combat-loot-budget-exhausted:gold={}:required={PRICE}", carried_gold(client)?).into());
-        }
-        travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await
-            .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("rat-walk:{error}"), error) })?;
-        client_hunt::hunt(client).await.map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("rat-combat-loot:{error}"), error) })?;
+    character_prep::declare_seeded(
+        "I05.full",
+        "50 carried platinum coins",
+        "the energy ring price is past the rat hunt",
+    );
+    character_prep::grant_items(client, &[(3035, 50)]).await?;
+    harness_support::asserted_logout(client, clients.url).await?;
+    *client = connect_world(clients, 0xb0).await?;
+    if carried_gold(client)? < PRICE {
+        return Err(format!("seeded-gold-absent:gold={}:required={PRICE}", carried_gold(client)?).into());
     }
     Ok(())
 }
@@ -263,9 +263,9 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         }
         row.passed(1, "timed-stale+inventory-unchanged");
 
-        earn_gold(&mut client, world, &metadata.spawns).await?;
+        seed_gold(&mut client, clients).await?;
         let carried = buy_energy_ring(&mut client, world, &metadata.npcs).await?;
-        row.passed(2, "combat-loot+npc-talk+trade-ok+inventory-delta");
+        row.passed(2, "seeded-gold+npc-talk+trade-ok+inventory-delta");
 
         client.take_events();
         let moved = client.move_item(&items::ItemMoveIntent {

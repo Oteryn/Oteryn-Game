@@ -5443,6 +5443,14 @@ async fn imbuement_journey(
 ) -> TestResult {
     *connection = Some(connect_character(clients, 0xf6, 1).await?);
     let client = connection.as_mut().ok_or("imbuement admission absent")?;
+    // The fees and materials below total about 150,000 gold, far past the rat hunt.
+    character_prep::declare_seeded(
+        "P21",
+        "16 carried crystal coins",
+        "imbuement fees and materials cost about 150,000 gold",
+    );
+    character_prep::grant_items(client, &[(3043, 16)]).await?;
+    fresh_player(client, clients, 1).await?;
     let definitions = provisioning::item_index()?;
     let input = native_input()?;
     let profiles: crate::content::native_gameplay::ItemProfilesDocument = serde_json::from_slice(

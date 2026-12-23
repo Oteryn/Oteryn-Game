@@ -403,7 +403,13 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             WorldId::decode(&clients.world)?,
             ChannelId::decode(&clients.channel)?,
         )?;
-        let mut client = connect_world(clients, 0xd0).await?;
+        character_prep::declare_seeded(
+            "P20.full",
+            "2 carried crystal coins",
+            "promotion costs 20,000 gold, past the rat hunt",
+        );
+        let mut client =
+            character_prep::connect_world_with_items(clients, 0xd0, &[(3043, 2)]).await?;
         let result: TestResult = verdict::observe(async {
             oressa(&mut row, &mut client, clients, world, &metadata).await?;
             let initial = progress(&mut client).await?;

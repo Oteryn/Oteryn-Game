@@ -164,7 +164,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let meat = provisioning::item_reference(&index, 3577)?;
     let flask = provisioning::item_reference(&index, 285)?;
     let missing = provisioning::item_reference(&index, 268)?;
-    let mut client = connect_world(clients, 0xb4).await?;
+    character_prep::declare_seeded(
+        "I14.full",
+        "2 carried platinum coins",
+        "meat and two health potions cost more than the starting gold",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xb4, &[(3035, 2)]).await?;
     let purchase_meat = acquire(&mut client, world, 3577, 2).await?;
     full_e2ef7::earn_gold(
         &mut client,

@@ -303,6 +303,15 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
     )?;
     if carried_weapon(&client).is_err() {
         let definitions = provisioning::item_index()?;
+        // The exercise weapon costs up to 434,028 gold, far past the rat hunt.
+        character_prep::declare_seeded(
+            "P15.full",
+            "44 carried crystal coins",
+            "exercise weapon i28552 costs up to 434,028 gold",
+        );
+        character_prep::grant_items(&client, &[(3043, 44)]).await?;
+        harness_support::asserted_logout(&mut client, clients.url).await?;
+        client = connect_character(clients, 0xb5, 0).await?;
         super::full_e2ef7::acquire(
             &mut client,
             world,

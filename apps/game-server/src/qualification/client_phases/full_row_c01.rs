@@ -259,7 +259,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let mut client = connect_world(clients, 0xc1)
+    character_prep::declare_seeded(
+        "C01.full",
+        "3 carried platinum coins",
+        "the melee kit costs 205 gold, past the rat hunt",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xc1, &[(3035, 3)])
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
     let definitions = provisioning::item_index()?;

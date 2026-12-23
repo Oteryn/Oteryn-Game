@@ -68,7 +68,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "Fire Field rune level and magic level exceed the row budget",
     );
     character_prep::prepare_build(clients, 1, 300, "w09-aid-audit").await?;
-    let mut client = connect_world(clients, 0xc7)
+    character_prep::declare_seeded(
+        "C07.full",
+        "1 carried platinum coin",
+        "two Fire Field runes cost 56 gold",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xc7, &[(3035, 1)])
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
     let reference = provisioning::item_reference(&provisioning::item_index()?, RUNE_ID)?;
