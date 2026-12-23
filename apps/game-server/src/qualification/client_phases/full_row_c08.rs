@@ -54,7 +54,11 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         started: std::time::Instant::now(),
         step: 1,
     };
-    let result = verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(240),
+        verdict::observe(journey(&mut row, clients)),
+    )
+    .await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err(format!(
@@ -93,9 +97,14 @@ async fn poison_status(client: &mut DevClientSession) -> TestResult<bool> {
 
 async fn poison_remaining(client: &mut DevClientSession) -> TestResult<Option<i64>> {
     use oteryn_protocol_oteryn::condition_status as wire;
-    let reply = client.session_mut().gated_command(
-        wire::CAPABILITY_CONDITION_STATUS_V1, wire::COMMAND_TYPE_CONDITION_STATUS_QUERY, &[],
-    ).await?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_CONDITION_STATUS_V1,
+            wire::COMMAND_TYPE_CONDITION_STATUS_QUERY,
+            &[],
+        )
+        .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=poison-status observed={reply:?} need=ConditionStatus").into());
     }
@@ -104,8 +113,14 @@ async fn poison_remaining(client: &mut DevClientSession) -> TestResult<Option<i6
     Ok(poison_duration(&status))
 }
 
-fn poison_duration(status: &oteryn_protocol_oteryn::condition_status::ConditionStatus) -> Option<i64> {
-    status.conditions.iter().find(|condition| condition.icon == 1).map(|condition| condition.remaining_ms)
+fn poison_duration(
+    status: &oteryn_protocol_oteryn::condition_status::ConditionStatus,
+) -> Option<i64> {
+    status
+        .conditions
+        .iter()
+        .find(|condition| condition.icon == 1)
+        .map(|condition| condition.remaining_ms)
 }
 
 async fn poison(client: &mut DevClientSession) -> TestResult<(u64, u64)> {
@@ -124,10 +139,17 @@ async fn poison(client: &mut DevClientSession) -> TestResult<(u64, u64)> {
 }
 
 fn require_poison_attribution(client: &DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::analyser::{CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1, CAPABILITY_ANALYSER_V1};
+    use oteryn_protocol_oteryn::analyser::{
+        CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1, CAPABILITY_ANALYSER_V1,
+    };
     let caps = client.selected_capabilities();
-    if !caps.contains(&CAPABILITY_ANALYSER_V1) || !caps.contains(&CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1) {
-        return Err("step=poison observed=no-attributed-analyser need=creature-condition-damage-evidence".into());
+    if !caps.contains(&CAPABILITY_ANALYSER_V1)
+        || !caps.contains(&CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1)
+    {
+        return Err(
+            "step=poison observed=no-attributed-analyser need=creature-condition-damage-evidence"
+                .into(),
+        );
     }
     Ok(())
 }
@@ -135,12 +157,19 @@ fn require_poison_attribution(client: &DevClientSession) -> TestResult {
 fn poison_tick_sequence(events: Vec<SessionEvent>, after: u64) -> Option<u64> {
     events.into_iter().find_map(|event| match event {
         SessionEvent::AnalyserAttributedFacts(delta)
-            if delta.server_sequence > after && delta.value.iter().any(poison_tick_fact) => Some(delta.server_sequence),
+            if delta.server_sequence > after && delta.value.iter().any(poison_tick_fact) =>
+        {
+            Some(delta.server_sequence)
+        }
         _ => None,
     })
 }
 
-async fn wait_poison_tick(client: &mut DevClientSession, stage: &str, isolated_site: Option<ActorPosition>) -> TestResult<(u64, u64)> {
+async fn wait_poison_tick(
+    client: &mut DevClientSession,
+    stage: &str,
+    isolated_site: Option<ActorPosition>,
+) -> TestResult<(u64, u64)> {
     let after = client.last_server_sequence();
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
     loop {
@@ -191,7 +220,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     character_prep::declare_seeded("C08", "level-100-knight", "cast exana pox");
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_C08_ACCOUNT").await?;
     let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
-    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     character_prep::prepare_build(clients, 1, 100, "knight").await?;
     let mut client = connect_world(clients, 0xc8)
         .await
@@ -206,17 +239,38 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let damage = poison(&mut client).await?;
     row.pass(damage);
 
-    let before_refusal = client.actor_vitals().copied().ok_or("step=logout-refusal observed=no-vitals")?;
+    let before_refusal = client
+        .actor_vitals()
+        .copied()
+        .ok_or("step=logout-refusal observed=no-vitals")?;
     let initial_refusal = client.session_mut().logout().await?;
-    if !matches!(initial_refusal.result, Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. })) || client.actor_vitals() != Some(&before_refusal) {
-        return Err(format!("step=logout-refusal observed={initial_refusal:?} need=InFight-during-poison-combat").into());
+    // Poison and regeneration keep ticking while the refusal is in flight, so
+    // only the values a refused logout itself could move are compared.
+    let undisturbed = client.actor_vitals().is_some_and(|after| {
+        after.health > 0
+            && after.max_health == before_refusal.max_health
+            && after.max_mana == before_refusal.max_mana
+            && after.mana >= before_refusal.mana
+            && after.soul == before_refusal.soul
+            && after.death_occurrence_id == before_refusal.death_occurrence_id
+    });
+    if !matches!(
+        initial_refusal.result,
+        Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. })
+    ) || !undisturbed
+    {
+        return Err(format!(
+            "step=logout-refusal observed={initial_refusal:?} need=InFight-during-poison-combat"
+        )
+        .into());
     }
 
     let (spell, mana_cost) = antidote(&mut client)?;
     let dispel_site = walk_to_poison_site(&mut client, world, "dispel").await?;
     let sampled = tokio::time::Instant::now();
-    let remaining = poison_remaining(&mut client).await?
-        .ok_or("step=dispel observed=poison-expired-before-cast need=live-poison-at-isolated-site")?;
+    let remaining = poison_remaining(&mut client).await?.ok_or(
+        "step=dispel observed=poison-expired-before-cast need=live-poison-at-isolated-site",
+    )?;
     if !poison_survived_window(remaining, sampled.elapsed()) {
         return Err("step=dispel observed=poison-near-natural-expiry-before-cast".into());
     }
@@ -246,7 +300,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     loop {
         require_isolated_poison_site(&mut client, dispel_site, "dispel")?;
         if poison_tick_sequence(client.take_events(), cast.result_server_sequence).is_some() {
-            return Err("step=dispel observed=post-cast-poison-tick need=immediate-tick-cessation".into());
+            return Err(
+                "step=dispel observed=post-cast-poison-tick need=immediate-tick-cessation".into(),
+            );
         }
         if tokio::time::Instant::now() >= clean_until {
             break;
@@ -262,8 +318,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass(initial_refusal.result);
 
     let safe = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.protection_zone())
-    }).ok_or("step=regeneration observed=no-reachable-protection-zone need=retreat-from-spider")?;
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| tile.protection_zone())
+    })
+    .ok_or("step=regeneration observed=no-reachable-protection-zone need=retreat-from-spider")?;
     walk(&mut client, world, &safe).await?;
     let damaged = client
         .actor_vitals()
@@ -278,11 +338,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass((damaged, regenerated));
 
-    travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.poison_spider").await?;
+    travel_to_spawn(
+        &mut client,
+        world,
+        &metadata.spawns,
+        "oteryn:creature.poison_spider",
+    )
+    .await?;
     let second = poison(&mut client).await?;
     let safe = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| tile.protection_zone())
-    }).ok_or("step=poison-persistence observed=no-safe-retreat-route")?;
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| tile.protection_zone())
+    })
+    .ok_or("step=poison-persistence observed=no-safe-retreat-route")?;
     walk(&mut client, world, &safe).await?;
     let old_session = client.join_snapshot().game_session_id;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
@@ -322,35 +392,62 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 }
 
 fn creature_can_interfere(client: &DevClientSession, at: ActorPosition) -> bool {
-    client.world_entities().is_none_or(|entities| entities.iter().any(|entry| {
-        entry.entity.identity != *entities.own_identity()
-            && matches!(entry.kind, oteryn_dev_client::EntityKind::Creature | oteryn_dev_client::EntityKind::Player)
-            && entry.position.floor == at.floor
-            && entry.position.x.abs_diff(at.x).max(entry.position.y.abs_diff(at.y)) <= 8
-    }))
+    client.world_entities().is_none_or(|entities| {
+        entities.iter().any(|entry| {
+            entry.entity.identity != *entities.own_identity()
+                && matches!(
+                    entry.kind,
+                    oteryn_dev_client::EntityKind::Creature | oteryn_dev_client::EntityKind::Player
+                )
+                && entry.position.floor == at.floor
+                && entry
+                    .position
+                    .x
+                    .abs_diff(at.x)
+                    .max(entry.position.y.abs_diff(at.y))
+                    <= 8
+        })
+    })
 }
 
-fn require_isolated_poison_site(client: &mut DevClientSession, site: ActorPosition, stage: &str) -> TestResult {
+fn require_isolated_poison_site(
+    client: &mut DevClientSession,
+    site: ActorPosition,
+    stage: &str,
+) -> TestResult {
     let unsafe_actors = creature_can_interfere(client, site);
-    let has_ground_only = client.session_mut().world_map_snapshot().is_some_and(|map| {
-        map.tiles.iter().any(|tile| tile.position == site && !tile.more && tile.items.len() == 1)
-    });
+    let has_ground_only = client
+        .session_mut()
+        .world_map_snapshot()
+        .is_some_and(|map| {
+            map.tiles
+                .iter()
+                .any(|tile| tile.position == site && !tile.more && tile.items.len() == 1)
+        });
     if unsafe_actors || client.world_spatial().actor_position != site || !has_ground_only {
         return Err(format!("step={stage} observed=unisolated-site need=stationary-bare-ground-without-nearby-actors").into());
     }
     Ok(())
 }
 
-async fn walk_to_poison_site(client: &mut DevClientSession, world: &BundleWorld, stage: &str) -> TestResult<ActorPosition> {
+async fn walk_to_poison_site(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    stage: &str,
+) -> TestResult<ActorPosition> {
     // Creatures out of view at planning time come into view on the way, so plan again
     // from where the walk ends until the site is isolated.
     let mut attempts = 0;
     let site = loop {
         let basis = spatial_basis::current(client)?;
         let safe_site = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone() && tile.ids().len() == 1)
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone() && tile.ids().len() == 1)
                 && !creature_can_interfere(client, basis.position(at))
-        }).ok_or_else(|| format!("step={stage} observed=no-safe-tick-site-outside-pz"))?;
+        })
+        .ok_or_else(|| format!("step={stage} observed=no-safe-tick-site-outside-pz"))?;
         walk(client, world, &safe_site).await?;
         let site = client.world_spatial().actor_position;
         attempts += 1;
@@ -362,26 +459,41 @@ async fn walk_to_poison_site(client: &mut DevClientSession, world: &BundleWorld,
     Ok(site)
 }
 
-async fn resumed_poison_tick(client: &mut DevClientSession, world: &BundleWorld) -> TestResult<(u64, u64)> {
+async fn resumed_poison_tick(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<(u64, u64)> {
     require_poison_attribution(client)?;
     let site = walk_to_poison_site(client, world, "poison-persistence").await?;
     if !poison_status(client).await? {
-        return Err("step=poison-persistence observed=expired-poison need=active-poison-on-bare-ground".into());
+        return Err(
+            "step=poison-persistence observed=expired-poison need=active-poison-on-bare-ground"
+                .into(),
+        );
     }
     wait_poison_tick(client, "poison-persistence", Some(site)).await
 }
 
 fn poison_tick_fact(fact: &oteryn_protocol_oteryn::analyser::AttributedFact) -> bool {
-    use oteryn_protocol_oteryn::{analyser::{AnalyserFact, AnalyserDamageSource}, damage_element::DamageElement};
-    fact.attacker.is_none() && matches!(fact.fact, AnalyserFact::DamageInput {
-        element: DamageElement::Earth,
-        source: AnalyserDamageSource::Creature(None),
-        ..
-    })
+    use oteryn_protocol_oteryn::{
+        analyser::{AnalyserDamageSource, AnalyserFact},
+        damage_element::DamageElement,
+    };
+    fact.attacker.is_none()
+        && matches!(
+            fact.fact,
+            AnalyserFact::DamageInput {
+                element: DamageElement::Earth,
+                source: AnalyserDamageSource::Creature(None),
+                ..
+            }
+        )
 }
 
 fn poison_survived_window(remaining: i64, elapsed: Duration) -> bool {
-    remaining == -1 || u64::try_from(remaining).is_ok_and(|ms| elapsed + Duration::from_millis(1) < Duration::from_millis(ms))
+    remaining == -1
+        || u64::try_from(remaining)
+            .is_ok_and(|ms| elapsed + Duration::from_millis(1) < Duration::from_millis(ms))
 }
 
 #[cfg(test)]
@@ -398,37 +510,71 @@ mod tests {
     #[test]
     fn dispel_window_detects_residual_tick_in_first_post_cast_batch() {
         use oteryn_dev_client::AppliedDelta;
-        use oteryn_protocol_oteryn::{analyser::{AnalyserFact, AnalyserDamageSource, AttributedFact}, damage_element::DamageElement};
-        let tick = |server_sequence| SessionEvent::AnalyserAttributedFacts(AppliedDelta {
-            server_sequence, base_revision: 0, new_revision: 1,
-            value: vec![AttributedFact {
-                fact: AnalyserFact::DamageInput {
-                    value: NonZeroU32::MIN, element: DamageElement::Earth,
-                    source: AnalyserDamageSource::Creature(None),
-                },
-                attacker: None,
-                charm: None,
-            }],
-        });
+        use oteryn_protocol_oteryn::{
+            analyser::{AnalyserDamageSource, AnalyserFact, AttributedFact},
+            damage_element::DamageElement,
+        };
+        let tick = |server_sequence| {
+            SessionEvent::AnalyserAttributedFacts(AppliedDelta {
+                server_sequence,
+                base_revision: 0,
+                new_revision: 1,
+                value: vec![AttributedFact {
+                    fact: AnalyserFact::DamageInput {
+                        value: NonZeroU32::MIN,
+                        element: DamageElement::Earth,
+                        source: AnalyserDamageSource::Creature(None),
+                    },
+                    attacker: None,
+                    charm: None,
+                }],
+            })
+        };
         assert_eq!(poison_tick_sequence(vec![tick(9), tick(11)], 10), Some(11));
         assert_eq!(poison_tick_sequence(vec![tick(9), tick(10)], 10), None);
     }
 
     #[test]
     fn independent_review_c08_rejects_unproven_evidence() {
-        use oteryn_protocol_oteryn::{analyser::{AnalyserFact, AnalyserDamageSource, AttributedFact}, damage_element::DamageElement};
+        use oteryn_protocol_oteryn::{
+            analyser::{AnalyserDamageSource, AnalyserFact, AttributedFact},
+            damage_element::DamageElement,
+        };
         let value = std::num::NonZeroU32::MIN;
-        let hit = |element, source| AttributedFact { fact: AnalyserFact::DamageInput { value, element, source }, attacker: None, charm: None };
-        assert!(!poison_tick_fact(&hit(DamageElement::Physical, AnalyserDamageSource::Creature(None))));
-        assert!(!poison_tick_fact(&hit(DamageElement::Earth, AnalyserDamageSource::None)));
-        assert!(poison_tick_fact(&hit(DamageElement::Earth, AnalyserDamageSource::Creature(None))));
+        let hit = |element, source| AttributedFact {
+            fact: AnalyserFact::DamageInput {
+                value,
+                element,
+                source,
+            },
+            attacker: None,
+            charm: None,
+        };
+        assert!(!poison_tick_fact(&hit(
+            DamageElement::Physical,
+            AnalyserDamageSource::Creature(None)
+        )));
+        assert!(!poison_tick_fact(&hit(
+            DamageElement::Earth,
+            AnalyserDamageSource::None
+        )));
+        assert!(poison_tick_fact(&hit(
+            DamageElement::Earth,
+            AnalyserDamageSource::Creature(None)
+        )));
     }
 
     use oteryn_protocol_oteryn::condition_status::{ActiveCondition, ConditionStatus};
 
     #[test]
     fn burning_does_not_prove_poison() {
-        let mut status = ConditionStatus { conditions: vec![ActiveCondition { icon: 2, sub_id: 0, remaining_ms: 1000 }] };
+        let mut status = ConditionStatus {
+            conditions: vec![ActiveCondition {
+                icon: 2,
+                sub_id: 0,
+                remaining_ms: 1000,
+            }],
+        };
         assert!(poison_duration(&status).is_none());
         status.conditions[0].icon = 1;
         assert!(poison_duration(&status).is_some());
