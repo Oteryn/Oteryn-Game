@@ -145,7 +145,8 @@ async fn body(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestR
         )
         .into());
     }
-    let Some(first) = page.items.first() else {
+    // Effects are served for an item, never for a container.
+    let Some(first) = page.items.iter().find(|item| !item.container) else {
         return Err("step=browse observed=no-candidates needed=forgeable-item-carried".into());
     };
     match preview(client, 2, wire::Selection::Effects(first.handle)).await? {
