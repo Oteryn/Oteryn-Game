@@ -72,6 +72,33 @@ class EnchantedElementalWeapons(unittest.TestCase):
         self.assertEqual((len(ids), len(two_handed)), (60, 24))
 
 
+class CarriedCharmedAmulets(unittest.TestCase):
+    """Source: client cyclopedia capture item-cyclopedia-capture-1, ids 53197-53206."""
+
+    def test_the_five_carried_amulets_are_wearable_with_their_mantra(self):
+        import cloot3_item_profiles as cloot3
+
+        facts = json.loads((weapons.ROOT / weapons.SLOT_FACTS).read_bytes())
+        keys = {f'oteryn:item.tibia.i{i}' for i in cloot3.AMULET_DISCHARGE}
+        facts['records'] = [f for f in facts['records'] if f['key'] in keys]
+        profiles = json.loads((weapons.ROOT / weapons.PROFILE).read_bytes())
+        rows = {'records': [r for r in profiles['records']
+                            if r['production_definition']['production_key'] in keys]}
+        done = {r['production_definition']['production_key']: r
+                for r in weapons.complete(rows, facts)['records']}
+        self.assertEqual((len(facts['records']), len(done)), (5, 5))
+        for row in done.values():
+            pattern = row['semantics']['equipment']['value']['patterns']['value'][0]
+            self.assertEqual(pattern['mutually_exclusive_groups'], {'state': 'KNOWN', 'value': []})
+            self.assertEqual(pattern['level']['value'], 270)
+        packet = json.loads((weapons.ROOT / cloot3.CAPTURE).read_bytes())
+        lowered = {r['production_definition']['production_key']: r for r in packet['records']}
+        cloot3.add_amulet_mantra(lowered)
+        cloot3.add_amulet_mantra(lowered)
+        modifiers = lowered['oteryn:item.tibia.i53205']['semantics']['skill_modifiers']['value']['modifiers']['value']
+        self.assertEqual([m['parameter']['value']['value'] for m in modifiers if m['kind'] == 'MANTRA'], [4])
+
+
 class SweepEquipmentRequirements(unittest.TestCase):
     def test_zaoan_helmet_keeps_its_vocations_with_no_minimum_level(self):
         profiles = json.loads((weapons.ROOT / weapons.PROFILE).read_bytes())
