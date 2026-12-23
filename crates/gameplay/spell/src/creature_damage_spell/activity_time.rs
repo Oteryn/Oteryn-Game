@@ -27,13 +27,15 @@ impl DamageSpellOwner {
         issuer: ExactActorRef,
         entry: usize,
     ) -> Option<&super::SpellOutcome> {
-        self.casts
-            .iter()
-            .find(|memo| {
-                memo.issuer == issuer && memo.list == ScheduleList::Attack && memo.entry == entry
-            })?
-            .result
-            .as_ref()
-            .ok()
+        let Some(memo) = self.casts.iter().find(|memo| {
+            memo.issuer == issuer && memo.list == ScheduleList::Attack && memo.entry == entry
+        }) else {
+            eprintln!("diag attack_cast entry={entry} memo=absent (never due or not retained)");
+            return None;
+        };
+        if let Err(error) = &memo.result {
+            eprintln!("diag attack_cast entry={entry} error={error:?}");
+        }
+        memo.result.as_ref().ok()
     }
 }
