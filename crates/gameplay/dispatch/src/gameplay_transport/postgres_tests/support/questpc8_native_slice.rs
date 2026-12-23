@@ -25,6 +25,27 @@ pub(super) fn world(
     prototypes: &[u16],
     start: TilePos,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    slice(native, patches, prototypes, start, false)
+}
+
+/// `world` with the served node's own Item projection, which fills the collision an
+/// Item profile does not state from the pinned Crystal facts.
+pub(super) fn world_with_production_items(
+    native: &NativeGameplayState,
+    patches: &[(u16, u16, u16, u16, i8)],
+    prototypes: &[u16],
+    start: TilePos,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    slice(native, patches, prototypes, start, true)
+}
+
+fn slice(
+    native: &NativeGameplayState,
+    patches: &[(u16, u16, u16, u16, i8)],
+    prototypes: &[u16],
+    start: TilePos,
+    production_items: bool,
+) -> TestResult<crate::map::boot::BundleWorld> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let directory = root.join("content/world/placements");
     let index: serde_json::Value =
@@ -129,8 +150,11 @@ pub(super) fn world(
     let bytes = oteryn_world_bundle::writer::write(&data.manifest, &sectors, &Default::default())?;
     pins.digest = bundle::read(&bytes)?.digest;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
-    // Same fail-closed item definition projection as node::serve::boot_bundle_items.
+    // The older projection has no Crystal collision fallback: an unprofiled Item blocks.
     let item = |key: &str| {
+        if production_items {
+            return crate::map::boot::native_item_definition(Some(native), key);
+        }
         let index = native.item_index()?;
         let revision = index.revision(key)?;
         let reference = index.definition_ref("Item", key, revision)?;
