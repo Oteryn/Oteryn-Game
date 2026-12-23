@@ -15,7 +15,8 @@ use oteryn_protocol_oteryn::market_details as wire;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -250,7 +251,11 @@ async fn stock_depot(client: &mut DevClientSession) -> TestResult<std::num::NonZ
     Ok(definition)
 }
 
-fn offer(action: u8, definition: u32, id: [u8; 16]) -> oteryn_protocol_oteryn::market::MarketRequest {
+fn offer(
+    action: u8,
+    definition: u32,
+    id: [u8; 16],
+) -> oteryn_protocol_oteryn::market::MarketRequest {
     oteryn_protocol_oteryn::market::MarketRequest {
         action,
         definition,
@@ -300,12 +305,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     full_row_e06::deposit_bank_gold(clients, 1, "G24", 10_000).await?;
 
     let mut seller = connect_character(clients, 0x8b, 0).await?;
-    to_locker(&mut seller, world).await?;
-    let definition = stock_depot(&mut seller).await?.get();
-
     let mut client = connect_world(clients, 0x8a).await?;
     character_prep::grant_premium(&client).await?;
-    to_locker(&mut client, world).await?;
+    // Both walk at once: a session left idle while the other walks misses server liveness.
+    tokio::try_join!(to_locker(&mut seller, world), to_locker(&mut client, world))?;
+    let definition = stock_depot(&mut seller).await?.get();
     let before = completed_trades(&mut client, definition).await?;
     let traded = verdict::observe(trade(&mut client, &mut seller, definition)).await;
     let outcome = match traded {
