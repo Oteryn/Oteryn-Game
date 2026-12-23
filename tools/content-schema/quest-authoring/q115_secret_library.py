@@ -78,7 +78,7 @@ def dedoras_reports():
                     sources=[source, WIKI])
         track = TRACK + mission + "/questline"
         rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-start",
-                         minimum_level=250, requires_premium=True, reply=[instruction],
+                         reply=[instruction],
                          storage=[dict(track=track, minimum=-1, maximum=0, set=1),
                                   dict(track=TRACK + "questlog", minimum=-1, maximum=1, set=1)]))
         rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-report",
