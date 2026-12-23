@@ -171,7 +171,7 @@ pub async fn reconcile_in_transaction(
     {
         return Err(CharacterProgressionError::ConflictingOccurrence);
     }
-    let rows = sqlx::query("SELECT character_id::text,reward_occurrence_id::text,xp_awarded,bounty_dust_key,shared,party_id::text FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY character_id LIMIT 51")
+    let rows = sqlx::query("SELECT character_id::text,reward_occurrence_id::text,xp_awarded,bounty_dust_key,shared,party_id::text FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY game_party_kill_xp_members.character_id LIMIT 51")
         .bind(death).fetch_all(&mut **tx).await.map_err(DurabilityError::from)?;
     if rows.is_empty()
         || rows.len() > 50

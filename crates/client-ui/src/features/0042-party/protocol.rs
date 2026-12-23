@@ -21,7 +21,7 @@ pub fn prepare(panel: &PartyPanel, intent: Intent) -> Result<PartyCommand, &'sta
     if !panel.selected {
         return Err(tr!("Parties are unavailable in this session"));
     }
-    if panel.pending.is_some() {
+    if panel.busy() || panel.pending.is_some() && matches!(intent, Intent::Refresh) {
         return Err(tr!("Waiting for the server"));
     }
     if matches!(intent, Intent::Kick | Intent::PassLeadership) && !panel.can_manage_member() {

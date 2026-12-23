@@ -46,6 +46,9 @@ const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes:
     oteryn_error_codes::Category::InternalUnavailable,
     oteryn_error_codes::Progression::Retryable,
 );
+/// A pass runs short, bounded statements. PostgreSQL may compile the first execution of
+/// one for longer than the whole pass deadline.
+const JIT_OFF: (&str, &str) = ("jit", "off");
 const DB_PASS_DEADLINE_MILLIS: u64 = 2_000;
 pub const DB_PASS_DEADLINE: Duration = Duration::from_millis(DB_PASS_DEADLINE_MILLIS);
 // The client stops waiting for a COMMIT this long before the pass deadline, where
@@ -96,8 +99,8 @@ impl Drop for HolderCheckout {
         {
             *current = None;
         }
-        if let Ok(queue) = self.queue.lock() {
-            queue.wake_oldest(TokioInstant::now());
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.returned(TokioInstant::now());
         }
         if self.disposition == PoolConnectionReturnDisposition::ReturnedToIdle {
             self.recovery.settle_writes(self.owner.id);
@@ -1482,7 +1485,8 @@ impl DurabilityRootConfig {
         .ssl_tls13_only(true)
         .ssl_session_resumption(false)
         .authentication_policy(PgAuthenticationPolicy::ScramSha256)
-        .statement_cache_capacity(STATEMENT_CACHE_CAPACITY);
+        .statement_cache_capacity(STATEMENT_CACHE_CAPACITY)
+        .options([JIT_OFF]);
         // The chat relay pool (CHAT-2B) takes the same verified endpoint and credentials but
         // stays outside the WP3 root budget: it is a separate pool on the node runtime and
         // never carries durability work. The retained-receipt publisher takes the budgeted
@@ -1926,6 +1930,7 @@ impl DurabilityRoot {
         // Exercise the production SQL wire profile in every root-backed PG fixture.
         let options = database_url
             .parse::<PgConnectOptions>()?
+            .options([JIT_OFF])
             .oteryn_wp3_resource_budget(Arc::new(RootBudgetAdapter {
                 ledger: RootLedgerHandle::Test(Arc::new(RootResidentLedger::new(
                     ROOT_TOTAL_RESIDENT_BYTES,
@@ -2182,6 +2187,7 @@ impl DurabilityRoot {
                 holder
             })
         {
+            queue.taken();
             queue.served(owner);
             drop(queue);
             record_checkout(site, tracked.since, tracked.trace);
@@ -2213,6 +2219,8 @@ impl DurabilityRoot {
         let connection = (generation != 0).then(|| self.pool.try_acquire()).flatten();
         note_holder_contention(connection.is_none() && current.is_some() && !self.pool.is_closed());
         let mut connection = connection?;
+        #[cfg(any(test, feature = "test-support"))]
+        let _ = PASSES.try_with(|passes| passes.fetch_add(1, Ordering::Relaxed));
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
             generations: holder_generations(),
@@ -2345,8 +2353,8 @@ impl DurabilityRoot {
 
     /// Waits for the retry of a step that found the holder busy, for an owner holding a
     /// [`HolderWaiter`]. When the holder is idle and this owner is the oldest refused owner
-    /// still waiting, the retry starts at once; later owners are refused meanwhile, so it takes
-    /// the holder ahead of them however slow its path back to the checkout is. A holder checked
+    /// still waiting, the retry starts at once; later owners are refused for a short while, so it
+    /// takes the holder ahead of them on its way back to the checkout. A holder checked
     /// out, or kept idle for an older owner, is waited for; once it is free without being this
     /// owner's turn, the retry starts no earlier than `earliest`. An idle holder
     /// that this owner does not wait for, before any wait, means the step failed for another
@@ -2680,6 +2688,9 @@ impl DurabilityRoot {
                 holder
             })
             .map(|(holder, owner)| {
+                if let Ok(mut queue) = self.holder_queue.lock() {
+                    queue.taken();
+                }
                 record_checkout(caller, owner.since, owner.trace);
                 CheckoutOutcome::Acquired(holder)
             })
@@ -3378,6 +3389,20 @@ tokio::task_local! {
     static STALL_FOOD_MINT_RESPONSE: std::cell::Cell<bool>;
 }
 
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static PASSES: Arc<AtomicU64>;
+}
+
+/// Counts the root holder checkouts that `operation` makes on its own task. A pass that a
+/// spawned task takes is not counted, so a zero needs a cold control on the same path.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn observe_passes<F: Future>(operation: F) -> (F::Output, u64) {
+    let passes = Arc::new(AtomicU64::new(0));
+    let output = PASSES.scope(Arc::clone(&passes), operation).await;
+    (output, passes.load(Ordering::Relaxed))
+}
+
 /// Arm the Inbox delivery COMMIT only, excluding purchase receipt and mint preparation.
 #[cfg(any(test, feature = "test-support"))]
 pub async fn with_stalled_food_mint_response<F: Future>(operation: F) -> (F::Output, bool) {
@@ -3760,6 +3785,26 @@ pub(super) async fn lock_admission_relations(
     sqlx::query(ADMISSION_RELATIONS_LOCK)
         .execute(&mut **transaction)
         .await?;
+    Ok(())
+}
+
+/// Waits until every session-fenced writer of `session` has committed or rolled back, so that a
+/// receipt missing afterwards proves the command did not commit.
+///
+/// The recovery fence alone proves nothing: its writers share it. A writer holds either the
+/// admission relations or its session row `FOR SHARE` until it ends; this row lock conflicts with
+/// both. Take it after `assert_recovery_fence` and before reading the receipt.
+pub async fn lock_session_writers(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session: crate::foundation::GameSessionId,
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "SELECT 1 FROM game_durability_reconnect_sessions \
+          WHERE game_session_id=encode($1,'hex')::uuid FOR NO KEY UPDATE",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_optional(&mut **transaction)
+    .await?;
     Ok(())
 }
 

@@ -179,11 +179,9 @@ fn refresh_result(
 ) -> Result<Option<Result<Vec<u8>, CommandStatus>>, SessionError> {
     match result {
         Ok(result) => Ok(Some(query_payload(result))),
-        Err(
-            error @ (SessionError::ActivityScopeChanged
-            | SessionError::ScopeChanged
-            | SessionError::LogoutInterrupted { .. }),
-        ) => Err(error),
+        Err(error @ (SessionError::ActivityScopeChanged | SessionError::ScopeChanged)) => {
+            Err(error)
+        }
         // A malformed reply is a protocol failure, not a lost read: it ends the session.
         Err(error @ (SessionError::Protocol(_) | SessionError::SessionUnusable)) => Err(error),
         // A failed read cannot undo a received mutation. The session still owns

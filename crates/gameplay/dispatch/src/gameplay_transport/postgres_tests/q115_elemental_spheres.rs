@@ -109,9 +109,6 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             c.selector == machine.selector && c.effects.base_vocation.as_deref() == Some("druid")
         })
         .ok_or("paid machine route")?;
-    if matches!(case, Case::BlockedTransport) {
-        seed_transport(h, paid).await?;
-    }
     let latch = callbacks
         .iter()
         .filter(|callback| callback.quest == elemental_spheres::QUEST)
@@ -203,6 +200,10 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     admitted.runtime_actor = Some(deps.actor);
     admitted.first_entry = FirstEntryOutcome::Positioned;
     owner.admit_progression_session(&mut admitted).await;
+    // After admission: the gem counter needs the progression state it initializes.
+    if matches!(case, Case::BlockedTransport) {
+        seed_transport(h, paid).await?;
+    }
     owner
         .refresh_quest_session(admitted.game_session_id, true)
         .await;
@@ -346,6 +347,12 @@ async fn seed_transport(h: &Harness, callback: &Callback) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    sqlx::query(include_str!(
+        "../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(id(41).as_slice())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)
          SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots

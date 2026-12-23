@@ -59,7 +59,10 @@ impl Panel {
             && reply.payload.is_empty())
         {
             self.collecting = false;
-            self.feedback = tr!("The server refused the request").into();
+            // The bid itself was accepted; its background reload must not deny it.
+            if bid_refresh.is_none() {
+                self.feedback = tr!("The server refused the request").into();
+            }
             return;
         }
         let mut success_feedback = tr!("House updated");
@@ -176,6 +179,12 @@ impl Panel {
                     && acl_write
                     && revision != 0
                 {
+                    // The loaded list stays current when nobody else changed it in between.
+                    if let Some(snapshot) = &mut self.acl_snapshot
+                        && snapshot.revision == row.acl_revision
+                    {
+                        snapshot.revision = revision;
+                    }
                     row.acl_revision = revision;
                 }
                 Ok(())
@@ -183,7 +192,8 @@ impl Panel {
         };
         if result.is_err() {
             self.collecting = false;
-        } else if bid_refresh.is_some() {
+        }
+        if bid_refresh.is_some() {
             return;
         }
         self.feedback = result.map_or_else(str::to_owned, |()| {

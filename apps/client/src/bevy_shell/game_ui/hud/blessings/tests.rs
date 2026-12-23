@@ -734,3 +734,24 @@ fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+fn blessing_details_wrap_and_scroll() -> TestResult {
+    run(|app| {
+        let world = app.world_mut();
+        let panel = world
+            .query_filtered::<(Entity, &GlobalZIndex), With<bevy::ui_widgets::ScrollArea>>()
+            .iter(world)
+            .find_map(|(entity, z)| (z.0 == 110).then_some(entity))
+            .ok_or("scrollable blessing details")?;
+        let child = world
+            .get::<Children>(panel)
+            .and_then(|children| children.first().copied())
+            .ok_or("details text")?;
+        assert_ne!(
+            world.get::<TextLayout>(child).ok_or("layout")?.linebreak,
+            bevy::text::LineBreak::NoWrap
+        );
+        Ok(())
+    })
+}

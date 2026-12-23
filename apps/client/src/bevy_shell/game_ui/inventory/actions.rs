@@ -55,6 +55,7 @@ pub(super) fn select(
         select_slot(*slot, &owner, &mut ui);
     }
 }
+#[allow(clippy::too_many_arguments)]
 pub(super) fn click(
     event: On<PointerClick>,
     guard: ModalGuard,
@@ -62,6 +63,7 @@ pub(super) fn click(
     owner: NonSend<HostOwner>,
     scale: Res<UiScale>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
     mut ui: ResMut<InventoryUi>,
 ) {
     if !guard.allows(event.entity) {
@@ -77,12 +79,23 @@ pub(super) fn click(
     if slot.current_item(&owner).is_none() {
         return;
     }
-    let direct = matches!(
-        (owner.settings.preferences.controls.scheme, event.button),
-        (crate::play::MouseScheme::Classic, PointerButton::Secondary)
-            | (crate::play::MouseScheme::LeftSmart, PointerButton::Primary)
-    );
-    if !direct && event.button == PointerButton::Secondary {
+    // As on the map, Classic opens the menu with Ctrl and either button.
+    let classic_menu = owner.settings.preferences.controls.scheme
+        == crate::play::MouseScheme::Classic
+        && matches!(
+            event.button,
+            PointerButton::Primary | PointerButton::Secondary
+        )
+        && keys
+            .as_ref()
+            .is_some_and(|keys| keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]));
+    let direct = !classic_menu
+        && matches!(
+            (owner.settings.preferences.controls.scheme, event.button),
+            (crate::play::MouseScheme::Classic, PointerButton::Secondary)
+                | (crate::play::MouseScheme::LeftSmart, PointerButton::Primary)
+        );
+    if classic_menu || !direct && event.button == PointerButton::Secondary {
         select_slot(*slot, &owner, &mut ui);
         let mut position = event.pointer.position;
         // The same capability flags decide which rows the menu shows (view::project).
@@ -417,7 +430,8 @@ fn drop_slot(
         .filter(|destination| {
             !matches!(destination, ItemMoveDestination::Ground(_))
                 || super::world_drag::world_input_allowed(owner)
-        });
+        })
+        .filter(|_| !source.holds_the_same_item(&target));
     if let Some(item) = source.drag(owner)
         && destination.is_some()
         && play.link.item_drag_refresh(item)

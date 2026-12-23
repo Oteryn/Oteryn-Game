@@ -23,7 +23,11 @@ pub(in crate::play) fn submit(
     }
     match super::protocol::command(panel, intent) {
         Ok(command) => {
+            let held = (panel.open && intent == Intent::Query).then(|| panel.feedback.clone());
             if oteryn_client_ui::party_skull::request(panel, command.kind) {
+                if let Some(held) = held {
+                    panel.feedback = held;
+                }
                 if commands.send(PlayCommand::Feature(command)).is_err() {
                     panel.failed(tr!("The session has ended"));
                 } else if panel.situation_attacker

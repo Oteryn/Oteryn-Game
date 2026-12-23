@@ -3,7 +3,8 @@ mod archive;
 pub use archive::ArchiveBindings;
 pub(in crate::play) use archive::assign_cast_index;
 pub(in crate::play) use archive::{
-    manual as manual_archive_bindings, resolve as resolve_archive_bindings,
+    manage as manage_archive_slot, manual as manual_archive_bindings,
+    resolve as resolve_archive_bindings,
 };
 #[path = "book.rs"]
 mod book;

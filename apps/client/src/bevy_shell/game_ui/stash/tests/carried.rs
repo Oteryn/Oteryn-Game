@@ -121,3 +121,71 @@ fn stash_previews_whole_container_and_confirms_the_displayed_quote() -> TestResu
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn a_refused_refresh_after_a_container_stow_is_not_repeated() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    while commands.try_recv().is_ok() {}
+    let mut panel_reply = reply();
+    panel_reply.reply.outcome = stash::StashOutcome::NoLocker;
+    outbox.bevy_stash_container_stowed(3);
+    app.update();
+    assert!(outbox.stash_fixture_request(commands.try_recv()?).is_some());
+    outbox.bevy_stash_result(&panel_reply);
+    app.update();
+    app.update();
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn an_unrelated_stash_update_keeps_the_amount_dialog_and_row_menu() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    while commands.try_recv().is_ok() {}
+    click(&mut app, Kind::Row(0))?;
+    press(&mut app, KeyCode::ArrowUp);
+    outbox.bevy_stash_carried(std::num::NonZeroU64::MIN, false);
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<State>()
+            .amount
+            .as_ref()
+            .map(|a| a.value),
+        Some(11)
+    );
+    click(&mut app, Kind::Confirm)?;
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
+        return Err("withdraw missing".into());
+    };
+    assert_eq!(
+        command.intent.action,
+        stash::StashAction::Withdraw {
+            row: [7; 16],
+            amount: 11
+        }
+    );
+
+    let (mut app, _, outbox) = fixture()?;
+    {
+        let mut state = app.world_mut().resource_mut::<State>();
+        state.row_menu = Some([7; 16]);
+        state.dirty = true;
+    }
+    app.update();
+    outbox.bevy_stash_carried(std::num::NonZeroU64::MIN, false);
+    app.update();
+    assert_eq!(app.world().resource::<State>().row_menu, Some([7; 16]));
+
+    let mut changed = reply();
+    changed.reply.rows[0].quantity = 31;
+    outbox.bevy_stash_result(&changed);
+    app.update();
+    assert_eq!(app.world().resource::<State>().row_menu, None);
+    click(&mut app, Kind::Row(0))?;
+    changed.reply.rows[0].quantity = 30;
+    outbox.bevy_stash_result(&changed);
+    app.update();
+    assert!(app.world().resource::<State>().amount.is_none());
+    Ok(())
+}

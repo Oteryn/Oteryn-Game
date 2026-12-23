@@ -1,38 +1,14 @@
 //! Crystal 201189f8: dragons/dragon.lua:17, dragons/dragon_lord.lua:17 and
 //! the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua:1-27.
+//! The two counters are the `great_dragon_hunt` rows of the kill-counter entry files.
 use super::Counter;
 
-const QUEST: &str = "oteryn:quest.adventurers_guild";
-const TRACK: &str = "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/dragon_counter";
-const SKELETON: &str = "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/warrior_skeleton";
-
-const fn counter(transition: &'static str, creature: &'static str) -> Counter {
-    Counter {
-        transition,
-        creature,
-        quest: QUEST,
-        track: TRACK,
-        gate: SKELETON,
-        maximum: i32::MAX as i64,
-        authored_stage: false,
-        world_change: None,
-        death_area: None,
-    }
+pub(super) fn counters() -> &'static [Counter] {
+    &super::table::get().great_dragon_hunt
 }
 
-pub(super) const COUNTERS: &[Counter] = &[
-    counter(
-        "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon",
-        "oteryn:creature.dragon",
-    ),
-    counter(
-        "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon_lord",
-        "oteryn:creature.dragon_lord",
-    ),
-];
-
 pub(crate) fn owns(transition: &str) -> bool {
-    COUNTERS
+    counters()
         .iter()
         .any(|counter| counter.transition == transition)
 }

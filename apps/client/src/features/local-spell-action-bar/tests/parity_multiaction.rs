@@ -465,3 +465,39 @@ fn multiaction_tries_first_spell_when_cooldown_delivery_is_delayed()
     }
     Ok(())
 }
+
+#[test]
+fn multiaction_without_a_cursor_falls_through_to_the_next_action()
+-> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        let (link, mut commands, _, _) = rune_fixture(false)?;
+        crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = None;
+        link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        let queued = commands.try_recv()?;
+        let index = match queued {
+            PlayCommand::Combat(CombatCommand::Cast(index)) => index.get(),
+            PlayCommand::BarCast(CombatCommand::Cast(index), _) => index.get(),
+            other => return Err(format!("unexpected command {other:?}").into()),
+        };
+        assert_eq!(index, 72);
+        Ok(())
+    })
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn a_refused_slot_press_raises_a_notice() -> Result<(), Box<dyn std::error::Error>> {
+    on_rune_scenario_stack(|| {
+        let (link, mut commands, _, _) = rune_fixture(false)?;
+        crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = None;
+        link.cast_spell_slot(std::num::NonZeroU32::new(2).ok_or("slot")?);
+        assert!(commands.try_recv().is_err());
+        assert!(
+            crate::play::mailbox::lock(&link.mailbox)
+                .window_notices
+                .iter()
+                .any(|notice| notice.text.contains("Cursor is outside"))
+        );
+        Ok(())
+    })
+}

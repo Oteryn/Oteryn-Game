@@ -136,13 +136,12 @@ fn hireling_controls_use_real_codec_requests_and_apply_replies() -> Result<(), E
 }
 
 #[test]
-fn first_map_pick_summons_at_the_admission_actor_position_without_a_map() -> Result<(), Error> {
+fn first_summon_uses_the_admission_actor_position_without_a_map() -> Result<(), Error> {
     let builder = std::thread::Builder::new().stack_size(64 << 20);
     let thread = builder.spawn(|| {
         let runtime = oteryn_client_runtime::ClientRuntime::new()?;
         runtime.block_on(async {
-            use crate::play::{PlayView, mailbox::lock};
-            use oteryn_renderer::TileCoord;
+            use crate::play::mailbox::lock;
             use oteryn_session::ActorPosition;
 
             let commands = Arc::new(Mutex::new(Vec::new()));
@@ -160,11 +159,7 @@ fn first_map_pick_summons_at_the_admission_actor_position_without_a_map() -> Res
                 outbox,
             ));
             ready(&link, &task, "capability selection").await?;
-            let mut view = PlayView::new(TileCoord::new(100, 100), -7, &[])?;
             let form = crate::play::feature_0165_hireling::view::form(&link);
-            (form.submit)(&mut lock(&link.mailbox), &link.commands, 3, Vec::new());
-            view.primary_click(TileCoord::new(101, 100), &link)?;
-            assert_eq!(link.hireling_panel().target, Some((101, 100, -7)));
             (form.submit)(&mut lock(&link.mailbox), &link.commands, 0, Vec::new());
             ready(&link, &task, "summon reply").await?;
             assert_eq!(

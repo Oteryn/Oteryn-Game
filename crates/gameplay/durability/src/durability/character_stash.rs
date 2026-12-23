@@ -113,7 +113,7 @@ fn stash_row(
     })
 }
 
-async fn read_conversion_receipt(
+pub(super) async fn read_conversion_receipt(
     tx: &mut Transaction<'_, Postgres>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
@@ -178,7 +178,7 @@ async fn read_conversion_receipt(
     })))
 }
 
-async fn lock_stash_command(
+pub(super) async fn lock_stash_command(
     tx: &mut Transaction<'_, Postgres>,
     command: CommandRef,
 ) -> Result<(), DurabilityError> {

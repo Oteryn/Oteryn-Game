@@ -166,6 +166,7 @@ mod npc_trade_command;
 mod npc_travel;
 mod npc_voice;
 mod outburst_entry;
+mod owner_copy;
 mod paced_movement;
 pub mod party_command;
 mod party_kill_settlement;
@@ -398,7 +399,8 @@ const MAX_ENTRY_FRAME_WITHOUT_UNIT: usize = 32 * 1024;
 /// Pause after a listener accept error before accepting again.
 const ACCEPT_ERROR_PAUSE: Duration = Duration::from_millis(100);
 
-/// Longest time a peer keeps its handshake unit for the TLS handshake and the entry frame.
+/// Longest time a peer keeps its handshake unit for the TLS handshake, and again for the body
+/// of a large entry frame.
 const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Caller-supplied listener budgets. Values may reduce, never exceed, the
@@ -412,7 +414,7 @@ pub struct ListenerLimits {
 }
 
 impl ListenerLimits {
-    /// Another bound than [`HANDSHAKE_DEADLINE`] on the handshake and the entry frame.
+    /// Another bound than [`HANDSHAKE_DEADLINE`] on the time a peer keeps its handshake unit.
     #[must_use]
     pub fn with_handshake_deadline(self, handshake_deadline: Duration) -> Option<Self> {
         (!handshake_deadline.is_zero()).then_some(Self {
@@ -556,7 +558,8 @@ pub struct GameplayListenerConfig {
     pub max_handshake_units: usize,
     /// Bound on the wait for a handshake unit, TLS and the entry frame of one connection.
     pub entry_deadline: Duration,
-    /// Bound on TLS and the entry frame alone, while the connection holds a handshake unit.
+    /// Bound on TLS, or on the body of a large entry frame, while the connection holds a
+    /// handshake unit.
     pub handshake_deadline: Duration,
 }
 
@@ -1654,6 +1657,22 @@ fn periodic_read_contention(
     }
 }
 
+/// Whether a read that wrote nothing can be repeated: the holder was busy, or a
+/// statement gave way to another writer. Neither says that the data is missing.
+pub(super) fn repeatable_read_refusal(
+    error: &crate::durability::DurabilityError,
+) -> Option<HolderBusy> {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    if matches!(
+        error,
+        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    ) {
+        operator_event("event=holder_wait stage=ground_projection kind=periodic_lock");
+        return Some(HolderBusy::deadline());
+    }
+    checkout_outcome(error)
+}
+
 /// The retry budget of one fresh admission or resume (DEFLAKE-2). Every durable pass shares
 /// the single, non-blocking durability holder, which background passes also take, so a busy
 /// holder fails a step at once with nothing written. Such an `Unavailable` step is retried
@@ -1936,6 +1955,40 @@ fn fixture_checkout<T>(
     }
 }
 
+/// Runs `work` while another owner, queued from `start` on, takes the next returned holder and
+/// keeps it until `work` ends: any later checkout of `work` is refused.
+#[cfg(test)]
+async fn with_next_checkout_taken<T>(
+    root: &DurabilityRoot,
+    start: impl std::future::Future<Output = ()>,
+    work: impl std::future::Future<Output = T>,
+) -> T {
+    let competitor = DurabilityRoot::with_holder_owner(async {
+        start.await;
+        let _ticket = root.holder_waiter();
+        loop {
+            let now = tokio::time::Instant::now();
+            root.wait_holder_turn(now, now + crate::durability::ROOT_RECOVERY_WINDOW)
+                .await;
+            if let Ok(holder) = fixture_checkout(root.checkout_ready()) {
+                return holder;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+    let mut competitor = std::pin::pin!(competitor);
+    let mut work = std::pin::pin!(work);
+    tokio::select! {
+        biased;
+        holder = &mut competitor => {
+            let value = work.await;
+            drop(holder);
+            value
+        }
+        value = &mut work => value,
+    }
+}
+
 /// Runs one lane-held attempt and reports whether any read in it met a busy
 /// holder, including reads that signal through [`flag_busy`].
 async fn without_holder_wait<T>(
@@ -2145,17 +2198,18 @@ impl<'r> AdmissionRetryBudget<'r> {
         on_retry();
         match self.root {
             Some(root) => {
-                let waiter = self.waiter.get_or_init(|| {
-                    let ticket = root.holder_waiter_by(self.deadline);
+                // Another operation of this owner can have the owner's ticket now and end
+                // before this one, so having got none is not remembered.
+                if self.waiter.get().is_none()
+                    && let Some(ticket) = root.holder_waiter_by(self.deadline)
+                {
+                    let _ = self.waiter.set(Some(ticket));
                     #[cfg(test)]
-                    if ticket.is_some() {
-                        let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
-                            let _ = registrations.send(RopeHolderRegistration::Inner);
-                        });
-                    }
-                    ticket
-                });
-                if waiter.is_none() && !root.has_holder_waiter() {
+                    let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
+                        let _ = registrations.send(RopeHolderRegistration::Inner);
+                    });
+                }
+                if self.waiter.get().is_none() && !root.has_holder_waiter() {
                     return false;
                 }
                 #[cfg(test)]

@@ -173,7 +173,11 @@ pub(super) async fn store(
         loop {
             let (acknowledged, item, entitlement): (bool, Option<String>, Option<String>) =
                 sqlx::query_as(
-                    "SELECT o.acknowledged_at IS NOT NULL, i.definition_production_key, r.entitlement_key
+                    "SELECT o.acknowledged_at IS NOT NULL
+                         -- A SERVICE decision keeps its own receipt.
+                         AND NOT EXISTS (SELECT 1 FROM game_store_service_receipts s
+                             WHERE s.operation_id=r.operation_id AND s.acknowledged_at IS NULL),
+                         i.definition_production_key, r.entitlement_key
                      FROM store_delivery_receipts r JOIN store_receipt_outbox o USING (operation_id)
                      LEFT JOIN game_item_instances i USING (item_instance_id)
                      WHERE r.operation_id = $1::uuid AND r.result = 'COMMITTED'
@@ -187,7 +191,9 @@ pub(super) async fn store(
                 || entitlement.as_deref()
                     != (!world_bundle).then_some("store-blessing:oteryn:blessing.twist_of_fate")
             {
-                return Err(format!("store unexpected delivery for operation={operation_id}").into());
+                return Err(
+                    format!("store unexpected delivery for operation={operation_id}").into(),
+                );
             }
             if acknowledged {
                 return Ok::<(), Box<dyn std::error::Error>>(());
@@ -196,7 +202,9 @@ pub(super) async fn store(
         }
     })
     .await
-    .map_err(|_| format!("store receipt acknowledgement timed out for operation={operation_id}"))??;
+    .map_err(|_| {
+        format!("store receipt acknowledgement timed out for operation={operation_id}")
+    })??;
     evidence(&format!(
         "mechanic=store step=delivery operation={operation_id} receipt=acknowledged"
     ));

@@ -114,15 +114,13 @@ fn fresh_cast_facts_need_only_one_holder_pass_postgres() -> TestResult {
 
                 // Reserve the next checkout after the cast-facts read has taken
                 // its first holder. Another owner must not split its snapshot.
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("next holder reservation")?;
-                let loaded = read.await;
+                let loaded = crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root, std::future::ready(()), read,
+                ).await;
                 assert!(matches!(loaded, CastFactsLoad::Ready { facts, character_revision }
                     if character_revision.get() == 1
                         && facts.vocation == crate::spell::Vocation::Druid
                         && facts.level == 1), "{loaded:?}");
-                drop(queued);
             }
             drop(authority);
             drop(seal);
@@ -158,15 +156,13 @@ fn fresh_promotion_snapshot_needs_only_one_holder_pass_postgres() -> TestResult 
                 assert!(first.is_pending() && !h.root.is_ready());
 
                 // Reserve the next pass for a different owner while login reads its snapshot.
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("next holder reservation")?;
-                reading.await.map_err(debug)?;
+                crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root, std::future::ready(()), reading,
+                ).await.map_err(debug)?;
                 assert_eq!(
                     owner.states.premium_sessions.lock().map_err(debug)?.promotion_snapshot(session),
                     PromotionSnapshot::Known(false),
                 );
-                drop(queued);
             }
             drop(owner);
             drop(authority);
@@ -635,11 +631,10 @@ fn chat_speaker_join_observes_current_identity_in_one_holder_postgres() -> TestR
                 let mut reading = std::pin::pin!(DurabilityRoot::with_holder_owner(read()));
                 let first = poll_fn(|cx| Poll::Ready(reading.as_mut().poll(cx))).await;
                 assert!(first.is_pending() && !h.root.is_ready());
-                let queued = DurabilityRoot::with_holder_owner(async { h.root.holder_waiter() })
-                    .await
-                    .ok_or("reserve next checkout for a different owner")?;
-                assert_eq!(reading.await, Some(expected));
-                drop(queued);
+                let read = crate::gameplay_transport::with_next_checkout_taken(
+                    &h.root, std::future::ready(()), reading,
+                ).await;
+                assert_eq!(read, Some(expected));
             }
             drop(owner);
             drop(authority);
@@ -726,6 +721,56 @@ fn quest_callback_resume_waits_for_the_grizzly_lookup_postgres() -> TestResult {
             drop(owner);
             drop(seal);
             println!("POSTGRES_COMPLETED quest_callback_busy_holder");
+            h.cleanup().await
+        })
+    })
+}
+
+/// An operation that shares its owner with an older one starts behind the older one's ticket.
+/// When that one ends first, the operation takes a ticket itself instead of being refused.
+#[test]
+fn a_budget_takes_its_own_ticket_after_the_owners_first_one_ends_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("budget-own-holder-ticket", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "budget_own_ticket", false, false)
+                .await?;
+            println!("POSTGRES_STARTED budget_own_ticket");
+            let session = Dependencies::new()?.admitted.game_session_id;
+            crate::durability::DurabilityRoot::with_holder_owner(async {
+                let busy = hold_holder(&h.root, Duration::from_millis(1_000))?;
+                let budget = AdmissionRetryBudget::for_root(&session, &h.root);
+                let older = h.root.holder_waiter().ok_or("the owner's first ticket")?;
+                assert!(budget.retries_holder_until_deadline().await);
+                drop(older);
+                assert!(
+                    budget.retries_holder_until_deadline().await,
+                    "the remaining operation of the owner must keep waiting"
+                );
+                assert!(h.root.has_holder_waiter());
+                drop(budget);
+                busy.await??;
+                // While the older operation keeps the ticket, the wait still ends with the
+                // budget of this one.
+                let busy = hold_holder(&h.root, Duration::from_millis(1_500))?;
+                let mut budget = AdmissionRetryBudget::for_root(&session, &h.root);
+                budget.deadline = tokio::time::Instant::now() + Duration::from_millis(600);
+                let older = h.root.holder_waiter().ok_or("the owner's ticket")?;
+                let mut waits = 0;
+                while budget.retries_holder_until_deadline().await {
+                    waits += 1;
+                }
+                assert!(waits > 0);
+                assert!(tokio::time::Instant::now() >= budget.deadline);
+                assert!(
+                    !busy.is_finished(),
+                    "the budget must end before the busy holder"
+                );
+                drop(older);
+                busy.await??;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })
+            .await?;
+            println!("POSTGRES_COMPLETED budget_own_ticket");
             h.cleanup().await
         })
     })

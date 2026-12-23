@@ -114,7 +114,9 @@ async fn case(h: &Harness) -> TestResult {
     admitted.item_fence = crate::gameplay_transport::item_fence_of(
         store.current_session(admitted.game_session_id).await?,
     );
-    assert!(admitted.item_fence.is_some());
+    // The logout PvP refresh requires the lease that a normal first entry binds.
+    deps.bind_lease(admitted.item_fence.ok_or("item fence")?)
+        .await?;
     let selected = [CAPABILITY_LOGOUT_V1, CAPABILITY_BOSS_ENCOUNTER_V1];
     let offered = selected.map(|id| OfferedCapability { id, requires: &[] });
     admitted.continuity.selected_capabilities =

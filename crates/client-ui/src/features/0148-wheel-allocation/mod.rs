@@ -14,8 +14,8 @@ mod state;
 mod view;
 pub use input::open_key;
 pub use protocol::{
-    Intent, apply_result, gem_presentation_query, gift_status_query, inspect_character, request,
-    wheel_presentation_query,
+    Intent, RESHAPE_REFRESH_HINT, apply_result, gem_presentation_query, gift_status_query,
+    inspect_character, request, wheel_presentation_query,
 };
 pub use state::{SLOT_CAPACITIES, SLOT_DOMAINS, WheelPanel};
 pub use view::{

@@ -52,8 +52,10 @@ impl Mailbox {
         #[cfg(any(test, bevy_shell))]
         self.invalidate_stash_prices();
         oteryn_client_ui::stash::apply_result(&mut self.stash, response);
+        // Any reply ends the refresh after a container stow, or it would repeat every frame.
+        let stowed = self.stash.container_stowed.take();
         if response.reply.outcome == oteryn_session::stash::StashOutcome::Opened
-            && let Some(quantity) = self.stash.container_stowed.take()
+            && let Some(quantity) = stowed
         {
             let noun = if quantity == 1 { "object" } else { "objects" };
             self.stash.feedback = Some(format!("Stowed {quantity} {noun}."));
@@ -98,6 +100,9 @@ impl Outbox {
 
 #[cfg(all(test, bevy_shell))]
 impl Outbox {
+    pub(crate) fn bevy_stash_container_stowed(&self, quantity: u32) {
+        lock(&self.0).stash.container_stowed = Some(quantity);
+    }
     pub(crate) fn bevy_stash_carried(&self, handle: oteryn_session::ItemHandle, backpack: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.stash.backpack = backpack.then_some(handle);

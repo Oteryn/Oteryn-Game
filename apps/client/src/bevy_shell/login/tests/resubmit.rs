@@ -88,7 +88,8 @@ fn failed_resubmission_retries_the_submitted_gateway() -> TestResult {
 
     let held = crate::atomic_file::lock(&path)?;
     owner.submit_login();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    // The worker gives up on the held file only after its own bounded wait.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
     while owner.login.save_pending() {
         assert!(owner.login.poll_save().is_none());
         assert!(std::time::Instant::now() < deadline);

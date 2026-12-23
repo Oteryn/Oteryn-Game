@@ -47,3 +47,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
+
+/// Temporary measurement: reports each poll of `future` that runs at least 5 ms.
+pub(super) fn prof<F: Future>(name: String, future: F) -> impl Future<Output = F::Output> {
+    let mut future = Box::pin(future);
+    std::future::poll_fn(move |context| {
+        let started = std::time::Instant::now();
+        let polled = future.as_mut().poll(context);
+        let took = started.elapsed();
+        if took >= std::time::Duration::from_millis(5) {
+            eprintln!("PROF {name} us={}", took.as_micros());
+        }
+        polled
+    })
+}

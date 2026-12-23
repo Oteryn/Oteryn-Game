@@ -126,8 +126,8 @@ impl HolderRecovery {
                     state.unsettled.store(0, Ordering::Release);
                     state.validated.store(generation, Ordering::Release);
                     state.readiness.notify_waiters();
-                    if let Ok(queue) = queue.lock() {
-                        queue.wake_oldest(TokioInstant::now());
+                    if let Ok(mut queue) = queue.lock() {
+                        queue.returned(TokioInstant::now());
                     }
                     eprintln!("DURABILITY_ROOT_REESTABLISHED");
                     delay = Duration::from_millis(25);

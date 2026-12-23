@@ -284,12 +284,14 @@ fn filtered_achievement_refusals_show_the_server_reason_and_stop_collection() {
                 "Your account achievement data needs support",
             ),
         ] {
+            panel.catalog.enabled = true;
             assert_eq!(request(&mut panel, Intent::Completion(mode)), Some(0));
             assert!(panel.catalog.collecting);
             apply_result(&mut panel, &response);
             assert!(panel_text(&panel).contains(message));
             assert_eq!(panel.pending, None);
             assert!(!panel.catalog.collecting);
+            assert!(!panel.catalog.enabled, "Previous and Next page again");
             assert_eq!(catalog_next_request(&mut panel), None);
         }
     }

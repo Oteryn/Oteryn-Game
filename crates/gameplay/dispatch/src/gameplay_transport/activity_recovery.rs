@@ -114,8 +114,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || candidate.lease_generation != fence.character_lease_generation
             || candidate.account != controller.account_id
             || candidate.current.character_id.as_bytes() != fence.character_id.as_bytes()
-            || candidate.selected_capabilities.as_slice()
-                != admitted.continuity.selected_capabilities.as_slice()
+            || !admitted
+                .continuity
+                .selected_capabilities
+                .is_exactly(&candidate.selected_capabilities)
         {
             return Err(());
         }

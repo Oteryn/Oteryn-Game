@@ -100,7 +100,8 @@ fn chat_typing_chord(
     modifiers: oteryn_input_actions::Modifiers,
 ) -> bool {
     use oteryn_input_actions::Modifier;
-    ((4..=39).contains(&code.get()) || code.get() == 44)
+    // Letters, digits, space and the numpad digits (89-98).
+    ((4..=39).contains(&code.get()) || code.get() == 44 || (89..=98).contains(&code.get()))
         && ![Modifier::Control, Modifier::Alt, Modifier::Super]
             .iter()
             .any(|modifier| modifiers.contains(*modifier))
@@ -138,4 +139,18 @@ pub(super) fn routed_action(
                     .map(|slot| CustomAction::ActionBar { slot })
             })
         })
+}
+
+#[cfg(test)]
+#[test]
+fn chat_mode_keeps_numpad_digits_for_typing() -> Result<(), PreferenceError> {
+    use oteryn_input_actions::{KeyCode, Modifiers};
+    let mut preferences = ReferencePreferences::default();
+    preferences
+        .custom_hotkeys
+        .insert("NUMPAD5".into(), CustomAction::Unassigned);
+    let code = KeyCode::new(93).map_err(|_| PreferenceError)?;
+    assert!(routed_action(&preferences, code, Modifiers::NONE, false).is_some());
+    assert_eq!(routed_action(&preferences, code, Modifiers::NONE, true), None);
+    Ok(())
 }

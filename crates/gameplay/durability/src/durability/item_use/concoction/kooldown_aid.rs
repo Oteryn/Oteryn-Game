@@ -81,6 +81,12 @@ impl DurabilityRoot {
                             }
                             Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
                         }
+                    } else {
+                        crate::durability::db::lock_session_writers(
+                            &mut tx,
+                            command.game_session_id(),
+                        )
+                        .await?;
                     }
                     let result = read_receipt(&mut tx, fence, command, &wire).await;
                     if let Err(ItemUseError::Unavailable(error)) = result {

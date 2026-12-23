@@ -781,6 +781,7 @@ async fn expire_leader(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut leader: AdmittedSession,
 ) -> TestResult {
+    use crate::durability::character_authority::CharacterAuthorityError;
     use crate::foundation::ControlLossMark;
     use crate::gameplay_transport::connection::{ControllerBinding, GraceExpiryResult};
 
@@ -795,11 +796,22 @@ async fn expire_leader(
         transport: current.current_transport().ok_or("leader transport")?,
         account_id: crate::bestiary_postgres_harness::id(63),
     });
-    let root = h
-        .root
-        .read_current_character(owner.character, fence.character_id)
-        .await
-        .map_err(super::debug)?;
+    // The member stays connected, so its polls share the sole holder with this read.
+    let settle = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    let root = loop {
+        match h
+            .root
+            .read_current_character(owner.character, fence.character_id)
+            .await
+        {
+            Err(CharacterAuthorityError::Unavailable(error))
+                if error.is_holder_unavailable() && tokio::time::Instant::now() < settle =>
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            read => break read.map_err(super::debug)?,
+        }
+    };
     assert!(owner.track_restored(
         session,
         actor,

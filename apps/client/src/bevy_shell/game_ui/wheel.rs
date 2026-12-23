@@ -59,6 +59,25 @@ type ProjectQueries<'w, 's> = (
     Query<'w, 's, &'static bevy::text::EditableText, With<inspect::Field>>,
 );
 
+/// Returns the keyboard to the rebuilt copy of the field the player was typing in.
+fn refocus<F: Component>(commands: &mut Commands, matches: impl Fn(&F) -> bool + Send + 'static) {
+    commands.queue(move |world: &mut World| {
+        let mut fields = world.query::<(Entity, &F, &mut bevy::text::EditableText)>();
+        let found = fields
+            .iter_mut(world)
+            .find(|(_, field, _)| matches(field))
+            .map(|(entity, _, mut text)| {
+                text.queue_edit(bevy::text::TextEdit::TextEnd(false));
+                entity
+            });
+        if let Some(entity) = found
+            && let Some(mut focus) = world.get_resource_mut::<InputFocus>()
+        {
+            focus.set(entity, FocusCause::Navigated);
+        }
+    });
+}
+
 fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -130,6 +149,11 @@ fn project(
             values[field.0] = text.value().to_string();
         }
     }
+    let typing = focus.get();
+    let typed_preset = typing
+        .and_then(|entity| fields.get(entity).ok())
+        .map(|(field, _)| field.0);
+    let typed_character = typing.is_some_and(|entity| inspect_field.contains(entity));
     let widgets = state
         .widgets
         .get_or_insert_with(|| widgets::build(&mut commands, &skins));
@@ -148,6 +172,13 @@ fn project(
         &values,
         (level, &inspect_id),
     );
+    if let Some(index) = typed_preset {
+        refocus(&mut commands, move |field: &presets::Field| {
+            field.0 == index
+        });
+    } else if typed_character {
+        refocus(&mut commands, |_: &inspect::Field| true);
+    }
     state.snapshot = Some((key, panel));
 }
 fn perform(owner: &HostOwner, state: &State, control: &Control, remove: Option<bool>) {

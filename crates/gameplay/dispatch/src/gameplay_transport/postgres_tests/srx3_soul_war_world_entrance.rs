@@ -81,6 +81,7 @@ fn srx3_soul_war_actual_world_hunt_entry_rejects_missing_quest_access_postgres()
                     )
                 );
             }
+            super::first_step_statics::load_first_step_statics(&owner)?;
             let (moved, _) = owner
                 .ordinary_paced_step(
                     actor,

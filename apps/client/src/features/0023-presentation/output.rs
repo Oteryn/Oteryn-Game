@@ -64,10 +64,7 @@ impl AudioOutput {
             .output_devices()
             .map_err(|e| e.to_string())?
             .collect();
-        let names = devices
-            .iter()
-            .map(|device| device.name().map_err(|e| e.to_string()))
-            .collect::<Result<Vec<_>, _>>()?;
+        let names = super::device::device_names(devices.iter().map(|device| device.name()));
         let callback = Self::device_error_callback(report);
         let open = |device| {
             OutputStreamBuilder::from_device(device).and_then(|builder| {
@@ -154,6 +151,8 @@ impl AudioOutput {
         if let Some((_, voice)) = &self.ambient {
             voice.set_volume(settings.ambient_gain());
         }
+        // The last failure of the batch is reported; a batch that plays clears an earlier one.
+        let mut batch = None;
         for cue in cues {
             if !cue.ambient
                 && settings.classified_gain(
@@ -164,20 +163,23 @@ impl AudioOutput {
             {
                 continue;
             }
-            if let Err(error) = self.play(
-                cue,
-                if cue.ambient {
-                    settings.ambient_gain()
-                } else {
-                    settings.classified_gain(
-                        cue.source,
-                        self.catalog.channel(cue.id),
-                        self.catalog.battle_class(cue.id),
-                    )
-                },
-            ) {
-                self.error = Some(error);
+            let gain = if cue.ambient {
+                settings.ambient_gain()
+            } else {
+                settings.classified_gain(
+                    cue.source,
+                    self.catalog.channel(cue.id),
+                    self.catalog.battle_class(cue.id),
+                )
+            };
+            let failure = self.play(cue, gain).err();
+            let last: &mut Option<String> = batch.get_or_insert(None);
+            if failure.is_some() {
+                *last = failure;
             }
+        }
+        if let Some(error) = batch {
+            self.error = error;
         }
     }
 

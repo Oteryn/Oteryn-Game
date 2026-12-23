@@ -12,6 +12,8 @@ mod pages;
 pub struct ContainerPanel {
     pub bulk: super::BulkMove,
     pub open: bool,
+    /// One-shot: a container or corpse was opened and its window is to be shown.
+    pub reveal: bool,
     pub house_capacity_v2: bool,
     pub views: Option<ContainerViews>,
     pub pages_selected: bool,

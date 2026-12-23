@@ -386,6 +386,9 @@ fn timed_poll(
     let started = std::time::Instant::now();
     let poll = connection.poll(context);
     let polled = started.elapsed();
+    if polled >= Duration::from_millis(5) {
+        eprintln!("PROF connection us={}", polled.as_micros());
+    }
     if polled >= LISTENER_POLL_REPORT {
         operator_event(&format!(
             "event=listener_connection_poll_slow ms={} ready={}",
@@ -504,18 +507,38 @@ where
         let unit = units.acquire().await.ok()?;
         entry_step.store(1, std::sync::atomic::Ordering::Relaxed);
         // A silent peer must not keep the unit from others for the whole entry deadline.
-        let handshake = async {
-            let mut stream = tcp_tls::accept_tls(stream, tls.clone()).await.ok()?;
-            entry_step.store(2, std::sync::atomic::Ordering::Relaxed);
-            let frame = tcp_tls::read_frame(&mut stream).await.ok()?;
-            entry_step.store(3, std::sync::atomic::Ordering::Relaxed);
-            Some((stream, frame))
-        };
-        let Ok(entered) = tokio::time::timeout(handshake_deadline, handshake).await else {
+        let handshake = tcp_tls::accept_tls(stream, tls.clone());
+        let Ok(accepted) = tokio::time::timeout(handshake_deadline, handshake).await else {
             handshake_expired.store(true, std::sync::atomic::Ordering::Relaxed);
             return None;
         };
-        entered.map(|(stream, frame)| (unit, stream, frame))
+        let mut stream = accepted.ok()?;
+        entry_step.store(2, std::sync::atomic::Ordering::Relaxed);
+        // A peer may connect ahead and speak later. It waits without a unit until the entry
+        // deadline; only a large frame takes one again, before its buffer is allocated.
+        drop(unit);
+        let length = tcp_tls::read_frame_length(&mut stream).await.ok()?;
+        let (unit, frame) = if length.get() as usize > super::MAX_ENTRY_FRAME_WITHOUT_UNIT {
+            let unit = units.acquire().await.ok()?;
+            let body = tcp_tls::read_frame_body(&mut stream, length);
+            let Ok(frame) = tokio::time::timeout(handshake_deadline, body).await else {
+                handshake_expired.store(true, std::sync::atomic::Ordering::Relaxed);
+                return None;
+            };
+            (Some(unit), frame.ok()?)
+        } else {
+            let frame = tcp_tls::read_frame_body(&mut stream, length).await.ok()?;
+            // The answer to a cast observer or a World login probe is handshake work too.
+            let answered_here =
+                cast_observer::ingress(&frame) || super::world_login_info::ingress(&frame);
+            let unit = match answered_here {
+                true => Some(units.acquire().await.ok()?),
+                false => None,
+            };
+            (unit, frame)
+        };
+        entry_step.store(3, std::sync::atomic::Ordering::Relaxed);
+        Some((unit, stream, frame))
     };
     let entry = first(tokio::time::timeout(entry_deadline, entry), async {
         match drain {
@@ -569,9 +592,9 @@ where
         ));
         return None;
     }
-    // The handshake is done. A login that waits in the admission must not keep others from
-    // theirs: the pre-admission connections and the evidence queue bound it from here.
-    let unit = (frame.len() > super::MAX_ENTRY_FRAME_WITHOUT_UNIT).then_some(unit);
+    // A login that waits in the admission must not keep others from their handshake: only a
+    // large frame still holds a unit. The pre-admission connections and the evidence queue
+    // bound the others from here.
     let admit_started = tokio::time::Instant::now();
     use connection::join_recovery::{JOIN_RECOVERY, JoinRecovery};
     let join_deadline = admit_started + crate::durability::ROOT_RECOVERY_WINDOW;

@@ -122,7 +122,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             match self.atelier_v2_wire(admitted, kind, payload).await {
                 AtelierWireReply::RejectedWithDetail(_)
                     if !command_refusal_detail_selected(
-                        admitted.continuity.selected_capabilities.as_slice(),
+                        &admitted.continuity.selected_capabilities.to_vec(),
                     ) =>
                 {
                     AtelierWireReply::Rejected

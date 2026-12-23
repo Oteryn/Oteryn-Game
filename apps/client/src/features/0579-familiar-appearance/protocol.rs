@@ -20,9 +20,9 @@ pub(in crate::play) struct Exchange {
 
 impl Exchange {
     /// The request was dropped unanswered; the window that waits for it can ask again.
-    pub(in crate::play) fn request_dropped(&mut self) {
+    pub(in crate::play) fn request_dropped(&mut self, text: &'static str) {
         if self.pending.take().is_some() {
-            self.reply = Some(Err("Owned familiars are unavailable"));
+            self.reply = Some(Err(text));
         }
     }
 }

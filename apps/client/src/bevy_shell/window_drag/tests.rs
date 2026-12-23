@@ -509,6 +509,60 @@ fn primary_window_resize_recenters_without_persisting_geometry() -> Result {
     );
     Ok(())
 }
+#[test]
+fn a_saved_window_position_survives_a_new_window_size_or_login() -> Result {
+    use super::super::ui::window_layout::{WindowId, WindowLayouts, project};
+    let (mut app, window, panel) = app(1., 1.);
+    app.init_resource::<WindowLayouts>()
+        .add_systems(PostUpdate, project);
+    app.world_mut()
+        .entity_mut(panel)
+        .insert((WindowId("options"), Node::default()));
+    app.update();
+    let point = Vec2::new(320., 255.);
+    press_at(
+        &mut app,
+        panel,
+        window,
+        point,
+        PointerId::Mouse,
+        PointerButton::Primary,
+    )?;
+    move_to(
+        &mut app,
+        panel,
+        window,
+        point,
+        Vec2::new(100., 20.),
+        PointerId::Mouse,
+        PointerButton::Primary,
+        true,
+    )?;
+    app.update();
+    let saved = |app: &App| {
+        app.world()
+            .resource::<WindowLayouts>()
+            .0
+            .get("options")
+            .map(|layout| layout.offset)
+    };
+    assert_eq!(saved(&app), Some(Vec2::new(100., 20.)));
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .ok_or("window")?
+        .resolution
+        .set_physical_resolution(900, 700);
+    app.update();
+    app.update();
+    assert_eq!(saved(&app), Some(Vec2::new(100., 20.)), "after a resize");
+    // A login or channel change moves the owner generation of the context.
+    app.insert_non_send(HostOwner::new(None)?);
+    app.update();
+    app.update();
+    assert_eq!(saved(&app), Some(Vec2::new(100., 20.)), "after a login");
+    assert_eq!(translation(&app, panel)?, Vec2::new(100., 20.));
+    Ok(())
+}
 #[path = "layout_tests.rs"]
 mod layout_tests;
 

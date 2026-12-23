@@ -44,6 +44,7 @@ async fn exercise(h: &Harness, unconfirm: bool) -> TestResult {
         .await
         .initialize_first_entry_position(target_deps.actor)
         .map_err(debug)?;
+    target_deps.bind_current_lease(&target).await?;
     super::super::track(&target, &target_deps)?;
 
     let (node, watcher_deps) = world::admit_second_node(h).await?;

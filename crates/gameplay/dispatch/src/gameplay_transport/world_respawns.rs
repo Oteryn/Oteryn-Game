@@ -97,16 +97,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         };
+        let ordinary = super::background_sweep::prof("respawn.ordinary".to_owned(), ordinary);
         tokio::pin!(ordinary);
         let trial = self.refresh_competitive_respawn(shutdown);
+        let trial = super::background_sweep::prof("respawn.trial".to_owned(), trial);
         tokio::pin!(trial);
         let bosses = self.run_boss_spawns(shutdown);
+        let bosses = super::background_sweep::prof("respawn.bosses".to_owned(), bosses);
         tokio::pin!(bosses);
         let echoes = self.run_echo_wardens(shutdown);
+        let echoes = super::background_sweep::prof("respawn.echoes".to_owned(), echoes);
         tokio::pin!(echoes);
         let soulpits = self.run_soulpits(shutdown);
+        let soulpits = super::background_sweep::prof("respawn.soulpits".to_owned(), soulpits);
         tokio::pin!(soulpits);
         let raids = self.run_raid_effects(shutdown);
+        let raids = super::background_sweep::prof("respawn.raids".to_owned(), raids);
         tokio::pin!(raids);
         std::future::poll_fn(|cx| {
             use std::task::Poll;
@@ -422,8 +428,13 @@ pub(super) async fn drive(
             }
             let now = wake.now().get();
             let world_time = wake.world_clock_utc_ms();
+            let t0 = std::time::Instant::now();
             job.pass(&mut runtime, now, world_time)?;
+            let t1 = t0.elapsed();
             drive_world_population(&mut runtime, world_time)?;
+            if t0.elapsed() >= std::time::Duration::from_millis(5) {
+                eprintln!("PROF drive.pass us={} population={}", t1.as_micros(), t0.elapsed().as_micros());
+            }
             let mut next = job
                 .next_owner_window(now)
                 .ok_or(RespawnExit::ClockExhausted)?;

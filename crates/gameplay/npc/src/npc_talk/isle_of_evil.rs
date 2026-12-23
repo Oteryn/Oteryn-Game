@@ -1,16 +1,11 @@
 //! Exact source message admission for the five existing Isle dialogue NPCs.
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
+use super::ordinary::{self, Role};
+
 const TEXT: &str = include_str!("../../../../../content/dialogues/quests/isle-of-evil.json");
-const KEYS: [&str; 5] = [
-    "oteryn:npc.rapanaio",
-    "oteryn:npc.rapanaio_boat",
-    "oteryn:npc.rapanaio_isle_of_evil",
-    "oteryn:npc.scutty",
-    "oteryn:npc.mortimer",
-];
 #[derive(Deserialize)]
 struct Document {
     schema: String,
@@ -41,17 +36,23 @@ fn data() -> Option<&'static Document> {
     static DATA: OnceLock<Option<Document>> = OnceLock::new();
     DATA.get_or_init(|| {
         let data: Document = serde_json::from_str(TEXT).ok()?;
+        let speakers: BTreeSet<&str> = ordinary::data().with_role(Role::IsleOfEvil).collect();
         (data.schema == "OTERYN_ISLE_OF_EVIL_DIALOGUE_V1"
             && data.source_revision == "201189f871d23597b82caf88fd611454a2ddefb8"
-            && data.npcs.len() == KEYS.len()
-            && data.npcs.iter().zip(KEYS).all(|(npc, key)| npc.key == key))
-        .then_some(data)
+            && data.npcs.len() == speakers.len()
+            && data
+                .npcs
+                .iter()
+                .map(|npc| npc.key.as_str())
+                .collect::<BTreeSet<_>>()
+                == speakers)
+            .then_some(data)
     })
     .as_ref()
 }
 
 pub(super) fn messages(key: &str) -> Option<Messages> {
-    if !KEYS.contains(&key) {
+    if !ordinary::has(key, Role::IsleOfEvil) {
         return None;
     }
     let data = data()?;
@@ -101,7 +102,7 @@ mod tests {
             y: 100,
             floor: 7,
         };
-        for key in KEYS {
+        for key in ordinary::data().with_role(Role::IsleOfEvil) {
             let expected = messages(key).ok_or("source text")?;
             let entry = book
                 .get(key)

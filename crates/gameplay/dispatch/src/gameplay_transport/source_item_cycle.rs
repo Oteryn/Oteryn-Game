@@ -30,7 +30,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _ = super::first(
             Box::pin(async {
                 let _ = super::first(
-                    Box::pin(self.run_source_owner_sweeps(shutdown)),
+                    Box::pin(super::background_sweep::prof("cycle.sweeps".to_owned(), self.run_source_owner_sweeps(shutdown))),
                     crate::durability::DurabilityRoot::with_background_holder(Box::pin(async {
                         self.run_training_checkpoints(shutdown).await;
                         std::future::pending().await
@@ -39,7 +39,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             }),
             crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
-                self.run_condition_damage_cycle(shutdown),
+                super::background_sweep::prof("cycle.conditions".to_owned(), self.run_condition_damage_cycle(shutdown)),
             )),
         )
         .await;
@@ -154,6 +154,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             }
             let tick_started = primary_channel.then(std::time::Instant::now);
+            let sweep_started = std::time::Instant::now();
             // Keep the population sweep outside any operation. Multi-pass
             // units such as equipment checkpoints scope their own grants.
             {
@@ -190,9 +191,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Rotten slots retain cyclic pre/AI/post order across resumed sweeps;
             // monster melee runs with the AI phase, between them.
             // No whole-population grant is introduced.
+            if sweep_started.elapsed() >= std::time::Duration::from_millis(5) {
+                eprintln!("PROF source.first us={}", sweep_started.elapsed().as_micros());
+            }
             let start = self.background_start("source-cycle", SOURCE_OWNER_TURNS);
             for index in (start..SOURCE_OWNER_TURNS).chain(0..start) {
-                self.background_turn("source-cycle", index + 1, async {
+                self.background_turn("source-cycle", index + 1, super::background_sweep::prof(format!("source.{index}"), async {
                     match index {
                         0 => {
                             let _ = self
@@ -304,13 +308,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             }
                         }
                     }
-                })
+                }))
                 .await;
             }
             #[cfg(test)]
             let _ = SOURCE_OWNER_SWEEP_COMPLETE.try_with(|complete| complete.notify_one());
             if let Some(cycle) = npc_voices.as_mut() {
-                self.emit_npc_voices(cycle, self.owner_now().get()).await;
+                super::background_sweep::prof("source.voices".to_owned(), self.emit_npc_voices(cycle, self.owner_now().get())).await;
             }
             if let Some(tick_started) = tick_started {
                 super::node_metrics::record_channel_tick(tick_started.elapsed());
@@ -508,6 +512,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut change = DeadlineChange {
             ground: super::loop_move::GroundChange(Some(&self.states.loop_ground)),
             inventory: Some(&self.states.item_deadline_epoch),
+            worn: Some(&self.states.owner_copies),
         };
         let result = self
             .root
@@ -533,6 +538,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if matches!(result, Ok((0, _))) || holder_unavailable {
             change.ground.0 = None;
             change.inventory = None;
+            change.worn = None;
         }
         drop(change);
         if holder_unavailable {
@@ -553,12 +559,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 struct DeadlineChange<'a> {
     ground: super::loop_move::GroundChange<'a>,
     inventory: Option<&'a std::sync::atomic::AtomicU64>,
+    // The sweep does not name the Characters whose worn items it changed.
+    worn: Option<&'a super::owner_copy::OwnerCopies>,
 }
 
 impl Drop for DeadlineChange<'_> {
     fn drop(&mut self) {
         if let Some(epoch) = self.inventory {
             epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
+        if let Some(copies) = self.worn {
+            copies.drop_part(
+                super::owner_copy::Whose::Everyone,
+                super::owner_copy::Part::Worn,
+            );
         }
     }
 }

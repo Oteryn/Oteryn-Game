@@ -40,7 +40,7 @@ impl DurabilityRoot {
    let now:i64=sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint").fetch_one(&mut *tx).await?;
    // Catch native resets committed before the publisher's boot. No invented
    // historical settlement: these are permanently ineligible VOID records.
-   let epochs:Vec<String>=sqlx::query_scalar("SELECT reset_epoch::text FROM game_world_event_epochs e WHERE world_id=$1::uuid AND NOT EXISTS(SELECT 1 FROM game_t94_native_receipts n WHERE n.world_id=e.world_id AND n.kind='WORLD_CHANGE' AND n.source_cut='reset/'||e.reset_epoch::text) ORDER BY reset_epoch LIMIT 32")
+   let epochs:Vec<String>=sqlx::query_scalar("SELECT reset_epoch::text FROM game_world_event_epochs e WHERE world_id=$1::uuid AND NOT EXISTS(SELECT 1 FROM game_t94_native_receipts n WHERE n.world_id=e.world_id AND n.kind='WORLD_CHANGE' AND n.source_cut='reset/'||e.reset_epoch::text) ORDER BY e.reset_epoch LIMIT 32")
     .bind(&world_text).fetch_all(&mut *tx).await?;
    for epoch in &epochs{
     let epoch=wire::decimal(epoch,false).map_err(invalid)?;
@@ -62,7 +62,7 @@ impl DurabilityRoot {
     let kind:String=row.try_get("kind")?;let key:String=row.try_get("source_key")?;
     let question=EventRecord{kind:kind.clone(),source_key:key,occurrence_id:occurrence.clone(),ruleset_revision:"t94:no-advance-history-v1".into(),content_sha256:row.try_get("content_sha256")?,scheduled_start:at.to_string(),scheduled_end:end.to_string(),lock_at:at.to_string(),options:match kind.as_str(){"RAID"=>vec!["completed".into(),"timed-out".into()],"BOSS"=>vec!["killed".into(),"not-killed".into()],_=>vec!["ineligible".into(),"realized".into()]},state:"SCHEDULED".into(),outcome:Vec::new(),decided_at:Vec::new(),correction_of:Vec::new(),reason_code:"NONE".into(),evidence_sha256:Vec::new()};
     let channels=if matches!(kind.as_str(),"RAID"|"BOSS"){
-        sqlx::query_scalar::<_,String>("SELECT channel_id::text FROM game_world_raid_targets WHERE firing_id=$1::uuid ORDER BY channel_id LIMIT 1025").bind(&occurrence).fetch_all(&mut *tx).await?
+        sqlx::query_scalar::<_,String>("SELECT channel_id::text FROM game_world_raid_targets WHERE firing_id=$1::uuid ORDER BY game_world_raid_targets.channel_id LIMIT 1025").bind(&occurrence).fetch_all(&mut *tx).await?
     }else{Vec::new()};
     if channels.len()>1024{return Err(DurabilityError::InvalidStoredState)}
     let binding=EventBinding{channel_policy:Default::default(),occurrence_id:occurrence,withdraw_display:false,question_key:format!("t94:no-advance-history-v1/{}",kind.to_ascii_lowercase()),question,channels,advance_approved:false,outcomes:BTreeMap::new(),void_reason:Some(if kind=="DAILY_WORLD_GATE"&&!defaults.fury_gate_realization_available{"SOURCE_UNAVAILABLE"}else{"INVALID_SOURCE"}.into()),corrections_closed:true,correction_deadline:Some(at.checked_add(defaults.correction_seconds).ok_or(DurabilityError::InvalidStoredState)?)};

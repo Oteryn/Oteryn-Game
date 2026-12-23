@@ -217,23 +217,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: crate::durability::spell_owner_commit::SpellLanePermit,
         now: oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Result<(), KillDrainError> {
-        #[cfg(test)]
-        let trace = NativeAiLastPhase {
-            room: self.rooms().gate_monster_ai(),
-            phase: std::cell::Cell::new("ai_cloak"),
-        };
-        #[cfg(test)]
-        trace.set("ai_retained_uses");
+        let mark = Mark(std::cell::Cell::new(("start", std::time::Instant::now())));
+        mark.set("ai_retained_uses");
         self.drain_retained_soul_war_uses(&permit).await?;
         // Another owner turn may have retained a health callback between the
         // map-bootstrap preflight and acquisition of this physical lane.
-        #[cfg(test)]
-        trace.set("ai_cloak_permit");
+        mark.set("ai_cloak_permit");
         if !self.drain_cloak_blood_with_permit(&permit).await? {
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_uncredited");
+        mark.set("ai_uncredited");
         if self.drain_uncredited_herald_defeat().await
             || self.drain_uncredited_source_corpse(&permit).await? == KillOutcome::Worked
         {
@@ -248,8 +241,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_step_due");
+        mark.set("ai_step_due");
         if self
             .drain_selected_creature_source_step(&permit, now.get())
             .await?
@@ -257,20 +249,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_spite_due");
+        mark.set("ai_spite_due");
         if !spite_step_allows_cycle(self.drive_spite_global_due(&permit, now.get()).await) {
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_item_expiry");
+        mark.set("ai_item_expiry");
         if !self.drain_w01_death_item_expiry(&permit, now.get()).await? {
             return Ok(());
         }
         self.activity_runtimes
             .gc_rotten_area_caches(*self.world_id.as_bytes(), now.get());
-        #[cfg(test)]
-        trace.set("ai_malice_due");
+        mark.set("ai_malice_due");
         if self
             .drain_detached_malice_before_source_death(&permit, now.get())
             .await?
@@ -283,8 +272,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_primal_core");
+        mark.set("ai_primal_core");
         // Snapshot the real core prefix before native owners. While present,
         // only its detached retained Primal work runs; no fresh Think/expiry sweep.
         if self.rooms().gate_monster_ai().is_some_and(|room| {
@@ -302,8 +290,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(Some((_, _, None))) | Err(()) => return Err(KillDrainError::local(())),
             }
         }
-        #[cfg(test)]
-        trace.set("ai_primal_prefix");
+        mark.set("ai_primal_prefix");
         let primal_source_pending = self
             .states
             .spell_states
@@ -315,19 +302,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if primal_source_pending {
             self.finish_primal_normal_source(&permit).await?;
         }
-        #[cfg(test)]
-        trace.set("ai_primal_due");
+        mark.set("ai_primal_due");
         if self
             .drain_selected_primal_source_work(&permit, now.get())
             .await?
         {
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_health_names");
+        mark.set("ai_health_names");
         let health_names = self.read_native_health_names(&permit).await?;
-        #[cfg(test)]
-        trace.set("ai_content");
+        mark.set("ai_content");
         let Some(content) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -336,8 +320,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Qualification binds these immutable cells to the compiled artifact.
         // Compare that retained generation without bulk hashing under the runtime lock.
-        #[cfg(test)]
-        trace.set("ai_arbiter");
+        mark.set("ai_arbiter");
         let mut runtime = self.runtime.lock().await;
         let (retained_work, source_due) = {
             let Ok(states) = self.states.spell_states.try_lock() else {
@@ -364,15 +347,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // BUNDLE-MONSTER-AI-1: the pass reads the combat room, the entry room on the fixture
         // World and its bundle view (bundle cells and map revision) on a bundle World.
-        #[cfg(test)]
-        trace.set("ai_room");
+        mark.set("ai_room");
         let Some(room) = self.monster_ai_room() else {
             return Ok(());
         };
         // Qualification binds these immutable cells to the compiled artifact.
         // Compare that retained generation without bulk hashing under the runtime lock.
-        #[cfg(test)]
-        trace.set("ai_fences");
+        mark.set("ai_fences");
         if runtime.owner_fence().is_err()
             || content.source_digest() != runtime.content_pin().server_artifact_digest()
             || room.movement_cells().scope().generation_digest
@@ -380,14 +361,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_health_seal");
+        mark.set("ai_health_seal");
         let native_health_names = match self.seal_native_health_names(&runtime, health_names) {
             Ok(observations) => observations,
             Err(()) => return Err(KillDrainError::local(())),
         };
-        #[cfg(test)]
-        trace.set("ai_states");
+        mark.set("ai_states");
         let Ok(mut states) = self.states.spell_states.try_lock() else {
             return Ok(());
         };
@@ -404,16 +383,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
 
-        #[cfg(test)]
-        trace.set("ai_prepared_death");
+        mark.set("ai_prepared_death");
         if states.source_death_action_ready {
             drop(states);
             drop(runtime);
             self.finish_prepared_source_death_action(&permit).await?;
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_rotten");
+        mark.set("ai_rotten");
         if states.rotten_area.pending()
             && (!retained_work
                 || self
@@ -439,8 +416,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let _ = ai.refresh_current_native_creature(&runtime, content, actor);
             }
         }
-        #[cfg(test)]
-        trace.set("ai_periodic_due");
+        mark.set("ai_periodic_due");
         let periodic_pass = !retained_work && now.get() >= states.next_monster_ai_pass_us;
         if periodic_pass {
             for (session, message) in
@@ -475,8 +451,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_clock_sequence");
+        mark.set("ai_clock_sequence");
         let (due, sequence) = if periodic_pass {
             let Some(due) = now
                 .get()
@@ -497,8 +472,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Codex 4243397472: only a swing pass (one per think interval) takes the census and
         // admits, forgets and wakes creatures. Between those passes, the carried movement
         // and bounded thinks need only the current player actors, including new arrivals.
-        #[cfg(test)]
-        trace.set("ai_census");
+        mark.set("ai_census");
         let swing_pass = periodic_pass && now.get() >= states.monster_melee.next_swing_pass_us;
         let mut census = if swing_pass {
             let Ok(census) = runtime.positioned_melee_census() else {
@@ -590,16 +564,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // ATTACK-1b: lock order runtime, spell states, attack.
-        #[cfg(test)]
-        trace.set("ai_attack");
+        mark.set("ai_attack");
         let Ok(mut attack) = self.states.attack.try_lock() else {
             return Ok(());
         };
         let semantic_now =
             oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now.get());
         let targets = melee_targets(room, &runtime, &states, &attack, &census, now.get());
-        #[cfg(test)]
-        trace.set("ai_monsters");
+        mark.set("ai_monsters");
         let monsters = census
             .iter()
             .filter(|(_, _, session)| session.is_none())
@@ -687,8 +659,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Crystal monster.cpp searchTarget reads current player health. The admitted content
         // describes the strategy; the held player-state owner supplies its live input.
         let candidates = think_candidates(&runtime, &states, now.get(), &targets);
-        #[cfg(test)]
-        trace.set("ai_profile_gate");
+        mark.set("ai_profile_gate");
         let mut profile_busy = None;
         let (next_think, thought_actors, ran_profile) = if periodic_pass
             || source_due
@@ -701,8 +672,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || states.rotten_area.pending()
             || runtime.has_pending_source_creature_deaths()
         {
-            #[cfg(test)]
-            trace.set("ai_profile_call");
+            mark.set("ai_profile_call");
             match self
                 .drive_monster_profiles(
                     &mut runtime,
@@ -829,8 +799,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(());
         }
-        #[cfg(test)]
-        trace.set("ai_rotten");
+        mark.set("ai_rotten");
         if states.rotten_area.pending()
             && self
                 .source_profile_pass_can_resume(&runtime, &states, content, now.get())
@@ -1348,11 +1317,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(states);
         drop(runtime);
         drop(permit);
-        #[cfg(test)]
-        trace.set("ai_save");
+        mark.set("ai_save");
         self.save_trained_levels(trained).await;
-        #[cfg(test)]
-        trace.set("ai_complete");
+        mark.set("ai_complete");
         profile_busy.map_or(Ok(()), |busy| Err(KillDrainError::Busy(busy)))
     }
 }
@@ -2277,5 +2244,21 @@ mod tests {
             .map_err(|e| format!("{e:?}"))?;
         assert_eq!(think_candidates(&runtime, &states, 0, &targets).len(), 1);
         Ok(())
+    }
+}
+
+/// Temporary measurement of one synchronous stretch of the pass.
+struct Mark(std::cell::Cell<(&'static str, std::time::Instant)>);
+impl Mark {
+    fn set(&self, name: &'static str) {
+        let (last, at) = self.0.replace((name, std::time::Instant::now()));
+        if at.elapsed() >= std::time::Duration::from_millis(3) {
+            eprintln!("PROF ai.{last}..{name} us={}", at.elapsed().as_micros());
+        }
+    }
+}
+impl Drop for Mark {
+    fn drop(&mut self) {
+        self.set("end");
     }
 }

@@ -1749,11 +1749,6 @@ async fn quick_loot_nested(
         .bind(id(41).as_slice()).execute(pool).await?;
 
     if !decay {
-        sqlx::raw_sql(include_str!(
-            "../../../../../../apps/game-server/migrations/3355_quick_loot_corpse_descendants.sql"
-        ))
-        .execute(pool)
-        .await?;
         quick_loot_postorder_bounds(pool, corpse).await?;
     }
     let near = crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7)

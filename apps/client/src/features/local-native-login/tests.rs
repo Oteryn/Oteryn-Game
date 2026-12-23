@@ -119,13 +119,22 @@ fn simultaneous_login_saves_use_unique_staging_files() -> Result<(), Box<dyn std
             String::new(),
         ])
     };
+    // A wait no disk should reach: the second writer outlasts the first one's sync.
+    let save = |world: &str| {
+        settings(world).save_within(
+            &path,
+            std::time::Duration::from_secs(60),
+            [true; 6],
+            [false; 6],
+        )
+    };
     let results = std::thread::scope(|scope| {
         let first = scope.spawn(|| {
             barrier.wait();
-            settings("first").save(&path)
+            save("first")
         });
         barrier.wait();
-        (settings("second").save(&path), first.join())
+        (save("second"), first.join())
     });
     assert!(results.0.is_ok(), "{:?}", results.0);
     assert!(results.1.map_err(|_| "first writer panicked")?.is_ok());
@@ -136,6 +145,29 @@ fn simultaneous_login_saves_use_unique_staging_files() -> Result<(), Box<dyn std
         std::fs::read_dir(fixture.path())?.all(|entry| entry.is_ok_and(|entry| {
             entry.file_name() == "login.json" || entry.file_name() == "login.json.lock"
         }))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_busy_login_settings_file_is_not_reported_as_a_permission_problem()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fixture = tempfile::tempdir()?;
+    let path = fixture.path().join("login.json");
+    let settings = LoginSettings::from_values([
+        "http://localhost:8080".into(),
+        "http://localhost:9000".into(),
+        "019a5f4a-1000-7000-8000-000000000001".into(),
+        "world".into(),
+        String::new(),
+        String::new(),
+    ]);
+    let held = crate::atomic_file::lock(&path)?;
+    let error = settings.save(&path).err().ok_or("saved over a held lock")?;
+    drop(held);
+    assert_eq!(
+        error,
+        "The login settings file is in use. Try again in a moment."
     );
     Ok(())
 }

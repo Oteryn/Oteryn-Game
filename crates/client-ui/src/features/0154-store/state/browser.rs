@@ -24,6 +24,19 @@ struct PendingBrowse {
     recent: bool,
     query: b::Query,
     cursors: Vec<String>,
+    choice: Choice,
+}
+
+/// The product to select from the reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Choice {
+    First,
+    /// Exactly this offer with its payment: when the reply lacks it, nothing is selected.
+    Offer {
+        key: String,
+        tokens: bool,
+    },
+    Nothing,
 }
 
 impl Browser {
@@ -73,6 +86,7 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     {
         return None;
     }
+    panel.balance_refresh = false;
     panel.category = BLESSINGS_CATEGORY.into();
     panel.catalogue = None;
     let command = if panel.browser.page.is_none() || panel.browser.page_filter().0 {
@@ -218,36 +232,107 @@ fn browse_page(
             return None;
         }
     };
-    let command = super::protocol::request(
-        panel,
-        ServerMechanicCommand {
-            capability: if recent {
-                b::CAPABILITY_HOME_V1
-            } else {
-                store::CAPABILITY_STORE_V1
-            },
-            command_type: if recent {
-                b::COMMAND_TYPE_RECENT
-            } else {
-                b::COMMAND_TYPE
-            },
-            payload,
-        },
-    )?;
+    let command = super::protocol::request(panel, browse_command(recent, payload))?;
     if reset {
         switch_view(panel, recent);
-        let browser = &mut panel.browser;
-        browser.recent = recent;
-        browser.category.clone_from(&query.category);
-        browser.search.clone_from(&query.search);
-        browser.sort = sort;
     }
+    // Paging also replaces the filter of a lookup that never got its reply.
+    let browser = &mut panel.browser;
+    browser.recent = recent;
+    browser.category.clone_from(&query.category);
+    browser.search.clone_from(&query.search);
+    browser.sort = sort;
+    panel.balance_refresh = false;
     panel.browser.pending = Some(PendingBrowse {
         recent,
         query,
         cursors,
+        choice: Choice::First,
     });
     Some(command)
+}
+
+/// Read the current page again after a payment, keeping its place and the chosen product.
+/// This also runs while a purchase is locked: it only refreshes the balance.
+pub fn reload_page(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
+    let browser = &panel.browser;
+    let recent = browser.recent;
+    if panel.gift.pending.is_some() || recent && !panel.home_supported {
+        return None;
+    }
+    let shown = browser.page.as_ref().filter(|_| {
+        browser.page_filter()
+            == (
+                recent,
+                browser.category.as_str(),
+                browser.search.as_str(),
+                browser.sort,
+            )
+    });
+    let choice = if let Some(offer) = panel
+        .catalogue
+        .as_ref()
+        .filter(|_| shown.is_some())
+        .and_then(|quote| quote.offers.get(panel.selected_offer))
+    {
+        Choice::Offer {
+            key: offer.offer_key.clone(),
+            tokens: offer.currency == store::cosmetic_tokens::CURRENCY,
+        }
+    } else if shown.is_some_and(|page| !page.products.is_empty()) {
+        Choice::Nothing
+    } else {
+        Choice::First
+    };
+    let cursors = if shown.is_some() {
+        browser.cursors.clone()
+    } else {
+        vec![String::new()]
+    };
+    let query = b::Query {
+        category: browser.category.clone(),
+        search: browser.search.clone(),
+        sort: browser.sort,
+        cursor: cursors.last()?.clone(),
+    };
+    let payload = query.encode().ok()?;
+    let command = super::protocol::background(panel, browse_command(recent, payload))?;
+    panel.balance_refresh = false;
+    panel.browser.pending = Some(PendingBrowse {
+        recent,
+        query,
+        cursors,
+        choice,
+    });
+    Some(command)
+}
+
+/// Ask for the Character Name Change offer by its stable key; it can sit on any page.
+pub fn open_name_change(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
+    let command = browse(panel, "featured", store::CHARACTER_NAME_CHANGE_OFFER, 0, 0)?;
+    if let Some(pending) = &mut panel.browser.pending {
+        pending.choice = Choice::Offer {
+            key: store::CHARACTER_NAME_CHANGE_OFFER.into(),
+            tokens: false,
+        };
+    }
+    Some(command)
+}
+
+fn browse_command(recent: bool, payload: Vec<u8>) -> ServerMechanicCommand {
+    ServerMechanicCommand {
+        capability: if recent {
+            b::CAPABILITY_HOME_V1
+        } else {
+            store::CAPABILITY_STORE_V1
+        },
+        command_type: if recent {
+            b::COMMAND_TYPE_RECENT
+        } else {
+            b::COMMAND_TYPE
+        },
+        payload,
+    }
 }
 pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
     if panel.pending || panel.confirmed_purchase.is_some() {
@@ -275,6 +360,10 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
         },
     });
     true
+}
+fn quoted_offer(panel: &StorePanel) -> Option<String> {
+    let offers = &panel.catalogue.as_ref()?.offers;
+    Some(offers.get(panel.selected_offer)?.offer_key.clone())
 }
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
@@ -310,22 +399,57 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     }
     match b::Page::decode(&result.payload) {
         Ok(page) => {
+            // A reload nobody asked for keeps the name entered for the quoted offer.
+            let entered = panel
+                .background
+                .then(|| Some((quoted_offer(panel)?, panel.name_input.clone()?)))
+                .flatten();
             if panel.confirmed_purchase.is_none() {
                 panel.catalogue = None;
             }
-            if let Some(PendingBrowse {
-                recent,
-                query,
-                cursors,
-            }) = pending
-            {
+            let mut choice = Choice::First;
+            if let Some(pending) = pending {
                 let browser = &mut panel.browser;
-                browser.cursors = cursors;
-                browser.page_query = Some((recent, query));
+                browser.cursors = pending.cursors;
+                browser.page_query = Some((pending.recent, pending.query));
+                choice = pending.choice;
+                let filter = (
+                    browser.recent,
+                    browser.category.as_str(),
+                    browser.search.as_str(),
+                    browser.sort,
+                );
+                if browser.page_filter() != filter {
+                    // The Store was closed during this lookup: offer nothing from it and read
+                    // the products that are meant to be shown.
+                    choice = Choice::Nothing;
+                    panel.balance_refresh = true;
+                }
             }
+            let tokens = matches!(&choice, Choice::Offer { tokens: true, .. });
+            // An index past the page selects nothing.
+            let index = match choice {
+                Choice::First => Some(0),
+                Choice::Offer { key, .. } => page
+                    .products
+                    .iter()
+                    .position(|product| product.offer.offer_key == key),
+                Choice::Nothing => None,
+            }
+            .unwrap_or(usize::MAX);
             panel.browser.page = Some(page);
-            panel.browser.selected = 0;
-            select_product(panel, 0);
+            panel.browser.selected = index;
+            if select_product(panel, index) {
+                if tokens && !super::protocol::choose_payment(panel, true) {
+                    // Tokens no longer pay for this offer: never fall back to coins unasked.
+                    panel.catalogue = None;
+                    panel.browser.selected = usize::MAX;
+                } else if let Some((offer, name)) = entered
+                    && quoted_offer(panel) == Some(offer)
+                {
+                    panel.name_input = Some(name);
+                }
+            }
             panel.feedback = None;
         }
         Err(_) => panel.feedback = Some("Invalid Store browser reply".into()),

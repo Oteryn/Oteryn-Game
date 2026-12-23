@@ -362,6 +362,41 @@ fn replace_book(
     Ok(())
 }
 #[test]
+fn a_funds_reply_keeps_the_purchase_confirmation() -> TestResult {
+    use oteryn_client_runtime::npc_shop::resources;
+    let (mut app, mut commands, outbox, _) = ready("2")?;
+    outbox.bevy_market_resources_selected();
+    assert!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .market_request_funds()
+    );
+    feature(&mut commands)?;
+    app.update();
+    outbox.market_funds_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: resources::encode_reply(&resources::ResourceBalances::default()),
+    });
+    app.update();
+    app.update();
+    let confirm = find(&mut app, "market.purchase.confirm")?;
+    app.world_mut().trigger(Activate { entity: confirm });
+    let PlayCommand::Market(command) = commands.try_recv()? else {
+        return Err("purchase command missing".into());
+    };
+    assert_eq!(
+        (command.0.action, command.0.offer, command.0.amount),
+        (8, offer().offer, 2)
+    );
+    Ok(())
+}
+#[test]
 fn consent_rejects_removed_replaced_repriced_reduced_or_changed_side_books() -> TestResult {
     for change in [
         "removed",

@@ -1,5 +1,9 @@
 use super::LoginSettings;
-use std::path::Path;
+use std::{io, path::Path, time::Duration};
+
+/// Saves run on a worker, never the frame thread, so a slow disk under another writer is
+/// waited out rather than refused.
+const SAVE_WAIT: Duration = Duration::from_secs(5);
 
 impl LoginSettings {
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -24,7 +28,24 @@ impl LoginSettings {
         edited: [bool; 6],
         env_fallback: [bool; 6],
     ) -> Result<(), String> {
-        let _lock = crate::atomic_file::lock(path).map_err(|_| Self::save_error())?;
+        self.save_within(path, SAVE_WAIT, edited, env_fallback)
+    }
+
+    /// [`Self::save_fields`] with its own limit on the wait for another writer.
+    pub(crate) fn save_within(
+        &self,
+        path: &Path,
+        wait: Duration,
+        edited: [bool; 6],
+        env_fallback: [bool; 6],
+    ) -> Result<(), String> {
+        let _lock = crate::atomic_file::lock_for(path, wait).map_err(|error| {
+            if error.kind() == io::ErrorKind::WouldBlock {
+                tr!("The login settings file is in use. Try again in a moment.").to_owned()
+            } else {
+                Self::save_error()
+            }
+        })?;
         self.validate()?;
         let error = Self::save_error;
         let active = match std::fs::read(path) {

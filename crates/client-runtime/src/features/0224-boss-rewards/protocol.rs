@@ -123,20 +123,26 @@ async fn refresh_page<S: SessionStream>(
     session: &mut Session<S>,
     death: [u8; 16],
 ) -> Result<Option<boss_rewards::BrowseReply>, SessionError> {
-    // Preserve the receipt when browsing is refused, and propagate session failures.
+    // Preserve the receipt when browsing is refused or stopped by a logout, and propagate
+    // session failures.
     let Ok(payload) = boss_rewards::encode_browse_request(&boss_rewards::BrowseRequest {
         death,
         after_ordinal: 0,
     }) else {
         return Ok(None);
     };
-    let result = session
+    let result = match session
         .gated_command(
             boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
             boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE,
             &payload,
         )
-        .await?;
+        .await
+    {
+        Ok(result) => result,
+        Err(SessionError::LogoutInterrupted { .. }) => return Ok(None),
+        Err(error) => return Err(error),
+    };
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -174,6 +180,7 @@ async fn resolve_item_names<S: SessionStream>(
             // Publish the confirmed result with any names already resolved. The
             // next play-loop exchange will observe the unusable session.
             Err(_) if !session.is_usable() => break,
+            Err(SessionError::LogoutInterrupted { .. }) => break,
             Err(error) => return Err(error),
         };
         if matches!(

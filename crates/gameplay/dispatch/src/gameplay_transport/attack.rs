@@ -40,6 +40,7 @@ pub(super) use player_block::PvpBlock;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
 pub(super) mod skill_training;
+mod swing_inputs;
 mod transcendence;
 
 use crate::foundation::encode_state_delta;
@@ -248,6 +249,8 @@ struct ActorAttack {
     weapon: Option<WeaponFacts>,
     /// Bumped by every equipment move, so a read that raced one is not stored.
     weapon_epoch: u64,
+    /// The state of the owner copies the swing weapon was taken from.
+    weapon_inputs: Option<super::owner_copy::Note>,
     shared_experience_activity: Option<SharedExperienceActivity>,
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
@@ -314,6 +317,28 @@ impl ActorAttack {
         self.clear_target();
         self.finished_primary = finished;
     }
+
+    /// Gives back the swing of a shot whose payment was refused. A target chosen while the
+    /// payment ran stays, and a hit taken meanwhile keeps its in-fight deadline.
+    fn return_unpaid_swing(
+        &mut self,
+        (before, before_ordinal): (&AttackState<ExactActorRef, CommandRef>, u16),
+        (taken, taken_ordinal): (&AttackState<ExactActorRef, CommandRef>, u16),
+        interval_micros: u64,
+    ) {
+        if self.next_ordinal != taken_ordinal
+            || self.state.held_target_lineage() != taken.held_target_lineage()
+            || self.state.next_due(interval_micros) != taken.next_due(interval_micros)
+        {
+            return;
+        }
+        let in_fight_until = self.state.in_fight_until();
+        self.state = before.clone();
+        if let Some(until) = in_fight_until {
+            self.state.record_hit(until, 0);
+        }
+        self.next_ordinal = before_ordinal;
+    }
 }
 
 /// CHASE-1: how soon a step that found its actor's clock held by another connection's step in
@@ -351,9 +376,31 @@ pub struct ChannelAttackStates {
     /// its connection, so a client step and a chase step share one clock and a replaced or
     /// resumed connection keeps it. Only held clocks are kept.
     step_clocks: Vec<(ExactActorRef, StepClock)>,
+    /// The paid shot each player actor has in flight. The attempt owns the claim, so it ends
+    /// with the attempt on every exit: installed, released, resolved after a park, or dropped.
+    shots_in_flight: Vec<(ExactActorRef, Weak<()>)>,
 }
 
 impl ChannelAttackStates {
+    /// Whether a shot of `actor` waits for its payment or for the lane to resolve it.
+    pub(super) fn shot_in_flight(&self, actor: ExactActorRef) -> bool {
+        self.shots_in_flight
+            .iter()
+            .any(|(shooter, claim)| *shooter == actor && claim.strong_count() > 0)
+    }
+
+    /// Claims the one shot `actor` may have in flight, or `None` while an earlier one is.
+    fn claim_shot(&mut self, actor: ExactActorRef) -> Option<Arc<()>> {
+        self.shots_in_flight
+            .retain(|(_, claim)| claim.strong_count() > 0);
+        if self.shot_in_flight(actor) {
+            return None;
+        }
+        let claim = Arc::new(());
+        self.shots_in_flight.push((actor, Arc::downgrade(&claim)));
+        Some(claim)
+    }
+
     pub(super) fn holds_swing(
         &self,
         (runtime, states): (&ChannelRuntimeV1, &super::actor_spell::ChannelSpellStates),
@@ -734,6 +781,34 @@ impl ChannelAttackStates {
         }
     }
 
+    /// The equipment epoch of `actor` when it holds a target and a writer has changed a copy
+    /// since its swing weapon was taken from it.
+    fn weapon_inputs_moved(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        copies: &super::owner_copy::OwnerCopies,
+    ) -> Option<u64> {
+        let entry = &self.entries[self.index(actor, session)?];
+        entry.state.target()?;
+        (!copies.unmoved(entry.weapon_inputs?)).then_some(entry.weapon_epoch)
+    }
+
+    /// Keep the state of the copies a swing weapon stored at `epoch` was taken from.
+    fn note_weapon_inputs(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        epoch: u64,
+        note: Option<super::owner_copy::Note>,
+    ) {
+        if let Some(index) = self.index(actor, session)
+            && self.entries[index].weapon_epoch == epoch
+        {
+            self.entries[index].weapon_inputs = note;
+        }
+    }
+
     /// An equipment move of `actor`: its swing weapon must be read again.
     pub fn forget_weapon(&mut self, actor: ExactActorRef, session: GameSessionId) {
         if let Some(index) = self.index(actor, session) {
@@ -784,6 +859,7 @@ impl ChannelAttackStates {
                     chase: ChaseState::default(),
                     weapon: None,
                     weapon_epoch: 0,
+                    weapon_inputs: None,
                     shared_experience_activity: None,
                     defence_blocks: None,
                     momentum_tick_us: None,
@@ -1703,17 +1779,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
             (runtime.content_pin().server_artifact_digest(), level)
         };
-        let Some(epoch) = self.states.attack.lock().await.weapon_read_due(
-            actor,
-            session,
-            &digest,
-            level,
-            requested_at,
-        ) else {
+        let epoch = {
+            let attack = self.states.attack.lock().await;
+            attack
+                .weapon_read_due(actor, session, &digest, level, requested_at)
+                .or_else(|| attack.weapon_inputs_moved(actor, session, &self.states.owner_copies))
+        };
+        let Some(epoch) = epoch else {
             return;
         };
-        let Some(equipment) = super::equipment_move::read_current_equipment(self, session).await
-        else {
+        let inputs = if self.states.owner_copies.note(session).proven() {
+            let Some(inputs) = self.swing_inputs(actor, session, true).await else {
+                return;
+            };
+            Some(inputs)
+        } else {
+            None
+        };
+        let equipment = match &inputs {
+            Some(inputs) => Some(inputs.worn.equipment().clone()),
+            None => super::equipment_move::read_current_equipment(self, session).await,
+        };
+        let Some(equipment) = equipment else {
             return;
         };
         let read_at = now.unwrap_or_else(|| self.owner_now());
@@ -1721,7 +1808,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         let weights = super::item_ref_admission::NativeItemWeights(content);
-        let quiver_entries = if equipment.items.iter().any(|item| {
+        let quiver_entries = if let Some(inputs) = &inputs {
+            inputs.quiver.as_ref().clone()
+        } else if equipment.items.iter().any(|item| {
             matches!(item.slot, 6 | 10)
                 && crate::durability::item_loop_move::ItemLoopContent::is_quiver(
                     &weights,
@@ -1782,7 +1871,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .map(|value| value.canonical_item_key)
                 })
         });
-        if let Some(catalogue) = self.proficiency_catalogue.as_ref()
+        if inputs.is_none()
+            && let Some(catalogue) = self.proficiency_catalogue.as_ref()
             && let Ok((current, _)) =
                 crate::durability::fresh_admission::FreshAdmissionStore::from_root(
                     self.root.clone(),
@@ -1815,7 +1905,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 owner.install_track(key, track);
             }
         }
-        self.states.attack.lock().await.store_weapon(
+        // The combined read or its copy installed the stored tracks already.
+        if inputs.as_ref().is_some_and(|inputs| inputs.tracked)
+            && let Some(catalogue) = self.proficiency_catalogue.as_ref()
+            && let Some(key) = item_key.as_deref()
+            && let Ok(mut sessions) = self.states.proficiencies.lock()
+            && let Some(owner) = sessions.get_mut(&session)
+            && owner.track(key).is_none()
+            && let Some(track) = catalogue.empty_track(key)
+        {
+            owner.install_track(key, track);
+        }
+        let mut attack = self.states.attack.lock().await;
+        attack.store_weapon(
             actor,
             session,
             epoch,
@@ -1827,7 +1929,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 read_at,
             },
         );
-        let _ = self.refresh_cyclopedia_combat(actor, session, None).await;
+        attack.note_weapon_inputs(
+            actor,
+            session,
+            epoch,
+            inputs.as_ref().map(|inputs| inputs.note),
+        );
+        drop(attack);
+        // The Cyclopedia's combat page follows the worn equipment; its own reads would otherwise
+        // repeat for every swing.
+        if inputs.is_none_or(|inputs| inputs.equipment_read) {
+            let _ = self.refresh_cyclopedia_combat(actor, session, None).await;
+        }
     }
 }
 

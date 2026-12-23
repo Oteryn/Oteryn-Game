@@ -936,3 +936,64 @@ mod inscription_attribution;
 
 #[path = "bulk_tests/browse_feedback.rs"]
 mod browse_feedback;
+
+fn body_scroll(app: &mut App, view: u8) -> Result<Entity> {
+    let name = format!("inventory.container.{view}.body");
+    app.world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, value)| (value.as_str() == name).then_some(entity))
+        .ok_or_else(|| name.into())
+}
+
+#[test]
+fn a_rebuild_keeps_the_scroll_offset_of_a_container_window() -> Result {
+    let (mut app, _commands, outbox) = app()?;
+    let old = body_scroll(&mut app, 0)?;
+    app.world_mut()
+        .entity_mut(old)
+        .insert(ScrollPosition(Vec2::new(0., 30.)));
+    let mut changed = views()?;
+    changed.views[1].entries = vec![tests::entry(21, 1)?];
+    replace_views(&outbox, changed);
+    app.update();
+    let new = body_scroll(&mut app, 0)?;
+    assert_ne!(old, new, "the window was rebuilt");
+    assert_eq!(
+        app.world()
+            .get::<ScrollPosition>(new)
+            .map(|scroll| scroll.0),
+        Some(Vec2::new(0., 30.))
+    );
+    Ok(())
+}
+
+#[test]
+fn move_contents_offers_no_nested_destination_and_names_the_others() -> Result {
+    let (mut app, _commands, outbox) = app()?;
+    let mut nested = views()?;
+    for (view_id, handle, parent) in [(2, 30, 11), (3, 40, 30)] {
+        nested.views.push(ContainerView {
+            view_id,
+            container_handle: handle.try_into()?,
+            parent_handle: Some(u64::try_into(parent)?),
+            capacity: 8,
+            entries: vec![],
+            browse: None,
+        });
+    }
+    replace_views(&outbox, nested);
+    app.update();
+    click(&mut app, "inventory.bulk.open")?;
+    app.update();
+    let captions: Vec<String> = app
+        .world_mut()
+        .query::<(&Name, &Children)>()
+        .iter(app.world())
+        .filter(|(name, _)| name.as_str() == "inventory.bulk.destination")
+        .flat_map(|(_, children)| children.iter())
+        .filter_map(|child| app.world().get::<Text>(child).map(|text| text.0.clone()))
+        .collect();
+    assert_eq!(captions, ["Container #2 (0/20)"]);
+    Ok(())
+}

@@ -19,7 +19,7 @@ pub(super) async fn next(
     let root = uuid_text(row.try_get("item_instance_id")?)?;
     let channel = uuid_text(row.try_get("channel_id")?)?;
     validate_root(tx, root).await?;
-    let item: Option<String> = sqlx::query_scalar("SELECT item_instance_id::text FROM game_corpse_retirement_entries(encode($1,'hex')::uuid) ORDER BY corpse_ordinal,depth DESC,item_instance_id LIMIT 1")
+    let item: Option<String> = sqlx::query_scalar("SELECT item_instance_id::text FROM game_corpse_retirement_entries(encode($1,'hex')::uuid) ORDER BY corpse_ordinal,depth DESC,game_corpse_retirement_entries.item_instance_id LIMIT 1")
         .bind(root.as_slice()).fetch_optional(&mut **tx).await?;
     let item = item
         .map(|item| uuid_text(&item))

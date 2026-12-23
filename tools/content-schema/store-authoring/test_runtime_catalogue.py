@@ -137,7 +137,7 @@ class RuntimeCatalogueTests(unittest.TestCase):
                             {
                                 "product_id": "oteryn.store.character_service",
                                 "product_version": "1",
-                                "unit_kind": "COSMETIC",
+                                "unit_kind": "SERVICE",
                                 "grant_key": f"store-blessing:{storage_key}",
                                 "grant_revision": "1",
                                 "quantity": 1,

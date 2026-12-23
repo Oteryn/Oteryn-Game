@@ -258,6 +258,17 @@ pub(in crate::play) fn retire_scope(mailbox: &mut Mailbox) {
     }
 }
 
+/// A changed badge that waits behind another request was never sent, and is not sent late.
+pub(in crate::play) fn drop_queued_changes(mailbox: &mut Mailbox, text: &'static str) {
+    let queued = mailbox.cyclopedia_requests.len();
+    mailbox
+        .cyclopedia_requests
+        .retain(|entry| !matches!(entry.context.kind, Kind::BadgeVisibility(_)));
+    if mailbox.cyclopedia_requests.len() < queued {
+        mailbox.cyclopedia_character.feedback = Some(text);
+    }
+}
+
 pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,

@@ -6,6 +6,7 @@ struct Channels;
 struct Entries;
 #[derive(Resource, Default)]
 struct Rows {
+    open: bool,
     generation: Option<u64>,
     entries: Vec<oteryn_client_ui::chat::ChannelEntry>,
     labels: Vec<String>,
@@ -82,6 +83,7 @@ fn project(
     mut held: ResMut<Rows>,
     mut panels: Query<&mut Node, With<Channels>>,
     entries: Query<Entity, With<Entries>>,
+    mut fields: Query<(&Field, &mut bevy::text::EditableText)>,
 ) {
     let Some(play) = &owner.play else {
         held.generation = None;
@@ -99,6 +101,15 @@ fn project(
             Display::None
         };
     }
+    // A newly opened dialog starts with an empty name.
+    if dialog.open && !held.open {
+        for (field, mut text) in &mut fields {
+            if *field == Field::Recipient {
+                super::set_text(&mut text, "");
+            }
+        }
+    }
+    held.open = dialog.open;
     if !dialog.open {
         return;
     }

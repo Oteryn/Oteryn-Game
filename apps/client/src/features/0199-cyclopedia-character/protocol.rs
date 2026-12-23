@@ -373,6 +373,43 @@ fn start_exchange(
     }
 }
 
+/// A read without an answer frees the window that waits for it. A registered exchange
+/// settles its own.
+pub(in crate::play) fn command_dropped(
+    mailbox: &mut Mailbox,
+    command: &FeatureCommand,
+    text: &'static str,
+) {
+    if mailbox.owns_exchange_slot(ExchangeSlot::CharacterAchievements) {
+        return;
+    }
+    let Some(active) = mailbox
+        .cyclopedia_active
+        .take_if(|active| active.entry.prepared.command() == command)
+    else {
+        if *command == oteryn_client_ui::death_and_blessings::request_holdings()
+            && let Some(active) = &mut mailbox.cyclopedia_active
+        {
+            active.holdings_started = false;
+        }
+        return;
+    };
+    let window = active.entry.context.uses_window_queue();
+    #[cfg(bevy_shell)]
+    let feedback_tab = active.entry.context.feedback_tab;
+    active
+        .entry
+        .prepared
+        .retire(&mut mailbox.cyclopedia_character, active.statistics);
+    if window {
+        mailbox.cyclopedia_character.feedback = Some(text);
+        #[cfg(bevy_shell)]
+        if let Some(tab) = feedback_tab {
+            mailbox.cyclopedia_character.feedback_tab = Some(tab);
+        }
+    }
+}
+
 fn resolve_reply(
     mailbox: &mut Mailbox,
     reply: ReplyFor,

@@ -6,6 +6,11 @@ use tokio::io::AsyncWrite;
 
 const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
 
+/// Whether an entry frame is a standalone probe.
+pub(super) fn ingress(frame: &[u8]) -> bool {
+    wire::decode_request(frame).is_some()
+}
+
 /// Returns true for a standalone probe. The listener closes it without handing
 /// it to login, reconnect or the gameplay command stream.
 pub(super) async fn route(

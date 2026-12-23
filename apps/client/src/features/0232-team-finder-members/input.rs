@@ -160,6 +160,11 @@ pub enum TeamControl {
 }
 #[cfg(bevy_shell)]
 impl PlayLink {
+    /// Says why a level filter that is not a number was not searched.
+    pub fn team_finder_refuse_level(&self) {
+        lock(&self.mailbox).discovery.teams.feedback =
+            tr!("Enter a level as a whole number").into();
+    }
     pub fn team_dispatch_bound(
         &self,
         expected: &oteryn_client_ui::team_finder::Panel,
