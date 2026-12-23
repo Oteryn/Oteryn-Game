@@ -161,6 +161,11 @@ pub enum BootError {
     ContentActivation(&'static str),
     /// MAP-CUTOVER-1a: the configured world bundle failed a boot check.
     WorldBundle(crate::map::boot::BootRefusal),
+    /// The loaded NPC catalogue is not the one the World bundle was compiled against.
+    NpcCatalogueMismatch {
+        bundle: String,
+        loaded: String,
+    },
 }
 
 oteryn_error_codes::error_kinds! {
@@ -178,6 +183,8 @@ oteryn_error_codes::error_kinds! {
         ServeConfigRejected = (2010, "BOOT_SERVE_CONFIG_REJECTED", InvalidInput, Terminal),
         ContentActivationRefused = (2011, "BOOT_CONTENT_ACTIVATION_REFUSED", Conflict, Terminal),
         WorldBundleRefused = (2012, "BOOT_WORLD_BUNDLE_REFUSED", InvalidInput, Terminal),
+        SchemaMismatch = (2016, "BOOT_SCHEMA_MISMATCH", Conflict, Terminal),
+        NpcCatalogueMismatch = (2017, "BOOT_NPC_CATALOGUE_MISMATCH", Conflict, Terminal),
     }
 }
 
@@ -194,6 +201,7 @@ impl BootError {
     pub const fn kind(&self) -> BootErrorKind {
         match self {
             Self::Startup(StartupError::Database(_)) => BootErrorKind::DatabaseUnavailable,
+            Self::Startup(StartupError::Schema(_)) => BootErrorKind::SchemaMismatch,
             Self::Startup(_) => BootErrorKind::ConfigInvalid,
             Self::Registration => BootErrorKind::RegistrationRejected,
             Self::SourceCustody(_) => BootErrorKind::SourceCustodyFailed,
@@ -205,6 +213,7 @@ impl BootError {
             Self::Serve | Self::GameplayServe(_) => BootErrorKind::ServeConfigRejected,
             Self::ContentActivation(_) => BootErrorKind::ContentActivationRefused,
             Self::WorldBundle(_) => BootErrorKind::WorldBundleRefused,
+            Self::NpcCatalogueMismatch { .. } => BootErrorKind::NpcCatalogueMismatch,
         }
     }
 
@@ -219,6 +228,7 @@ impl BootError {
     pub const fn exit_code(&self) -> u8 {
         match self {
             Self::Startup(StartupError::Database(_)) => 11,
+            Self::Startup(StartupError::Schema(_)) => 22,
             Self::Startup(_) => 10,
             Self::Registration => 12,
             Self::SourceCustody(_) => 13,
@@ -229,6 +239,8 @@ impl BootError {
             Self::Serve | Self::GameplayServe(_) => 18,
             Self::ContentActivation(_) => 19,
             Self::WorldBundle(_) => 20,
+            // 21 belonged to the retired BOOT_WORLD_BUNDLE_UNSERVED.
+            Self::NpcCatalogueMismatch { .. } => 23,
         }
     }
 }
@@ -253,6 +265,11 @@ impl std::fmt::Display for BootError {
                 )
             }
             Self::WorldBundle(refusal) => write!(formatter, "world bundle refused: {refusal}"),
+            Self::NpcCatalogueMismatch { bundle, loaded } => write!(
+                formatter,
+                "NPC catalogue mismatch: the world bundle was compiled against {bundle}, \
+                 the loaded catalogue is {loaded}"
+            ),
         }
     }
 }
@@ -4832,6 +4849,8 @@ async fn boot_and_serve(
     });
     boot_report::ok(Step::Platform);
     let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
+    // A check that refuses this server, its database or its World belongs above this line:
+    // registration uses up the launch authorization and fences the serving node.
     boot_report::start(Step::Registration);
     let Some(proof) = first(register(root, &material.launch), signalled.cancelled()).await else {
         stopped_before_ready();
@@ -7775,6 +7794,24 @@ assignment_epoch = 1
                 20,
                 2012,
             ),
+            (
+                BootError::Startup(StartupError::Schema(
+                    crate::durability::SchemaCompatibility::Newer {
+                        applied: 12,
+                        expected: 11,
+                    },
+                )),
+                22,
+                2016,
+            ),
+            (
+                BootError::NpcCatalogueMismatch {
+                    bundle: "a".into(),
+                    loaded: "b".into(),
+                },
+                23,
+                2017,
+            ),
         ];
         for (error, exit, number) in cases {
             assert_eq!(error.exit_code(), exit);
@@ -7903,6 +7940,15 @@ assignment_epoch = 1
             BootError::Serve.exit_code(),
             BootError::ContentActivation("x").exit_code(),
             BootError::WorldBundle(crate::map::boot::BootRefusal::MapRevision).exit_code(),
+            BootError::Startup(StartupError::Schema(
+                crate::durability::SchemaCompatibility::Incompatible,
+            ))
+            .exit_code(),
+            BootError::NpcCatalogueMismatch {
+                bundle: "a".into(),
+                loaded: "b".into(),
+            }
+            .exit_code(),
         ];
         let unique: std::collections::BTreeSet<_> = codes.iter().collect();
         assert_eq!(unique.len(), codes.len());

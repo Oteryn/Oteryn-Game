@@ -1009,6 +1009,35 @@ pub(super) async fn set_expert_modes_when_ready(
                 .await
             {
                 Err(error) if error.is_holder_unavailable() => {}
+                result => return result.map_err(debug).map_err(Into::into),
+            }
+            let now = tokio::time::Instant::now();
+            owner
+                .root
+                .wait_holder_retry(now, now + std::time::Duration::from_millis(25))
+                .await;
+        }
+    })
+    .await?
+}
+
+/// Sets the caster's modes beside its serving connection, whose cadence shares the one
+/// durability holder. This direct call has no command retry, so a refused checkout is repeated
+/// here at the holder's return; every other failure ends the case.
+pub(super) async fn set_expert_modes_when_ready(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    command_id: u64,
+    modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+) -> TestResult<oteryn_protocol_oteryn::attack::AttackIntentDisposition> {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match owner
+                .set_expert_fight_modes(actor, session, command_id, modes)
+                .await
+            {
+                Err(error) if error.is_holder_unavailable() => {}
                 result => return result.map_err(debug),
             }
             let now = tokio::time::Instant::now();

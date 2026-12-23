@@ -793,7 +793,10 @@ mod durability_contract_tests {
                 .execute(&mut connection)
                 .await?;
             connection.close().await?;
-            assert_eq!(executor.inspect().await?, SchemaCompatibility::Incompatible);
+            assert!(matches!(
+                executor.inspect().await?,
+                SchemaCompatibility::Older { applied: 0, .. }
+            ));
             database.cleanup().await?;
             Ok(())
         })
@@ -813,7 +816,10 @@ mod durability_contract_tests {
             .execute(&mut connection)
             .await?;
             connection.close().await?;
-            assert_eq!(executor.inspect().await?, SchemaCompatibility::Incompatible);
+            assert!(matches!(
+                executor.inspect().await?,
+                SchemaCompatibility::Newer { applied, expected } if applied == expected + 1_000_000
+            ));
             database.cleanup().await?;
             Ok(())
         })

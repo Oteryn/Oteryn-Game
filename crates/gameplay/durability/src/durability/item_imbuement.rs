@@ -573,7 +573,7 @@ async fn apply(
         transaction_id: command.transaction_id,
         event_id: command.event_id,
         occurred_at_unix_ms: command.occurred_at_unix_ms,
-        server_build_id: "oteryn-game-server".into(),
+        server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
         change: command.coins.clone(),
     };
     match super::item_fee_burn::burn_fee_in_transaction(tx, fence, &fee).await {

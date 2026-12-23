@@ -7,11 +7,12 @@
 //! always used: one actor per placement in frame order. The world-clock owner reconciles
 //! admitted day/night and weekday NPCs through the same fenced native placement APIs.
 //!
-//! §7 decides what an unloadable NPC does. In a production World the bundle is refused when no
-//! catalogue is loaded, when its `catalogue_sha256` is not the loaded catalogue's, or when an
-//! NPC is held by the catalogue or not in it. Outside production the same cases are logged and
-//! get no actor: a catalogue the bundle was not compiled against places no NPC at all, and an
-//! NPC the catalogue does not admit is skipped by key.
+//! §7 decides what an unloadable NPC does. A loaded catalogue whose digest is not the bundle's
+//! `catalogue_sha256` refuses every World: the operator asked for NPCs and both inputs come from
+//! one release. In a production World the bundle is also refused when no catalogue is loaded, or
+//! when an NPC is held by the catalogue or not in it. Outside production those cases are logged:
+//! a node started without `--npc-data-project` places no NPC, and an NPC the catalogue does not
+//! admit is skipped by key.
 
 use super::super::boot_report::Refusal;
 use super::{BootError, event};
@@ -529,32 +530,30 @@ impl LoadedNpcCatalogue {
     }
 }
 
-/// §7: binds the bundle's NPC frame to the loaded catalogue. A production World refuses a
-/// non-empty frame without a catalogue and any catalogue whose digest is not the bundle's.
+/// §7: binds the bundle's NPC frame to the loaded catalogue. Any World refuses a catalogue whose
+/// digest is not the bundle's; a production World also refuses a non-empty frame without one.
 pub(super) fn bind(
     frame: BundleNpcs,
     catalogue: Option<&LoadedNpcCatalogue>,
     production: bool,
 ) -> Result<NpcBoot, BootError> {
-    let skip = |reason| {
-        if production {
-            return Err(BootError::ContentActivation("NPC catalogue"));
-        }
-        Ok(NpcBoot::Skip {
-            reason,
-            npcs: frame.table.npcs.len(),
-            placements: frame.placements(),
-        })
-    };
     match catalogue {
         None if frame.table.npcs.is_empty() => Ok(NpcBoot::Skip {
             reason: "no_npcs",
             npcs: 0,
             placements: 0,
         }),
-        None => skip("no_catalogue"),
+        None if production => Err(BootError::ContentActivation("NPC catalogue")),
+        None => Ok(NpcBoot::Skip {
+            reason: "no_catalogue",
+            npcs: frame.table.npcs.len(),
+            placements: frame.placements(),
+        }),
         Some(loaded) if loaded.catalogue_sha256 != frame.catalogue_sha256 => {
-            skip("catalogue_digest_mismatch")
+            Err(BootError::NpcCatalogueMismatch {
+                bundle: frame.catalogue_sha256,
+                loaded: loaded.catalogue_sha256.clone(),
+            })
         }
         Some(loaded) => Ok(NpcBoot::Place {
             table: frame.table,
@@ -1976,32 +1975,28 @@ pub(crate) mod tests {
         assert_eq!(runtime.npc_key(visible.npcs[0].actor), Some(SMITH));
     }
 
-    /// §7: a catalogue the bundle was not compiled against, or none, refuses a production World
-    /// and places no NPC outside it.
+    /// §7: no catalogue refuses a production World and places no NPC outside it.
     #[test]
-    fn a_missing_or_mismatched_catalogue_refuses_production_and_places_nothing_outside_it() {
+    fn a_missing_catalogue_refuses_production_and_places_nothing_outside_it() {
         let bytes = bundle_with_npcs(&two_npcs(), &digest("v1"));
-        let other = loaded(&[SMITH, TRADER], &digest("v2"));
         assert_eq!(catalogue_sha256(None), None);
-        for catalogue in [None, Some(&other)] {
-            assert!(matches!(
-                bind(read(&bytes).expect("frame"), catalogue, true),
-                Err(BootError::ContentActivation("NPC catalogue"))
-            ));
-            let boot = bind(read(&bytes).expect("frame"), catalogue, false).expect("bind");
-            assert_eq!(catalogue_sha256(Some(&boot)), None);
-            assert!(matches!(
-                boot,
-                NpcBoot::Skip {
-                    npcs: 2,
-                    placements: 2,
-                    ..
-                }
-            ));
-            let mut runtime = channel_runtime();
-            assert_eq!(place(&mut runtime, Some(&boot), None).expect("skipped"), 0);
-            assert!(runtime.visible_entities().npcs.is_empty());
-        }
+        assert!(matches!(
+            bind(read(&bytes).expect("frame"), None, true),
+            Err(BootError::ContentActivation("NPC catalogue"))
+        ));
+        let boot = bind(read(&bytes).expect("frame"), None, false).expect("bind");
+        assert_eq!(catalogue_sha256(Some(&boot)), None);
+        assert!(matches!(
+            boot,
+            NpcBoot::Skip {
+                reason: "no_catalogue",
+                npcs: 2,
+                placements: 2,
+            }
+        ));
+        let mut runtime = channel_runtime();
+        assert_eq!(place(&mut runtime, Some(&boot), None).expect("skipped"), 0);
+        assert!(runtime.visible_entities().npcs.is_empty());
         // A bundle without NPCs needs no catalogue, in production too.
         let empty = bundle_with_npcs(&npc::Table::default(), &digest("v1"));
         let boot = bind(read(&empty).expect("frame"), None, true).expect("empty boot");
@@ -2013,6 +2008,22 @@ pub(crate) mod tests {
                 ..
             }
         ));
+    }
+
+    /// §7: a catalogue the bundle was not compiled against refuses every World by name.
+    #[test]
+    fn a_mismatched_catalogue_refuses_every_world() {
+        let other = loaded(&[SMITH, TRADER], &digest("v2"));
+        for npcs in [two_npcs(), npc::Table::default()] {
+            let bytes = bundle_with_npcs(&npcs, &digest("v1"));
+            for production in [true, false] {
+                let error = bind(read(&bytes).expect("frame"), Some(&other), production)
+                    .expect_err("mismatch");
+                assert_eq!((error.code().number, error.exit_code()), (2017, 23));
+                let text = error.to_string();
+                assert!(text.contains(&digest("v1")) && text.contains(&digest("v2")));
+            }
+        }
     }
 
     /// A bundle the reader refuses is refused as a World bundle, not read as having no NPCs.
