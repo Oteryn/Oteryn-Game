@@ -3847,6 +3847,14 @@ pub(super) async fn journeys(
         // An aborted journey leaves the character where it stood, or at the default home when it
         // died there; neither need have a walking route to town. The failure is already recorded.
         place_released_in_town(clients, 0).await?;
+        // The movement journey inside it drives the core Character. One it dropped mid-fight
+        // dies and respawns at its home temple, which has no walking route to this town.
+        let town = ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        };
+        reset_core_fixture_position(clients, town).await?;
     }
     // The core character starts with one quest, so its journal check compares stored state.
     let started_quest = match quest_sweep::seed_started_quest(clients, 1, CORE_QUEST).await {
