@@ -406,7 +406,23 @@ capture_s16a() {
   # The seam stage replays from its own capture directory; it copies this file in.
   S16A_CAPTURE_FILE="$capture_dir/s16a-wire.bin"
 }
-capture_s16a
+# Diagnosis only, never merged: run the changed dispatch PostgreSQL cases, then stop.
+busy_cases() {
+  local prefix=gameplay_transport::monk_save::postgres_tests case_name shard rc=0
+  for case_name in console_levels_holder_busy::console_levels_park_behind_a_busy_holder \
+    daily_reward::returner::returner_real_dispatch_qualifies_native_history_and_claims_once; do
+    shard="$(python3 "$GAME_SOURCE/tools/repository/check_dispatch_pg_shards.py" 24 --test "$prefix::$case_name")" || { rc=1; continue; }
+    echo "BUSY_CASE start=$case_name shard=$shard"
+    OTERYN_TEST_POSTGRES_ADMIN_URL="$TEST_ADMIN_URL" OTERYN_DISPATCH_PG_SHARD="$shard" \
+      cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --lib "$prefix::$case_name" -- --exact --nocapture 2>&1 \
+      | sed "s|$PG_ADMIN_PASSWORD|[redacted]|g" | grep -aE '^(test |error|thread|assertion|  left|  right)|panicked|POSTGRES_|Error' | tail -40
+    [[ "${PIPESTATUS[0]}" == 0 ]] || rc=1
+  done
+  echo "BUSY_CASES rc=$rc"
+  return "$rc"
+}
+busy_cases || exit 1
+exit 0
 
 # Use the merged native producer for every shard; the PHP producer is retired.
 if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
