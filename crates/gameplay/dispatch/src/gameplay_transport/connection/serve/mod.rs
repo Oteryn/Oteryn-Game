@@ -1217,20 +1217,22 @@ pub(in crate::gameplay_transport) async fn regression_item_use_with_busy_holder(
     .await
     .map_err(|_| "receive readmitted item USE")?
     .ok_or("missing readmitted item USE")?;
+    let definition = session
+        .item_view
+        .as_ref()
+        .and_then(|view| view.projected_definition(item))
+        .or_else(|| {
+            session
+                .container_views
+                .as_ref()
+                .and_then(|views| views.projected_definition(item))
+        })
+        .ok_or("projected item definition")?;
     let held = authority.root.issue_ready_semantic_pass().await?;
-    let special = authority.use_drome_cube(
-        actor,
-        UseCommand {
-            game_session_id: session.admitted.game_session_id,
-            command_id: session.commands.next_command_id(),
-            item_fence: session.admitted.item_fence,
-        },
-        intent,
-        Some(item),
-    );
-    let decision = tokio::time::timeout(std::time::Duration::from_secs(5), special).await?;
+    // The same check as ordinary USE routing, which skips the Drome owner for a
+    // projected plain item.
     assert!(
-        matches!(decision, Ok(None)),
+        !authority.drome_use_candidate(definition).await,
         "the plain item must bypass the Drome probes while the holder is busy"
     );
     let work = crate::durability::DurabilityRoot::with_holder_owner(command::execute(
