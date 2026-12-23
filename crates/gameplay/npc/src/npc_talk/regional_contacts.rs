@@ -26,11 +26,33 @@ pub(super) struct Contact {
     pub keywords: Vec<ProjectV2DialogueKeyword>,
 }
 
-pub(super) fn get(npc: &str) -> Option<&'static Contact> {
+fn parse(text: &str) -> Option<Catalogue> {
+    serde_json::from_str(text).ok()
+}
+
+fn catalogue() -> Option<&'static Catalogue> {
     static REGIONAL: OnceLock<Option<Catalogue>> = OnceLock::new();
-    REGIONAL
-        .get_or_init(|| serde_json::from_str(DATA).ok())
-        .as_ref()?
-        .contacts
-        .get(npc)
+    REGIONAL.get_or_init(|| parse(DATA)).as_ref()
+}
+
+pub(super) fn check() -> Result<(), &'static str> {
+    catalogue()
+        .map(|_| ())
+        .ok_or("regional-dialogue.json is invalid")
+}
+
+pub(super) fn get(npc: &str) -> Option<&'static Contact> {
+    catalogue()?.contacts.get(npc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_malformed_document_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(parse("{").is_none());
+        assert!(parse("{}").is_none());
+    }
 }

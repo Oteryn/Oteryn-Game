@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.the_rookie_guard_quest",
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.rat",
+      "transition": "oteryn:quest-transition/rookie-guard/rational-request-rat-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/rat_kills",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "top_damage_party": true,
+      "epoch_tracks": [
+        "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03"
+      ]
+    }
+  ]
+}

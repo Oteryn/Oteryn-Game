@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "rottin_wall",
+      "action": 42501,
+      "position": {
+        "x": 32647,
+        "y": 32216,
+        "floor": -7
+      },
+      "ordinal": 2,
+      "appearance": 12183,
+      "repaired": 6474
+    },
+    {
+      "kind": "rottin_wall",
+      "action": 42502,
+      "position": {
+        "x": 32660,
+        "y": 32213,
+        "floor": -7
+      },
+      "ordinal": 2,
+      "appearance": 12183,
+      "repaired": 6474
+    },
+    {
+      "kind": "rottin_wall",
+      "action": 42503,
+      "position": {
+        "x": 32644,
+        "y": 32183,
+        "floor": -6
+      },
+      "ordinal": 2,
+      "appearance": 12185,
+      "repaired": 6473
+    },
+    {
+      "kind": "rottin_wall",
+      "action": 42504,
+      "position": {
+        "x": 32660,
+        "y": 32201,
+        "floor": -7
+      },
+      "ordinal": 2,
+      "appearance": 12184,
+      "repaired": 6473
+    },
+    {
+      "kind": "rottin_wall",
+      "action": 42505,
+      "position": {
+        "x": 32652,
+        "y": 32200,
+        "floor": -5
+      },
+      "ordinal": 2,
+      "appearance": 12185,
+      "repaired": 6473
+    },
+    {
+      "kind": "rottin_wall",
+      "action": 42506,
+      "position": {
+        "x": 32679,
+        "y": 32210,
+        "floor": -6
+      },
+      "ordinal": 4,
+      "appearance": 12185,
+      "repaired": 6473
+    },
+    {
+      "kind": "key_list",
+      "list": "rottin_later_tracks",
+      "keys": [
+        "oteryn:quest-progress/crystalserver/kv/handyman-task",
+        "oteryn:quest-progress/crystalserver/kv/lucky-loop-task",
+        "oteryn:quest-progress/crystalserver/kv/nest-timer",
+        "oteryn:quest-progress/crystalserver/kv/rottinwood-corpsecount",
+        "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count",
+        "oteryn:quest-progress/rottin-wood/net-replacements"
+      ]
+    }
+  ]
+}

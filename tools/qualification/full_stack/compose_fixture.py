@@ -1,6 +1,5 @@
 """Render the disposable Compose topology using the existing node TOML renderer."""
 import hashlib
-import ipaddress
 import json
 import os
 import re
@@ -99,24 +98,6 @@ def write_env(path, settings):
     private_write(path, "".join(f"{name}={value}\n" for name, value in settings.items()))
 
 
-def capacity_settings(environ):
-    """Settings of a disposable load-test stack. Every other stack keeps the Platform defaults."""
-    project = environ.get("COMPOSE_PROJECT_NAME", "")
-    if not environ.get("FULL_STACK_CAPACITY_ACCOUNTS") or not project.startswith("ofs-capacity-"):
-        return {}
-    settings = {}
-    budget = environ.get("CAPACITY_PLATFORM_ADMISSIONS_PER_MINUTE")
-    if budget:
-        if not budget.isascii() or not budget.isdigit() or not 1 <= int(budget) <= 600:
-            raise ValueError("invalid capacity admission budget")
-        settings["PORTAL_NATIVE_ADMISSION_REQUESTS_PER_MINUTE"] = budget
-    peers = environ.get("FULL_STACK_CAPACITY_TRUSTED_PEERS")
-    if peers:
-        trusted = ",".join(str(ipaddress.IPv4Address(peer)) for peer in peers.split(","))
-        settings["TRUSTED_PROXIES"] = settings["GATEWAY_TRUSTED_PROXIES"] = trusted
-    return settings
-
-
 def portal_config(work, origin, callback, world, channel, database, account_a, account_b):
     files = work / "config"
     settings = portal_settings(origin, "/fixture/ca.pem")
@@ -163,7 +144,6 @@ def portal_config(work, origin, callback, world, channel, database, account_a, a
             "enabled": True, "clients": [{"client_id": CLIENT, "redirect_uris": [callback]}],
         }),
     })
-    config.update(capacity_settings(os.environ))
     (work / "portal-state/witness").mkdir()
     write_env(files / "portal.env", config)
     accounts = [{"accountId": account, "email": f"fse-{secrets.token_hex(8)}@example.invalid",

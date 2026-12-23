@@ -286,27 +286,12 @@ write_compose_environment() {
   done >"$FULL_STACK_WORK/compose.env.sh"
 }
 
-# Only the two peers of this disposable network may name a player address: the HTTPS
-# edge in front of the portal, and the host side of the published Gateway port.
-capacity_trust_peers() {
-  [[ "$COMPOSE_PROJECT_NAME" == ofs-capacity-* ]] || { fail 'Player addresses require an isolated capacity project'; return 1; }
-  local id edge host
-  id="$(compose ps -q edge)" || return 1
-  edge="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$id")" || return 1
-  host="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$id")" || return 1
-  [[ "$edge" =~ ^[0-9.]{7,15}$ && "$host" =~ ^[0-9.]{7,15}$ ]] || { fail 'Unreadable capacity peer address'; return 1; }
-  export FULL_STACK_CAPACITY_TRUSTED_PEERS="$edge,$host"
-}
-
 portal_start() {
   local origin label entity input https_port game_port internal_port gateway_port
   https_port="$(published edge 8443)"
   game_port="$(published edge 17181)"
   [[ -n "$https_port" && -n "$game_port" ]] || fail 'Missing published HTTPS or Game port'
   origin="https://localhost:$https_port"
-  if [[ -n "${FULL_STACK_CAPACITY_ACCOUNTS:-}" && "${CAPACITY_SOURCE_PER_PLAYER:-0}" == 1 ]]; then
-    capacity_trust_peers || return 1
-  fi
   # The loopback redirect registration permits the desktop client's OS-assigned port.
   fixture portal "$origin" 'http://127.0.0.1/callback' "$WORLD_ID" "$CHANNEL_ID" \
     "$FULL_STACK_PORTAL_DB" "$ACCOUNT_ID" "$SECOND_ACCOUNT_ID"
@@ -359,14 +344,6 @@ up() {
   compose up -d --wait platform-pg game-pg edge
   portal_start >"$FULL_STACK_WORK/portal-setup.log" 2>&1
   game_node_start >"$FULL_STACK_WORK/game-setup.log" 2>&1
-  if [[ -n "${FULL_STACK_CAPACITY_ACCOUNTS:-}" ]]; then
-    [[ "$COMPOSE_PROJECT_NAME" == ofs-capacity-* ]] \
-      && [[ "${FULL_STACK_IMAGES:-}" == ghcr || "${FULL_STACK_PREBUILT:-0}" == 1 ]] \
-      || fail 'Capacity provisioning requires an isolated prebuilt project'
-    python3 "$here/capacity_fixtures.py" --work "$FULL_STACK_WORK" \
-      --world-id "$WORLD_ID" --count "$FULL_STACK_CAPACITY_ACCOUNTS" --workers 1 \
-      -- "${compose_command[@]}"
-  fi
   if [[ "${FULL_STACK_IMAGES:-}" == ghcr ]]; then
     write_compose_environment
   fi

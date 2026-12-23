@@ -36,14 +36,15 @@ pub(super) async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         use oteryn_gameplay_quests::quest::{
             QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition,
         };
-        let fixture_tracks = fire_feathered_native::TRACKS;
+        let fixture_tracks = fire_feathered_native::tracks();
         let values = [1, 1, 1];
         let seed_key = "oteryn:quest-transition/worldchg-fixture/earned-progress";
         let seeded = std::sync::Arc::new(
             QuestStateCatalogue::new(
                 "content-1",
                 fixture_tracks
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .chain([fire_feathered_native::PERSONAL_COMPLETION])
                     .map(|track| catalogue.track(track).cloned().ok_or("source track"))
                     .collect::<Result<Vec<_>, _>>()?,
@@ -141,7 +142,7 @@ pub(super) async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let after = state().await?;
     assert_eq!(after["stage"], 3);
     assert_eq!(after["condition"], true);
-    for track in fire_feathered_native::TRACKS {
+    for track in fire_feathered_native::tracks() {
         let value:i64=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2").bind(fixture::id(fixture::CHARACTER).as_slice()).bind(track).fetch_one(&h.pool).await?;
         assert_eq!(value, 0);
     }

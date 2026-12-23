@@ -888,6 +888,15 @@ impl ChannelRuntimeV1 {
     pub fn actor_spell_reserved(&self, actor: ExactActorRef) -> bool {
         self.assert_actor_spell_unreserved(actor).is_err()
     }
+    /// Whether an unresolved spell or PvP batch holds `actor`. Its install replaces exactly the
+    /// state it staged, so no other writer may replace that state before the batch resolves.
+    pub fn spell_batch_pending(&self, actor: ExactActorRef) -> bool {
+        self.carrier
+            .validate_ref(&self.continuity, actor.0)
+            .ok()
+            .and_then(|index| state(&self.carrier.slots[index]).ok())
+            .is_some_and(|state| state.pending_owner.is_some())
+    }
     /// Reserve the actual touched slots after all owner seals/capacity have been staged,
     /// before SQL may COMMIT. Existing identical reservation is retained across retries.
     #[allow(

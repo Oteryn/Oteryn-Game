@@ -789,6 +789,17 @@ fn required_kills(
     }
 }
 
+/// Global Weekly Tasks: Master draws from its own creature table, not from Prey stars.
+pub(in crate::quest) fn master_creatures() -> &'static BTreeSet<&'static str> {
+    static MASTER_CREATURES: OnceLock<BTreeSet<&str>> = OnceLock::new();
+    MASTER_CREATURES.get_or_init(|| {
+        include_str!("../../../../../content/quests/weekly-master-creatures.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect()
+    })
+}
+
 fn fill_weekly(
     board: &mut WeeklyBoard,
     expansion: bool,
@@ -798,16 +809,7 @@ fn fill_weekly(
 ) -> Result<(), TaskBoardRefusal> {
     let kill_slots = if expansion { 8 } else { 5 };
     let delivery_slots = if expansion { 9 } else { 6 };
-    // Global Weekly Tasks: Master draws from its own creature table, not from Prey stars.
-    static MASTER_CREATURES: OnceLock<BTreeSet<&str>> = OnceLock::new();
-    let master = (board.difficulty == 3).then(|| {
-        MASTER_CREATURES.get_or_init(|| {
-            include_str!("../../../../../content/quests/weekly-master-creatures.txt")
-                .lines()
-                .filter(|line| !line.starts_with('#'))
-                .collect()
-        })
-    });
+    let master = (board.difficulty == 3).then(master_creatures);
     let mut candidates: Vec<_> = creatures
         .iter()
         .filter(|creature| {

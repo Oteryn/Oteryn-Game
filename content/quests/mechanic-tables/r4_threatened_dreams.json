@@ -1,0 +1,111 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "light_vessel",
+      "light": "moon",
+      "empty": "oteryn:item.tibia.i25729",
+      "filled": "oteryn:item.tibia.i25730",
+      "night": true,
+      "cue": 73,
+      "fillings": [
+        {
+          "callback": "oteryn:quest-callback/authored-threatened-dreams/light-moon-gather",
+          "replacement": "oteryn:item.tibia.i25730"
+        },
+        {
+          "callback": "oteryn:quest-callback/authored-threatened-dreams/light-moon-permanent",
+          "replacement": "oteryn:item.tibia.i25975"
+        }
+      ]
+    },
+    {
+      "kind": "light_vessel",
+      "light": "star",
+      "empty": "oteryn:item.tibia.i25731",
+      "filled": "oteryn:item.tibia.i25732",
+      "night": true,
+      "cue": 10,
+      "fillings": [
+        {
+          "callback": "oteryn:quest-callback/authored-threatened-dreams/light-star-gather",
+          "replacement": "oteryn:item.tibia.i25732"
+        },
+        {
+          "callback": "oteryn:quest-callback/authored-threatened-dreams/light-star-permanent",
+          "replacement": "oteryn:item.tibia.i25976"
+        }
+      ]
+    },
+    {
+      "kind": "light_vessel",
+      "light": "sun",
+      "empty": "oteryn:item.tibia.i25733",
+      "filled": "oteryn:item.tibia.i25734",
+      "night": false,
+      "cue": 182,
+      "fillings": [
+        {
+          "callback": "oteryn:quest-callback/authored-threatened-dreams/light-sun-gather",
+          "replacement": "oteryn:item.tibia.i25734"
+        },
+        {
+          "callback": "oteryn:quest-callback/authored-threatened-dreams/light-sun-permanent",
+          "replacement": "oteryn:item.tibia.i25977"
+        }
+      ]
+    },
+    {
+      "kind": "key_list",
+      "list": "threatened_dreams_npcs",
+      "keys": [
+        "oteryn:npc.alkestios",
+        "oteryn:npc.ikassis",
+        "oteryn:npc.ghostly_wolf",
+        "oteryn:npc.a_swan",
+        "oteryn:npc.chief_grarkharok",
+        "oteryn:npc.aurita",
+        "oteryn:npc.taegen",
+        "oteryn:npc.valindara",
+        "oteryn:npc.tired_tree",
+        "oteryn:npc.grumpy_stone",
+        "oteryn:npc.maelyrra",
+        "oteryn:npc.dancing_fairy",
+        "oteryn:npc.tooth_fairy"
+      ]
+    },
+    {
+      "kind": "key_list",
+      "list": "threatened_dreams_shared",
+      "keys": [
+        "oteryn:quest-transition/threatened-dreams/tree-start",
+        "oteryn:quest-transition/threatened-dreams/stone-start",
+        "oteryn:quest-transition/threatened-dreams/tooth-collection-offer",
+        "oteryn:quest-transition/threatened-dreams/aurita-start",
+        "oteryn:quest-transition/threatened-dreams/taegen-start",
+        "oteryn:quest-transition/threatened-dreams/fairy-spell",
+        "oteryn:quest-transition/threatened-dreams/cloak-offer",
+        "oteryn:quest-transition/threatened-dreams/maelyrra-start",
+        "oteryn:quest-transition/threatened-dreams/maelyrra-nightmares-report",
+        "oteryn:quest-transition/threatened-dreams/maelyrra-fairies",
+        "oteryn:quest-transition/threatened-dreams/maelyrra-fairies-report",
+        "oteryn:quest-transition/threatened-dreams/maelyrra-vessels",
+        "oteryn:quest-transition/threatened-dreams/maelyrra-gather-lights"
+      ]
+    },
+    {
+      "kind": "key_list",
+      "list": "threatened_dreams_unset",
+      "keys": [
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/dark_moon_mirror",
+        "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission01/poacher_chest",
+        "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone1",
+        "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone2",
+        "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone3",
+        "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone4",
+        "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone5"
+      ]
+    }
+  ]
+}

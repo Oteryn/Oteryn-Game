@@ -19,70 +19,6 @@ game_condition() {
   done
 }
 
-capacity_initialize_world_epoch() {
-  local count=${FULL_STACK_CAPACITY_ACCOUNTS:-}
-  [[ -n "$count" ]] || return 0
-  [[ "$count" =~ ^[1-9][0-9]{0,2}$ ]] && (( count <= 256 )) ||
-    { fail 'Invalid capacity epoch cohort'; return 1; }
-  [[ "$COMPOSE_PROJECT_NAME" == ofs-capacity-* && "$action" != pg_chaos ]] &&
-    [[ "${FULL_STACK_IMAGES:-}" == ghcr || "${FULL_STACK_PREBUILT:-0}" == 1 ]] &&
-    [[ "${FULL_STACK_RUN_NONCE:-}" =~ ^[0-9a-f]{32}$ ]] ||
-    { fail 'Capacity epoch requires an owned disposable prebuilt project'; return 1; }
-  check_project || return 1
-  local owner_format='{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.oteryn.fullstack.run"}}'
-  local service_format="$owner_format"'|{{index .Config.Labels "com.docker.compose.service"}}|{{.State.Running}}'
-  local expected="$COMPOSE_PROJECT_NAME|$FULL_STACK_RUN_NONCE" service id
-  [[ "$(docker inspect --type container --format "$owner_format" "$COMPOSE_PROJECT_NAME-fullstack-lock")" == "$expected" ]] ||
-    { fail 'Capacity epoch lock ownership mismatch'; return 1; }
-  for service in game game-pg; do
-    id="$(compose ps --status running -q "$service")" || return 1
-    [[ "$id" =~ ^[0-9a-f]{12,64}$ &&
-       "$(docker inspect --type container --format "$service_format" "$id")" == "$expected|$service|true" ]] ||
-      { fail 'Capacity epoch service ownership mismatch'; return 1; }
-  done
-
-  local digest result verified
-  digest="$(python3 - "$GAME_SOURCE/content/world/pins/oteryn.json" <<'PY_WORLD_PIN'
-import json
-from pathlib import Path
-import re
-import sys
-pin = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-digest = pin.get("digest")
-if (pin.get("schema") != "OTERYN_WORLD_PIN/v2" or pin.get("production") is not False
-        or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
-    raise SystemExit("invalid disposable World pin")
-print(digest)
-PY_WORLD_PIN
-  )" || return 1
-  game_condition "event=world_bundle .*state=booted map_revision=sha256:$digest([[:space:]]|$)|event=world_bundle state=booted map_revision=sha256:$digest([[:space:]]|$)" ||
-    { fail 'Capacity epoch world bundle did not match the pinned digest'; return 1; }
-
-  result="$({
-    printf '%s\n' 'PREPARE capacity_world_epoch(UUID, UUID, TEXT, TEXT) AS'
-    cat "$GAME_SOURCE/tools/qualification/node_boot/world_epoch.sql" || exit 1
-    printf '%s\n' "EXECUTE capacity_world_epoch(:'world', :'channel', :'digest', :'digest');" \
-                   "EXECUTE capacity_world_epoch(:'world', :'channel', :'digest', :'digest');"
-  } | game_psql -v world="$WORLD_ID" -v channel="$CHANNEL_ID" -v digest="$digest")" || return 1
-  [[ "$result" == $'t\nf' || "$result" == $'f\nf' ]] ||
-    { fail 'Capacity epoch initialization or idempotent replay failed'; return 1; }
-
-  verified="$(game_psql -v world="$WORLD_ID" -v digest="$digest" <<'SQL_WORLD_EPOCH'
-BEGIN READ ONLY;
-SELECT (a.reset_epoch = 0 AND e.target_digest = decode(:'digest', 'hex')
-        AND e.map_revision = 'sha256:' || :'digest'
-        AND e.calendar = 'TIBIA_SERVER_SAVE_BERLIN_06' AND e.calendar_revision = 1
-        AND NOT EXISTS (SELECT 1 FROM game_world_reset_jobs j
-                        WHERE j.world_id = a.world_id AND j.phase = 'RETIRING'))
-FROM game_world_reset_active a JOIN game_world_reset_epochs e USING (world_id, reset_epoch)
-WHERE a.world_id = :'world'::uuid;
-COMMIT;
-SQL_WORLD_EPOCH
-  )" || return 1
-  [[ "$verified" == t ]] || { fail 'Capacity epoch readback mismatch'; return 1; }
-  printf '%s\n' 'capacity_world_epoch_ready epoch=0 replay=idempotent'
-}
-
 game_node_start() {
   local config="$FULL_STACK_WORK/config"
   local control_password runtime_password node revision identity
@@ -160,8 +96,6 @@ SQL
     --revision "$revision" --report-config /qualification/config/ops/assignment-report.toml \
     --node-config /qualification/config/node.toml --node-identity "$identity"
   game_condition 'event=readiness .*ready=true' || fail 'Game never published ready=true'
-
-  capacity_initialize_world_epoch || return 1
 
   game_bootstrap "$ACCOUNT_ID" 01934f10-7c04-7001-805b-3b1122334401 'Qualification One'
   printf '%s\n' 'Qualification One' >"$FULL_STACK_WORK/character-name"

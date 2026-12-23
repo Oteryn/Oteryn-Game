@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.kilmaresh_quest",
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.bragrumol",
+      "transition": "oteryn:quest-transition/crystalserver/kilmaresh/twelve/bragrumol/creature_event_1",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/bragrumol",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 2
+        }
+      ],
+      "room": null,
+      "define_transition": false
+    },
+    {
+      "creature": "oteryn:creature.mozradek",
+      "transition": "oteryn:quest-transition/crystalserver/kilmaresh/twelve/mozradek/creature_event_1",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/mozradek",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 2
+        }
+      ],
+      "room": null,
+      "define_transition": false
+    },
+    {
+      "creature": "oteryn:creature.xogixath",
+      "transition": "oteryn:quest-transition/crystalserver/kilmaresh/twelve/xogixath/creature_event_1",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/twelve/xogixath",
+          "default": 0,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 2
+        }
+      ],
+      "room": null,
+      "define_transition": false
+    }
+  ]
+}

@@ -3,7 +3,25 @@ use super::*;
 
 #[path = "prepare/targets.rs"]
 mod targets;
-use targets::qualify_targets;
+use targets::{judges_players, qualify_targets};
+
+/// The tiles and sight lines a cast needs, resolved from the Channel state alone.
+struct SpatialPlan {
+    direction_available: bool,
+    caster_position: TilePosition,
+    origin: TilePosition,
+    facing: Direction,
+    bindings: Vec<LiveActorBinding>,
+    chain_creatures: Vec<ChainCreature>,
+    sight_origin: TilePosition,
+    footprint: BTreeSet<TilePosition>,
+    /// The part of the footprint whose occupants the cast can hit. The rest is only looked
+    /// through. A chain resolves its own creatures.
+    hit_tiles: BTreeSet<TilePosition>,
+    paths: BTreeMap<(TilePosition, TilePosition), Vec<(TilePosition, bool)>>,
+    attack_target_actor: Option<ExactActorRef>,
+    attack_target_tile: Option<TilePosition>,
+}
 
 struct SpatialPhase {
     direction_available: bool,
@@ -14,6 +32,7 @@ struct SpatialPhase {
     chain_creatures: Vec<ChainCreature>,
     sight_origin: TilePosition,
     tiles: BTreeMap<TilePosition, TileFlags>,
+    hit_tiles: BTreeSet<TilePosition>,
     sight: BTreeSet<(TilePosition, TilePosition)>,
     attack_target_actor: Option<ExactActorRef>,
     attack_target_tile: Option<TilePosition>,
@@ -204,7 +223,7 @@ pub(super) async fn prepare_inner(
         &oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent,
     )>,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-    pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    pvp: SpellPvp<'_>,
     protection: &mut SpellProtection,
     refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
@@ -348,7 +367,7 @@ pub(super) async fn prepare_inner(
         bindings,
     } = qualify_targets(
         tx, owner, authority, runtime, states, room, objects, spell, &targeted, profile, actor,
-        named, pvp_modes, &players, &creatures, spatial, now,
+        named, pvp, &players, &creatures, spatial, now,
     )
     .await?;
     let PaidPreparation {
@@ -426,12 +445,8 @@ pub(super) async fn prepare_inner(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn prepare_spatial(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
+fn plan_spatial(
     runtime: &ChannelRuntimeV1,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
     spell: &SpellDefinition,
     intent: &SpellCastIntent,
     aim: Option<Aim>,
@@ -446,8 +461,7 @@ async fn prepare_spatial(
     creatures: &[crate::foundation::CompanionSnapshot],
     states: &ChannelSpellStates,
     now: SemanticTimeMicros,
-    cast_origin_tile: Option<TileFlags>,
-) -> Result<SpatialPhase, SpellCastDisposition> {
+) -> Result<SpatialPlan, SpellCastDisposition> {
     let position = runtime
         .read_actor_position(actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -607,6 +621,8 @@ async fn prepare_spatial(
     if bindings.len() > crate::spell::combat_batch::MAX_EFFECTS {
         return reject();
     }
+    let mut hit_tiles = candidates.clone();
+    hit_tiles.extend(attack_target_tile);
     let mut paths = BTreeMap::new();
     let sight_origin = if profile.header.targeting.needs_direction {
         caster_position
@@ -678,10 +694,126 @@ async fn prepare_spatial(
     if candidates.len() + visual_tiles.len() > MAX_WORLD_TILES {
         return reject();
     }
+    Ok(SpatialPlan {
+        direction_available,
+        caster_position,
+        origin,
+        facing,
+        bindings,
+        chain_creatures,
+        sight_origin,
+        footprint: candidates,
+        hit_tiles,
+        paths,
+        attack_target_actor,
+        attack_target_tile,
+    })
+}
+
+/// ARCH-SPELL-LOCK-2 §1.5: what this cast would read if it were prepared now. The guarded
+/// preparation plans again, so a stale answer costs reads and decides nothing.
+pub(in crate::gameplay_transport) fn planned_reads(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    actor: ExactActorRef,
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    now: SemanticTimeMicros,
+) -> Result<PlannedReads, SpellCastDisposition> {
+    let profile = spell
+        .authored
+        .as_ref()
+        .ok_or(SpellCastDisposition::Rejected)?;
+    let roster = runtime
+        .positioned_actor_census()
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    // Only a chain looks at the creatures' own state here.
+    let creatures = if spell.chain.is_some() {
+        roster
+            .iter()
+            .filter(|(_, _, session)| session.is_none())
+            .filter_map(|(creature, _, _)| runtime.companion_snapshot(*creature).ok())
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    plan_spatial(
+        runtime,
+        spell,
+        intent,
+        aim(spell, intent)?,
+        profile,
+        actor,
+        attack_target,
+        &roster,
+        &creatures,
+        states,
+        now,
+    )
+    .map(|plan| PlannedReads {
+        tiles: plan.footprint,
+        players_on: if judges_players(spell, profile) {
+            plan.hit_tiles
+        } else {
+            BTreeSet::new()
+        },
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn prepare_spatial(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    spell: &SpellDefinition,
+    intent: &SpellCastIntent,
+    aim: Option<Aim>,
+    profile: &crate::spell::executable_catalog::OperationalProfile,
+    actor: ExactActorRef,
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    roster: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+    creatures: &[crate::foundation::CompanionSnapshot],
+    states: &ChannelSpellStates,
+    now: SemanticTimeMicros,
+    cast_origin_tile: Option<TileFlags>,
+) -> Result<SpatialPhase, SpellCastDisposition> {
+    let SpatialPlan {
+        direction_available,
+        caster_position,
+        origin,
+        facing,
+        bindings,
+        chain_creatures,
+        sight_origin,
+        footprint,
+        hit_tiles,
+        paths,
+        attack_target_actor,
+        attack_target_tile,
+    } = plan_spatial(
+        runtime,
+        spell,
+        intent,
+        aim,
+        profile,
+        actor,
+        attack_target,
+        roster,
+        creatures,
+        states,
+        now,
+    )?;
     #[cfg(test)]
     eprintln!("SEAM_EVIDENCE ordinary_combat_prepare stage=tile_reads");
     let mut tiles = BTreeMap::new();
-    for p in candidates {
+    for p in footprint {
         let flags = match cast_origin_tile {
             Some(flags) if p == caster_position => flags,
             _ => read_tile(tx, authority, room, runtime, objects, p).await?,
@@ -715,6 +847,7 @@ async fn prepare_spatial(
         chain_creatures,
         sight_origin,
         tiles,
+        hit_tiles,
         sight,
         attack_target_actor,
         attack_target_tile,

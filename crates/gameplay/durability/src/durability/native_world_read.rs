@@ -7,7 +7,7 @@ pub use prepared::{
     PreparedCreatureTileRead, ReadCreatureTile, observe_prepared_creature_tile,
     prepare_creature_tile_read, read_prepared_creature_tile_in_transaction,
 };
-pub use projectile::PreparedProjectileMap;
+pub use projectile::{CombatTileFacts, CombatTilePrefetch, PreparedProjectileMap};
 
 /// Borrow the actual WorldObject owner; implementations preserve its scope/content checks.
 pub trait NativeWorldObjectRead {

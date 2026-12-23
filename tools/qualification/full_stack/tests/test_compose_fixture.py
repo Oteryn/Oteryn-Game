@@ -8,7 +8,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from compose_fixture import (
     bootstrap_intent,
-    capacity_settings,
     certificates,
     game_config,
     portal_config,
@@ -140,20 +139,3 @@ def test_route_qualification_checks_the_initial_record_replay_and_conflict(topol
     else:
         verify_route(topology, invoke)
         assert calls == [expected, {**expected, "port": 48103}, expected]
-
-
-def test_capacity_settings_reach_only_a_disposable_capacity_project():
-    asked = {"CAPACITY_PLATFORM_ADMISSIONS_PER_MINUTE": "400",
-             "FULL_STACK_CAPACITY_TRUSTED_PEERS": "172.20.0.4,172.20.0.1"}
-    capacity = asked | {"COMPOSE_PROJECT_NAME": "ofs-capacity-n1", "FULL_STACK_CAPACITY_ACCOUNTS": "200"}
-    assert capacity_settings(capacity) == {
-        "PORTAL_NATIVE_ADMISSION_REQUESTS_PER_MINUTE": "400",
-        "TRUSTED_PROXIES": "172.20.0.4,172.20.0.1",
-        "GATEWAY_TRUSTED_PROXIES": "172.20.0.4,172.20.0.1",
-    }
-    assert capacity_settings(capacity | {"COMPOSE_PROJECT_NAME": "ofs-1"}) == {}
-    assert capacity_settings(asked | {"COMPOSE_PROJECT_NAME": "ofs-capacity-n1"}) == {}
-    for wrong in ({"CAPACITY_PLATFORM_ADMISSIONS_PER_MINUTE": "601"},
-                  {"FULL_STACK_CAPACITY_TRUSTED_PEERS": "0.0.0.0/0"}):
-        with pytest.raises(ValueError):
-            capacity_settings(capacity | wrong)

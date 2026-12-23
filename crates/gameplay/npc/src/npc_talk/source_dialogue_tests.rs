@@ -577,7 +577,7 @@ fn dixi_uses_source_focus_replies() -> Result<(), String> {
     let reply = talk(position, "farewell", &npcs, &mut focus).ok_or("Dixi farewell")?;
     assert_eq!(reply.text, "Good bye, Sir.");
     assert_eq!(focus, None);
-    let source = source_dialogue::catalogue()
+    let source = source_dialogue::catalogue()?
         .get("oteryn:npc.dixi")
         .ok_or("Dixi source")?;
     for (word, variant) in [

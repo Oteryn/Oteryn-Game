@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.dark_trails_quest",
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.death_priest_shargon",
+      "transition": "oteryn:quest-transition/dark-trails/death-priest-shargon-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission18",
+          "default": -1,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "top_damage_party": true
+    },
+    {
+      "creature": "oteryn:creature.the_ravager",
+      "transition": "oteryn:quest-transition/dark-trails/the-ravager-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/mission11",
+          "default": -1,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true
+    }
+  ]
+}

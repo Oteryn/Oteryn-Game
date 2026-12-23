@@ -41,7 +41,7 @@ impl DurabilityRoot {
         Option<oteryn_gameplay_quests::quest::elemental_arrival::CorpseArrival>,
         DurabilityError,
     > {
-        use oteryn_gameplay_quests::quest::elemental_arrival::{CorpseArrival, RECIPES};
+        use oteryn_gameplay_quests::quest::elemental_arrival::{CorpseArrival, recipes};
         permit.check_scope(fence.runtime_scope)?;
         let record = recovery
             .record_for(self)
@@ -77,7 +77,7 @@ impl DurabilityRoot {
                         {
                             return Ok(None);
                         }
-                        let Some(recipe) = RECIPES.iter().find(|recipe| {
+                        let Some(recipe) = recipes().iter().find(|recipe| {
                             definition.production_key
                                 == format!("oteryn:item.tibia.i{}", recipe.corpse)
                         }) else {

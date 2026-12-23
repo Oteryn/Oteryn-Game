@@ -119,7 +119,7 @@ async fn initial_member_on_connection(
 }
 
 mod schema;
-pub use schema::{GUILD_GUARDS_PROPOSAL, GUILD_TABLES_PROPOSAL, guard, prepare};
+pub use schema::{GUILD_GUARDS_ON, guard, prepare};
 
 pub async fn historical_session(
     pool: &sqlx::PgPool,

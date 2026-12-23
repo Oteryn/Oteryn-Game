@@ -1,21 +1,51 @@
 //! Crystal 201189f Threatened Dreams conversation decisions, consumed by the NPC caller.
+use super::mechanic_tables::{self, Key, List, leaked, leaked_rows};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
 const LIGHT_PREFIX: &str = "oteryn:quest-callback/authored-threatened-dreams/light-";
 const QUEST: &str = "oteryn:quest.threatened_dreams_quest";
 
+/// A light of the three vessels: the empty and the filled one, and what fills the empty one.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LightVessel {
+    #[serde(deserialize_with = "leaked")]
+    light: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub(super) empty: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub(super) filled: Key,
+    night: bool,
+    cue: u16,
+    #[serde(deserialize_with = "leaked_rows")]
+    pub(super) fillings: &'static [LightFilling],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LightFilling {
+    #[serde(deserialize_with = "leaked")]
+    pub(super) callback: Key,
+    #[serde(deserialize_with = "leaked")]
+    pub(super) replacement: Key,
+}
+
+fn light_vessel(callback_key: &str) -> Option<&'static LightVessel> {
+    let light = callback_key.strip_prefix(LIGHT_PREFIX)?.split_once('-')?.0;
+    mechanic_tables::get()
+        .light_vessels
+        .iter()
+        .find(|vessel| vessel.light == light)
+}
+
 pub fn light_needs_night(callback: &super::world_callbacks::Callback) -> Option<bool> {
     if callback.quest != QUEST || !callback.requires_world_admission {
         return None;
     }
-    let kind = callback.key.strip_prefix(LIGHT_PREFIX)?.split_once('-')?.0;
-    match (kind, callback.item_on_target.as_ref()?.item.as_str()) {
-        ("moon", "oteryn:item.tibia.i25729" | "oteryn:item.tibia.i25730")
-        | ("star", "oteryn:item.tibia.i25731" | "oteryn:item.tibia.i25732") => Some(true),
-        ("sun", "oteryn:item.tibia.i25733" | "oteryn:item.tibia.i25734") => Some(false),
-        _ => None,
-    }
+    let vessel = light_vessel(&callback.key)?;
+    let item = callback.item_on_target.as_ref()?.item.as_str();
+    (item == vessel.empty || item == vessel.filled).then_some(vessel.night)
 }
 
 pub fn is_light_use(callback: &super::world_callbacks::Callback) -> bool {
@@ -27,21 +57,9 @@ pub const KROAZUR_ENTRY: &str = "oteryn:quest-callback/threatened-dreams-kroazur
 pub const ANIMALS: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission01/troubled_animals";
 pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/quest_line";
-pub const NPCS: &[&str] = &[
-    ALKESTIOS,
-    "oteryn:npc.ikassis",
-    "oteryn:npc.ghostly_wolf",
-    "oteryn:npc.a_swan",
-    "oteryn:npc.chief_grarkharok",
-    "oteryn:npc.aurita",
-    "oteryn:npc.taegen",
-    "oteryn:npc.valindara",
-    "oteryn:npc.tired_tree",
-    "oteryn:npc.grumpy_stone",
-    "oteryn:npc.maelyrra",
-    "oteryn:npc.dancing_fairy",
-    "oteryn:npc.tooth_fairy",
-];
+pub fn npcs() -> &'static [&'static str] {
+    mechanic_tables::get().list(List::ThreatenedDreamsNpcs)
+}
 const BASE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/";
 const COUPLE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1";
 const COUPLE_PROGRESS: &str =
@@ -59,19 +77,6 @@ const FAIRIES: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter";
 const MOON_MIRROR: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/dark_moon_mirror";
-
-// Only new source declarations use -1. Historical qualified initial values are
-// preserved; no stored zero is migrated. Crystal player.cpp:1341-1349.
-const SOURCE_UNSET_TRACKS: &[&str] = &[
-    COUPLE_PROGRESS,
-    MOON_MIRROR,
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission01/poacher_chest",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone1",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone2",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone3",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone4",
-    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone5",
-];
 
 /// Crystal music.lua:50–61 retains the played panpipes while awarding the notes.
 pub(super) fn retains_panpipes(callback: &super::world_callbacks::Callback) -> bool {
@@ -95,30 +100,17 @@ pub(super) fn fills_light_vessel(callback: &super::world_callbacks::Callback) ->
     let Some(tool) = &callback.item_on_target else {
         return false;
     };
-    let (source, replacement) = match callback.key.as_str() {
-        "oteryn:quest-callback/authored-threatened-dreams/light-moon-gather" => {
-            ("oteryn:item.tibia.i25729", "oteryn:item.tibia.i25730")
-        }
-        "oteryn:quest-callback/authored-threatened-dreams/light-moon-permanent" => {
-            ("oteryn:item.tibia.i25729", "oteryn:item.tibia.i25975")
-        }
-        "oteryn:quest-callback/authored-threatened-dreams/light-star-gather" => {
-            ("oteryn:item.tibia.i25731", "oteryn:item.tibia.i25732")
-        }
-        "oteryn:quest-callback/authored-threatened-dreams/light-star-permanent" => {
-            ("oteryn:item.tibia.i25731", "oteryn:item.tibia.i25976")
-        }
-        "oteryn:quest-callback/authored-threatened-dreams/light-sun-gather" => {
-            ("oteryn:item.tibia.i25733", "oteryn:item.tibia.i25734")
-        }
-        "oteryn:quest-callback/authored-threatened-dreams/light-sun-permanent" => {
-            ("oteryn:item.tibia.i25733", "oteryn:item.tibia.i25977")
-        }
-        _ => return false,
+    let Some((vessel, filling)) = mechanic_tables::get()
+        .light_vessels
+        .iter()
+        .flat_map(|vessel| vessel.fillings.iter().map(move |filling| (vessel, filling)))
+        .find(|(_, filling)| filling.callback == callback.key)
+    else {
+        return false;
     };
     callback.quest == "oteryn:quest.threatened_dreams_quest"
-        && tool.item == source
-        && tool.replacement.as_deref() == Some(replacement)
+        && tool.item == vessel.empty
+        && tool.replacement.as_deref() == Some(filling.replacement)
         && tool.count == 1
         && tool.selected_instance
         && !tool.reusable
@@ -164,11 +156,7 @@ pub(super) fn repeats_fairy_release(callback: &super::world_callbacks::Callback)
 /// Applying stored light produces its source effect at the acting player.
 pub(super) fn light_charge_cue(callback: &super::world_callbacks::Callback, cue: u16) -> bool {
     use super::reward_callbacks::{StateCondition, StateMutation};
-    let Some((kind, _)) = callback
-        .key
-        .strip_prefix("oteryn:quest-callback/authored-threatened-dreams/light-")
-        .and_then(|suffix| suffix.split_once('-'))
-    else {
+    let Some(vessel) = light_vessel(&callback.key) else {
         return false;
     };
     let Some(tool) = &callback.item_on_target else {
@@ -179,12 +167,8 @@ pub(super) fn light_charge_cue(callback: &super::world_callbacks::Callback, cue:
         && callback.requires_world_admission
         && callback.selector.native.is_some()
         && tool.selected_instance
-        && matches!(
-            (kind, tool.item.as_str(), cue),
-            ("moon", "oteryn:item.tibia.i25730", 73)
-                | ("star", "oteryn:item.tibia.i25732", 10)
-                | ("sun", "oteryn:item.tibia.i25734", 182)
-        )
+        && tool.item == vessel.filled
+        && cue == vessel.cue
         && matches!((operations.next(), operations.next()), (Some(operation), None)
             if matches!(operation.from, StateCondition::Between { minimum: 1, maximum: 1 }
                 | StateCondition::Between { minimum: 2, maximum: 5 })
@@ -222,7 +206,7 @@ pub fn choose(
     topic: Option<Topic>,
     tracks: &BTreeMap<String, i64>,
 ) -> Option<Choice> {
-    let npc = *NPCS.iter().find(|key| **key == npc)?;
+    let npc = *npcs().iter().find(|key| **key == npc)?;
     // Source npc_handler.lua:446-451 consumes registered KeywordHandler/Focus
     // messages before this default callback. Captured lore remains source-only:
     // interception must preserve the old topic and cannot manufacture a writer.
@@ -234,13 +218,12 @@ pub fn choose(
         return None;
     }
     let topic = topic.filter(|current| current.npc == npc);
+    let unset = mechanic_tables::get().list(List::ThreatenedDreamsUnset);
     let value = |key: &str| {
         tracks.get(key).copied().unwrap_or_else(|| {
-            if SOURCE_UNSET_TRACKS.contains(&key) {
-                -1
-            } else {
-                0
-            }
+            // Only new source declarations use -1. Historical qualified initial values are
+            // preserved; no stored zero is migrated. Crystal player.cpp:1341-1349.
+            if unset.contains(&key) { -1 } else { 0 }
         })
     };
     let animals = value(ANIMALS);
@@ -747,6 +730,7 @@ fn source_state(revision: &str) -> Result<super::loader::LoweredQuestState, Stri
 
 pub(super) fn shared_transitions() -> Result<Vec<super::QuestTransition>, String> {
     let source = source_state("threatened-dreams-owner")?;
+    let shared = mechanic_tables::get().list(List::ThreatenedDreamsShared);
     Ok(source
         .catalogue()
         .transitions
@@ -756,22 +740,7 @@ pub(super) fn shared_transitions() -> Result<Vec<super::QuestTransition>, String
                 .effects
                 .iter()
                 .any(|effect| effect.track == ANIMALS)
-                || matches!(
-                    transition.key.as_str(),
-                    "oteryn:quest-transition/threatened-dreams/tree-start"
-                        | "oteryn:quest-transition/threatened-dreams/stone-start"
-                        | "oteryn:quest-transition/threatened-dreams/tooth-collection-offer"
-                        | "oteryn:quest-transition/threatened-dreams/aurita-start"
-                        | "oteryn:quest-transition/threatened-dreams/taegen-start"
-                        | "oteryn:quest-transition/threatened-dreams/fairy-spell"
-                        | "oteryn:quest-transition/threatened-dreams/cloak-offer"
-                        | "oteryn:quest-transition/threatened-dreams/maelyrra-start"
-                        | NIGHTMARE_REPORT
-                        | "oteryn:quest-transition/threatened-dreams/maelyrra-fairies"
-                        | "oteryn:quest-transition/threatened-dreams/maelyrra-fairies-report"
-                        | "oteryn:quest-transition/threatened-dreams/maelyrra-vessels"
-                        | "oteryn:quest-transition/threatened-dreams/maelyrra-gather-lights"
-                )
+                || shared.contains(&transition.key.as_str())
         })
         .cloned()
         .collect())

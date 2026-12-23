@@ -60,11 +60,11 @@ pub(super) fn valid(rules: &[Rule]) -> bool {
         })
 }
 
-/// Shared source catalogue; paced movement must not parse content on every step.
-pub fn rules() -> Option<&'static [Rule]> {
+pub(super) fn load() -> Result<&'static [Rule], String> {
     static RULES: std::sync::OnceLock<Result<Vec<Rule>, String>> = std::sync::OnceLock::new();
     RULES
         .get_or_init(|| {
+            super::last_creep_native::document()?;
             let mut rules = super::reward_callbacks::item_disguises()?;
             rules.extend(super::last_creep_native::disguises());
             if !valid(&rules) {
@@ -73,6 +73,11 @@ pub fn rules() -> Option<&'static [Rule]> {
             Ok(rules)
         })
         .as_ref()
-        .ok()
         .map(Vec::as_slice)
+        .map_err(Clone::clone)
+}
+
+/// Shared source catalogue; paced movement must not parse content on every step.
+pub fn rules() -> Option<&'static [Rule]> {
+    load().ok()
 }
