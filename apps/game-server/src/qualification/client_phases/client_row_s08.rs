@@ -144,10 +144,20 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
         .actor_vitals()
         .map(|v| v.health)
         .ok_or("victim vitals absent")?;
-    let attack = attacker
-        .session_mut()
-        .attack_target(Some(&victim_ref))
-        .await?;
+    // A busy refusal applied nothing: ask again while the server answers with it.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let attack = loop {
+        let attack = attacker
+            .session_mut()
+            .attack_target(Some(&victim_ref))
+            .await?;
+        if attack.refusal_detail != Some(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Busy)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break attack;
+        }
+        poll(&mut attacker, &mut victim).await?;
+    };
     if attack.disposition != attacks::AttackIntentDisposition::Ok {
         return Err(format!("step=attack {attack:?}").into());
     }
