@@ -155,20 +155,8 @@ where
     // VIS-3: domain 1 goes first; with capability 6 it is composed after the item view below, so
     // that its objects carry their item handles under capability 4.
     let mut payloads = Vec::new();
-    let cast_chat_active = admitted.continuity.selected_capabilities.contains(291)
-        && admitted.continuity.selected_capabilities.contains(290);
-    if cast_chat_active {
-        payloads.push(
-            crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
-                domain_id: 103,
-                revision: 1,
-                snapshot_type: 1,
-                payload: oteryn_protocol_oteryn::cast::Message::CasterChatEmpty
-                    .encode()
-                    .map_err(|_| JoinFailure::Unprepared(ServeEnd::Disconnected, "cast_chat"))?,
-            },
-        );
-    }
+    snapshot::cast_chat(admitted, &mut payloads)
+        .map_err(|end| JoinFailure::Unprepared(end, "cast_chat"))?;
     record_join_progress("activity_scope", admitted.first_entry);
     let activity_scope = authority
         .activity_scope_snapshot(*admitted)
@@ -204,16 +192,7 @@ where
     )
     .await
     .map_err(JoinFailure::preparation_phase("items"))?;
-    if let Some((notice_revision, payload)) = initial.notices.take() {
-        payloads.push(
-            crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
-                domain_id: STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
-                revision: notice_revision,
-                snapshot_type: SNAPSHOT_TYPE_ACHIEVEMENT_NOTICES_V1,
-                payload,
-            },
-        );
-    }
+    payloads.extend(initial.notices.take());
     record_join_progress("sessions", admitted.first_entry);
     let sessions = snapshot::sessions(
         authority,

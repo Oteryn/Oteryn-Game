@@ -79,10 +79,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
-        self.runtime
-            .lock()
-            .await
+        let runtime = self.runtime.lock().await;
+        // House custody keeps the Channel's actor but not its player control facts.
+        runtime
             .player_control_facts(actor, admitted.game_session_id)
+            .or_else(|_| runtime.house_player_control_facts(actor, admitted.game_session_id))
             .is_ok_and(|facts| facts.control_loss.is_none())
     }
 

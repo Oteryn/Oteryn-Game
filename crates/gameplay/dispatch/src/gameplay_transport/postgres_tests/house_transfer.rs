@@ -1626,6 +1626,7 @@ enum SavedHouseJoinCase {
     TempleRelocation,
     Tracker,
     WideSelectionRestore,
+    FirstSnapshot,
 }
 
 const BUNDLE_REQUIRED_CAPABILITIES: &[u32] = &[
@@ -1707,6 +1708,13 @@ fn saved_house_badge_retry_runs_on_cadence_without_hireling_postgres() -> TestRe
 #[test]
 fn capability_handoff_225_saved_house_restore_postgres() -> TestResult {
     run_saved_house_join_case("wide_house_restore", SavedHouseJoinCase::WideSelectionRestore)
+}
+
+/// The real client, with every capability it supports, decodes the first snapshot of a login
+/// restored into its House.
+#[test]
+fn saved_house_login_sends_a_snapshot_the_client_accepts_postgres() -> TestResult {
+    run_saved_house_join_case("saved_house_first_snapshot", SavedHouseJoinCase::FirstSnapshot)
 }
 
 async fn wide_house_support(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<Vec<u32>> {
@@ -2341,6 +2349,51 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         assert!(persisted.iter().copied().map(i64::from).eq(supported.iter().copied().map(i64::from)));
         assert_retained_selection_bound(&h.pool, admitted.game_session_id.as_bytes().as_slice()).await?;
         eprintln!("CAPABILITY_HANDOFF POSTGRES_CASE_COMPLETED saved_house_restore selected={}", persisted.len());
+        return Ok(());
+    }
+    if case == SavedHouseJoinCase::FirstSnapshot {
+        use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session};
+        let (mut server, client) = tokio::io::duplex(1 << 20);
+        let limit = crate::durability::ROOT_RECOVERY_WINDOW;
+        let serving = async {
+            let bootstrap = crate::gameplay_transport::tcp_tls::read_frame(&mut server).await?;
+            let admitted = Box::pin(admit_frame_by(
+                &mut server, &bootstrap, &owner, &Candidate(source_session),
+                tokio::time::Instant::now() + limit,
+            )).await.map_err(debug)?;
+            let fence = admitted.item_fence.ok_or("saved House fence")?;
+            assert!(matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }));
+            // With a deadline, a refused join names its stage in the operator log.
+            let end = crate::gameplay_transport::connection::serve_admitted_by(
+                &mut server, admitted, &owner, IDLE_LIVENESS,
+                Some(tokio::time::Instant::now() + limit),
+            ).await;
+            drop(server);
+            assert!(matches!(
+                end,
+                ConnectionEnd::AdmittedThenDisconnected(_) | ConnectionEnd::AdmittedThenControlLost(_)
+            ), "{end:?}");
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let joining = async {
+            let session = Session::admit(client, Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: oteryn_protocol_oteryn::CharacterId::decode(&id(41)).map_err(debug)?,
+                admission_material: token.as_bytes(),
+                client_build_id: "saved-house-first-snapshot",
+                supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+                deadline: limit,
+            }).await.map_err(|error| format!("saved House login snapshot: {error:?}"))?;
+            for (capability, domain) in [(10, 15), (16, 16), (19, 18), (31, 23), (75, 40), (83, 48), (87, 52)] {
+                assert!(session.is_selected(capability), "capability {capability}");
+                assert!(session.gated_snapshot(domain).is_some(), "domain {domain}");
+            }
+            // The client itself refuses the join without domain 10 for this capability.
+            assert!(session.is_selected(17));
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        tokio::time::timeout(limit * 3, async { tokio::try_join!(serving, joining) }).await??;
         return Ok(());
     }
     if case == SavedHouseJoinCase::BadgeRetry {

@@ -274,6 +274,22 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         )
         .await
         .map_err(|()| ServeEnd::Disconnected)?;
+        // A handoff keeps what the Channel sent on this connection. A login restored into the
+        // House has no earlier snapshot, so this one carries every domain the client requires.
+        let first_snapshot = server_messages.is_none();
+        let combat_sent = if first_snapshot {
+            // Boxed so that a handoff does not carry these reads in its poll frame.
+            Box::pin(snapshot::first_house_join(
+                authority,
+                actor,
+                &mut staged,
+                &mut item_domains,
+                &mut stage,
+            ))
+            .await?
+        } else {
+            None
+        };
         stage = "snapshot";
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,
@@ -296,12 +312,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             payload: &domain.payload,
         }));
         services.appearance_domain(&mut domains);
-        let snapshot = encode_single_chunk_snapshot(
-            staged.continuity.connection_generation,
-            sequence,
-            sequence,
-            &domains,
-        )
+        let snapshot = if first_snapshot {
+            domains.extend(server_save_countdown_transport::snapshot(&staged));
+            domains.extend(tutorial_notices_transport::snapshot(&staged));
+            encode_snapshot(generation, sequence, sequence, &domains)
+        } else {
+            encode_single_chunk_snapshot(generation, sequence, sequence, &domains).map(Vec::from)
+        }
         .map_err(|_| ServeEnd::Disconnected)?;
         stage = "snapshot_fence";
         let fence = authority
@@ -314,6 +331,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             .ok_or(ServeEnd::Disconnected)?
             .map_err(|_| ServeEnd::Disconnected)?;
         staged.continuity.server_sequence = sequence;
+        if let Some((revision, state)) = combat_sent {
+            staged.continuity.combat.snapshot_sent(revision, state);
+        }
         let motd_was_sent = staged.continuity.server_motd_sent;
         zones_nologout_transport::delivered(&mut staged);
         let npc_active = item_domains

@@ -3277,3 +3277,212 @@ fn house_mount_rejects_invalid_request_with_negotiated_detail() -> Result<(), St
         Ok(())
     })
 }
+
+/// Capabilities whose domains a client requires from the first snapshot of its connection.
+const FIRST_SNAPSHOT_CAPABILITIES: &[u32] = &[
+    6, 8, 10, 16, 17, 19, 26, 31, 75, 83, 86, 87, 92, 288, 290, 291, 350,
+];
+const FIRST_SNAPSHOT_ID: [u8; 16] = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
+
+struct FirstSnapshotAuthority;
+
+impl FreshAdmissionAuthority for FirstSnapshotAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        Ok(Some((1, vec![1])))
+    }
+
+    fn channel_list(&self) -> Option<Vec<u8>> {
+        Some(oteryn_protocol_oteryn::channel_list::encode_channel_list(
+            &FIRST_SNAPSHOT_ID,
+            &FIRST_SNAPSHOT_ID,
+            false,
+        ))
+    }
+
+    async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+        Some(WorldSpatialObservation {
+            content_generation: [1; 32],
+            actor_position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            },
+        })
+    }
+
+    async fn observe_achievement_notice_facts(
+        &self,
+        _: AdmittedSession,
+    ) -> Option<AchievementNoticeObservation> {
+        Some(AchievementNoticeObservation {
+            watermark: AchievementWatermark::default(),
+            facts: None,
+        })
+    }
+
+    async fn observe_combat_state(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
+        Some(oteryn_protocol_oteryn::attack::ActorCombatState {
+            target: None,
+            modes: oteryn_protocol_oteryn::attack::FightModes::DEFAULT,
+            in_fight: false,
+        })
+    }
+
+    async fn observe_expert_modes(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes> {
+        Some(oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default())
+    }
+}
+
+async fn serve_first_snapshot(
+    mut stream: tokio::io::DuplexStream,
+    admitted: AdmittedSession,
+    handoff: bool,
+) {
+    let authority = FirstSnapshotAuthority;
+    let mut messages = if handoff {
+        ServerMessageConnection::join(&authority, admitted)
+    } else {
+        None
+    };
+    assert_eq!(messages.is_some(), handoff);
+    let _ = serve(
+        &mut stream,
+        admitted,
+        &authority,
+        &authority,
+        &mut messages,
+        Join {
+            policy: IDLE_LIVENESS,
+            integrity: &mut integrity::Integrity::default(),
+            require_session_binding: false,
+            deadline: None,
+            repaired_io: None,
+            liveness: &mut Liveness::new(IDLE_LIVENESS),
+        },
+    )
+    .await;
+}
+
+fn first_snapshot_session() -> Result<AdmittedSession, String> {
+    let (mut admitted, _) = command_fixture(FIRST_SNAPSHOT_CAPABILITIES)?;
+    // As a fresh admission with capability 8 leaves it.
+    admitted.continuity.achievement_notice_revision = Some(0);
+    Ok(admitted)
+}
+
+/// A login restored into House custody has no Channel snapshot on its connection. The real
+/// client refused it: "join snapshot did not carry domain 10".
+#[test]
+fn a_login_restored_into_a_house_sends_a_snapshot_the_client_accepts() -> Result<(), String> {
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::{ServerAcceptedValue, encode_server_accepted};
+        use oteryn_session::{Admission, Session};
+        let admitted = first_snapshot_session()?;
+        let (mut server, client) = tokio::io::duplex(1 << 20);
+        let serving = async {
+            read_frame(&mut server).await.map_err(|e| e.to_string())?;
+            let accepted = encode_server_accepted(&ServerAcceptedValue {
+                game_session_id: admitted.game_session_id,
+                world_id: admitted.world_id,
+                channel_id: admitted.channel_id,
+                connection_generation: admitted.continuity.connection_generation,
+                current_server_sequence: admitted.continuity.server_sequence,
+                next_command_id: admitted.continuity.next_command_id,
+                schema_revision: 1,
+                selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+            })
+            .map_err(|e| format!("{e:?}"))?;
+            write_frame(&mut server, &accepted)
+                .await
+                .map_err(|e| e.to_string())?;
+            serve_first_snapshot(server, admitted, false).await;
+            Ok::<_, String>(())
+        };
+        let joining = async {
+            let session = Session::admit(
+                client,
+                Admission {
+                    appearance_items: None,
+                    schema_revision: 1,
+                    character_id: oteryn_protocol_oteryn::CharacterId::decode(&FIRST_SNAPSHOT_ID)
+                        .map_err(|e| format!("{e:?}"))?,
+                    admission_material: b"saved House login",
+                    client_build_id: "house-first-snapshot",
+                    supported_capabilities: FIRST_SNAPSHOT_CAPABILITIES,
+                    deadline: Duration::from_secs(5),
+                },
+            )
+            .await
+            .map_err(|error| format!("House login snapshot: {error:?}"))?;
+            // Domain 10 is decoded into the session, not kept as a raw snapshot.
+            for domain in [13, 15, 16, 18, 22, 23, 40, 48, 51, 52, 57, 101, 103, 104] {
+                assert!(session.gated_snapshot(domain).is_some(), "domain {domain}");
+            }
+            Ok::<_, String>(())
+        };
+        tokio::time::timeout(Duration::from_secs(20), async {
+            tokio::try_join!(serving, joining)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        Ok(())
+    })
+}
+
+/// A handoff keeps the domains the Channel already sent on this connection.
+#[test]
+fn a_house_handoff_does_not_repeat_the_first_snapshot_domains() -> Result<(), String> {
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::{decode_snapshot_body, decode_snapshot_chunk_framing};
+        let admitted = first_snapshot_session()?;
+        let (server, mut client) = tokio::io::duplex(1 << 20);
+        let reading = async {
+            let mut frames = 0;
+            let mut body = Vec::new();
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                frames += 1;
+                match envelope.message_type() {
+                    MessageType::SnapshotChunk => {
+                        let (_, bytes) = decode_snapshot_chunk_framing(envelope.payload())
+                            .map_err(|e| format!("{e:?}"))?;
+                        body.extend_from_slice(bytes);
+                    }
+                    MessageType::SnapshotCommit => break,
+                    _ => {}
+                }
+            }
+            drop(client);
+            let domains: Vec<_> = decode_snapshot_body(&body)
+                .map_err(|e| format!("{e:?}"))?
+                .iter()
+                .map(|domain| (domain.domain_id, domain.revision))
+                .collect();
+            assert_eq!(frames, 3);
+            assert_eq!(domains, [(51, 1), (57, 0), (1, 2), (2, 0)]);
+            Ok::<_, String>(())
+        };
+        let ((), result) = tokio::time::timeout(Duration::from_secs(20), async {
+            tokio::join!(serve_first_snapshot(server, admitted, true), reading)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        result
+    })
+}

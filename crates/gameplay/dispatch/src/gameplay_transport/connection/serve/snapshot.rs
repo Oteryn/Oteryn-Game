@@ -12,17 +12,16 @@ pub(super) struct InitialSnapshot {
     pub(super) overlay_revision: u64,
     pub(super) vitals: Option<(u64, ActorVitals)>,
     pub(super) notices_selected: bool,
-    pub(super) notices: Option<(u64, Vec<u8>)>,
+    pub(super) notices: Option<OwnedDomain>,
     pub(super) achievement_notices: Option<achievement_notices::SeenAchievements>,
 }
 
-pub(super) async fn initial<A: FreshAdmissionAuthority>(
+/// PREMIUM-CHANNEL-1: with capability 83, domain 48 with the Channels this World serves.
+fn channel_list<A: FreshAdmissionAuthority>(
     authority: &A,
-    actor: ExactActorRef,
-    admitted: &mut AdmittedSession,
+    admitted: &AdmittedSession,
     domains: &mut Vec<OwnedDomain>,
-) -> Result<InitialSnapshot, ServeEnd> {
-    super::analyser::snapshot(authority, admitted, domains).await?;
+) -> Result<(), ServeEnd> {
     if admitted
         .continuity
         .selected_capabilities
@@ -35,6 +34,217 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
             payload: authority.channel_list().ok_or(ServeEnd::Disconnected)?,
         });
     }
+    Ok(())
+}
+
+fn achievement_notices_domain(
+    revision: u64,
+    observed: &AchievementNoticeObservation,
+) -> OwnedDomain {
+    OwnedDomain {
+        domain_id: STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES,
+        revision,
+        snapshot_type: SNAPSHOT_TYPE_ACHIEVEMENT_NOTICES_V1,
+        payload: encode_achievement_notices_snapshot(observed.watermark),
+    }
+}
+
+/// S17: with capabilities 290 and 291, domain 103 with an empty caster chat.
+pub(super) fn cast_chat(
+    admitted: &AdmittedSession,
+    domains: &mut Vec<OwnedDomain>,
+) -> Result<(), ServeEnd> {
+    let selected = &admitted.continuity.selected_capabilities;
+    if selected.contains(291) && selected.contains(290) {
+        domains.push(OwnedDomain {
+            domain_id: 103,
+            revision: 1,
+            snapshot_type: 1,
+            payload: oteryn_protocol_oteryn::cast::Message::CasterChatEmpty
+                .encode()
+                .map_err(|_| ServeEnd::Disconnected)?,
+        });
+    }
+    Ok(())
+}
+
+async fn quest_log<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &mut AdmittedSession,
+    domains: &mut Vec<OwnedDomain>,
+) -> Result<Option<QuestLogState>, ServeEnd> {
+    // QUEST-LOG-WIRE-1: with capability 16, domain 16 with no view and the tracked quests, above
+    // every revision the session has seen; the requested view closes on every reconnect and
+    // transfer.
+    let mut quest_log = None;
+    let quest_log_snapshot: QuestLogDomain;
+    if admitted
+        .continuity
+        .selected_capabilities
+        .domain_selected(STATE_DOMAIN_QUEST_LOG)
+    {
+        let observation = authority
+            .observe_quest_log(actor, admitted.game_session_id, None)
+            .await;
+        let mission_tracking = admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1);
+        let tracker_loaded =
+            super::refresh::restore_quest_tracker(authority, admitted, &observation).await;
+        let Ok((mut state, domain)) = QuestLogState::snapshot(
+            &mut admitted.continuity.quest_log,
+            observation,
+            admitted.continuity.selected_capabilities.contains(
+                oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
+            ),
+            mission_tracking,
+        ) else {
+            return Err(ServeEnd::Disconnected);
+        };
+        state.tracker_loaded = tracker_loaded;
+        quest_log_snapshot = domain;
+        domains.push(OwnedDomain {
+            domain_id: STATE_DOMAIN_QUEST_LOG,
+            revision: quest_log_snapshot.to,
+            snapshot_type: SNAPSHOT_TYPE_QUEST_LOG_V1,
+            payload: quest_log_snapshot.payload,
+        });
+        quest_log = Some(state);
+    }
+    Ok(quest_log)
+}
+
+/// The domain 52 and 10 snapshots; the returned combat state is recorded once it was sent.
+async fn combat<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &mut AdmittedSession,
+    domains: &mut Vec<OwnedDomain>,
+) -> Result<Option<(u64, ActorCombatState)>, ServeEnd> {
+    // Normalize expert/world modes before observing domain 10 so both snapshots carry
+    // the same authoritative fight tuple (in particular Hardcore's secure=false).
+    if admitted
+        .continuity
+        .selected_capabilities
+        .domain_selected(oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES)
+    {
+        let state = authority
+            .observe_expert_modes(actor, admitted.game_session_id)
+            .await
+            .ok_or(ServeEnd::Disconnected)?;
+        let combat = &mut admitted.continuity.combat;
+        combat.expert_revision = combat
+            .expert_revision
+            .checked_add(1)
+            .ok_or(ServeEnd::Disconnected)?;
+        combat.expert_sent = Some(state);
+        domains.push(OwnedDomain {
+            domain_id: oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES,
+            revision: combat.expert_revision,
+            snapshot_type: 1,
+            payload: oteryn_protocol_oteryn::pvp_expert::encode_expert_fight_modes(&state),
+        });
+    }
+    // ATTACK-1b: with capability 17, domain 10 above every revision the session has seen. The
+    // target was cleared by the reconnect or transfer; the in-fight deadline survives it.
+    let combat_snapshot = if admitted
+        .continuity
+        .selected_capabilities
+        .domain_selected(STATE_DOMAIN_ACTOR_COMBAT_STATE)
+    {
+        let Some(state) = authority
+            .observe_combat_state(actor, admitted.game_session_id)
+            .await
+        else {
+            return Err(ServeEnd::Disconnected);
+        };
+        let Some((revision, payload)) = admitted.continuity.combat.snapshot(&state) else {
+            return Err(ServeEnd::Disconnected);
+        };
+        Some((revision, payload, state))
+    } else {
+        None
+    };
+    let combat_sent = combat_snapshot
+        .as_ref()
+        .map(|(revision, _, state)| (*revision, *state));
+    if let Some((revision, payload, _)) = combat_snapshot {
+        domains.push(OwnedDomain {
+            domain_id: STATE_DOMAIN_ACTOR_COMBAT_STATE,
+            revision,
+            snapshot_type: SNAPSHOT_TYPE_ACTOR_COMBAT_STATE_V1,
+            payload,
+        });
+    }
+    Ok(combat_sent)
+}
+
+/// The domains a client requires in the first snapshot of its connection and that a House
+/// handoff leaves out, because the Channel already sent them on that connection. A login
+/// restored into House custody has no such Channel snapshot. Revisions continue the session's.
+pub(super) async fn first_house_join<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &mut AdmittedSession,
+    domains: &mut Vec<OwnedDomain>,
+    stage: &mut &'static str,
+) -> Result<Option<(u64, ActorCombatState)>, ServeEnd> {
+    let selected = admitted.continuity.selected_capabilities;
+    *stage = "cast_chat";
+    cast_chat(admitted, domains)?;
+    *stage = "analyser";
+    super::analyser::snapshot(authority, admitted, domains).await?;
+    *stage = "channel_list";
+    channel_list(authority, admitted, domains)?;
+    *stage = "achievement_notices";
+    if let Some(revision) = admitted
+        .continuity
+        .achievement_notice_revision
+        .filter(|_| selected.domain_selected(STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES))
+    {
+        let observed = authority
+            .observe_achievement_notice_facts(*admitted)
+            .await
+            .ok_or(ServeEnd::Disconnected)?;
+        domains.push(achievement_notices_domain(revision, &observed));
+    }
+    *stage = "quest_log";
+    quest_log(authority, actor, admitted, domains).await?;
+    *stage = "combat";
+    let combat_sent = combat(authority, actor, admitted, domains).await?;
+    *stage = "world";
+    if [
+        oteryn_protocol_oteryn::presentation::STATE_DOMAIN_ITEM_EFFECTS,
+        oteryn_protocol_oteryn::presentation::STATE_DOMAIN_AMBIENT_SOUND,
+        STATE_DOMAIN_WORLD_CLOCK,
+        STATE_DOMAIN_WORLD_WEATHER,
+    ]
+    .into_iter()
+    .any(|domain| selected.domain_selected(domain))
+    {
+        let baseline = authority
+            .observe(actor)
+            .await
+            .ok_or(ServeEnd::Disconnected)?;
+        // The House services own the item view and with it the map, domain 17.
+        world(
+            authority, actor, admitted, domains, &mut None, selected, baseline,
+        )
+        .await?;
+    }
+    Ok(combat_sent)
+}
+
+pub(super) async fn initial<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: &mut AdmittedSession,
+    domains: &mut Vec<OwnedDomain>,
+) -> Result<InitialSnapshot, ServeEnd> {
+    super::analyser::snapshot(authority, admitted, domains).await?;
+    channel_list(authority, admitted, domains)?;
     // USE-WIRE-V1 (#162 5868482467): for a session served domain 2 (a fixture World session,
     // without capability 18), the join/resync snapshot also carries the door's current
     // `WORLD_OBJECT_OVERLAY`, the same code path a reconnect resumes through, so a resumed
@@ -89,12 +299,7 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         };
     let notices = notice_revision
         .zip(observation.as_ref())
-        .map(|(revision, observed)| {
-            (
-                revision,
-                encode_achievement_notices_snapshot(observed.watermark),
-            )
-        });
+        .map(|(revision, observed)| achievement_notices_domain(revision, observed));
     // Join and every resync/reconnect consume the complete key set silently. Nothing here
     // replays historical earned deltas or status text, regardless of the stored timestamps.
     let achievement_notices = observation
@@ -409,45 +614,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             },
         );
     }
-    // QUEST-LOG-WIRE-1: with capability 16, domain 16 with no view and the tracked quests, above
-    // every revision the session has seen; the requested view closes on every reconnect and
-    // transfer.
-    let mut quest_log = None;
-    let quest_log_snapshot: QuestLogDomain;
-    if admitted
-        .continuity
-        .selected_capabilities
-        .domain_selected(STATE_DOMAIN_QUEST_LOG)
-    {
-        let observation = authority
-            .observe_quest_log(actor, admitted.game_session_id, None)
-            .await;
-        let mission_tracking = admitted
-            .continuity
-            .selected_capabilities
-            .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1);
-        let tracker_loaded =
-            super::refresh::restore_quest_tracker(authority, admitted, &observation).await;
-        let Ok((mut state, domain)) = QuestLogState::snapshot(
-            &mut admitted.continuity.quest_log,
-            observation,
-            admitted.continuity.selected_capabilities.contains(
-                oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
-            ),
-            mission_tracking,
-        ) else {
-            return Err(ServeEnd::Disconnected);
-        };
-        state.tracker_loaded = tracker_loaded;
-        quest_log_snapshot = domain;
-        domains.push(OwnedDomain {
-            domain_id: STATE_DOMAIN_QUEST_LOG,
-            revision: quest_log_snapshot.to,
-            snapshot_type: SNAPSHOT_TYPE_QUEST_LOG_V1,
-            payload: quest_log_snapshot.payload,
-        });
-        quest_log = Some(state);
-    }
+    let quest_log = quest_log(authority, actor, admitted, domains).await?;
     // CHAT-WIRE-1: with capability 7, domain 12 with the open rooms, above every revision the
     // session has seen. Lines are never replayed.
     let chat_snapshot: Vec<u8>;
@@ -528,61 +695,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
             payload: window,
         });
     }
-    // Normalize expert/world modes before observing domain 10 so both snapshots carry
-    // the same authoritative fight tuple (in particular Hardcore's secure=false).
-    if admitted
-        .continuity
-        .selected_capabilities
-        .domain_selected(oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES)
-    {
-        let state = authority
-            .observe_expert_modes(actor, admitted.game_session_id)
-            .await
-            .ok_or(ServeEnd::Disconnected)?;
-        let combat = &mut admitted.continuity.combat;
-        combat.expert_revision = combat
-            .expert_revision
-            .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
-        combat.expert_sent = Some(state);
-        domains.push(OwnedDomain {
-            domain_id: oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES,
-            revision: combat.expert_revision,
-            snapshot_type: 1,
-            payload: oteryn_protocol_oteryn::pvp_expert::encode_expert_fight_modes(&state),
-        });
-    }
-    // ATTACK-1b: with capability 17, domain 10 above every revision the session has seen. The
-    // target was cleared by the reconnect or transfer; the in-fight deadline survives it.
-    let combat_snapshot = if admitted
-        .continuity
-        .selected_capabilities
-        .domain_selected(STATE_DOMAIN_ACTOR_COMBAT_STATE)
-    {
-        let Some(state) = authority
-            .observe_combat_state(actor, admitted.game_session_id)
-            .await
-        else {
-            return Err(ServeEnd::Disconnected);
-        };
-        let Some((revision, payload)) = admitted.continuity.combat.snapshot(&state) else {
-            return Err(ServeEnd::Disconnected);
-        };
-        Some((revision, payload, state))
-    } else {
-        None
-    };
-    let combat_sent = combat_snapshot
-        .as_ref()
-        .map(|(revision, _, state)| (*revision, *state));
-    if let Some((revision, payload, _)) = combat_snapshot {
-        domains.push(OwnedDomain {
-            domain_id: STATE_DOMAIN_ACTOR_COMBAT_STATE,
-            revision,
-            snapshot_type: SNAPSHOT_TYPE_ACTOR_COMBAT_STATE_V1,
-            payload,
-        });
-    }
+    let combat_sent = combat(authority, actor, admitted, domains).await?;
     Ok(SessionSnapshot {
         container_views,
         quest_log,

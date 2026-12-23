@@ -211,6 +211,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<ExpertFightModes> {
+        {
+            // A House resident is outside the Channel's PvP publication. Its retained modes
+            // are normalized by the Channel join that follows the House exit.
+            let (runtime, _spells, attack) = self.runtime_with_combat_states().await;
+            if let Ok(facts) = runtime.house_player_control_facts(actor, session) {
+                return facts
+                    .control_loss
+                    .is_none()
+                    .then(|| attack.expert_modes(actor, session));
+            }
+        }
         let permit = self.optional_spell_lane_permit().await?;
         self.publish_expert_modes(actor, session, 1, None, &permit)
             .await
