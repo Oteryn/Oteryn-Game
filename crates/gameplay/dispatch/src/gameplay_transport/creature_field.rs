@@ -54,15 +54,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(|_| DurabilityError::Unavailable)?;
         }
         for (visible, candidate) in creatures.into_iter().zip(candidates) {
-            let Ok(snapshot) = runtime.companion_snapshot(visible.actor) else {
-                continue;
-            };
             if !candidate {
-                if snapshot.state.conditions.accepts_time(now) {
+                if runtime.companion_accepts_time(visible.actor, now) == Some(true) {
                     ordered_turns.push((visible.actor, false));
                 }
                 continue;
             }
+            let Ok(snapshot) = runtime.companion_snapshot(visible.actor) else {
+                continue;
+            };
             let read = map
                 .read_items(runtime, visible.position)
                 .await

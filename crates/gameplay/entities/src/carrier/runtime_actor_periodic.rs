@@ -5,7 +5,7 @@ type CurrentPlayerPeriodicSource<'a> =
     dyn FnMut(&ChannelRuntimeV1, ExactActorRef, u64) -> Result<Option<u32>, CarrierError> + 'a;
 
 use super::activity_boss_spawn::PeriodicDamageAttribution;
-use super::runtime_actor_companion::{CompanionSnapshot, CompanionState};
+use super::runtime_actor_companion::{CompanionMaster, CompanionSnapshot, CompanionState};
 use super::*;
 #[path = "runtime_actor_periodic/health_events.rs"]
 mod health_events;
@@ -89,13 +89,16 @@ impl ChannelRuntimeV1 {
         field: Option<&CreatureFieldEntry>,
     ) -> Result<(), CarrierError> {
         self.assert_actor_spell_unreserved(actor)?;
-        let before = self.companion_snapshot(actor)?;
+        let (health, _, _, position) = self.companion_slot(actor)?;
+        let position_revision = position.revision;
         self.owner_fence()?;
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
         let Slot::CreatureOccupied { committed, .. } = &self.carrier.slots[index] else {
             return Err(CarrierError::NotCreature);
         };
-        if committed.field_entry_revision == Some(before.position_revision)
+        // Nearly every creature of a pass ends here, so nothing is copied before.
+        if health > 0
+            && committed.field_entry_revision == Some(position_revision)
             && match (committed.field_entry.as_ref(), field) {
                 (Some(previous), Some(current)) => {
                     previous.occurrence == current.occurrence
@@ -107,6 +110,7 @@ impl ChannelRuntimeV1 {
         {
             return Ok(());
         }
+        let before = self.companion_snapshot(actor)?;
         let mut next = before.state.clone();
         if let Some(field) = field {
             if field.source.is_some() != field.lineage.is_some() {
@@ -239,8 +243,8 @@ impl ChannelRuntimeV1 {
         now_us: u64,
         observation: Option<&super::native_health_change::NativeHealthChangeObservation>,
     ) -> Result<(), CarrierError> {
-        let before = self.creature_periodic_predecessor(actor, now_us)?;
-        if before.state.conditions.has_periodic_state() {
+        let (master, has_periodic_state) = self.creature_periodic_turn_state(actor, now_us)?;
+        if has_periodic_state {
             return Err(CarrierError::PlanConflict);
         }
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
@@ -252,7 +256,7 @@ impl ChannelRuntimeV1 {
         if let Some(observation) = observation {
             self.validate_native_health_change_observation(observation)?;
         }
-        if let Some(master) = before.state.master {
+        if let Some(master) = master {
             self.carrier
                 .player_slot_index(&self.continuity, master.actor.0, master.session)?;
         }
@@ -265,6 +269,51 @@ impl ChannelRuntimeV1 {
         };
         // No instances or cleanse immunities remain and only the pass clock advances.
         let _ = state.conditions.take_due(now_us, TickFacts::default());
+        Ok(())
+    }
+
+    /// The checks of [`Self::creature_periodic_predecessor`] without a copy of the creature:
+    /// its master and whether its conditions have periodic state.
+    fn creature_periodic_turn_state(
+        &self,
+        actor: ExactActorRef,
+        now_us: u64,
+    ) -> Result<(Option<CompanionMaster>, bool), CarrierError> {
+        let (health, state, ..) = self.companion_slot(actor)?;
+        let unchanged = health > 0
+            && Arc::ptr_eq(
+                &self.companion_policy(&state.policy.definition_key)?,
+                &state.policy,
+            );
+        if !unchanged {
+            let before = self.creature_periodic_predecessor(actor, now_us)?;
+            return Ok((
+                before.state.master,
+                before.state.conditions.has_periodic_state(),
+            ));
+        }
+        if self.actor_spell_reserved(actor) {
+            return Err(CarrierError::PlanConflict);
+        }
+        self.assert_creature_periodic_turn_free(actor, now_us)?;
+        if !state.conditions.accepts_time(now_us) {
+            return Err(CarrierError::PlanConflict);
+        }
+        Ok((state.master, state.conditions.has_periodic_state()))
+    }
+
+    fn assert_creature_periodic_turn_free(
+        &self,
+        actor: ExactActorRef,
+        now_us: u64,
+    ) -> Result<(), CarrierError> {
+        if self.carrier.linked_encounter_roster(actor).is_some()
+            || self
+                .encounter_hooks()
+                .is_some_and(|hooks| hooks.blocks_staged_damage(actor, Some(now_us / 1_000)))
+        {
+            return Err(CarrierError::PositionContextMismatch);
+        }
         Ok(())
     }
 
@@ -282,15 +331,7 @@ impl ChannelRuntimeV1 {
         {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
-        if self.carrier.linked_encounter_roster(actor).is_some()
-            || self
-                .encounter_hooks()
-                .is_some_and(|hooks| hooks.blocks_staged_damage(actor, Some(now_us / 1_000)))
-        {
-            return Err(
-                oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
-            );
-        }
+        self.assert_creature_periodic_turn_free(actor, now_us)?;
         if !before.state.conditions.accepts_time(now_us) {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }

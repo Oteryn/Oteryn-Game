@@ -858,11 +858,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
         let table = self.current_companion_policies()?;
         // Qualified exact identity always wins over the donor registration name.
-        if let Some(exact) = table
-            .policies()
-            .iter()
-            .find(|p| p.definition_key == name_or_key)
-        {
+        if let Some(exact) = table.by_definition_key(name_or_key) {
             return Ok(Arc::clone(exact));
         }
         table.by_registration_name(name_or_key).cloned().ok_or(
@@ -1058,6 +1054,17 @@ impl ChannelRuntimeV1 {
             },
             position_revision: position.revision,
         })
+    }
+    /// The definition key of [`Self::companion_snapshot_including_dead`], borrowed.
+    pub fn companion_definition_key(&self, actor: ExactActorRef) -> Option<&str> {
+        let (_, state, ..) = self.companion_slot(actor).ok()?;
+        Some(&state.policy.definition_key)
+    }
+    /// The condition clock of [`Self::companion_snapshot`], borrowed: whether a turn at `now_us`
+    /// is still ahead of it. `None` when that snapshot is refused.
+    pub fn companion_accepts_time(&self, actor: ExactActorRef, now_us: u64) -> Option<bool> {
+        let (health, state, ..) = self.companion_slot(actor).ok()?;
+        (health > 0).then(|| state.conditions.accepts_time(now_us))
     }
     /// The parts of a companion snapshot, borrowed: a pass over the World's creatures copies none.
     pub(super) fn companion_slot(

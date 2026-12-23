@@ -2,6 +2,9 @@ use super::*;
 #[path = "house_hireling_view.rs"]
 mod house_hireling_view;
 
+/// More columns and rows than any visibility rule reaches, its floor offsets included.
+const VIEW_REACH: u16 = 32;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Bundle runtimes own positive z; entry fixtures retain their authored frame.
     pub(in crate::gameplay_transport) fn runtime_floor(&self, floor: i16) -> i16 {
@@ -129,12 +132,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(view);
         }
         let frame = self.wire_position_frame(&runtime)?;
-        let visible = runtime.visible_entities();
-        let origin = visible
-            .players
-            .iter()
-            .find(|entry| entry.actor == actor)?
-            .position;
+        let origin = runtime.read_actor_position(actor).ok()?.position();
+        // Everything below is limited to the observer's screen by `in_view`.
+        let visible = runtime.visible_entities_near(origin, VIEW_REACH);
+        if !visible.players.iter().any(|entry| entry.actor == actor) {
+            return None;
+        }
         let origin =
             crate::movement::interest::VisibilityPosition::new(origin.x, origin.y, origin.floor)
                 .ok()?;
@@ -196,7 +199,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // of distant creatures; none need per-connection enrichment.
         // Reuse the same spell-state guard for visibility, source icons and
         // LIGHTS; never reacquire the held mutex during this projection.
-        let census = runtime.positioned_melee_census().ok();
+        let census = runtime.positioned_melee_player_census().ok();
         let timira = visible
             .players
             .iter()
@@ -228,7 +231,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 census.as_ref().and_then(|members| {
                     let (_, _, session) =
                         members.iter().find(|(actor, _, _)| *actor == entry.actor)?;
-                    states.get(&runtime, entry.actor, (*session)?)
+                    states.get(&runtime, entry.actor, *session)
                 })
             } else {
                 None

@@ -79,6 +79,59 @@ fn a_tile_check_does_not_visit_the_world_creatures() {
     assert!(tile * 5 < world, "{tile:?} against {world:?}");
 }
 
+/// One player's screen, one stone plate and the talking NPCs are asked for on every pass.
+#[test]
+fn questions_about_a_few_places_do_not_visit_the_world_creatures() {
+    let runtime = world_runtime();
+    let centre = MovementLocalPosition {
+        x: 100,
+        y: 50,
+        floor: 7,
+    };
+    let world = fastest(|| runtime.visible_entities());
+    let near = fastest(|| runtime.visible_entities_near(centre, 8));
+    let talkers = fastest(|| runtime.visible_players_and_npcs());
+    let plate = fastest(|| assert_eq!(runtime.live_creature_on(centre), Ok(true)));
+    let waves = fastest(|| runtime.carrier.slots.linked_wave_indexes().count());
+    eprintln!(
+        "world {world:?}, near {near:?}, talkers {talkers:?}, plate {plate:?}, waves {waves:?}"
+    );
+    for few in [near, talkers, plate, waves] {
+        assert!(few * 5 < world, "{few:?} against {world:?}");
+    }
+}
+
+/// The narrow questions name exactly what the full view holds there.
+#[test]
+fn narrow_views_agree_with_the_full_view() {
+    let runtime = world_runtime();
+    let all = runtime.visible_entities();
+    let centre = MovementLocalPosition {
+        x: 3,
+        y: 98,
+        floor: 7,
+    };
+    let near = runtime.visible_entities_near(centre, 8);
+    let expected = |entities: &VisibleRuntimeEntities| {
+        let mut wanted = entities.clone();
+        let inside = |at: MovementLocalPosition| {
+            at.x.abs_diff(centre.x) <= 8 && at.y.abs_diff(centre.y) <= 8
+        };
+        wanted.players.retain(|entity| inside(entity.position));
+        wanted.creatures.retain(|entity| inside(entity.position));
+        wanted.npcs.retain(|entity| inside(entity.position));
+        wanted
+    };
+    assert_eq!(near, expected(&all));
+    assert!(!near.creatures.is_empty());
+    let few = runtime.visible_players_and_npcs();
+    assert_eq!(few.players, all.players);
+    assert_eq!(few.npcs, all.npcs);
+    assert!(few.creatures.is_empty());
+    let empty = MovementLocalPosition { x: 900, ..centre };
+    assert_eq!(runtime.live_creature_on(empty), Ok(false));
+}
+
 /// The player and health-event questions answer as the full census does, after every kind of
 /// slot change, and a written copy never changes the original.
 #[test]

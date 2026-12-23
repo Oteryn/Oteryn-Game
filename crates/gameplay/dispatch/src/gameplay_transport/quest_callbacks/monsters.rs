@@ -8,26 +8,21 @@ pub(in crate::gameplay_transport) fn settle_monster_puzzles(
     map: &BundleMap,
     registry: &[Callback],
 ) {
-    // Refuse a partial census. Reconciliation also closes plates after death/despawn.
-    let Ok(actors) = runtime.current_live_creature_census() else {
-        return;
-    };
-    let occupied: std::collections::BTreeSet<_> = actors
-        .into_iter()
-        .filter_map(|actor| runtime.read_actor_position(actor).ok())
-        .filter_map(|position| native(position.position()))
-        .collect();
     for callback in registry
         .iter()
         .filter(|callback| callback.actor_kind == world_callbacks::ActorKind::Monster)
     {
-        let Some(position) = callback.selector.position.map(tile) else {
+        let Some(plate) = callback.selector.position else {
             continue;
         };
+        let position = tile(plate);
         let close = callback.trigger == Trigger::StepOut;
-        if close == occupied.contains(&position)
-            || (!close && !world_requirements_match(map, callback))
-        {
+        // Only the plate's own cell is asked, never the whole World. Reconciliation also
+        // closes plates after death/despawn.
+        let Ok(occupied) = runtime.live_creature_on(local(plate)) else {
+            return;
+        };
+        if close == occupied || (!close && !world_requirements_match(map, callback)) {
             continue;
         }
         let Some((key, before)) = unique_monster_plate(map, callback, position) else {

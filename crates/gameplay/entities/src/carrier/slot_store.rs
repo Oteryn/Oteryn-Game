@@ -7,8 +7,8 @@
 //! both copies live.
 //!
 //! Each chunk also remembers which of its slots answer the questions a turn asks again and again:
-//! which hold a player, a mastered creature, a creature with a native health event or a pending
-//! spell reservation, and which may stand on a given cell. Every mutable access forgets the
+//! which hold a player, an NPC, a mastered creature, a creature of a linked encounter or with a
+//! native health event or a pending spell reservation, and which may stand on or near a given cell. Every mutable access forgets the
 //! chunk's answer and the next question reads the chunk again, so no writer keeps an index and a
 //! question about a few actors does not visit the World's creatures. An answer only names
 //! candidates: the caller checks each named slot as it checked every slot before.
@@ -24,6 +24,8 @@ use std::{
 };
 
 const CHUNK_SLOTS: usize = 16;
+const ROLES_PER_WORD: usize = u64::BITS as usize / CHUNK_SLOTS;
+const ROLE_WORDS: usize = 2;
 /// Set in [`ChunkAnswer::context`] once the chunk's answer was read from its slots.
 const KNOWN: u64 = 1 << (u64::BITS - 1);
 /// The positions of one chunk have more than one context, so any question names all its slots.
@@ -40,11 +42,13 @@ enum Role {
     HealthEvent = 1,
     Mastered = 2,
     Reservation = 3,
+    Npc = 4,
+    LinkedWave = 5,
 }
 
 #[derive(Debug, Default)]
 struct ChunkAnswer {
-    roles: AtomicU64,
+    roles: [AtomicU64; ROLE_WORDS],
     /// [`KNOWN`] and the key of the one context of the chunk's positions, zero without any.
     context: AtomicU64,
 }
@@ -112,11 +116,22 @@ impl SlotStore {
         self.indexes_with(Role::HealthEvent)
     }
 
+    /// The slots holding a placed NPC.
+    pub(super) fn npc_indexes(&self) -> impl Iterator<Item = usize> + '_ {
+        self.indexes_with(Role::Npc)
+    }
+
+    /// The slots holding a creature that owns or belongs to linked encounter waves.
+    pub(super) fn linked_wave_indexes(&self) -> impl Iterator<Item = usize> + '_ {
+        self.indexes_with(Role::LinkedWave)
+    }
+
     fn indexes_with(&self, role: Role) -> impl Iterator<Item = usize> + '_ {
+        let (word, shift) = role_bit(role);
         (0..self.chunks.len()).flat_map(move |chunk| {
             self.know(chunk);
-            let roles = self.answers[chunk].roles.load(Ordering::Relaxed);
-            let mut left = (roles >> (role as usize * CHUNK_SLOTS)) & ((1 << CHUNK_SLOTS) - 1);
+            let roles = self.answers[chunk].roles[word].load(Ordering::Relaxed);
+            let mut left = (roles >> shift) & ((1 << CHUNK_SLOTS) - 1);
             std::iter::from_fn(move || {
                 let offset = (left != 0).then(|| left.trailing_zeros() as usize)?;
                 left &= left - 1;
@@ -132,7 +147,32 @@ impl SlotStore {
         context: PreProductionPositionContext,
         cell: LocalPosition,
     ) -> impl Iterator<Item = usize> + '_ {
-        let (context, cell) = (context_key(&context), cell_key(&cell));
+        let cell = cell_key(&cell);
+        self.indexes_where(context, move |key| key == cell)
+    }
+
+    /// The slots a question about the cells at most `reach` columns and rows from `centre`, on
+    /// any floor, must look at. The same uncertain slots as in [`Self::indexes_at`] are named.
+    pub(super) fn indexes_near(
+        &self,
+        context: PreProductionPositionContext,
+        centre: LocalPosition,
+        reach: u16,
+    ) -> impl Iterator<Item = usize> + '_ {
+        let reach = u32::from(reach);
+        self.indexes_where(context, move |key| {
+            cell_column_row(key).is_some_and(|(x, y)| {
+                x.abs_diff(centre.x) <= reach && y.abs_diff(centre.y) <= reach
+            })
+        })
+    }
+
+    fn indexes_where(
+        &self,
+        context: PreProductionPositionContext,
+        wanted: impl Fn(u64) -> bool + Copy,
+    ) -> impl Iterator<Item = usize> + '_ {
+        let context = context_key(&context);
         (0..self.chunks.len()).flat_map(move |chunk| {
             let held = self.know(chunk);
             let first = chunk * CHUNK_SLOTS;
@@ -142,7 +182,7 @@ impl SlotStore {
                 .enumerate()
                 .filter(move |(_, key)| {
                     let key = key.load(Ordering::Relaxed);
-                    every || key == cell || key == ANY_CELL
+                    every || key == ANY_CELL || wanted(key)
                 })
                 .map(move |(offset, _)| first + offset)
         })
@@ -184,9 +224,13 @@ impl SlotStore {
         if known & KNOWN != 0 {
             return known & !KNOWN;
         }
-        let (mut roles, mut context) = (0, 0);
+        let mut roles = [0; ROLE_WORDS];
+        let mut context = 0;
         for (offset, slot) in self.chunks[chunk].iter().enumerate() {
-            let mut hold = |role: Role| roles |= 1 << (role as usize * CHUNK_SLOTS + offset);
+            let mut hold = |role: Role| {
+                let (word, shift) = role_bit(role);
+                roles[word] |= 1_u64 << (shift + offset);
+            };
             let mut placed = |version: &VersionedPosition| {
                 let key = context_key(&version.context);
                 context = if context == 0 || context == key {
@@ -225,12 +269,20 @@ impl SlotStore {
                     {
                         hold(Role::Mastered);
                     }
+                    if spell_combat.linked_waves.is_some()
+                        || spell_combat.linked_wave_parent.is_some()
+                    {
+                        hold(Role::LinkedWave);
+                    }
                     (
                         Some(spell_combat),
                         position.as_ref().map_or(ANY_CELL, &mut placed),
                     )
                 }
-                Slot::NpcOccupied { position, .. } => (None, placed(position)),
+                Slot::NpcOccupied { position, .. } => {
+                    hold(Role::Npc);
+                    (None, placed(position))
+                }
                 Slot::CreatureReserved { .. } => (None, ANY_CELL),
                 Slot::VacantReusable { .. } | Slot::Exhausted { .. } => (None, NO_CELL),
             };
@@ -240,7 +292,9 @@ impl SlotStore {
             }
             self.cells[chunk * CHUNK_SLOTS + offset].store(cell, Ordering::Relaxed);
         }
-        answer.roles.store(roles, Ordering::Relaxed);
+        for (word, held) in answer.roles.iter().zip(roles) {
+            word.store(held, Ordering::Relaxed);
+        }
         answer.context.store(context | KNOWN, Ordering::Release);
         context
     }
@@ -267,14 +321,42 @@ fn context_key(context: &PreProductionPositionContext) -> u64 {
     (key & !KNOWN) | 2
 }
 
+/// The word of [`ChunkAnswer::roles`] that holds `role` and the shift of its first slot.
+fn role_bit(role: Role) -> (usize, usize) {
+    let role = role as usize;
+    (role / ROLES_PER_WORD, role % ROLES_PER_WORD * CHUNK_SLOTS)
+}
+
+/// A column or row is kept in 23 bits, far beyond any map; a place outside is [`ANY_CELL`].
+const AXIS_BITS: u32 = 23;
+const AXIS_HALF: i32 = 1 << (AXIS_BITS - 1);
+
+/// Column, row and floor of one cell, below [`NO_CELL`].
 fn cell_key(cell: &LocalPosition) -> u64 {
-    let key = mix([
-        u64::from_ne_bytes(i64::from(cell.x).to_ne_bytes()),
-        u64::from_ne_bytes(i64::from(cell.y).to_ne_bytes()),
-        u64::from_ne_bytes(i64::from(cell.floor).to_ne_bytes()),
-        0,
-    ]);
-    key.min(NO_CELL - 1)
+    let axis = |value: i32| {
+        u64::try_from(value.checked_add(AXIS_HALF)?)
+            .ok()
+            .filter(|value| *value < 1 << AXIS_BITS)
+    };
+    match (axis(cell.x), axis(cell.y)) {
+        (Some(x), Some(y)) => {
+            (x << (AXIS_BITS + 16)) | (y << 16) | u64::from(cell.floor.cast_unsigned())
+        }
+        _ => ANY_CELL,
+    }
+}
+
+/// The column and row of a [`cell_key`]; `None` for a slot without a known cell.
+fn cell_column_row(key: u64) -> Option<(i32, i32)> {
+    if key >= NO_CELL {
+        return None;
+    }
+    let axis = |value: u64| {
+        i32::try_from(value & ((1 << AXIS_BITS) - 1))
+            .ok()
+            .map(|value| value - AXIS_HALF)
+    };
+    Some((axis(key >> (AXIS_BITS + 16))?, axis(key >> 16)?))
 }
 
 impl Index<usize> for SlotStore {
@@ -301,7 +383,9 @@ impl Clone for SlotStore {
                 .answers
                 .iter()
                 .map(|answer| ChunkAnswer {
-                    roles: AtomicU64::new(answer.roles.load(Ordering::Relaxed)),
+                    roles: std::array::from_fn(|word| {
+                        AtomicU64::new(answer.roles[word].load(Ordering::Relaxed))
+                    }),
                     context: AtomicU64::new(answer.context.load(Ordering::Relaxed)),
                 })
                 .collect(),
