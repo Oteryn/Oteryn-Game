@@ -56,10 +56,11 @@ pub(super) async fn reject_stale_advisory_loss(
         .await
         .map_err(debug)?;
     drop(slot);
+    // An unmet carried-item condition is a missing offering, not a stage (#4078).
     assert!(
         matches!(
             outcome,
-            QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)
+            QuestTransitionOutcome::Refused(QuestRefusal::SourceOfferingMissing)
         ),
         "canonical absence guard must reject the stale branch: {outcome:?}"
     );

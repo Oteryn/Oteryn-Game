@@ -359,11 +359,13 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
         assert_eq!(transitions, [(id(71).to_vec(), 7, 0)]);
         // Crystal 201189f8 data-crystal/scripts/actions/other/fluids.lua:80-81 creates
         // splash 2886 with the source subtype. data/items/items.xml:6192-6203
-        // specifies its three stages. The current single-stage lifetime is in BUGS.md.
-        let stages: &[(i32, i64)] = if case == SpillCase::DonorDecay {
-            &[(2886, 45), (2887, 45), (2888, 600)]
+        // (imports/canary/items-xml/items.xml:6170-6181 here) specifies its three stages.
+        // The Filled pool is overdue by its two later stages (645 seconds), as after a long
+        // pause: one tick removes it. The other pool goes through each stage on time.
+        let (stages, overdue): (&[(i32, i64)], f64) = if case == SpillCase::DonorDecay {
+            (&[(2886, 45), (2887, 45), (2888, 600)], 0.0)
         } else {
-            &[(2886, 10)]
+            (&[(2886, 45)], 645.0)
         };
         for &(item, seconds) in stages {
             assert_eq!(
@@ -373,9 +375,10 @@ async fn scenario(harness: &Harness, case: SpillCase) -> TestResult {
             // Shift both timestamps by the same amount before driving the real expiry.
             let aged = sqlx::query(
                 "UPDATE game_item_fluid_splashes
-                 SET created_at=statement_timestamp()-(expires_at-created_at),
-                     expires_at=statement_timestamp()",
+                 SET created_at=statement_timestamp()-make_interval(secs=>$1)-(expires_at-created_at),
+                     expires_at=statement_timestamp()-make_interval(secs=>$1)",
             )
+            .bind(overdue)
             .execute(&harness.pool)
             .await?;
             assert_eq!(aged.rows_affected(), 1);

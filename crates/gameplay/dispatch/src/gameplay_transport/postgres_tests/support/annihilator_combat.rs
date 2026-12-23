@@ -207,7 +207,7 @@ pub(super) async fn clear_corridor(
         )
         .await?;
         let session = member.game_session_id;
-        let generation = member.continuity.connection_generation;
+        let mut generation = member.continuity.connection_generation;
         assert!(owner.states.server_messages.join(session, generation));
         let mut killed = false;
         let mut observed_outgoing_damage = false;
@@ -291,6 +291,9 @@ pub(super) async fn clear_corridor(
             assert_eq!(state.target, Some(entity), "the living corridor demon stays selected");
             if needs_healing {
                 heal(owner, member, KNIGHT_POTION).await?;
+                // Closing the potion's connection leaves the message hub; stand online again.
+                generation = member.continuity.connection_generation;
+                assert!(owner.states.server_messages.join(session, generation));
             }
             owner.clock_origin = owner
                 .clock_origin

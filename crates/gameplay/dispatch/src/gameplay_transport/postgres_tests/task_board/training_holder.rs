@@ -132,7 +132,10 @@ pub(super) async fn exercise(
                 break;
             }
         }
-        assert!(!owner.runtime.lock().await.contains_live_creature(rat_actor));
+        assert!(
+            !owner.runtime.lock().await.contains_live_creature(rat_actor),
+            "the rat survived the drain swings"
+        );
         assert_eq!(
             owner.drain_kill_rewards(session).await,
             DrainOutcome::Deferred

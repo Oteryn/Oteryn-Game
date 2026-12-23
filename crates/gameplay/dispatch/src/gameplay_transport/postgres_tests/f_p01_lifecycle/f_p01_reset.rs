@@ -301,7 +301,8 @@ fn scenario() -> TestResult {
             wire::COMMAND_TYPE_CHARM_PROGRESSION,
             &payload,
         )
-        .await?;
+        .await
+        .map_err(|error| format!("replayed reset exchange: {error}"))?;
         assert_eq!(status, CommandStatus::DuplicateReplay);
         let expected = CharmProgressionReply {
             outcome: CharmProgressionOutcome::ResetAll(CharmRemoveDisposition::Removed),
@@ -309,7 +310,10 @@ fn scenario() -> TestResult {
             ..clean
         };
         assert_eq!(
-            wire::decode_charm_progression_reply(&bytes).map_err(debug)?,
+            wire::decode_charm_progression_reply(&bytes).map_err(|error| format!(
+                "replayed reset reply of {} bytes: {error:?}",
+                bytes.len()
+            ))?,
             expected
         );
         assert_eq!(reset_custody(&harness).await?, committed);
@@ -319,7 +323,9 @@ fn scenario() -> TestResult {
             expected_stage: 0,
         })
         .map_err(debug)?;
-        let (status, unlocked_bytes) = exchange_payload(&owner, &mut resumed, &request).await?;
+        let (status, unlocked_bytes) = exchange_payload(&owner, &mut resumed, &request)
+            .await
+            .map_err(|error| format!("unlock after reset exchange: {error}"))?;
         assert_eq!(status, CommandStatus::Accepted);
         let unlocked = wire::decode_charm_progression_reply(&unlocked_bytes).map_err(debug)?;
         assert_eq!(
@@ -337,7 +343,9 @@ fn scenario() -> TestResult {
 
         let request = wire::encode_charm_progression_request(&CharmProgressionAction::Query)
             .map_err(debug)?;
-        let (status, query_bytes) = exchange_payload(&owner, &mut resumed, &request).await?;
+        let (status, query_bytes) = exchange_payload(&owner, &mut resumed, &request)
+            .await
+            .map_err(|error| format!("query after reset exchange: {error}"))?;
         assert_eq!(status, CommandStatus::Accepted);
         let reloaded = wire::decode_charm_progression_reply(&query_bytes).map_err(debug)?;
         assert_eq!(reloaded.outcome, CharmProgressionOutcome::Query);

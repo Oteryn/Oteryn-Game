@@ -9,7 +9,7 @@ fn seasonal_occurrences_keep_identity_across_saves_and_close_tinder_and_spring()
     };
     scenario(
         admin,
-        "DATE '2026-04-15' + CASE NEW.reset_epoch WHEN 1 THEN 1 WHEN 2 THEN 2 WHEN 3 THEN 8 WHEN 4 THEN 16 ELSE 17 END",
+        "DATE '2026-04-15' + CASE NEW.reset_epoch WHEN 0 THEN 0 WHEN 1 THEN 1 WHEN 2 THEN 2 WHEN 3 THEN 8 WHEN 4 THEN 16 ELSE 17 END",
         5,
         &[("spring_into_life", &[1, 2]), ("tinder_box", &[1, 2, 3, 4])],
     )
@@ -22,7 +22,7 @@ fn seasonal_occurrences_open_last_creep_in_eligible_months_and_close_at_save() -
     };
     scenario(
         admin,
-        "CASE NEW.reset_epoch WHEN 1 THEN DATE '2026-03-20' WHEN 2 THEN DATE '2026-04-20' WHEN 3 THEN DATE '2026-04-24' WHEN 4 THEN DATE '2026-04-25' ELSE DATE '2026-05-20' END",
+        "CASE NEW.reset_epoch WHEN 0 THEN DATE '2026-03-19' WHEN 1 THEN DATE '2026-03-20' WHEN 2 THEN DATE '2026-04-20' WHEN 3 THEN DATE '2026-04-24' WHEN 4 THEN DATE '2026-04-25' ELSE DATE '2026-05-20' END",
         5,
         &[("last_creep_standing", &[2, 3, 5])],
     )

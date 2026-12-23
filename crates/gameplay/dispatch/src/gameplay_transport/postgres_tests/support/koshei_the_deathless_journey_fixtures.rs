@@ -1094,12 +1094,13 @@ pub(super) async fn exercise(
         expected.items[item] = quantity;
         expected.completed = item == 6;
         assert_eq!(State::read(h).await?, expected);
-        assert_hidden_log(owner, admitted, listed).await?;
+        // The replay goes out before the next command: the ingress retains one outcome.
         assert_eq!(
             use_object(owner, admitted, command, &chest).await?,
             UseDisposition::Committed
         );
         assert_eq!(State::read(h).await?, expected);
+        assert_hidden_log(owner, admitted, listed).await?;
     }
 
     let previous = *admitted;

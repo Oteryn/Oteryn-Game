@@ -136,6 +136,13 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
     let mut admitted = deps.admitted;
     if through_disassembly {
         admitted.first_entry = super::FirstEntryOutcome::Positioned;
+        level(h, 75).await?;
+        super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+            h,
+            &owner,
+            admitted.game_session_id,
+        )
+        .await?;
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
     }
@@ -176,7 +183,6 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         Some(h.root.clone()),
     );
     if through_disassembly {
-        level(h, 75).await?;
         owner.premium_coordinator = Some(&premium);
         super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
             h,

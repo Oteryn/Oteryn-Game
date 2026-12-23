@@ -44,7 +44,9 @@ pub(super) async fn initialize_combat(
 ) -> TestResult {
     use crate::foundation::{CharacterId, CharacterLease};
     use crate::gameplay_transport::{
-        capabilities::SelectedCapabilities, connection::FreshAdmissionAuthority,
+        capabilities::SelectedCapabilities,
+        connection::FreshAdmissionAuthority,
+        spell_character_facts::{CastFactsLoad, load_character_cast_facts},
     };
     use oteryn_protocol_oteryn::{
         attack::CAPABILITY_ATTACK_V1, npc_service::CAPABILITY_NPC_SERVICE_V1,
@@ -113,10 +115,37 @@ pub(super) async fn initialize_combat(
         .await
         .map_err(debug)?;
     owner.admit_progression_session(admitted).await;
-    deps.initialize(owner).await;
+    super::super::qengine_outfit_stories_fixtures::earn_level(
+        owner,
+        admitted,
+        owner.character,
+        700,
+    )
+    .await?;
+    // The award is durable only, so load the live combat facts after it: at the shared
+    // fixture's level 8 no fist swing passes the Juggernaut's armor of 80.
+    let facts =
+        match load_character_cast_facts(owner.root, owner.character, fence.character_id).await {
+            CastFactsLoad::Ready { facts, .. } | CastFactsLoad::NoVocation { facts, .. } => facts,
+            CastFactsLoad::Unavailable => return Err("Salgadora combat facts".into()),
+        };
+    assert_eq!(facts.level, 700);
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        states
+            .initialize(
+                &runtime,
+                deps.actor,
+                admitted.game_session_id,
+                facts,
+                (0, 0),
+                owner.owner_now(),
+            )
+            .ok_or("Salgadora combat state")?;
+    }
     owner.admit_quest_session(admitted).await;
-    super::super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, owner.character, 700)
-        .await
+    Ok(())
 }
 
 pub(super) async fn enlist(

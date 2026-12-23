@@ -95,7 +95,9 @@ pub(super) async fn exercise(
             },
         )
         .await;
-    assert_eq!(refused.disposition, NpcIntentDisposition::Rejected);
+    // Maelyrra's "yes" also selects the item-gated barrier reward, so the shared
+    // reward read sees the stale fence first and answers it as stale.
+    assert_eq!(refused.disposition, NpcIntentDisposition::Stale);
     assert!(!refused.unknown);
     assert_eq!(progress(owner, admitted, authority, NIGHTMARE).await?, 0);
 

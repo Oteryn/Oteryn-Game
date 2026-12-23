@@ -276,6 +276,11 @@ pub(super) async fn exercise(
         ..right
     };
     use_at(owner, admitted, right, UseDisposition::Rejected).await?;
+    // The Orc King's first visit is his ambush, which ends the conversation.
+    assert_eq!(
+        talk(owner, admitted, actor("oteryn:npc.the_orc_king")?, 18200, "hi").await?,
+        NpcIntentDisposition::Ok
+    );
     act!(faction, "lamp-issue", NpcIntentDisposition::Ok);
     assert_eq!(track(h, faction, "door_to_lamp").await?, 1);
     assert_eq!(quantity(h, 3231).await?, 1);

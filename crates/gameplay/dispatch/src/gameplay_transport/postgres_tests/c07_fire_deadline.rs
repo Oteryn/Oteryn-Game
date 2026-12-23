@@ -236,10 +236,11 @@ async fn scenario(admin: String, ordinary_timer_failure: bool) -> TestResult {
             // Give a refused background holder checkout a bounded chance to retry.
             let result = async {
                 let mut state = fire_state(&h, item).await?;
-                for _ in 0..8 {
+                for pass in 0..8 {
                     tokio::time::advance(Duration::from_secs(1)).await;
                     swept.notified().await;
                     state = fire_state(&h, item).await?;
+                    eprintln!("diag c07 pass={pass} state={state:?} stage_count={stage_count}");
                     if state.3 == stage_count {
                         break;
                     }

@@ -31,6 +31,7 @@ enum Case {
     Live,
     Rename,
     Revoke,
+    Banned,
 }
 
 #[test]
@@ -46,6 +47,11 @@ fn namelock_login_stays_refused_until_a_valid_rename_commits_a_lift_receipt() ->
 #[test]
 fn namelock_revoke_persists_a_lift_receipt_and_allows_login() -> TestResult {
     scenario("namelock_revoke", Case::Revoke)
+}
+
+#[test]
+fn a_banned_namelocked_character_gets_the_plain_ban_refusal() -> TestResult {
+    scenario("namelock_banned", Case::Banned)
 }
 
 fn scenario(tag: &'static str, case: Case) -> TestResult {
@@ -179,6 +185,26 @@ fn scenario(tag: &'static str, case: Case) -> TestResult {
                         assert_eq!(receipt.accepted_decision_revision, 9);
                         assert!(fenced.is_empty());
                     }
+                    Case::Banned => {
+                        stage.set("ban on top of the namelock");
+                        let (operation, stream) = (canonical_uuid(&id(76)), canonical_uuid(&id(75)));
+                        command.operation = &operation;
+                        command.stream = &stream;
+                        command.revision = 8;
+                        command.profile = AdminProfile::BanCharacter;
+                        command.end = Some((i64::try_from(now)? + 86_400) * 1000);
+                        command.binding_digest = "character-ban";
+                        let (receipt, _) = decide(&h, &command).await?;
+                        assert_eq!(receipt.state, State::Applied);
+                        // The ban answers before the grant is verified, as for any banned character.
+                        let (result, _) = login(&owner, &token, 91).await?;
+                        assert!(
+                            matches!(result, Err(ConnectionEnd::AdmissionRefused(AdmissionRefusal::Rejected))),
+                            "{:?}",
+                            result.err()
+                        );
+                        return Ok(());
+                    }
                     Case::Live => return Err("live case should stop after proving the fence".into()),
                 }
                 stage.set("login after lift");
@@ -215,7 +241,12 @@ async fn decide(
     let stored: (String, i64) = sqlx::query_as(
         "SELECT profile, decision_revision FROM game_platform_enforcement_streams WHERE sanction_stream_id=$1::uuid",
     ).bind(command.stream).fetch_one(&h.pool).await?;
-    assert_eq!(stored, ("NAMELOCK".into(), command.revision));
+    let profile = if command.profile == AdminProfile::Namelock {
+        "NAMELOCK"
+    } else {
+        "BAN_CHARACTER"
+    };
+    assert_eq!(stored, (profile.into(), command.revision));
     Ok((receipt, fenced))
 }
 

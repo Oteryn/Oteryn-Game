@@ -165,9 +165,9 @@ pub(super) async fn exercise(
         .map_err(|()| "native hatch placement")?;
     let placed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_world_raid_creature_placements WHERE firing_id=encode($1,'hex')::uuid AND placed)")
         .bind(firing.as_slice()).fetch_one(&h.pool).await?;
-    assert!(placed);
+    assert!(placed, "raid firing placed no creature at due {due}");
 
-    h.root.set_test_quest_clock(due / 1000)?;
+    h.root.advance_test_quest_clock(due / 1000 - at)?;
     assert_eq!(
         talk(owner, admitted, npc, command + 2, keyword).await?,
         NpcIntentDisposition::Ok

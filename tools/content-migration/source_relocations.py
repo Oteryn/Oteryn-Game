@@ -73,7 +73,7 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
         "25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
     ): (
         "content/world/placements/region-z11-x129-y126.b3",
-        "25cfa750b36f8d3c1183df455569c2e594fc179d81317318d1f38958ad3b7ece",
+        "a5082a910d037643686a9a64152e1df1aea778c80b3764e48ba40393ae0b9e74",
     ),
 }
 
@@ -110,7 +110,7 @@ RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "5738d5dea8394da5dd1d703d0ab10dc82d8d2455413b87c7d70ea823a1598ff7",
+        "9632be7f47ca7ce20bcb00efa79a21c6edaf97fe93be1a320f1f7eb7bed0a9e1",
     ),
     # Train 5 admits the exact appearance-only Cradle arena ground witness.
     (

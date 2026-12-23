@@ -412,6 +412,7 @@ async fn checkpoint(
         state.states().get(QUEST).is_some_and(|row| row.completed),
         stage == 3
     );
+    super::reward_journey_fixtures::wait_for_journal_query(admitted).await?;
     let command = admitted.continuity.next_command_id;
     let reply = super::quest_world_callbacks_fixtures::wire(
         owner,

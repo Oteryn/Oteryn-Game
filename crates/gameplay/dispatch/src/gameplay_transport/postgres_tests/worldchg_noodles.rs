@@ -143,7 +143,8 @@ fn scenario() -> TestResult {
             game_session_id: session, command_id: id, item_fence: Some(fence.item_fence()),
         };
         let talk = |text: &str| NpcTalkIntent { npc_actor: king, text: text.into() };
-        let greet = owner.npc_talk(deps.actor, command(1), talk("hi")).await;
+        // King Tibianus answers only to a royal hail, never to "hi".
+        let greet = owner.npc_talk(deps.actor, command(1), talk("hail king")).await;
         assert_eq!(greet.disposition, NpcIntentDisposition::Ok);
         let collar = owner.npc_talk(deps.actor, command(2), talk("leashes")).await;
         assert_eq!(collar.disposition, NpcIntentDisposition::Ok);

@@ -15,6 +15,12 @@ const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 const POSITION: [i32; 3] = [32310, 32804, 7];
 const KIT: &str = "oteryn:item.tibia.i6371";
 const OVEN: &str = "oteryn:item.tibia.i6355";
+// Crystal 201189f8 data-crystal/scripts/actions/other/construction_kits.lua: the hireling's
+// chair kit and Hairycles' statue kit.
+const CHAIR_KIT: &str = "oteryn:item.tibia.i2775";
+const CHAIR: &str = "oteryn:item.tibia.i2374";
+const STATUE_KIT: &str = "oteryn:item.tibia.i5086";
+const DECORATION_KIT: &str = "oteryn:item.tibia.i23398";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
@@ -24,6 +30,7 @@ enum Case {
     Occupied,
     LostAck,
     DestroyFence,
+    BoughtChair,
 }
 
 #[test]
@@ -68,6 +75,14 @@ fn destroy_observed_before_generation_advance_cannot_retire_furniture() -> TestR
     run_case(
         Case::DestroyFence,
         "destroy_observed_before_generation_advance_cannot_retire_furniture",
+    )
+}
+
+#[test]
+fn bought_chair_kit_is_placed_once_and_then_needs_its_own_wrap() -> TestResult {
+    run_case(
+        Case::BoughtChair,
+        "bought_chair_kit_is_placed_once_and_then_needs_its_own_wrap",
     )
 }
 
@@ -287,6 +302,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         Vec::new()
     } else if case == Case::DestroyFence {
         vec![("oteryn:item.tibia.i3280", 1)]
+    } else if case == Case::BoughtChair {
+        vec![(CHAIR_KIT, 1), (STATUE_KIT, 1)]
     } else {
         vec![(KIT, 1)]
     };
@@ -345,6 +362,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
 
     if case == Case::DestroyFence {
         return destroy_across_generation_advance(h, &owner, admitted).await;
+    }
+    if case == Case::BoughtChair {
+        return place_and_wrap_a_bought_chair(h, &owner, admitted, &location).await;
     }
 
     if proven_kit {
@@ -497,6 +517,154 @@ async fn assert_custody(
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(u64::try_from(count)?, receipts);
+    Ok(())
+}
+
+/// The first placement needs no earlier wrap; every later one does (migrations 5221 and 5224).
+async fn place_and_wrap_a_bought_chair(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    location: &[u8],
+) -> TestResult {
+    use wire::Action::{Unwrap, Wrap};
+
+    let refused = wire::Reply::Refused(wire::Refusal::NotWrapable);
+    let mut act = async |action, item, expected_revision| -> TestResult<wire::Reply> {
+        let request = wire::Request {
+            action,
+            item: id(item),
+            expected_revision,
+            acl_revision: 1,
+            position: POSITION,
+        };
+        let command = (wire::COMMAND_WRAP, request.encode());
+        let rows = super::store_fixtures::serve(owner, &mut admitted, &[command]).await?;
+        let [(status, reply)] = rows.as_slice() else {
+            return Err(format!("one wrap reply expected, got {}", rows.len()).into());
+        };
+        let reply = wire::Reply::decode(reply).ok_or("wrap reply")?;
+        let accepted = matches!(reply, wire::Reply::Committed(_));
+        assert_eq!(*status == CommandStatus::Accepted, accepted);
+        Ok(reply)
+    };
+    // (definition, state revision, position in the House, carried in the backpack)
+    let stored = async |item| -> TestResult<(String, String, Option<Vec<u8>>, bool)> {
+        Ok(sqlx::query_as(
+            "SELECT i.definition_production_key,i.state_revision::text,p.spatial_position,
+                    EXISTS(SELECT 1 FROM game_item_container_entries WHERE item_instance_id=i.item_instance_id)
+             FROM game_item_instances i LEFT JOIN game_item_house_interior_locations p USING(item_instance_id)
+             WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.quantity=1",
+        )
+        .bind(id(item).as_slice())
+        .fetch_one(&h.pool)
+        .await?)
+    };
+    let count = async || -> TestResult<i64> {
+        Ok(
+            sqlx::query_scalar("SELECT count(*) FROM game_item_instances")
+                .fetch_one(&h.pool)
+                .await?,
+        )
+    };
+    let items = count().await?;
+    let placed = |revision: &str| {
+        (
+            CHAIR.to_owned(),
+            revision.to_owned(),
+            Some(location.to_vec()),
+            false,
+        )
+    };
+    let carried = |key: &str, revision: &str| (key.to_owned(), revision.to_owned(), None, true);
+
+    assert_eq!(act(Unwrap, 71, 1).await?, wire::Reply::Committed(2));
+    assert_eq!(stored(71).await?, placed("2"));
+    // The placed chair is no kit, so it cannot be placed a second time.
+    assert_eq!(act(Unwrap, 71, 2).await?, refused);
+    // It wraps into the common decoration kit; that wrap is what allows the next placement.
+    assert_eq!(act(Wrap, 71, 2).await?, wire::Reply::Committed(3));
+    assert_eq!(stored(71).await?, carried(DECORATION_KIT, "3"));
+    assert_eq!(act(Unwrap, 71, 3).await?, wire::Reply::Committed(4));
+    assert_eq!(stored(71).await?, placed("4"));
+    assert_eq!(act(Wrap, 71, 4).await?, wire::Reply::Committed(5));
+
+    // A kit definition with wrap history has no origin of its own any more: the chair kit
+    // after its wraps, and a statue kit that was already placed once.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE game_item_instances SET definition_production_key=$2
+         WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(71).as_slice())
+    .bind(CHAIR_KIT)
+    .execute(&mut *tx)
+    .await?;
+    let history = sqlx::query(
+        "INSERT INTO game_house_furniture_wrap_receipts(transaction_id,game_session_id,command_id,
+            character_id,item_instance_id,world_id,house_key,intent,action,before_item,after_key,
+            house_location,inventory_location)
+         SELECT game_character_uuid_v7(),game_session_id,900,character_id,encode($2,'hex')::uuid,
+            world_id,house_key,intent,action,before_item,after_key,house_location,inventory_location
+         FROM game_house_furniture_wrap_receipts
+         WHERE item_instance_id=encode($1,'hex')::uuid AND action=2
+         ORDER BY command_id LIMIT 1",
+    )
+    .bind(id(71).as_slice())
+    .bind(id(72).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(history.rows_affected(), 1);
+    tx.commit().await?;
+    assert_eq!(act(Unwrap, 71, 5).await?, refused);
+    assert_eq!(stored(71).await?, carried(CHAIR_KIT, "5"));
+    assert_eq!(act(Unwrap, 72, 1).await?, refused);
+    assert_eq!(stored(72).await?, carried(STATUE_KIT, "1"));
+    assert_eq!(count().await?, items, "a conversion never adds an item");
+
+    installed_kit_pairs_match_the_catalogue(h).await
+}
+
+/// Every kit that a player can own has its donor pair in the database, and no other target.
+async fn installed_kit_pairs_match_the_catalogue(h: &Harness) -> TestResult {
+    use crate::gameplay_transport::furniture_catalog::CONSTRUCTION_KITS;
+    // No trade, loot or reward gives out these kits. Content that adds one of them must also
+    // admit its pair in a migration.
+    const NOT_OWNABLE: [u32; 8] = [2778, 2809, 2810, 9061, 10209, 10216, 10288, 14741];
+
+    let mut kits = Vec::new();
+    let mut targets = Vec::new();
+    for (kit, _) in CONSTRUCTION_KITS {
+        for (_, target) in CONSTRUCTION_KITS {
+            kits.push(format!("oteryn:item.tibia.i{kit}"));
+            targets.push(format!("oteryn:item.tibia.i{target}"));
+        }
+    }
+    let mut admitted: Vec<(String, String)> = sqlx::query_as(
+        "SELECT kit,target FROM unnest($1::text[],$2::text[]) AS pair(kit,target)
+         WHERE game_house_furniture_wrap_pair(encode($3,'hex')::uuid,kit,target,2::smallint)",
+    )
+    .bind(&kits)
+    .bind(&targets)
+    .bind(id(76).as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    let mut expected: Vec<_> = CONSTRUCTION_KITS
+        .iter()
+        .filter(|(kit, _)| !NOT_OWNABLE.contains(kit))
+        .map(|(kit, target)| {
+            (
+                format!("oteryn:item.tibia.i{kit}"),
+                format!("oteryn:item.tibia.i{target}"),
+            )
+        })
+        .collect();
+    admitted.sort();
+    expected.sort();
+    assert_eq!(admitted, expected);
     Ok(())
 }
 

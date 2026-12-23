@@ -701,10 +701,13 @@ async fn refuse_live_instance_scope(
         }
         // A stale current-session fence terminates the connection before the
         // command can disclose rows. Only clean EOF is a successful refusal.
-        let error = read_frame(&mut client)
-            .await
-            .err()
-            .ok_or("stale scope emitted a frame")?;
+        let error = match read_frame(&mut client).await {
+            Err(error) => error,
+            Ok(frame) => {
+                let kind = decode_wire_envelope(&frame).map(|envelope| envelope.message_type());
+                return Err(format!("stale scope emitted a frame: {kind:?}").into());
+            }
+        };
         assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
         Ok(())
     };
