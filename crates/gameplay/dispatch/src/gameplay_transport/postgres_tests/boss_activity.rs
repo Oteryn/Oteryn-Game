@@ -276,18 +276,21 @@ fn boss_difficulty_postgres_unlock_start_native_victory_and_phosphorus_record() 
 
 #[test]
 fn w16_radiant_scraps_require_difficulty_five_on_real_boss_reward_collection() -> TestResult {
-    for creature in [
-        "oteryn:creature.maior_domus",
-        "oteryn:creature.mimar_haffar",
-    ] {
-        for level in [4, 5] {
-            run_scenario(Case::RadiantScraps(summer_scraps::Fight {
-                creature,
-                level,
-            }))?;
-        }
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
     }
-    Ok(())
+    for level in [4, 5] {
+        run_scenario(Case::RadiantScraps(summer_scraps::Fight {
+            creature: "oteryn:creature.maior_domus",
+            level,
+        }))?;
+    }
+    // Mimar has no private boss room. Its native fight selects no difficulty,
+    // so even a certain scrap roll grants nothing there.
+    use super::mimar_encounter_fixtures as mimar;
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(mimar::NAME, 256 << 20, || {
+        super::quest_world_callbacks_fixtures::scenario(mimar::NAME, mimar::START, false)
+    })
 }
 
 #[test]
