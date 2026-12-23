@@ -123,7 +123,8 @@ pub(super) async fn run(
             let result = refine(&mut client, clients, &mut mining, world, &metadata, &index).await;
             mining.finish(result);
             let result =
-                energy_ring(&mut client, clients, &mut ring, world, &metadata, &index).await;
+                paladin_energy_ring(&mut client, clients, &mut ring, world, &metadata, &index)
+                    .await;
             ring.finish(result);
         }
         Err(error) => {
@@ -714,6 +715,38 @@ async fn claim_demona_ring(
         return Err("Demona ring reward inventory changed after fresh admission".into());
     }
     Ok(())
+}
+
+/// The energy ring (3051/3088) is worn only by knights, monks and paladins, which the core
+/// character is not: the dedicated Paladin of the I17 rows plays I15 in the core slot.
+async fn paladin_energy_ring(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    check: &mut Check,
+    world: &'static QualificationWorld,
+    metadata: &oteryn_world_bundle::bundle::Visited,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult<()> {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_I17_ACCOUNT")]).await?;
+    let paladin = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    // The core session would miss liveness while the ring runs out.
+    if client.session_mut().is_usable() {
+        harness_support::asserted_logout(client, clients.url).await?;
+    }
+    let result: TestResult<()> = async {
+        let mut wearer = connect_world(&paladin, 0x7b).await?;
+        let result = energy_ring(&mut wearer, &paladin, check, world, metadata, index).await;
+        let left = harness_support::asserted_logout(&mut wearer, clients.url).await;
+        result.and(left.map(|_| ()))
+    }
+    .await;
+    *client = connect_world(clients, 0x79).await?;
+    result
 }
 
 async fn energy_ring(
