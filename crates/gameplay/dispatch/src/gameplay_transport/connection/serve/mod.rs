@@ -622,6 +622,7 @@ where
     let mut activity_input = None;
     let mut binding = SocketBinding::new(admitted);
     let mut handoff_effect_start = None;
+    let mut last_probe = 0;
     loop {
         crate::gameplay_transport::listener::transport_owner(admitted);
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
@@ -714,11 +715,15 @@ where
                 &mut admitted,
                 authority,
                 policy,
+                last_probe,
                 join_deadline,
             ))
             .await
             {
-                Ok(io) => Some(io),
+                Ok(io) => {
+                    last_probe = io.1.last_sent;
+                    Some(io)
+                }
                 Err(end) => return end.finish(admitted),
             }
         } else {
@@ -746,6 +751,7 @@ where
                     require_session_binding: binding.observe(admitted),
                     deadline: join_deadline.take(),
                     repaired_io: repaired_io.take(),
+                    last_probe: &mut last_probe,
                 },
             )
             .await
@@ -831,6 +837,7 @@ where
                 return end.finish_with_phase(admitted, Some("prepare"));
             }
         };
+        session.liveness.last_sent = last_probe;
         if let Some((frames, liveness, cadence)) = repaired_io {
             session.frames = frames;
             session.liveness = liveness;
@@ -886,6 +893,7 @@ where
                         std::mem::take(&mut session.frames),
                         session.activity_ack.take(),
                     ));
+                    last_probe = session.liveness.last_sent;
                     admitted = next;
                     integrity = std::mem::take(&mut session.integrity);
                     break;
@@ -955,6 +963,7 @@ where
                         std::mem::take(&mut session.frames),
                         session.activity_ack.take(),
                     ));
+                    last_probe = session.liveness.last_sent;
                     admitted = next;
                     integrity = std::mem::take(&mut session.integrity);
                     break;
@@ -1003,6 +1012,7 @@ where
                             std::mem::take(&mut session.frames),
                             session.activity_ack.take(),
                         ));
+                        last_probe = session.liveness.last_sent;
                         admitted = next;
                         integrity = std::mem::take(&mut session.integrity);
                         break;
@@ -1058,6 +1068,7 @@ where
             .await
             {
                 if let ServeEnd::Transferred(next) = end {
+                    last_probe = session.liveness.last_sent;
                     activity_input = Some((
                         std::mem::take(&mut session.frames),
                         session.activity_ack.take(),
