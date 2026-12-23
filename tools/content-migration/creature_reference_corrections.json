@@ -1405,6 +1405,34 @@
     }
    ],
    "source": "zimbadev/crystalserver@bd77467 data-global/monster/undeads/iks_yapunac.lua"
+  },
+  {
+   "loot_for": "oteryn:creature.glitterscale",
+   "profiles": [],
+   "records": [
+    {
+     "algorithm": "IndependentBernoulliPpm",
+     "entries": [
+      {
+       "item": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i11550",
+        "revision": "definition-r1"
+       },
+       "max_count": 1,
+       "min_count": 1,
+       "probability_ppm": 700000
+      }
+     ],
+     "identity": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.glitterscale",
+      "revision": "definition-r1"
+     },
+     "kind": "Loot"
+    }
+   ],
+   "source": "tibia.fandom.com/wiki/Glitterscale revision 1051283 (loot: Flexible Dragon Scale, itemid 11550); chance 70000/100000 from zimbadev/crystalserver@bd77467 data-global/monster/bosses/glitterscale.lua"
   }
  ],
  "append": [

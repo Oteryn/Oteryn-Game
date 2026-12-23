@@ -56,6 +56,14 @@ def _set(profile: dict, path: list, before, after, where: str) -> None:
     parent[path[-1]] = after
 
 
+def _link_loot(creature: dict, added: list) -> None:
+    """Point a creature without a loot table at the Loot record added for it."""
+    loot, = (r["identity"] for r in added if r["identity"]["family"] == "Loot")
+    if creature.get("loot") not in (None, loot):
+        raise ValueError(f"{creature['identity']['key']}: already has a loot table")
+    creature["loot"] = loot
+
+
 def _entry(item: str, row: list) -> dict:
     low, high, ppm = row
     return {
@@ -95,6 +103,8 @@ def apply(reference: dict, declarations: dict, facts: dict) -> None:
             if key not in profiles:
                 declarations["authoring_profiles"].append(declared)
                 profiles[key] = declared["data"]["profile"]
+        if "loot_for" in added:
+            _link_loot(records[("Creature", added["loot_for"])], added["records"])
     for change in facts["set"]:
         key = tuple(change["target"])
         _set(

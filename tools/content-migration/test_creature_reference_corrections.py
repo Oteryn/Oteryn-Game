@@ -81,6 +81,19 @@ class CreatureReferenceCorrectionsTest(unittest.TestCase):
                 }
                 self.assertFalse(immune & neutral_or_partial)
 
+    def test_links_an_added_loot_table_to_its_creature(self):
+        reference, declarations = committed_world()
+        subject.apply(reference, declarations, subject.load_facts(ROOT))
+        records = {
+            (r["identity"]["family"], r["identity"]["key"]): r
+            for r in reference["records"]
+        }
+        loot = records[("Creature", "oteryn:creature.glitterscale")]["loot"]
+        entries = records[("Loot", loot["key"])]["entries"]
+        self.assertEqual(
+            ["oteryn:item.tibia.i11550"], [row["item"]["key"] for row in entries]
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
