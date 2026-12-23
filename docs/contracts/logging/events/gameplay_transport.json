@@ -1124,6 +1124,16 @@
       "note": "The quest callbacks of a joining session could not resume. Step names the callback owner; reason is refused or join_window_spent. No player identity."
     },
     {
+      "event": "quest_log_unregistered",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "source"
+      ],
+      "codes": [],
+      "note": "A quest log command got no reply; source is the refusing exit."
+    },
+    {
       "event": "quest_teleport_refused",
       "level": "warn",
       "span": false,
