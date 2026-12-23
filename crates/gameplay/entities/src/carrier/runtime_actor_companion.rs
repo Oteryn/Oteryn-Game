@@ -1044,6 +1044,34 @@ impl ChannelRuntimeV1 {
         &self,
         actor: ExactActorRef,
     ) -> Result<CompanionSnapshot, CarrierError> {
+        let (health, state, spell_combat, position) = self.companion_slot(actor)?;
+        Ok(CompanionSnapshot {
+            actor,
+            state: state.clone(),
+            health,
+            maximum_health: spell_combat.maximum_health,
+            forge: spell_combat.forge,
+            position: MovementLocalPosition {
+                x: position.position.x,
+                y: position.position.y,
+                floor: position.position.floor,
+            },
+            position_revision: position.revision,
+        })
+    }
+    /// The parts of a companion snapshot, borrowed: a pass over the World's creatures copies none.
+    pub(super) fn companion_slot(
+        &self,
+        actor: ExactActorRef,
+    ) -> Result<
+        (
+            i64,
+            &CompanionState,
+            &runtime_actor_spell::ActorCombatState,
+            &VersionedPosition,
+        ),
+        CarrierError,
+    > {
         self.carrier.validate_current_continuity(&self.continuity)?;
         let index = usize::try_from(actor.0.actor_local_id.0.checked_sub(1).ok_or(
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidActorIdentity,
@@ -1079,19 +1107,7 @@ impl ChannelRuntimeV1 {
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
             );
         }
-        Ok(CompanionSnapshot {
-            actor,
-            state: state.as_ref().clone(),
-            health: *health,
-            maximum_health: spell_combat.maximum_health,
-            forge: spell_combat.forge,
-            position: MovementLocalPosition {
-                x: position.position.x,
-                y: position.position.y,
-                floor: position.position.floor,
-            },
-            position_revision: position.revision,
-        })
+        Ok((*health, state, spell_combat, position))
     }
     pub fn owned_companions(
         &self,

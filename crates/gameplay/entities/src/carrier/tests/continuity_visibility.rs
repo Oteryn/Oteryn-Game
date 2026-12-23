@@ -173,7 +173,7 @@ fn visible_entities_are_the_pinned_players_and_live_creatures() {
             health,
             position: Some(version),
             ..
-        } = slot
+        } = &mut runtime.carrier.slots[index]
             && version.position.x == 4
         {
             *health = 0;

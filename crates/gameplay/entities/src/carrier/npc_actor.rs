@@ -804,7 +804,7 @@ mod tests {
                 Ok(false)
             );
             assert_eq!(runtime.npc_key(actor), Some("oteryn:npc.a"));
-            assert_eq!(runtime.carrier.slots[1..], others_before);
+            assert!(runtime.carrier.slots.iter().skip(1).eq(&others_before));
         }
     }
 

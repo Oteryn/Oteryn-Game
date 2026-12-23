@@ -9,14 +9,16 @@ fn world_runtime() -> ChannelRuntimeV1 {
         floor: 7,
     };
     for index in 0..WORLD_CREATURES {
-        runtime.admit_test_creature(at(index)).expect("creature");
+        runtime
+            .admit_pinned_test_creature(at(index))
+            .expect("creature");
         if index % 4_000 == 0 {
             let reservation = runtime
                 .reserve_fresh_session(session(100 + index as u64))
                 .expect("reserve");
             let actor = runtime.commit_fresh_session(reservation).expect("commit");
             runtime
-                .initialize_movement_test_position(actor, at(WORLD_CREATURES + index))
+                .initialize_pinned_test_position(actor, at(WORLD_CREATURES + index))
                 .expect("position");
         }
     }
@@ -49,8 +51,8 @@ fn a_carrier_copy_does_not_duplicate_the_world_creatures() {
 #[test]
 fn a_player_census_does_not_visit_the_world_creatures() {
     let runtime = world_runtime();
-    let world = fastest(|| runtime.positioned_melee_census());
-    let players = fastest(|| runtime.positioned_melee_player_census());
+    let world = fastest(|| runtime.positioned_melee_census().expect("world"));
+    let players = fastest(|| runtime.positioned_melee_player_census().expect("players"));
     eprintln!("world census {world:?}, player census {players:?}");
     assert!(players * 10 < world, "{players:?} against {world:?}");
 }
@@ -65,7 +67,7 @@ fn a_tile_check_does_not_visit_the_world_creatures() {
         y: 500,
         floor: 7,
     };
-    let world = fastest(|| runtime.positioned_melee_census());
+    let world = fastest(|| runtime.positioned_melee_census().expect("world"));
     let tile = fastest(|| {
         assert!(
             !runtime
@@ -153,7 +155,9 @@ fn slot_questions_follow_every_change_and_copies_stay_apart() {
     assert_agree(&runtime);
     let mut players = Vec::new();
     for index in 0..18 {
-        runtime.admit_test_creature(at(index)).expect("creature");
+        runtime
+            .admit_pinned_test_creature(at(index))
+            .expect("creature");
         assert_agree(&runtime);
         if index % 6 == 0 {
             let reservation = runtime
@@ -162,14 +166,14 @@ fn slot_questions_follow_every_change_and_copies_stay_apart() {
             assert_agree(&runtime);
             let actor = runtime.commit_fresh_session(reservation).expect("commit");
             runtime
-                .initialize_movement_test_position(actor, at(100 + index))
+                .initialize_pinned_test_position(actor, at(100 + index))
                 .expect("position");
             assert_agree(&runtime);
             players.push(actor);
         }
     }
     let watched = runtime
-        .admit_monster_lab_creature(at(50), "oteryn:creature.rupture", 20)
+        .admit_pinned_monster_lab_creature(at(50), "oteryn:creature.rupture", 20)
         .expect("watched creature");
     assert_agree(&runtime);
     assert_eq!(runtime.carrier.slots.health_event_indexes().count(), 1);
