@@ -8,7 +8,12 @@ compile_error!(
     "feature `diagnostics` needs RUSTFLAGS=\"--cfg tokio_unstable\"; build with tools/diagnostics/console-build.sh"
 );
 
+mod measure;
+
 fn main() -> ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(OsStr::new("serve")) {
+        measure::start();
+    }
     use oteryn_game_server::node::serve::{LogKind, begin_process};
     let process = "oteryn-game-server";
     let version = env!("CARGO_PKG_VERSION");

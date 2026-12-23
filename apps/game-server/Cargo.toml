@@ -31,6 +31,7 @@ qualification-unprivileged = ["qualification-spawn"]
 test-support = ["oteryn-gameplay-entities/test-support"]
 
 [dependencies]
+pprof = { version = "0.15", default-features = false }
 oteryn-admin-contracts = { version = "=0.1.0", path = "../../crates/admin/contracts" }
 oteryn-gameplay-world-change = { version = "=0.1.0", path = "../../crates/gameplay/world-change" }
 oteryn-gameplay-characters = { version = "=0.1.0", path = "../../crates/gameplay/characters" }
