@@ -100,6 +100,8 @@ async fn observe_with_policy(
     periodic: bool,
 ) -> Result<Observation, ObservationError> {
     let unfinished = std::sync::Mutex::new(None);
+    // When the storage read in flight began, once the fence was read.
+    let read_started = std::sync::Mutex::new(None);
     let read = observe_until(
         admission,
         observer,
@@ -108,21 +110,36 @@ async fn observe_with_policy(
         entities,
         periodic,
         &unfinished,
+        &read_started,
     );
     // The initial snapshot already has a bounded appearance read. Its shared
     // holder deadline governs retries, so it must not cancel an issued read.
     if JOIN_APPEARANCE.try_with(|()| ()).is_ok() {
         return read.await;
     }
+    let opened = tokio::time::Instant::now();
     let deadline = super::super::operation_deadline(super::super::COMMAND_HOLDER_WINDOW);
     super::super::within_operation(deadline, read)
         .await
         .unwrap_or_else(|_| {
+            // One read that held most of the window is a storage failure. A periodic pass
+            // whose reads each ended, but not all in time, observed nothing yet: the last
+            // sent state stays and the next refresh reads again.
+            let progressing = periodic
+                && read_started.lock().ok().and_then(|started| *started).is_some_and(
+                    |started: tokio::time::Instant| {
+                        started.elapsed() < deadline.saturating_duration_since(opened) / 2
+                    },
+                );
             Err(unfinished
                 .lock()
                 .ok()
                 .and_then(|reason| *reason)
-                .unwrap_or(ObservationError::Unavailable))
+                .unwrap_or(if progressing {
+                    ObservationError::HolderBusy
+                } else {
+                    ObservationError::Unavailable
+                }))
         })
 }
 
@@ -138,6 +155,7 @@ async fn observe_until(
     mut entities: Vec<wire::EntityRef>,
     periodic: bool,
     unfinished: &std::sync::Mutex<Option<ObservationError>>,
+    read_started: &std::sync::Mutex<Option<tokio::time::Instant>>,
 ) -> Result<Observation, ObservationError> {
     if entities.len() > 256 {
         operator_event("event=appearance_observation_failed class=visibility reason=entity_limit");
@@ -156,6 +174,9 @@ async fn observe_until(
         if let Ok(mut reason) = unfinished.lock() {
             *reason = periodic.then_some(ObservationError::HolderBusy);
         }
+        if let Ok(mut started) = read_started.lock() {
+            *started = None;
+        }
         let mut failure = None;
         let observation = observe_once(
             admission,
@@ -165,6 +186,7 @@ async fn observe_until(
             &entities,
             periodic,
             unfinished,
+            read_started,
             &mut failure,
         )
         .await;
@@ -334,6 +356,7 @@ async fn observe_once(
     entities: &[wire::EntityRef],
     periodic: bool,
     unfinished: &std::sync::Mutex<Option<ObservationError>>,
+    read_started: &std::sync::Mutex<Option<tokio::time::Instant>>,
     failure: &mut Option<ReadFailure>,
 ) -> Option<Observation> {
     let (context, content) = note_none(admission.appearance_context(), "content")?;
@@ -346,6 +369,12 @@ async fn observe_once(
     if let Ok(mut reason) = unfinished.lock() {
         *reason = None;
     }
+    let read_begins = || {
+        if let Ok(mut started) = read_started.lock() {
+            *started = Some(tokio::time::Instant::now());
+        }
+    };
+    read_begins();
     let own = read_state_result(
         house::read_state(admission, own_fence, content.earned_grant_keys()).await,
         failure,
@@ -400,6 +429,7 @@ async fn observe_once(
     }];
     let mut player_reads = std::collections::BTreeMap::new();
     for (entity, peer) in players {
+        read_begins();
         let observed = match observation_fence(admission, peer, true).await {
             Ok(observed) => observed,
             Err(error) => {
@@ -412,6 +442,7 @@ async fn observe_once(
                 if fence.runtime_scope == own_fence.runtime_scope
                     && fence.scope_ownership_generation == own_fence.scope_ownership_generation =>
             {
+                read_begins();
                 match house::read_state(admission, fence, content.earned_grant_keys()).await {
                     Ok(Some(read)) => (AppearancePredecessorState::Visible, Some((fence, read))),
                     Ok(None) => (AppearancePredecessorState::Unavailable, None),
@@ -441,6 +472,7 @@ async fn observe_once(
             barrier.1.notified().await;
         }
     }
+    read_begins();
     if let Err(error) = admission
         .root
         .validate_appearance_projection(
