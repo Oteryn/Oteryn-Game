@@ -585,7 +585,7 @@ async fn imbuement_journey(
     *step = "seed-basic-strike-materials";
     character_prep::declare_seeded(
         "I16",
-        "protective-charms-and-sword",
+        "protective-charms-sword-and-crystal-coin",
         "Basic Strike conversion and persistence",
     );
     let recipe = oteryn_gameplay_items::imbuement::imbuement_recipe(1, 1)
@@ -602,9 +602,11 @@ async fn imbuement_journey(
     {
         required.push((3264, 1));
     }
+    // The fee is far above what rats drop within the hunt budget.
+    required.push((3043, u32::try_from(recipe.apply_gold.div_ceil(10_000))?));
     character_prep::grant_items(client, &required).await?;
     relogin_starter(client, clients).await?;
-    *step = "earn-imbuement-fee";
+    *step = "check-imbuement-fee";
     full_e2ef7::earn_gold(client, world, recipe.apply_gold).await?;
     *step = "inspect-applied-imbuement";
     full_e2ef7::shrine(client, world).await?;
