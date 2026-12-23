@@ -565,6 +565,7 @@ pub(super) fn scenario_with_step(
                         "source idle boss does not run onThink outside11 tiles"
                     );
                 }
+                super::first_step_statics::load_first_step_statics(&owner)?;
                 // Pinned boss33044/32394 and arrival33044/32407 are13Y apart.
                 // The real player approaches into Crystal's11-tile wake range.
                 for _ in 0..2 {

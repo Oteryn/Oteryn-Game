@@ -11,8 +11,6 @@ const LITERALS: [&str; 3] = [
     "oteryn:quest-progress/",
     "oteryn:quest-transition/",
 ];
-/// Definition hashes that saved Characters hold, by quest key.
-const PUBLISHED_PINS: &str = "quest/published_quest_pins.rs";
 /// Files that only a `#[cfg(test)]` module mounts, under a name that does not say so.
 const TEST_FILES: [&str; 9] = [
     "quest/authored_bindings/collection/r4a4_royal_costume_collection.rs",
@@ -111,12 +109,10 @@ fn production_rust_gains_no_quest_key_literal() -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = BTreeMap::new();
     count(&root, &root, &mut found)?;
-    for path in TEST_FILES.iter().chain([&PUBLISHED_PINS]) {
-        assert!(found.contains_key(*path), "{path}: stale exemption");
+    for path in TEST_FILES {
+        assert!(found.contains_key(path), "{path}: stale exemption");
     }
-    found.retain(|path, _| {
-        !is_test(path) && path != PUBLISHED_PINS && !TEST_FILES.contains(&path.as_str())
-    });
+    found.retain(|path, _| !is_test(path) && !TEST_FILES.contains(&path.as_str()));
     let problems = problems(&listed(LIST)?, &found);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     Ok(())
