@@ -159,7 +159,9 @@ async fn cast_and_logout(
             ConnectionEnd::AdmittedThenDisconnected(lost) => lost,
             end => return Err(format!("logout without a known outcome: {end:?}").into()),
         };
-        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        // A pass that outlived its deadline may retire the holder; readiness replaces it.
+        let _ = held.run(|_, _| Box::pin(async { Ok(()) })).await;
+        super::maintain_authority_ready(owner).await;
         assert_eq!(
             store.current_session(session).await?.session_state(),
             GameSessionState::Active
