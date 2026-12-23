@@ -1113,7 +1113,7 @@ impl ChannelRuntimeV1 {
             session,
         };
         let mut out = Vec::new();
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             if let Slot::CreatureOccupied {
                 generation,
                 companion: Some(state),
@@ -1153,7 +1153,7 @@ impl ChannelRuntimeV1 {
             session,
         };
         let mut out = Vec::new();
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             if let Slot::CreatureOccupied {
                 generation,
                 companion: Some(state),
@@ -1190,7 +1190,7 @@ impl ChannelRuntimeV1 {
         self.carrier
             .player_slot_index(&self.continuity, owner.0, session)?;
         let mut cursor = 0;
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             let Slot::CreatureOccupied {
                 generation,
                 health: 1..,

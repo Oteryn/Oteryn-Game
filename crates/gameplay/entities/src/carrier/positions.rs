@@ -401,8 +401,8 @@ impl ChannelRuntimeV1 {
         reserved_by: Option<ExactActorRef>,
     ) -> Result<bool, CarrierError> {
         let context = self.pinned_position_context();
-        if self.carrier.slots.iter().any(|slot| {
-            matches!(slot, Slot::Occupied { committed: false, position: Some(held), .. }
+        if self.carrier.slots.player_indexes().any(|index| {
+            matches!(&self.carrier.slots[index], Slot::Occupied { committed: false, position: Some(held), .. }
                 if held.context == context && held.position == position)
         }) {
             return Ok(false);
@@ -447,21 +447,22 @@ impl ChannelRuntimeV1 {
                 }
             })
             .transpose()?;
-        if self.carrier.house_exit_reserves(
-            LocalPosition {
-                x: destination.x,
-                y: destination.y,
-                floor: destination.floor,
-            },
-            except_house_exit.map(|actor| actor.0),
-        ) {
+        let cell = LocalPosition {
+            x: destination.x,
+            y: destination.y,
+            floor: destination.floor,
+        };
+        if self
+            .carrier
+            .house_exit_reserves(cell, except_house_exit.map(|actor| actor.0))
+        {
             return Ok(true);
         }
         if source_index.is_some_and(|index| matches!(&self.carrier.slots[index], Slot::Occupied { position: Some(_), lifecycle, .. } if lifecycle.staff_ghost))
         {
             return Ok(false);
         }
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.slots_at(context, cell) {
             if Some(index) == source_index
                 || matches!(slot, Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost)
             {
@@ -522,13 +523,7 @@ impl ChannelRuntimeV1 {
                 }
                 continue;
             }
-            if version.position
-                == (LocalPosition {
-                    x: destination.x,
-                    y: destination.y,
-                    floor: destination.floor,
-                })
-            {
+            if version.position == cell {
                 if let (
                     Some(can_walk_through),
                     Slot::Occupied {
@@ -1464,22 +1459,31 @@ impl ChannelRuntimeV1 {
         {
             return true;
         }
-        self.carrier.slots.iter().enumerate().any(|(i, slot)| {
-            if i == excluded
-                || matches!(slot, Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost)
-            {
-                return false;
-            }
-            let position = match slot {
-                Slot::Occupied {
-                    position: Some(p), ..
+        let place = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        let context = self.pinned_position_context();
+        self.carrier
+            .slots
+            .slots_at(context, place)
+            .any(|(i, slot)| {
+                if i == excluded
+                    || matches!(slot, Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost)
+                {
+                    return false;
                 }
-                | Slot::CreatureOccupied {
-                    position: Some(p), ..
-                } => p.position,
-                _ => return false,
-            };
-            position.x == cell.x && position.y == cell.y && position.floor == cell.floor
-        })
+                let position = match slot {
+                    Slot::Occupied {
+                        position: Some(p), ..
+                    }
+                    | Slot::CreatureOccupied {
+                        position: Some(p), ..
+                    } => p.position,
+                    _ => return false,
+                };
+                position.x == cell.x && position.y == cell.y && position.floor == cell.floor
+            })
     }
 }

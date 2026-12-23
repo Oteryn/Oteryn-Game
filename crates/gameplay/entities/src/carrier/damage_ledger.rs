@@ -1258,33 +1258,30 @@ impl ChannelActorCarrier {
             return Err(CarrierError::StaleActorGeneration);
         }
         let drome_source = attacker.and_then(|attacker| {
-            self.slots
-                .iter()
-                .enumerate()
-                .find_map(|(source_index, slot)| {
-                    let Slot::Occupied {
-                        generation,
-                        game_session_id: Some(session),
-                        spell_combat,
-                        ..
-                    } = slot
-                    else {
-                        return None;
-                    };
-                    if *session != attacker.session {
-                        return None;
-                    }
-                    let run = spell_combat.tibiadrome_modifiers.as_ref()?.run;
-                    Some((
-                        run,
-                        ExactActorRef(ActorRef::from_scoped_owner_parts(
-                            self.runtime_scope,
-                            self.scope_generation,
-                            ActorLocalId(u32::try_from(source_index + 1).ok()?),
-                            ActorLocalGeneration(*generation),
-                        )),
-                    ))
-                })
+            self.slots.player_slots().find_map(|(source_index, slot)| {
+                let Slot::Occupied {
+                    generation,
+                    game_session_id: Some(session),
+                    spell_combat,
+                    ..
+                } = slot
+                else {
+                    return None;
+                };
+                if *session != attacker.session {
+                    return None;
+                }
+                let run = spell_combat.tibiadrome_modifiers.as_ref()?.run;
+                Some((
+                    run,
+                    ExactActorRef(ActorRef::from_scoped_owner_parts(
+                        self.runtime_scope,
+                        self.scope_generation,
+                        ActorLocalId(u32::try_from(source_index + 1).ok()?),
+                        ActorLocalGeneration(*generation),
+                    )),
+                ))
+            })
         });
         let mut staged = self.slots[index].clone();
         let Slot::CreatureOccupied {
