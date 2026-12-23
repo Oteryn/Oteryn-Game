@@ -152,7 +152,7 @@ impl DurabilityRoot {
                     return Ok(Ok((root.revision,bytes,false)));
                 }
                 let Some(change)=request.fee.clone() else { return Ok(Err(CharacterProgressionError::InvalidInput)); };
-                let fee=FeeBurnRequest { cause:FeeBurnCause::AreaDonation {world:fence.runtime_scope.world_id(),area:request.area,occurrence:request.occurrence},fee_gold_units:u64::from(amount),transaction_id:request.transaction,event_id:request.event,occurred_at_unix_ms:request.now,server_build_id:"oteryn-game-server".into(),change };
+                let fee=FeeBurnRequest { cause:FeeBurnCause::AreaDonation {world:fence.runtime_scope.world_id(),area:request.area,occurrence:request.occurrence},fee_gold_units:u64::from(amount),transaction_id:request.transaction,event_id:request.event,occurred_at_unix_ms:request.now,server_build_id:crate::durability::character_authority::SERVER_BUILD_ID.into(),change };
                 match burn_fee_in_transaction(&mut tx,&fence,&fee).await {
                     Ok(FeeBurnOutcome::Burned(_))=>(),
                     Ok(FeeBurnOutcome::AlreadyBurned(_))=>return Err(DurabilityError::InvalidStoredState),

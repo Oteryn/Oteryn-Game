@@ -50,8 +50,13 @@ fn version_prints_the_process_and_build() {
         let text = String::from_utf8_lossy(&output.stdout);
         let (name, build) = text.trim().split_once(' ').expect("process and build");
         assert_eq!(name, process);
-        assert!(build.starts_with(env!("CARGO_PKG_VERSION")), "{build}");
-        assert!(build.contains('+'), "{build}");
+        // The release id that every audit row records, in the grammar the client validates.
+        assert_eq!(build, oteryn_error_codes::SERVER_BUILD_ID, "{process}");
+        assert!(
+            build.starts_with(concat!(env!("CARGO_PKG_VERSION"), "+")),
+            "{build}"
+        );
+        assert!(oteryn_client::is_contract_release_id(build), "{build}");
     }
 }
 

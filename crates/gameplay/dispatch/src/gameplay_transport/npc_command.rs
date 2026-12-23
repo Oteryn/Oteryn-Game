@@ -2648,7 +2648,7 @@ pub(in crate::gameplay_transport) fn bank_request(
         transaction_id: id(b"oteryn:npc-bank-transaction:v1"),
         event_id: id(b"oteryn:npc-bank-event:v1"),
         occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
-        server_build_id: env!("CARGO_PKG_VERSION").into(),
+        server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
     };
     let request = match operation {
         BankNpcOperation::Deposit(amount) => BankRequest::Deposit(BankDepositRequest {

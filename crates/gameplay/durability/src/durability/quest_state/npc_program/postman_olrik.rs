@@ -144,7 +144,7 @@ pub(super) async fn charge<C: ItemLoopContent>(
         transaction_id: uuid_text(transaction_id)?,
         event_id: uuid_text(event_id)?,
         occurred_at_unix_ms: now,
-        server_build_id: "oteryn-game-server".into(),
+        server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
         change: FeeChangeFacts {
             item_instance_ids: [uuid_text(platinum_change)?, uuid_text(gold_change)?],
             gold: definition(Coin::Gold)?,

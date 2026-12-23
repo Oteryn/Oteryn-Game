@@ -128,7 +128,9 @@ impl std::fmt::Display for Failure {
 impl From<StartupError> for Failure {
     fn from(error: StartupError) -> Self {
         match error {
-            StartupError::Database(_) => Self::Unavailable(error.to_string()),
+            StartupError::Database(_) | StartupError::Schema(_) => {
+                Self::Unavailable(error.to_string())
+            }
             _ => Self::Input(error.to_string()),
         }
     }

@@ -402,7 +402,9 @@ python3 deploy/admin-host-lifecycle/stage_release.py \
 
 The script creates `$output/<package_digest>` and prints the digest for the signed
 release. It refuses a bundle that is not the pinned one, and it never replaces a
-package. It cannot tell which commit built the binary. `$content_revision` becomes
+package. It cannot tell which commit built the binary. The build names itself
+`<version>+dev.ci.g<commit>`; set `OTERYN_BUILD_CHANNEL` (`preproduction`, `stable`) and
+`OTERYN_BUILD_ROUTE` (`rel`) for a release. `$content_revision` becomes
 `readiness.content_revision`. The quest and Task Board catalogues refuse a Character
 with another content revision, so it must equal the `--content` token of the host's
 `oteryn-game-ops character interpretation`.

@@ -34,12 +34,9 @@ const ACCOUNT_SECURITY_SCOPE: &str = "fresh_admission";
 /// declared clock uncertainty); see `fnd04_verifier::fresh_source_deadline`.
 const ACCOUNT_SECURITY_FRESH_SECONDS: i64 = 5;
 const MAX_AUDIT_BATCH: u16 = 64;
-/// Bounded identity of this server build, recorded with every audit event so a
+/// The release id of this server build, recorded with every audit event so a
 /// redelivery after an upgrade keeps the originating EventEnvelope value.
-pub const SERVER_BUILD_ID: &str = match option_env!("OTERYN_SERVER_BUILD_ID") {
-    Some(build) => build,
-    None => concat!("oteryn-game-server/", env!("CARGO_PKG_VERSION")),
-};
+pub const SERVER_BUILD_ID: &str = oteryn_error_codes::SERVER_BUILD_ID;
 
 #[derive(Debug)]
 pub enum CharacterAuthorityError {
@@ -1960,6 +1957,9 @@ async fn assert_predecessor_admission(
 #[cfg(test)]
 #[path = "character_authority/revision_chain_tests.rs"]
 mod revision_chain_tests;
+
+#[cfg(test)]
+mod build_id_tests;
 
 #[cfg(test)]
 mod inventory_tests {
