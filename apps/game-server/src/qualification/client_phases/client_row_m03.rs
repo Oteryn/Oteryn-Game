@@ -29,18 +29,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0x93, 1).await?;
+    // Protection zones refuse the flame wave before the floor exhaust can, so the automatic
+    // floor change has to land outside them.
+    let change = |at: TilePos| {
+        [
+            StepDirection::North,
+            StepDirection::East,
+            StepDirection::South,
+            StepDirection::West,
+        ]
+        .into_iter()
+        .find(|direction| {
+            destination(world, at, *direction).is_some_and(|next| {
+                next.floor != at.floor
+                    && world
+                        .base()
+                        .tile(next.x, next.y, next.floor)
+                        .is_some_and(|tile| !tile.protection_zone())
+            })
+        })
+    };
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| at.floor != from.floor)
-        .ok_or("M03 client capture has no reachable automatic floor transition")?;
-    let (last, prefix) = path.split_last().ok_or("M03 floor route was empty")?;
-    walk(&mut client, world, prefix).await?;
+    let prefix = route(world, from, |at| change(at).is_some())
+        .ok_or("M03 client capture has no reachable unprotected floor transition")?;
+    walk(&mut client, world, &prefix).await?;
+    let start = tile(client.world_spatial().actor_position)?;
+    let last = change(start).ok_or("M03 floor route ended off its transition")?;
     let before = *client.world_spatial();
-    let moved = client.step_retrying(*last).await?;
+    let moved = client.step_retrying(last).await?;
     let delta = moved
         .world_spatial_delta
         .as_ref()
         .ok_or("M03 floor step sent no spatial delta")?;
-    if tile(delta.value.actor_position)?.floor == from.floor {
+    if tile(delta.value.actor_position)?.floor == start.floor {
         return Err("M03 capture step did not change floor".into());
     }
 
@@ -61,8 +82,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("M03 flame wave is absent")?
         .spell;
     let index = (1..=book.source_len())
-        .filter_map(|value| u32::try_from(value).ok().and_then(std::num::NonZeroU32::new))
-        .find(|value| book.indexed(*value).is_some_and(|entry| entry.key == spell.key))
+        .filter_map(|value| {
+            u32::try_from(value)
+                .ok()
+                .and_then(std::num::NonZeroU32::new)
+        })
+        .find(|value| {
+            book.indexed(*value)
+                .is_some_and(|entry| entry.key == spell.key)
+        })
         .ok_or("M03 flame wave index is absent")?;
     let vitals_before = client.actor_vitals().copied();
     let cast = client.cast_spell(index, SpellTarget::None, false).await?;
@@ -94,7 +122,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         for (name, payload) in writes {
             if let Err(error) = std::fs::write(directory.join(name), payload) {
-                evidence(&format!("M03_CAPTURE_WRITE_ERROR file={name} error={error}"));
+                evidence(&format!(
+                    "M03_CAPTURE_WRITE_ERROR file={name} error={error}"
+                ));
             }
         }
         let expected = format!(
@@ -108,7 +138,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             vitals_before.map_or(0, |vitals| vitals.mana),
         );
         if let Err(error) = std::fs::write(directory.join("m03-expected.txt"), expected) {
-            evidence(&format!("M03_CAPTURE_WRITE_ERROR file=m03-expected.txt error={error}"));
+            evidence(&format!(
+                "M03_CAPTURE_WRITE_ERROR file=m03-expected.txt error={error}"
+            ));
         }
     }
     super::full_row_p05::logout_after_combat(&mut client).await?;
