@@ -50,6 +50,7 @@ enum Case {
     BattleSign,
     Return,
     LostOutcome,
+    BusyLookup,
 }
 
 #[test]
@@ -82,6 +83,14 @@ fn adventurers_stone_unknown_outcome_keeps_the_landing_until_resume_postgres() -
         return Ok(());
     };
     on_stack(admin, "guild_stone_lost", Case::LostOutcome)
+}
+
+#[test]
+fn adventurers_stone_busy_lookup_after_a_lost_commit_keeps_the_landing_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_stack(admin, "guild_stone_busy_lookup", Case::BusyLookup)
 }
 
 fn on_stack(admin: String, name: &'static str, case: Case) -> TestResult {
@@ -202,15 +211,22 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
             owner.owner_now(),
         );
     }
-    if matches!(case, Case::LostOutcome) {
+    if matches!(case, Case::LostOutcome | Case::BusyLookup) {
         use std::sync::atomic::Ordering::SeqCst;
         let carlin = MovementLocalPosition {
             x: i32::from(CARLIN.x),
             y: i32::from(CARLIN.y),
             floor: 7,
         };
-        // The Enter commit lands, then its outcome and the receipt lookup are both lost.
-        owner.states.guild_stone_moves.lose_outcome.store(true, SeqCst);
+        // The commit lands and its outcome is lost. The receipt lookup is lost as well, or
+        // finds the holder busy.
+        let moves = &owner.states.guild_stone_moves;
+        let fault = if matches!(case, Case::BusyLookup) {
+            &moves.busy_lookup
+        } else {
+            &moves.lose_outcome
+        };
+        fault.store(true, SeqCst);
         let use_outcome = owner
             .use_backpack_item(
                 actor,
@@ -238,12 +254,17 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
             "an unknown outcome keeps the capture hold"
         );
         // The reconnect join's callback preparation settles through this point.
+        // A resume that finds the holder busy keeps the record for the next one.
+        moves.busy_lookup.store(true, SeqCst);
+        assert!(!owner.resume_dawnport_departure(actor, session).await);
+        assert_eq!(live_position(&owner, actor).await?, carlin);
+        assert!(owner.states.guild_stone_moves.held(session));
         assert!(owner.resume_dawnport_departure(actor, session).await);
         assert_eq!(live_position(&owner, actor).await?, ARRIVAL);
         assert!(!owner.states.guild_stone_moves.held(session));
 
         // The Guild exit consumes the origin, and its outcome is lost in the same way.
-        owner.states.guild_stone_moves.lose_outcome.store(true, SeqCst);
+        fault.store(true, SeqCst);
         let _ = owner
             .ordinary_paced_step(actor, session, StepDirection::East, None, None)
             .await;
