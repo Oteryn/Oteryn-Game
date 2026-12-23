@@ -80,6 +80,31 @@ def _values(entries: list) -> list:
     )
 
 
+def _occurrences(entries: list) -> list:
+    """Name each entry by its item and how many entries of that item precede it."""
+    seen: dict = {}
+    names = []
+    for entry in entries:
+        item = entry["item"]["key"]
+        names.append((item, seen.get(item, 0)))
+        seen[item] = seen.get(item, 0) + 1
+    return names
+
+
+def _replace_entries(record: dict, profiles: dict, entries: list) -> None:
+    """Replace the entries and keep the per-entry loot details beside their items."""
+    details = profiles.get(("Loot", record["identity"]["key"]))
+    if details is not None:
+        kept = dict(
+            zip(_occurrences(record["entries"]), details["entries"], strict=True)
+        )
+        details["entries"] = [
+            kept.get(name, {"skip_later_same_item_after_success": False})
+            for name in _occurrences(entries)
+        ]
+    record["entries"] = entries
+
+
 def _loot_record(records: dict, profiles: dict, creature: str) -> dict:
     return records[("Loot", records[("Creature", creature)]["loot"]["key"])]
 
@@ -136,7 +161,7 @@ def apply(reference: dict, declarations: dict, facts: dict) -> None:
         )
         kept = [e for e in record["entries"] if e["item"]["key"] != item]
         kept[position:position] = [_entry(item, row) for row in change["after"]]
-        record["entries"] = kept
+        _replace_entries(record, profiles, kept)
     for table in facts["loot_tables"]:
         record = _loot_record(records, profiles, table["creature"])
         current = [
@@ -149,7 +174,9 @@ def apply(reference: dict, declarations: dict, facts: dict) -> None:
             continue
         if current != [name(row) for row in table["before"]]:
             raise ValueError(f"{table['creature']}: unexpected loot table")
-        record["entries"] = [_entry(row[0], row[1:]) for row in after]
+        _replace_entries(
+            record, profiles, [_entry(row[0], row[1:]) for row in after]
+        )
 
 
 def install(repo_root: Path, package: Path) -> None:

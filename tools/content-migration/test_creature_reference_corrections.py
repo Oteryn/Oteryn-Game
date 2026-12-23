@@ -109,6 +109,34 @@ class CreatureReferenceCorrectionsTest(unittest.TestCase):
             ]
             self.assertEqual(sorted(set(keys)), keys, row["target"]["key"])
 
+    def test_loot_details_stay_beside_their_entries(self):
+        reference, declarations = committed_world()
+
+        def skipping():
+            entries = {
+                r["identity"]["key"]: r["entries"]
+                for r in reference["records"]
+                if r["identity"]["family"] == "Loot"
+            }
+            result = {}
+            for row in declarations["authoring_profiles"]:
+                if row["target"]["family"] != "Loot":
+                    continue
+                key = row["target"]["key"]
+                pairs = zip(
+                    entries[key], row["data"]["profile"]["entries"], strict=True
+                )
+                result[key] = [
+                    entry["item"]["key"]
+                    for entry, detail in pairs
+                    if detail["skip_later_same_item_after_success"]
+                ]
+            return result
+
+        before = skipping()
+        subject.apply(reference, declarations, subject.load_facts(ROOT))
+        self.assertEqual(before, skipping())
+
 
 if __name__ == "__main__":
     unittest.main()
