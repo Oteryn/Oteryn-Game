@@ -18,7 +18,7 @@ pw=$(head -c 18 /dev/urandom | base64 | tr -dc A-Za-z0-9)
 docker run -d --rm --name capcase-pg --network capcase-net --cpus 2 --memory 2g -e POSTGRES_USER=oteryn_test_admin -e POSTGRES_PASSWORD="$pw" -e POSTGRES_DB=postgres \
   postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc -c max_connections=300 >/dev/null || { say "DATABASE FAILED"; exit 1; }
 for i in $(seq 60); do docker exec capcase-pg pg_isready -q -h 127.0.0.1 -U oteryn_test_admin && break; sleep 1; done
-export OTERYN_TEST_POSTGRES_ADMIN_URL="postgresql://oteryn_test_admin:$pw@capcase-pg:5432/postgres"
+export OTERYN_TEST_POSTGRES_ADMIN_URL="postgresql://oteryn_test_admin:$pw@127.0.0.1:5432/postgres"
 cat > inner.sh <<'I'
 #!/bin/bash
 # inner.sh NAME LOG command... ; prints the peak of anonymous memory plus swap
@@ -31,7 +31,7 @@ exit $rc
 I
 run() { # name, command...
   local n=$1; shift
-  docker run --rm --name capbuild-vps --network capcase-net --cpus 6 --memory 15g --memory-swap 23g -v ~/oteryn-caplane/src:/src -v ~/oteryn-caplane/out:/out \
+  docker run --rm --name capbuild-vps --network container:capcase-pg --cpus 6 --memory 15g --memory-swap 23g -v ~/oteryn-caplane/src:/src -v ~/oteryn-caplane/out:/out \
     -v ~/oteryn-caplane/inner.sh:/inner.sh:ro -v capcargo-vps:/usr/local/cargo/registry -v captarget-vps:/target -e OTERYN_TEST_POSTGRES_ADMIN_URL -e CAP_KEEP \
     -e OTERYN_DISPATCH_PG_UNITS=separate -e OTERYN_DISPATCH_PG_SHARD=2/2 -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=2 -e CARGO_INCREMENTAL=0 \
     -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_PROFILE_TEST_DEBUG=0 -e CARGO_TERM_COLOR=never -w /src capbuild-vps:1 bash /inner.sh "$n" "/out/$n.txt" "$@" > last.txt 2>&1
@@ -40,6 +40,8 @@ run() { # name, command...
 T="cargo test --locked -p oteryn-gameplay-dispatch --features test-support --lib"
 P=gameplay_transport::monk_save::postgres_tests::
 tree() { # sha ; clean checkout with the test file filter
+  # An unchanged tree keeps its files, so that cargo does not build it again.
+  [ "$(git -C src rev-parse HEAD)" = "$1" ] && grep -q CAP_KEEP src/crates/gameplay/dispatch/build.rs && return
   (cd src && git checkout -qf "$1" && git show origin/$B-captest:captest/filter_build.py > ../filter_build.py && python3 ../filter_build.py) || { say "CHECKOUT FAILED $1"; exit 1; }
 }
 alone() { # name ; each failed case once alone
