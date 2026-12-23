@@ -142,9 +142,19 @@ async fn look_at_output(client: &mut DevClientSession, handle: ItemHandle) -> Te
             &payload,
         )
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!(
+            "recipe output LOOK refused;command_type={};status={:?};payload_len={};payload={}",
+            wire::ITEM_LOOK_COMMAND_ID.ok_or("LOOK command absent")?,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
+        )
+        .into());
+    }
     let result = wire::decode_item_look_result_for(&reply.payload, selection)
         .map_err(|error| format!("recipe output LOOK decode: {error:?}"))?;
-    if reply.status != CommandStatus::Accepted || !matches!(result, wire::ItemLookResult::Text(_)) {
+    if !matches!(result, wire::ItemLookResult::Text(_)) {
         return Err(format!("recipe output LOOK observed={result:?}").into());
     }
     Ok(())
@@ -178,14 +188,20 @@ async fn use_recipe(
     .map_err(|error| format!("recipe USE encode: {error:?}"))?;
     client.take_events();
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = decode_use_result(&reply.payload)
-        .map_err(|error| format!("recipe USE decode: {error:?}"))?;
-    if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
+    if reply.status != CommandStatus::Accepted {
         return Err(format!(
-            "recipe target={target_id} observed={disposition:?} status={:?}",
-            reply.status
+            "recipe USE refused;command_type={};status={:?};payload_len={};payload={}",
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
         )
         .into());
+    }
+    let disposition = decode_use_result(&reply.payload)
+        .map_err(|error| format!("recipe USE decode: {error:?}"))?;
+    if disposition != UseDisposition::Committed {
+        return Err(format!("recipe target={target_id} observed={disposition:?}").into());
     }
     let sequence =
         await_recipe_inventory(client, reply.server_sequence, &expected, &vitals).await?;

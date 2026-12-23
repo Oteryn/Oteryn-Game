@@ -33,7 +33,9 @@ const UNDRIVEN: &str = "needed:driver-for-0463-cooldowns-0068-imbue-0007-chat-di
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(failures)) if failures.is_empty() => ("FAIL", UNDRIVEN.to_owned()),
         Ok(Ok(failures)) => ("FAIL", token(&failures.join(";"))),
@@ -81,7 +83,14 @@ async fn highscores(client: &mut DevClientSession) -> TestResult {
             || !reply.payload.is_empty()
             || tokio::time::Instant::now() >= deadline
         {
-            return Err(format!("status:{:?}", reply.status).into());
+            return Err(format!(
+                "status:{:?};command_type={};payload_len={};payload={}",
+                reply.status,
+                command.command_type,
+                reply.payload.len(),
+                super::client_row_i17::hex(&reply.payload)
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
@@ -109,13 +118,27 @@ async fn daily_wall(client: &mut DevClientSession) -> TestResult {
         )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("status:{:?}", reply.status).into());
+        return Err(format!(
+            "refused;command_type={};status={:?};payload_len={};payload={}",
+            wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
+        )
+        .into());
     }
     match daily_reward::decode_reply(daily_reward::DailyRewardCommand::Query, &reply.payload)? {
         daily_reward::DailyRewardReply::Wall(_) => Ok(()),
         daily_reward::DailyRewardReply::Result(_)
         | daily_reward::DailyRewardReply::RemoteWall(_, _)
-        | daily_reward::DailyRewardReply::RemoteResult(_) => Err("not-a-wall".into()),
+        | daily_reward::DailyRewardReply::RemoteResult(_) => Err(format!(
+            "not-a-wall;command_type={};status={:?};payload_len={};payload={}",
+            wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
+        )
+        .into()),
     }
 }
 

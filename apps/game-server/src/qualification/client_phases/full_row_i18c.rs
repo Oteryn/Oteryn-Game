@@ -242,7 +242,15 @@ async fn browse_open(
         )
         .await?;
     let outcome = tree::decode_container_view_result(&reply.payload)
-        .map_err(|error| format!("step=browse-reply observed={error:?}"))?;
+        .map_err(|error| {
+        format!(
+            "step=browse-reply observed={error:?};command_type={};status={:?};payload_len={};payload={}",
+            browse::COMMAND_TYPE_BROWSE_FIELD_INTENT,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
+        )
+    })?;
     if outcome != tree::ContainerViewOutcome::Opened {
         return Ok((outcome, None));
     }
@@ -269,7 +277,15 @@ async fn view_intent(
         )
         .await?;
     let outcome = tree::decode_container_view_result(&reply.payload)
-        .map_err(|error| format!("step=view-reply observed={error:?}"))?;
+        .map_err(|error| {
+        format!(
+            "step=view-reply observed={error:?};command_type={};status={:?};payload_len={};payload={}",
+            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
+        )
+    })?;
     Ok((
         outcome,
         pushed_views(client, reply.server_sequence).await?.views,

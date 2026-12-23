@@ -1179,13 +1179,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             &payload,
         )
         .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!(
+            "W09 Wheel fixture refused: command_type={} status={:?} payload_len={} payload={}",
+            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
+        )
+        .into());
+    }
     let saved = wheel::decode_wheel_reply(&reply.payload)
         .map_err(|error| format!("W09 Wheel fixture reply: {error:?}"))?;
-    if reply.status != CommandStatus::Accepted
-        || saved.refused
-        || saved.revision != 1
-        || saved.points != points
-    {
+    if saved.refused || saved.revision != 1 || saved.points != points {
         return Err(format!("W09 Gift of Life allocation failed: {saved:?}").into());
     }
     if gift_remaining_ms(&mut client, None).await? != 0

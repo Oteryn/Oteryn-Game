@@ -102,8 +102,11 @@ async fn command(
             .map_err(|error| StepFailure {
                 step: 1,
                 observed: format!(
-                    "action-{action}-status-{:?}-decode-{error:?}",
-                    response.status
+                    "action-{action}-status-{:?}-decode-{error:?};command_type={};payload_len={};payload={}",
+                    response.status,
+                    wire::COMMAND_TYPE_TASK_BOARD,
+                    response.payload.len(),
+                    super::client_row_i17::hex(&response.payload)
                 ),
                 source: None,
             })?,
@@ -200,11 +203,16 @@ async fn complete_bounty_with_placement(
         let input = native_input()?;
         let profiles: oteryn_gameplay_content::content::native_gameplay::CreatureProfilesDocument =
             serde_json::from_slice(&input.creature_profiles.bytes)?;
-        profiles.records.into_iter().map(|record| record.profile.target.key).collect()
+        profiles
+            .records
+            .into_iter()
+            .map(|record| record.profile.target.key)
+            .collect()
     } else {
         std::collections::BTreeSet::new()
     };
-    let can_place = fixture && p04_fixture_route(world, from, &p04_visible_blockers(client)).is_some();
+    let can_place =
+        fixture && p04_fixture_route(world, from, &p04_visible_blockers(client)).is_some();
     let (index, offer) = bounty_offer(
         &opened.bounty.offers,
         fixture,
@@ -212,12 +220,21 @@ async fn complete_bounty_with_placement(
         |race| can_place && fixture_species.contains(race),
     )
     .ok_or_else(|| {
-        let eligibility = if fixture { "fixture-eligible offer" } else { "reachable authored spawn" };
-        format!("step=bounty-route no {eligibility} for {:?}", opened.bounty.offers)
+        let eligibility = if fixture {
+            "fixture-eligible offer"
+        } else {
+            "reachable authored spawn"
+        };
+        format!(
+            "step=bounty-route no {eligibility} for {:?}",
+            opened.bounty.offers
+        )
     })?;
 
     if let Some(publish_count) = publish_count {
-        publish_count.send(offer.required).map_err(|_| "P04 journey deadline closed")?;
+        publish_count
+            .send(offer.required)
+            .map_err(|_| "P04 journey deadline closed")?;
     }
     let mut state = accepted(4, command(client, 8, u16::try_from(index)?).await?)?;
     for previous in 0..offer.required {
@@ -238,7 +255,11 @@ async fn complete_bounty_with_placement(
             let required = offer.required;
             let deadline = tokio::time::Instant::now() + P04_BOUNTY_KILL_BUDGET;
             verdict::Harness::global().bounded_wait(deadline, "p04-bounty-kill");
-            evidence(&format!("P04_BOUNTY kill={kill}/{required} state=start budget_seconds={} race={}", P04_BOUNTY_KILL_BUDGET.as_secs(), offer.race));
+            evidence(&format!(
+                "P04_BOUNTY kill={kill}/{required} state=start budget_seconds={} race={}",
+                P04_BOUNTY_KILL_BUDGET.as_secs(),
+                offer.race
+            ));
             state = tokio::time::timeout_at(deadline, async {
                 hunt_p04_fixture(client, world, &offer.race).await?;
                 TestResult::Ok(accepted(4, command(client, 4, 0).await?)?)
@@ -249,10 +270,17 @@ async fn complete_bounty_with_placement(
                 format!("P04 bounty kill {kill}/{required} hit its progress deadline")
             })??;
             if state.bounty.current != kill {
-                return Err(format!("P04 bounty kill {kill}/{required} credit observed={}", state.bounty.current).into());
+                return Err(format!(
+                    "P04 bounty kill {kill}/{required} credit observed={}",
+                    state.bounty.current
+                )
+                .into());
             }
             verdict::Harness::global().progress("p04-bounty-credit");
-            evidence(&format!("P04_BOUNTY kill={kill}/{required} state=credited race={}", offer.race));
+            evidence(&format!(
+                "P04_BOUNTY kill={kill}/{required} state=credited race={}",
+                offer.race
+            ));
         } else {
             hunt_for_race(client, world, &metadata.spawns, &offer.race).await?;
             state = accepted(4, command(client, 4, 0).await?)?;
@@ -276,7 +304,10 @@ async fn complete_bounty_with_placement(
     Ok(claimed)
 }
 
-pub(super) fn spawn_points(spawns: &oteryn_world_bundle::spawn::Table, race: &str) -> Vec<(TilePos, u32)> {
+pub(super) fn spawn_points(
+    spawns: &oteryn_world_bundle::spawn::Table,
+    race: &str,
+) -> Vec<(TilePos, u32)> {
     spawns
         .sources
         .iter()
@@ -352,7 +383,10 @@ pub(super) async fn wait_for_spawn(
             return Ok(target);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step=spawn-respawn race={race} no adjacent {name} before deadline").into());
+            return Err(format!(
+                "step=spawn-respawn race={race} no adjacent {name} before deadline"
+            )
+            .into());
         }
         for (point, _) in &points {
             if next_to(at, *point) && !searched.contains(point) {
@@ -367,7 +401,9 @@ pub(super) async fn wait_for_spawn(
             .filter_map(|entity| tile(entity.position).ok())
             .filter(|at| points.iter().any(|(point, _)| point == at))
             .find_map(|point| {
-                hunt_approach_route(world, at, race, |tile| approach(tile) && next_to(tile, point))
+                hunt_approach_route(world, at, race, |tile| {
+                    approach(tile) && next_to(tile, point)
+                })
             });
         let alternate = visible.or_else(|| {
             hunt_approach_route(world, at, race, |tile| {
@@ -397,9 +433,11 @@ pub(super) async fn wait_for_spawn(
                     client.take_events();
                 }
                 let from = tile(client.world_spatial().actor_position)?;
-                let path = hunt_approach_route(world, from, race, |at| approach(at) && next_to(at, point)).ok_or_else(
-                    || format!("step=spawn-respawn race={race} return route missing"),
-                )?;
+                let path =
+                    hunt_approach_route(world, from, race, |at| approach(at) && next_to(at, point))
+                        .ok_or_else(|| {
+                            format!("step=spawn-respawn race={race} return route missing")
+                        })?;
                 walk_town_actions(client, world, &path).await?;
             }
         }
@@ -503,12 +541,22 @@ pub(super) async fn leave_hunt_on_error<T>(
 
 fn p04_visible_blockers(client: &DevClientSession) -> BTreeSet<TilePos> {
     use oteryn_dev_client::EntityKind;
-    client.world_entities().into_iter().flat_map(|entities| {
-        entities.iter().filter(move |entity| {
-            &entity.entity.identity != entities.own_identity()
-                && matches!(entity.kind, EntityKind::Creature | EntityKind::Npc | EntityKind::Player)
-        }).filter_map(|entity| tile(entity.position).ok())
-    }).collect()
+    client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| {
+            entities
+                .iter()
+                .filter(move |entity| {
+                    &entity.entity.identity != entities.own_identity()
+                        && matches!(
+                            entity.kind,
+                            EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                        )
+                })
+                .filter_map(|entity| tile(entity.position).ok())
+        })
+        .collect()
 }
 
 fn p04_fixture_route(
@@ -517,15 +565,27 @@ fn p04_fixture_route(
     blocked: &BTreeSet<TilePos>,
 ) -> Option<Vec<StepDirection>> {
     let outside_protection = |at: TilePos| {
-        world.base().tile(at.x, at.y, at.floor)
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
             .is_some_and(|tile| !tile.protection_zone() && !blocked.contains(&at))
     };
-    route_avoiding(world, from, |at| {
-        outside_protection(at)
-            && [StepDirection::North, StepDirection::East, StepDirection::South, StepDirection::West]
+    route_avoiding(
+        world,
+        from,
+        |at| {
+            outside_protection(at)
+                && [
+                    StepDirection::North,
+                    StepDirection::East,
+                    StepDirection::South,
+                    StepDirection::West,
+                ]
                 .into_iter()
                 .any(|direction| destination(world, at, direction).is_some_and(outside_protection))
-    }, |at| !blocked.contains(&at))
+        },
+        |at| !blocked.contains(&at),
+    )
 }
 
 pub(super) async fn hunt_p04_fixture(
@@ -539,29 +599,43 @@ pub(super) async fn hunt_p04_fixture(
     if path.len() > 32 {
         return Err("P04 hunt fixture route exceeds its 32-step budget".into());
     }
-    evidence(&format!("P04_HUNT_ROUTE from={start:?} race={key} directions={path:?}"));
+    evidence(&format!(
+        "P04_HUNT_ROUTE from={start:?} race={key} directions={path:?}"
+    ));
     for direction in path {
         client.service_liveness(Duration::from_secs(1)).await?;
         super::harness_support::route_step(client, world, direction).await?;
     }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let position = client.world_spatial().actor_position;
-    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target_race={key}"));
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target_race={key}"
+    ));
     let target = parse_spawned_entity(&request_spawn(session, key.to_owned()).await?)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let target = loop {
-        if let Some(entity) = client.world_entities().and_then(|view| view.get(&target)).copied() {
+        if let Some(entity) = client
+            .world_entities()
+            .and_then(|view| view.get(&target))
+            .copied()
+        {
             if entity.kind != oteryn_dev_client::EntityKind::Creature {
                 return Err("P04 hunt fixture target is not a creature".into());
             }
             break entity;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("P04 hunt fixture target {target:?} not visible from {position:?}").into());
+            return Err(format!(
+                "P04 hunt fixture target {target:?} not visible from {position:?}"
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     };
-    evidence(&format!("FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target={:?} target_position={:?}", target.entity, target.position));
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=P04.full fixture_hunt_position={position:?} target={:?} target_position={:?}",
+        target.entity, target.position
+    ));
     let hunted = hunt_target(client, key, target).await;
     leave_hunt_on_error(client, world, hunted).await
 }
@@ -668,10 +742,15 @@ async fn hunt_target(
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
         let (item, appearance) = match corpse.detail {
-            EntityDetail::ObjectWithAppearance { item_definition_ref, appearance_id, .. } => {
-                (Some(item_definition_ref), Some(appearance_id.get()))
-            }
-            EntityDetail::Object { item_definition_ref, .. } => (Some(item_definition_ref), None),
+            EntityDetail::ObjectWithAppearance {
+                item_definition_ref,
+                appearance_id,
+                ..
+            } => (Some(item_definition_ref), Some(appearance_id.get())),
+            EntityDetail::Object {
+                item_definition_ref,
+                ..
+            } => (Some(item_definition_ref), None),
             _ => (None, None),
         };
         return Err(format!(
@@ -786,11 +865,13 @@ fn bounty_offer(
         .iter()
         .enumerate()
         .filter(|(_, offer)| {
-            !offer.elite && offer.required > 0 && if fixture {
-                fixture_eligible(&offer.race)
-            } else {
-                naturally_reachable(&offer.race)
-            }
+            !offer.elite
+                && offer.required > 0
+                && if fixture {
+                    fixture_eligible(&offer.race)
+                } else {
+                    naturally_reachable(&offer.race)
+                }
         })
         .min_by_key(|(_, offer)| offer.required)
 }
@@ -922,6 +1003,7 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
         })?;
     let items_before = item_count(&client, reference);
     let (status, retired) = command(&mut client, 17, 0).await?;
+    let refusal = retired.as_ref().map(|reply| reply.refusal);
     if status != CommandStatus::Accepted
         || !retired.is_some_and(|reply| {
             reply.refusal == 12
@@ -931,8 +1013,9 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), StepFailure> {
     {
         return Err(StepFailure {
             step: 2,
-            observed: "expected retired board purchase refusal with unchanged talisman paths"
-                .into(),
+            observed: format!(
+                "expected retired board purchase refusal with unchanged talisman paths;status={status:?};refusal={refusal:?}"
+            ),
             source: None,
         });
     }

@@ -227,14 +227,20 @@ async fn say_with_speaker(
             &payload,
         )
         .await?;
-    let disposition = wire::decode_npc_intent_result(&reply.payload)
-        .map_err(|error| format!("step=say-{text} decode={error:?}"))?;
-    if reply.status != CommandStatus::Accepted || disposition != wire::NpcIntentDisposition::Ok {
+    if reply.status != CommandStatus::Accepted {
         return Err(format!(
-            "step=say-{text} status={:?} disposition={disposition:?}",
-            reply.status
+            "step=say-{text} refused;command_type={};status={:?};payload_len={};payload={}",
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
         )
         .into());
+    }
+    let disposition = wire::decode_npc_intent_result(&reply.payload)
+        .map_err(|error| format!("step=say-{text} decode={error:?}"))?;
+    if disposition != wire::NpcIntentDisposition::Ok {
+        return Err(format!("step=say-{text} disposition={disposition:?}").into());
     }
     let mut lines = Vec::new();
     let mut default_replies = 0;
@@ -403,19 +409,31 @@ fn carried_gold(
 
 fn near_dock_ladder(at: TilePos) -> bool {
     at.floor == DOCK_LADDER.floor
-        && at.x.abs_diff(DOCK_LADDER.x).max(at.y.abs_diff(DOCK_LADDER.y)) <= 1
+        && at
+            .x
+            .abs_diff(DOCK_LADDER.x)
+            .max(at.y.abs_diff(DOCK_LADDER.y))
+            <= 1
 }
 
 fn dock_ladder_ordinal(world: &BundleWorld) -> Option<u8> {
     use crate::map::view::MapFacts;
-    let base = world.base().tile(DOCK_LADDER.x, DOCK_LADDER.y, DOCK_LADDER.floor)?;
-    let mut matches = base.ids().iter().zip(base.depths())
+    let base = world
+        .base()
+        .tile(DOCK_LADDER.x, DOCK_LADDER.y, DOCK_LADDER.floor)?;
+    let mut matches = base
+        .ids()
+        .iter()
+        .zip(base.depths())
         .filter(|(_, depth)| **depth == 0)
         .enumerate()
         .filter_map(|(ordinal, (id, _))| {
             let ordinal = u8::try_from(ordinal).ok()?;
-            world.facts().base_entry(DOCK_LADDER, ordinal, *id)
-                .filter(|entry| entry.appearance_id == 1948).map(|_| ordinal)
+            world
+                .facts()
+                .base_entry(DOCK_LADDER, ordinal, *id)
+                .filter(|entry| entry.appearance_id == 1948)
+                .map(|_| ordinal)
         });
     let ordinal = matches.next()?;
     matches.next().is_none().then_some(ordinal)
@@ -425,11 +443,16 @@ pub(super) fn can_reach_dock_ladder(world: &BundleWorld, from: TilePos) -> bool 
     dock_ladder_ordinal(world).is_some()
         && find_route(from, near_dock_ladder, |at, direction| {
             destination_with_teleports(world, at, direction, false)
-        }).is_ok()
+        })
+        .is_ok()
 }
 
-pub(super) async fn climb_dock_ladder(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let ordinal = dock_ladder_ordinal(world).ok_or("step=dock-ladder expected=unique-authored-ladder-1948")?;
+pub(super) async fn climb_dock_ladder(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
+    let ordinal = dock_ladder_ordinal(world)
+        .ok_or("step=dock-ladder expected=unique-authored-ladder-1948")?;
     walk_to(client, world, "thais-dock-ladder", near_dock_ladder).await?;
     let key = crate::map::view::placement_key(DOCK_LADDER, ordinal)
         .ok_or("step=dock-ladder observed=no-placement-key")?;
