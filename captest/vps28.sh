@@ -6,7 +6,7 @@ cd ~/oteryn-caplane || exit 1
 exec 9>all.lock; flock -n 9 || { echo busy; exit 1; }
 S=all.status; : > $S; mkdir -p out; chmod 755 out
 REPAIR=${REPAIR:-f132b688af1e5c3b6619a395c98468cc2f7f7e53}; BASE=e6ec9e196489c0cddf2a92d1cdd3c8f91034d5f2
-RAID=8e6d036a30341c45881f7acdcc77876a67d1bbd6
+RAID=1f29807ad40cc1ddc34922566768ada255a529d4
 B=claude/happy-davinci-ijz3wy
 D=crates/gameplay/dispatch/src/gameplay_transport
 say() { echo "$(date -u +%T) $*" >> $S; }
@@ -63,6 +63,8 @@ say "TREE raid loop $RAID, old loop first"
 built build-raid-red; run raid-red $T -- --test-threads=2 --nocapture ${P}f_w04_query::
 grep -aA2 'panicked at' out/raid-red.txt | cut -c1-500 | head -6 >> $S
 (cd src && git checkout -q $RAID -- $D/raid_live.rs $D/raid_live_tests.rs)
+# The unit tests sit in the other shard; mount them here too (test selection only).
+(cd src && sed -i "s/^#\[cfg(all(test, not(oteryn_pg_shard_secondary)))\]/#[cfg(test)]/" $D/raid_live.rs)
 built build-raid; run raid-green $T -- --test-threads=2 --nocapture ${P}raid_live:: ${P}f_w04_query:: ${P}worker_liveness_inventory:: gameplay_transport::raid_live::; alone raid-green
 run raid-clippy cargo clippy --locked -p oteryn-gameplay-dispatch --features test-support --all-targets -- -D warnings
 grep -aE '^error' out/raid-clippy.txt | head -5 | cut -c1-200 >> $S
