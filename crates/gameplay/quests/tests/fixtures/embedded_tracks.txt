@@ -573,6 +573,13 @@ oteryn:quest-progress/elvenbane/phase
 oteryn:quest-progress/elvenbane/poison-crossed
 oteryn:quest-progress/fa/elements/since
 oteryn:quest-progress/fa/elements/stage
+oteryn:quest-progress/fa/well/bones
+oteryn:quest-progress/fa/well/count
+oteryn:quest-progress/fa/well/flower
+oteryn:quest-progress/fa/well/ring
+oteryn:quest-progress/fa/well/signet
+oteryn:quest-progress/fa/well/statue
+oteryn:quest-progress/fa/well/teeth
 oteryn:quest-progress/fibula/cavern_kills
 oteryn:quest-progress/fibula/simon-donations
 oteryn:quest-progress/fibula/supplement

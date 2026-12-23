@@ -9366,6 +9366,860 @@
       "track_initials": {
         "oteryn:quest-progress/fa/elements/stage": 0
       }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-grave-flower",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/flower",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the grave flower into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3661",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/flower": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-grave-flower-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/flower",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the grave flower into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3661",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "timed_swap": {
+          "swap": "fa/well",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33421,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22166
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22167
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33421,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22168
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22169
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/flower": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-vampire-teeth",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/teeth",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the vampire teeth into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9685",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/teeth": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-vampire-teeth-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/teeth",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the vampire teeth into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9685",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "timed_swap": {
+          "swap": "fa/well",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33421,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22166
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22167
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33421,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22168
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22169
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/teeth": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-bones",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/bones",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the bones into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22158",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/bones": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-bones-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/bones",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the bones into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22158",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "timed_swap": {
+          "swap": "fa/well",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33421,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22166
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22167
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33421,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22168
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22169
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/bones": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-signet-ring",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/ring",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the house silversun's signet ring into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22170",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/ring": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/offer-signet-ring-last",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/ring",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You put the house silversun's signet ring into the dried well.",
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22170",
+        "count": 1,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "storage_branch": true,
+        "timed_swap": {
+          "swap": "fa/well",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33421,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22166
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22167
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33421,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22168
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22169
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_sacrifice.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/ring": 0,
+        "oteryn:quest-progress/fa/well/count": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/statue",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33415,
+            "y": 32379,
+            "floor": -12
+          },
+          "appearance": 22161,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/statue",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "success_message": "You douse the sacred statue's flame. The room darkens.",
+      "requires_world_admission": true,
+      "effects": {
+        "timed_swap_close": "fa/well"
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_statue.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/statue": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/gate",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33422,
+          "y": 32374,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/statue",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "success_message": "You have performed the Blood Well Ritual and now are worthy to enter the lower tunnels.",
+      "teleport": {
+        "x": 33414,
+        "y": 32379,
+        "floor": -13
+      },
+      "failure_teleport": {
+        "x": 33422,
+        "y": 32376,
+        "floor": -12
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_gate_of_deathstruction.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/signet-ring",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33388,
+            "y": 32358,
+            "floor": -11
+          },
+          "appearance": 22872,
+          "ordinal": 0
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/signet",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3457",
+        "alternatives": [
+          "oteryn:item.tibia.i5710",
+          "oteryn:item.tibia.i9594",
+          "oteryn:item.tibia.i9596"
+        ],
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i22170",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:244-252",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/signet": 0
+      }
     }
   ]
 }
