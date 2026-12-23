@@ -2356,6 +2356,8 @@ def _outputs(
     imbuement_item_profiles.apply_crystal_audit(root, items, starter_items)
     native_manifest = json.loads(generated[NATIVE_MANIFEST])
     weapon_equip_requirements.apply_off_hand_group(starter_items["records"])
+    # The login kit lives in its own fragment: give it the client values too.
+    item_detail_source_facts.apply_global_item_values(starter_items, capture)
     starting_loadout_profiles.write_fragment(
         generated, native_manifest, starter_items["records"]
     )

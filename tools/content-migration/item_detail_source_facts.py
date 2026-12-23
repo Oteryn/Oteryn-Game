@@ -169,8 +169,6 @@ def apply_global_item_values(profiles, capture):
                 if sorted(map(repr, old["value"])) == sorted(map(repr, new["value"])):
                     continue
             semantics[group]["value"][field] = new
-        if captured["attributes"] != record["attributes"]:
-            record["attributes"] = captured["attributes"]
         duration = semantics.get("temporal", {}).get("value", {}).get("duration", {})
         expire = row["basic"].get("Total Expire Time")
         if duration.get("state") == "KNOWN" and expire and expire != "unknown":
