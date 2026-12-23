@@ -245,7 +245,9 @@ impl ChannelRuntimeV1 {
         current: &runtime_actor_companion::CompanionSnapshot,
     ) -> Result<bool, CarrierError> {
         let base = self.companion_policy(&current.state.policy.definition_key)?;
-        if base.as_ref() == current.state.policy.as_ref() {
+        if Arc::ptr_eq(&base, &current.state.policy)
+            || base.as_ref() == current.state.policy.as_ref()
+        {
             return Ok(true);
         }
         let index = self

@@ -172,42 +172,29 @@ impl ChannelRuntimeV1 {
     pub fn source_registered_creature_census(
         &self,
     ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
-        let mut result = Vec::new();
-        result
-            .try_reserve(self.carrier.occupied.len())
-            .map_err(|_| CarrierError::AllocationFailed)?;
-        self.collect_source_registered_creatures(|_| true, &mut result)?;
-        Ok(result)
+        self.registered_creatures_of(self.carrier.occupied.iter().map(|&slot| slot as usize))
     }
-    /// The [`Self::source_registered_creature_census`] members that own a native health event.
-    /// Every AI and timer pass asks, so the others cost one identity comparison each.
+    /// The [`Self::source_registered_creature_census`] members that own a native health event,
+    /// read without a visit to the World's other creatures: every AI and timer pass asks.
     pub fn native_health_event_census(
         &self,
     ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
-        let mut result = Vec::new();
-        self.collect_source_registered_creatures(
-            |identity| {
-                std::str::from_utf8(identity).is_ok_and(
-                    oteryn_gameplay_content::content::native_monster_callbacks::requires_native_health_event,
-                )
-            },
-            &mut result,
-        )?;
-        Ok(result)
+        self.registered_creatures_of(self.carrier.slots.health_event_indexes())
     }
-    fn collect_source_registered_creatures(
+    fn registered_creatures_of(
         &self,
-        selected: impl Fn(&[u8]) -> bool,
-        result: &mut Vec<(ExactActorRef, MovementPositionSnapshot)>,
-    ) -> Result<(), CarrierError> {
+        indexes: impl Iterator<Item = usize>,
+    ) -> Result<Vec<(ExactActorRef, MovementPositionSnapshot)>, CarrierError> {
         self.owner_fence()?;
         self.carrier.validate_current_continuity(&self.continuity)?;
-        for &slot in &self.carrier.occupied {
-            let index =
-                usize::try_from(slot).map_err(|_| CarrierError::CapacityArithmeticOverflow)?;
+        let context = self.pinned_movement_context();
+        let mut result = Vec::new();
+        result
+            .try_reserve(indexes.size_hint().0)
+            .map_err(|_| CarrierError::AllocationFailed)?;
+        for index in indexes {
             let Some(Slot::CreatureOccupied {
                 generation,
-                target_identity,
                 spell_combat,
                 companion: Some(_),
                 position: Some(_),
@@ -216,7 +203,7 @@ impl ChannelRuntimeV1 {
             else {
                 continue;
             };
-            if spell_combat.source_death_completed || !selected(target_identity) {
+            if spell_combat.source_death_completed {
                 continue;
             }
             let actor = ExactActorRef(ActorRef::from_scoped_owner_parts(
@@ -229,12 +216,12 @@ impl ChannelRuntimeV1 {
                 ActorLocalGeneration(*generation),
             ));
             let position = self.read_actor_position(actor)?;
-            if position.context() != self.pinned_movement_context() {
+            if position.context() != context {
                 return Err(CarrierError::PositionContextMismatch);
             }
             result.push((actor, position));
         }
-        Ok(())
+        Ok(result)
     }
     /// Scheduling hint only; no source mutation or authority follows from it.
     pub fn has_pending_source_creature_deaths(&self) -> bool {

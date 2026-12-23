@@ -47,7 +47,7 @@ pub(super) struct CompanionView<'a> {
     pub(super) health: i64,
     pub(super) maximum_health: i64,
     pub(super) forge: Option<oteryn_gameplay_domain::domain::forge_creature::ForgeCreature>,
-    position: &'a VersionedPosition,
+    pub(super) position: &'a VersionedPosition,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -868,11 +868,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
         let table = self.current_companion_policies()?;
         // Qualified exact identity always wins over the donor registration name.
-        if let Some(exact) = table
-            .policies()
-            .iter()
-            .find(|p| p.definition_key == name_or_key)
-        {
+        if let Some(exact) = table.by_definition_key(name_or_key) {
             return Ok(Arc::clone(exact));
         }
         table.by_registration_name(name_or_key).cloned().ok_or(
@@ -1082,7 +1078,7 @@ impl ChannelRuntimeV1 {
         }
         Ok(view)
     }
-    fn companion_view_including_dead(
+    pub(super) fn companion_view_including_dead(
         &self,
         actor: ExactActorRef,
     ) -> Result<CompanionView<'_>, CarrierError> {
@@ -1149,7 +1145,7 @@ impl ChannelRuntimeV1 {
             session,
         };
         let mut out = Vec::new();
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             if let Slot::CreatureOccupied {
                 generation,
                 companion: Some(state),
@@ -1189,7 +1185,7 @@ impl ChannelRuntimeV1 {
             session,
         };
         let mut out = Vec::new();
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             if let Slot::CreatureOccupied {
                 generation,
                 companion: Some(state),
@@ -1226,7 +1222,7 @@ impl ChannelRuntimeV1 {
         self.carrier
             .player_slot_index(&self.continuity, owner.0, session)?;
         let mut cursor = 0;
-        for (index, slot) in self.carrier.slots.iter().enumerate() {
+        for (index, slot) in self.carrier.slots.mastered_slots() {
             let Slot::CreatureOccupied {
                 generation,
                 health: 1..,

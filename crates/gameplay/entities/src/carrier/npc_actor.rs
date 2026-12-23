@@ -768,7 +768,13 @@ mod tests {
         assert_eq!(snapshot.context(), runtime.pinned_movement_context());
         assert_eq!(snapshot.facing(), Some(MovementFacing::South));
         assert_eq!(snapshot.last_translation_revision(), 0);
-        let others_before = runtime.carrier.slots[1..].to_vec();
+        let others_before = runtime
+            .carrier
+            .slots
+            .iter()
+            .skip(1)
+            .cloned()
+            .collect::<Vec<_>>();
         for (x, y, facing) in [
             (20, 9, MovementFacing::North),
             (19, 9, MovementFacing::West),
@@ -798,7 +804,7 @@ mod tests {
                 Ok(false)
             );
             assert_eq!(runtime.npc_key(actor), Some("oteryn:npc.a"));
-            assert_eq!(runtime.carrier.slots[1..], others_before);
+            assert!(runtime.carrier.slots.iter().skip(1).eq(&others_before));
         }
     }
 
