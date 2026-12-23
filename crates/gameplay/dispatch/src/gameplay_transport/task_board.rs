@@ -335,7 +335,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return TaskBoardReply::Unavailable;
         }
         drop(permit);
-        let quest_entry_committed = super::without_command_parking(async {
+        let follow_up = super::without_command_parking(async {
             self.refresh_quest_session(admitted.game_session_id, false)
                 .await;
             if programme_acceptance
@@ -354,8 +354,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             }
             true
-        })
-        .await;
+        });
+        // The receipt is committed: its quest entry gets its own holder window, not what the
+        // command left of its own.
+        let quest_entry_committed = super::SQL_RETRY_UNTIL
+            .scope(
+                tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW,
+                super::with_fresh_command_window(follow_up),
+            )
+            .await;
         if !quest_entry_committed {
             // The close leaves the ordinal to the authenticated recovery; name why.
             operator_event("event=task_board_unavailable cause=quest_entry_after_commit");
