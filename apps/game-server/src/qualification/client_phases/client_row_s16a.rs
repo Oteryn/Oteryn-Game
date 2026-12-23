@@ -12,7 +12,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("S16A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "S16A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -109,8 +111,15 @@ async fn talk(
     if conversation.open.map(|(actor, _)| actor) != Some(npc) || conversation.lines != [step.line] {
         return Err(format!("step={} different conversation {conversation:?}", step.name).into());
     }
-    capture(&format!("s16a-{}-conversation.bin", step.name), &delta.payload);
-    let identity: String = npc.identity.iter().map(|byte| format!("{byte:02x}")).collect();
+    capture(
+        &format!("s16a-{}-conversation.bin", step.name),
+        &delta.payload,
+    );
+    let identity: String = npc
+        .identity
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     Ok(format!(
         "{}\t{}\t{}\t{}\t{}\t{identity}:{}\t{}\n",
         step.name,
@@ -134,19 +143,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0x41, 0).await?;
-    let start = tile(client.world_spatial().actor_position)?;
+    let origin = tile(client.world_spatial().actor_position)?;
     let oressa = metadata
         .npcs
         .npcs
         .iter()
         .find(|npc| npc.key == "oteryn:npc.oressa")
         .ok_or("S16a client capture: Oressa absent")?;
-    let path = route(world, start, |at| {
+    let near_oressa = |at: TilePos| {
         oressa.placements.iter().any(|place| {
             place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
         })
-    })
-    .ok_or("S16a client capture: Oressa unreachable")?;
+    };
+    // Oressa teaches on Dawnport, which has no walking route from town.
+    let mut start = origin;
+    if route(world, origin, near_oressa).is_none() {
+        start = super::character_prep::npc_fixture_tile(world, oressa)
+            .ok_or("S16a client capture: no walkable start beside Oressa")?;
+        let _ = client.session_mut().logout().await;
+        drop(client);
+        super::character_prep::place_released_character(clients, 0, "S16a.client", start, "oressa")
+            .await?;
+        client = connect_character(clients, 0x41, 0).await?;
+    }
+    let path = route(world, start, near_oressa).ok_or("S16a client capture: Oressa unreachable")?;
     walk(&mut client, world, &path).await?;
     let actor = npc_lookup::live_npc(&mut client, world, oressa).await?;
     let mut expected = String::new();
@@ -168,6 +188,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         evidence(&format!("S16A_CLIENT_RETURN_WALK_ERROR error={error}"));
     }
     let _ = client.session_mut().logout().await;
+    drop(client);
+    if start != origin {
+        super::character_prep::place_released_character(
+            clients,
+            0,
+            "S16a.client",
+            origin,
+            "restore-start",
+        )
+        .await?;
+    }
     if let Some(error) = failure {
         return Err(error);
     }
@@ -179,7 +210,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=S16a.client status=CAPTURED evidence={observed}"
         )),
