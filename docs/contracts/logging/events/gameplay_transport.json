@@ -193,6 +193,16 @@
       "note": "Bestiary or Charm command input guard recovered within its existing budget. Session is the connection trace. Stage is house_transfer_input or activity_transfer_input. Error is the first transient durability error kind and attempts counts all attempts through recovery."
     },
     {
+      "event": "chat_console_levels_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The level lookup of the chat console met an error. Error is the typed authority error."
+    },
+    {
       "event": "coin_transfer_refused",
       "level": "warn",
       "span": false,

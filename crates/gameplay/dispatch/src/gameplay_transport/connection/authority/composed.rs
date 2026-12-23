@@ -714,8 +714,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .map(|name| crate::domain::character_name::CharacterName::parse(name))
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
-        self.root
-            .read_console_levels(self.character, *self.world_id.as_bytes(), names)
+        // Nothing here holds the spell lane, so the read waits for a busy holder itself.
+        AdmissionRetryBudget::for_command(self.root)
+            .retry_unavailable(async || {
+                self.root
+                    .read_console_levels(self.character, *self.world_id.as_bytes(), names.clone())
+                    .await
+                    .map_err(|error| {
+                        operator_event(&format!(
+                            "event=chat_console_levels_refused error={error:?}"
+                        ));
+                        match error {
+                            CharacterAuthorityError::Unavailable(error)
+                                if error.is_holder_unavailable() =>
+                            {
+                                AdmissionRefusal::Unavailable
+                            }
+                            _ => AdmissionRefusal::Rejected,
+                        }
+                    })
+            })
             .await
             .ok()
     }
