@@ -670,6 +670,20 @@ QUEST_SHOP_REGISTRIES = (
 )
 
 
+# Capture merchants left without a plain gold shop, each with its reason.
+_ORDER = "order NPC: whether it trades only with members is unverified"
+_MAIL = "mail shop: parcel and letter have two capture prices, only the label would sell"
+CAPTURE_SHOP_HELD = {
+    "gerib": _MAIL,
+    "jondrin": "the necrometer is quest gated (qengine_rewards.py, dark_offer)",
+    "kaya": _MAIL,
+    "lokur": _MAIL,
+    "smaralda": "the scum bag is a quest delivery (authored-pirate-torch)",
+    "the_bone_master": _ORDER,
+    "the_dream_master": _ORDER,
+}
+
+
 def shop_held_npcs(root):
     """NPCs whose missing plain shop has a recorded reason."""
     from sys import path as module_path
@@ -680,7 +694,7 @@ def shop_held_npcs(root):
         from promotion_candidates import WIKI_SHOP_HELD
     finally:
         module_path.pop(0)
-    held = {npc_name(name) for name in WIKI_SHOP_HELD}
+    held = {npc_name(name) for name in (*WIKI_SHOP_HELD, *CAPTURE_SHOP_HELD)}
     # Shops another owner already provides.
     keys = list(json.loads((root / "content/npcs/event-trade.json").read_bytes()))
     for relative in QUEST_SHOP_REGISTRIES:
@@ -1012,6 +1026,30 @@ def materialize_npc_services(root, records):
             tree.write(relative, shard)
 
 
+def check_trade_inventory(root, records):
+    """Refuse a lost trade Service, or a new one that no NPC offers."""
+    index = json.loads((root / "content/services/trade/index.json").read_bytes())
+    existing = {
+        row["declaration"]["identity"]["key"]
+        for relative in index["shards"]
+        for row in json.loads((root / relative).read_bytes())["records"]
+    }
+    declared = {
+        row["identity"]["key"]
+        for row in records
+        if row["kind"] == "Service" and row["identity"]["key"].startswith(TRADE_PREFIX)
+    }
+    offered = {
+        ref["key"]
+        for row in records
+        if row["kind"] == "NPC"
+        for ref in row.get("services", [])
+    }
+    existing = {key for key in existing if key.startswith(TRADE_PREFIX)}
+    if existing - declared or declared - existing - offered:
+        raise ValueError("Global trade import changed the service identity inventory")
+
+
 def materialize_details(root, reference, declarations):
     """Regenerate the affected tree projections and preserve other registry owners."""
     import questpc7_world_seal
@@ -1029,6 +1067,7 @@ def materialize_details(root, reference, declarations):
         tree.load(tree.LEGACY / "provenance/sources.json"),
     )
 
+    check_trade_inventory(root, declarations["records"])
     materialize_trades(root, declarations["records"])
     materialize_npc_services(root, declarations["records"])
 

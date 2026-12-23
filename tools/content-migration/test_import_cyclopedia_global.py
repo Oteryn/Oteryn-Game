@@ -319,6 +319,11 @@ class SharedDetailsGeneration(unittest.TestCase):
             [[], [], ["oteryn:service.trade.kiru"]],
         )
 
+    def test_capture_shop_holds_reach_the_importer(self):
+        held = cyclopedia.shop_held_npcs(ROOT)
+        for name in cyclopedia.CAPTURE_SHOP_HELD:
+            self.assertIn(cyclopedia.npc_name(name), held)
+
     def test_weak_ammunition_takes_the_wiki_attack(self):
         import item_detail_source_facts
 
