@@ -345,10 +345,14 @@ async fn exercise_basin(
                 owner.move_loop_item(deps.actor, command, request).await,
                 LoopMoveResult::Committed
             );
-            assert_eq!(
-                owner.move_loop_item(deps.actor, command, request).await,
-                LoopMoveResult::Committed
-            );
+            // The split stack stays carried, so its intent resolves again. The whole coin now lies
+            // on the basin; its retry is the receipt read below, as on the wire (item_move.rs).
+            if count.is_some() {
+                assert_eq!(
+                    owner.move_loop_item(deps.actor, command, request).await,
+                    LoopMoveResult::Committed
+                );
+            }
         }
         assert_eq!(
             owner.committed_loop_move(deps.actor, command).await,
