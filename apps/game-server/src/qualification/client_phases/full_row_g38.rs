@@ -77,6 +77,37 @@ async fn step_receipt(
     Ok(())
 }
 
+/// A step from `start` of the asked kind whose opposite step leads back, without a
+/// teleport or floor change.
+fn reversible_step(
+    world: &BundleWorld,
+    start: TilePos,
+    diagonal: bool,
+) -> Option<(StepDirection, StepDirection, TilePos)> {
+    use StepDirection::*;
+    let directions = if diagonal {
+        [
+            (NorthEast, SouthWest),
+            (SouthEast, NorthWest),
+            (SouthWest, NorthEast),
+            (NorthWest, SouthEast),
+        ]
+    } else {
+        [(North, South), (East, West), (South, North), (West, East)]
+    };
+    directions.into_iter().find_map(|(out, back)| {
+        let end = destination_with_teleports(world, start, out, false)?;
+        let dx = end.x.abs_diff(start.x);
+        let dy = end.y.abs_diff(start.y);
+        (end.floor == start.floor
+            && dx + dy == if diagonal { 2 } else { 1 }
+            && dx <= 1
+            && dy <= 1
+            && destination_with_teleports(world, end, back, false) == Some(start))
+        .then_some((out, back, end))
+    })
+}
+
 async fn hotbar_use(
     client: &mut DevClientSession,
     placement: &[u8],
@@ -125,7 +156,6 @@ async fn hotbar_use(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    use StepDirection::*;
 
     let world = load_world(
         std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
@@ -142,35 +172,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             return Err(format!("step=admit;needed=capability-{capability}").into());
         }
     }
+    // The saved position can be walled in on every diagonal: start on the nearest tile
+    // with room for both a reversible cardinal and a reversible diagonal step.
+    let origin = tile(client.world_spatial().actor_position)?;
+    let path = route(world, origin, |at| {
+        reversible_step(world, at, false).is_some() && reversible_step(world, at, true).is_some()
+    })
+    .ok_or("step=route;needed=reversible-step")?;
+    walk(&mut client, world, &path).await?;
     let start = tile(client.world_spatial().actor_position)?;
-    for (directions, diagonal) in [
-        (
-            [(North, South), (East, West), (South, North), (West, East)],
-            false,
-        ),
-        (
-            [
-                (NorthEast, SouthWest),
-                (SouthEast, NorthWest),
-                (SouthWest, NorthEast),
-                (NorthWest, SouthEast),
-            ],
-            true,
-        ),
-    ] {
-        let (out, back, end) = directions
-            .into_iter()
-            .find_map(|(out, back)| {
-                let end = destination_with_teleports(world, start, out, false)?;
-                let dx = end.x.abs_diff(start.x);
-                let dy = end.y.abs_diff(start.y);
-                (end.floor == start.floor
-                    && dx + dy == if diagonal { 2 } else { 1 }
-                    && dx <= 1
-                    && dy <= 1
-                    && destination_with_teleports(world, end, back, false) == Some(start))
-                .then_some((out, back, end))
-            })
+    for diagonal in [false, true] {
+        let (out, back, end) = reversible_step(world, start, diagonal)
             .ok_or_else(|| format!("step=route;needed=reversible-step;diagonal={diagonal}"))?;
         step_receipt(&mut client, out, end).await?;
         step_receipt(&mut client, back, start).await?;
@@ -296,9 +308,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence("G38_CHECK step=hotbar-use open-and-close=PASS");
     let at = tile(client.world_spatial().actor_position)?;
     let path =
-        route(world, at, |at| at == start).ok_or("step=restore-position;needed=route-to-start")?;
+        route(world, at, |at| at == origin).ok_or("step=restore-position;needed=route-to-start")?;
     walk(&mut client, world, &path).await?;
-    if tile(client.world_spatial().actor_position)? != start {
+    if tile(client.world_spatial().actor_position)? != origin {
         return Err("step=restore-position;observed=not-at-start".into());
     }
     let (result, detail, ..) = logout_retrying_busy(&mut client).await?;
