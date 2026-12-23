@@ -124,6 +124,11 @@ async fn scenario(admin: String) -> TestResult {
         disposition(&owner, &mut vice, &named("Nobody Known")).await?,
         ChatDisposition::NotAllowed
     );
+    // One byte passes the wire and no character can have it.
+    assert_eq!(
+        disposition(&owner, &mut vice, &named("N")).await?,
+        ChatDisposition::NotAllowed
+    );
     let guests = || {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_guild_chat_guests")
             .fetch_one(&h.pool)
