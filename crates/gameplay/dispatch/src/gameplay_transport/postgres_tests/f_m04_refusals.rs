@@ -17,7 +17,6 @@ use std::sync::Arc;
 
 #[derive(Clone, Copy)]
 enum Refusal {
-    Diagonal,
     Busy,
     StaleIssuer,
     ControlLost,
@@ -171,7 +170,7 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                 };
 
                 match refusal {
-                    Refusal::Diagonal | Refusal::Busy | Refusal::NoPvpBoundary | Refusal::Npc => {
+                    Refusal::Busy | Refusal::NoPvpBoundary | Refusal::Npc => {
                         let holder = Arc::new(());
                         let mut pushed = target_ref;
                         let mut npc = None;
@@ -205,7 +204,6 @@ fn check_refusal(name: &'static str, refusal: Refusal) -> TestResult {
                                 pushed = placed;
                                 (at(3, 3), Disposition::NotEnoughRoom)
                             }
-                            Refusal::Diagonal => (at(4, 3), Disposition::NotPossible),
                             Refusal::Busy => {
                                 assert!(
                                     owner.begin_actor_step_now(target, &holder).await.is_none()
@@ -400,11 +398,6 @@ async fn hold_departure(
 #[test]
 fn push_rejects_issuer_with_pending_travel_hold() -> TestResult {
     check_refusal("m04_travel_locked", Refusal::TravelLocked)
-}
-
-#[test]
-fn player_push_refuses_diagonal_destination() -> TestResult {
-    check_refusal("m04_diagonal", Refusal::Diagonal)
 }
 
 #[test]

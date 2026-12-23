@@ -717,12 +717,11 @@ async fn observe_once(
                 || owned.invisible_at(now))
         {
             look = wire::Look::EmptyOutfit;
-        } else if let Some(look_type) = states.encounter_phases.nightmare_curse_look(
-            &runtime,
-            *actor,
-            target_session,
-            now / 1000,
-        ) {
+        } else if let Some(look_type) = states
+            .encounter_phases
+            .nightmare_curse_look(&runtime, *actor, target_session, now / 1000)
+            .or_else(|| states.encounter_phases.grave_form_look(&runtime, *actor))
+        {
             look = wire::Look::Outfit {
                 look_type,
                 colours: [0; 4],

@@ -9,10 +9,12 @@
 //!   then display order; only the last keeps units), the change MINT (platinum, then gold) and the
 //!   bought item's MINT, each MINT a fresh stack in a new direct backpack entry;
 //! - SELL: one BURN of the sold item (part of a stack or the whole item), then the coin MINT
-//!   (crystal, platinum, gold, each only when positive) in new entries.
+//!   (crystal, platinum, gold, each only when positive) in new entries. A stack sold out of a bag
+//!   inside the backpack names that bag (`source_parent_item_instance_id`, migration 5227).
 //!
 //! - SELL_ALL (NPC-TRADE-SELLALL-1, `sell_all`): a SELL whose BURN lines are 1..=20 whole stacks
-//!   of the sold item in display order (highest ordinal first), `quantity` being their units.
+//!   of the sold item in display order (highest ordinal first inside one container), `quantity`
+//!   being their units.
 //!
 //! The shape has its own `DUR03-RL-*-NPC-TRADE-*` rows (BUY 23 participants / 66 work units, SELL
 //! 4 / 9, SELL_ALL 23 / 66); every bound is checked before encode allocation and oversize input is
@@ -123,12 +125,16 @@ pub struct OneItemNpcTradeLineV1 {
     pub before: Option<OneItemStateV1>,
     #[prost(message, optional, tag = "3")]
     pub after: Option<OneItemStateV1>,
-    /// The entry before a BURN (and after a partial one), or the MINT's new entry.
+    /// The entry before a BURN (and after a partial one), or the MINT's new entry: of the
+    /// backpack, or of `source_parent_item_instance_id` when that is present.
     #[prost(uint64, tag = "4")]
     pub placement_ordinal: u64,
     /// When present, the storage slot removed by this whole equipment burn.
     #[prost(uint32, optional, tag = "5")]
     pub source_equipment_slot: Option<u32>,
+    /// When present, the bag inside the backpack that held the item of this SELL burn.
+    #[prost(bytes = "vec", optional, tag = "6")]
+    pub source_parent_item_instance_id: Option<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, Eq, Message)]
@@ -371,6 +377,7 @@ fn check_mint(line: &OneItemNpcTradeLineV1, world_id: &[u8]) -> Result<u32, Audi
     check_state(after, world_id)?;
     if line.before.is_some()
         || line.source_equipment_slot.is_some()
+        || line.source_parent_item_instance_id.is_some()
         || after.lifecycle != ITEM_LIFECYCLE_LIVE
         || after.quantity == 0
         || line.placement_ordinal == 0
@@ -386,6 +393,31 @@ fn line_item(line: &OneItemNpcTradeLineV1) -> Option<&[u8]> {
         .as_ref()
         .or(line.after.as_ref())
         .map(|state| state.item_instance_id.as_slice())
+}
+
+/// The source bag of a line belongs to an item BURN of a SELL alone. It is neither the backpack
+/// nor an item of this trade, and a worn item has none.
+fn check_source_parent(
+    value: &OneItemNpcTradeV1,
+    side: u32,
+    line: &OneItemNpcTradeLineV1,
+) -> Result<(), AuditError> {
+    let Some(parent) = &line.source_parent_item_instance_id else {
+        return Ok(());
+    };
+    check_uuid_v7(parent)?;
+    if side != SIDE_SELL
+        || line.kind != LINE_ITEM_BURN
+        || line.source_equipment_slot.is_some()
+        || parent == &value.backpack_item_instance_id
+        || value
+            .lines
+            .iter()
+            .any(|other| line_item(other) == Some(parent.as_slice()))
+    {
+        return Err(AuditError::InvalidInput);
+    }
+    Ok(())
 }
 
 /// Complete closed trade shape, conservation and every registered bound.
@@ -585,6 +617,7 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
         {
             return Err(AuditError::InvalidInput);
         }
+        check_source_parent(value, side, line)?;
         let state = line
             .before
             .as_ref()
@@ -618,12 +651,13 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     }
 
     // BURN lines. BUY: the fee plan's coin order, only the last keeps units. SELL: one item.
-    // SELL_ALL: whole stacks of one item, highest ordinal first.
+    // SELL_ALL: whole stacks of one item, highest ordinal first inside each container.
     let mut burned: u64 = 0;
     let mut currency_units = 0_u64;
     let mut item_units: Option<u32> = None;
     let mut item_definition = None;
     let mut previous: Option<(u64, u64)> = None;
+    let mut sold_from = std::collections::BTreeMap::new();
     for (index, line) in burn_lines.iter().enumerate() {
         let units = check_burn(line, &value.world_id)?;
         let before = line.before.as_ref().ok_or(AuditError::InvalidInput)?;
@@ -656,12 +690,16 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
             }
             if sell_all || (side == SIDE_SELL && burns > 1) {
                 let whole = line.after.as_ref().is_some_and(|after| after.quantity == 0);
-                let ordered = previous.is_none_or(|(_, ordinal)| line.placement_ordinal < ordinal);
+                let ordered = sold_from
+                    .insert(
+                        line.source_parent_item_instance_id.as_deref(),
+                        line.placement_ordinal,
+                    )
+                    .is_none_or(|ordinal| line.placement_ordinal < ordinal);
                 let same = item_definition.is_none() || item_definition == before.definition;
                 if (!whole && (sell_all || index + 1 != burn_lines.len())) || !ordered || !same {
                     return Err(AuditError::InvalidInput);
                 }
-                previous = Some((0, line.placement_ordinal));
             }
             item_units = Some(
                 item_units
@@ -674,10 +712,14 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     }
 
     // MINT lines: BUY's change then the item; SELL's coins. Consecutive new entries after every
-    // BURN line's entry.
+    // BURN line's entry of the backpack.
     let mut minted: u64 = 0;
     let mut coins = Vec::new();
-    let last_burn_ordinal = burn_lines.iter().map(|line| line.placement_ordinal).max();
+    let last_burn_ordinal = burn_lines
+        .iter()
+        .filter(|line| line.source_parent_item_instance_id.is_none())
+        .map(|line| line.placement_ordinal)
+        .max();
     let mut previous_ordinal: Option<u64> = None;
     for line in mint_lines {
         let units = check_mint(line, &value.world_id)?;

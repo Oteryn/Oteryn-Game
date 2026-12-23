@@ -28,6 +28,7 @@ mod creature_path_tests;
 mod creature_return_tests;
 mod creature_snapshot_tests;
 mod creature_think_hook_tests;
+mod dormant_wake_tests;
 mod movement_timer_fixture;
 mod reserved_current_think_tests;
 

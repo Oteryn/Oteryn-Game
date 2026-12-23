@@ -37,7 +37,7 @@ impl ForcedPlayerStep {
 }
 
 impl ChannelRuntimeV1 {
-    /// Qualify one cardinal physical push from an independently controlled player.
+    /// Qualify one adjacent physical push, diagonal included, from an independently controlled player.
     pub fn prepare_player_push(
         &mut self,
         pusher: (ExactActorRef, GameSessionId, MovementPositionSnapshot),
@@ -56,7 +56,9 @@ impl ChannelRuntimeV1 {
             .ok_or(CarrierError::PlayerReservationMismatch)?;
         if pusher.0 == target.0
             || destination.floor != from.floor
-            || !matches!((dx, dy), (0, -1) | (1, 0) | (0, 1) | (-1, 0))
+            || (dx, dy) == (0, 0)
+            || dx.unsigned_abs() > 1
+            || dy.unsigned_abs() > 1
             || source.floor != from.floor
             || source.x.abs_diff(from.x) > 1
             || source.y.abs_diff(from.y) > 1

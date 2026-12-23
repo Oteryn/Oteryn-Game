@@ -433,6 +433,29 @@ impl ChannelRuntimeV1 {
     /// committed present players, live creatures and placed NPCs. Corpses wait on their item binding (D3-7).
     /// Read-only: a value snapshot of the existing `slots`, never an authority token.
     pub fn visible_entities(&self) -> VisibleRuntimeEntities {
+        // Only the occupied slots (Codex 4178196302): never a scan of the whole capacity.
+        self.visible_in(self.carrier.occupied.iter().copied())
+    }
+
+    /// The entities of [`Self::visible_entities`] within `reach` tiles of `centre` on every
+    /// floor, read from the slot table's sectors. Each list is in slot order.
+    pub fn visible_entities_around(
+        &self,
+        centre: MovementLocalPosition,
+        reach: u32,
+    ) -> VisibleRuntimeEntities {
+        let mut visible = self.visible_in(self.carrier.slots.near(centre, reach));
+        let near = |entry: &VisibleRuntimeActor| {
+            slot_table::within(centre, reach, entry.position.x, entry.position.y)
+        };
+        visible.players.retain(near);
+        visible.creatures.retain(near);
+        visible.settling_creatures.retain(near);
+        visible.npcs.retain(near);
+        visible
+    }
+
+    fn visible_in(&self, indexes: impl IntoIterator<Item = u32>) -> VisibleRuntimeEntities {
         let context = self.pinned_position_context();
         let carrier = &self.carrier;
         let actor = |version: &VersionedPosition| VisibleRuntimeActor {
@@ -451,12 +474,10 @@ impl ChannelRuntimeV1 {
             revision: version.revision,
         };
         let mut visible = VisibleRuntimeEntities::default();
-        // Only the occupied slots (Codex 4178196302): never a scan of the whole capacity.
-        let occupied = carrier
-            .occupied
-            .iter()
-            .filter_map(|index| carrier.slots.get(usize::try_from(*index).ok()?));
-        for slot in occupied {
+        let slots = indexes
+            .into_iter()
+            .filter_map(|index| carrier.slots.get(usize::try_from(index).ok()?));
+        for slot in slots {
             match slot {
                 Slot::Occupied {
                     game_session_id: Some(_),
@@ -614,7 +635,13 @@ impl ChannelRuntimeV1 {
         if self.position_occupied_by_other(actor, cell)? {
             return Ok(false);
         }
-        for (i, slot) in self.carrier.slots.iter().enumerate() {
+        let context = self.pinned_position_context();
+        let position = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        for (i, slot) in self.carrier.slots.deciding_cell(position, context) {
             if i == index {
                 continue;
             }

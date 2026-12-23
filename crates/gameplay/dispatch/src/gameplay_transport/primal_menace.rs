@@ -1,6 +1,7 @@
 //! Crystal 201189f the_primal_menace.lua:156-347: the actual Instance owner's
 //! cadence schedules source beasts/pods and retires beasts into Fungosaurus.
 use super::ComposedFreshAdmission;
+use super::hazard::HazardDrop;
 use crate::content::QualifiedNativeEntryRoom;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::{
@@ -103,6 +104,76 @@ fn admit_source_creature(
     Some(actor)
 }
 
+const PLUNDER_PATRIARCH_KEY: &str = "oteryn:creature.plunder_patriarch";
+
+/// Crystal creature.lua:1-34 with radius 4: the first ring around the death that has a free
+/// tile, and on that ring the tile nearest the player. Radius 0 is the dying creature's own
+/// tile, which the donor's creature count always refuses.
+fn closest_free(
+    around: MovementLocalPosition,
+    player: MovementLocalPosition,
+    free: impl Fn(MovementLocalPosition) -> bool,
+) -> Option<MovementLocalPosition> {
+    (1..=4_i32).find_map(|radius| {
+        // The donor's walk: from the south-west corner north, east, south, then west.
+        let start = (around.x - radius, around.y + radius);
+        (0..radius * 8)
+            .scan(start, |at, step| {
+                let (x, y) = match step / (radius * 2) {
+                    0 => (0, -1),
+                    1 => (1, 0),
+                    2 => (0, 1),
+                    _ => (-1, 0),
+                };
+                *at = (at.0 + x, at.1 + y);
+                Some(MovementLocalPosition {
+                    x: at.0,
+                    y: at.1,
+                    floor: around.floor,
+                })
+            })
+            .filter(|at| free(*at))
+            .min_by_key(|at| (at.x - player.x).abs().max((at.y - player.y).abs()))
+    })
+}
+
+/// Crystal hazard_primal.lua:118-133: realize the drops drawn at the recorded deaths. A
+/// refused drop is gone, as the donor's one-shot death event.
+pub(super) fn hazard_drops(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &mut ChannelRuntimeV1,
+    now_ms: u64,
+) {
+    let drops = {
+        let Ok(attack) = owner.states.attack.try_lock() else {
+            return;
+        };
+        attack.kills().take_hazard_drops()
+    };
+    for death in drops {
+        if death.target.runtime_scope() != runtime.binding().runtime_scope()
+            || death.target.scope_generation().get() != runtime.binding().scope_generation().get()
+        {
+            continue;
+        }
+        let free = closest_free(death.at, death.near, |at| {
+            super::arena_match::walkable(owner, runtime, at) && runtime.native_summon_cell_free(at)
+        });
+        match death.drop {
+            HazardDrop::PrimalPod => {
+                if let Some(at) = free {
+                    super::primal_pods::spawn(owner, runtime, at, now_ms);
+                }
+            }
+            // hazard_primal.lua:130 forces the death position when no tile is free.
+            HazardDrop::PlunderPatriarch => {
+                let at = free.unwrap_or(death.at);
+                let _ = admit_source_creature(runtime, PLUNDER_PATRIARCH_KEY, at);
+            }
+        }
+    }
+}
+
 pub(super) fn tick(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut ChannelRuntimeV1,
@@ -117,6 +188,7 @@ pub(super) fn tick(
     {
         return;
     }
+    hazard_drops(owner, runtime, now_ms);
     let Ok(mut qualification) = owner.states.primal_menace.qualification.lock() else {
         return;
     };
@@ -332,4 +404,29 @@ pub(super) fn tick(
             .retain(|(_, beast)| runtime.live_creature_health(*beast).is_some());
         runtime.live_creature_health(*boss).is_some() || !fight.pending.is_empty()
     });
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_free_tile_takes_the_first_ring_and_the_tile_nearest_the_player() {
+        let at = |x, y| MovementLocalPosition { x, y, floor: 13 };
+        let around = at(100, 100);
+        // Ring order breaks ties: the walk goes north from the south-west corner.
+        assert_eq!(closest_free(around, around, |_| true), Some(at(99, 100)));
+        assert_eq!(
+            closest_free(around, at(105, 95), |_| true),
+            Some(at(101, 99))
+        );
+        // A nearer tile on an outer ring loses to the first ring with any free tile.
+        let free = |tile: MovementLocalPosition| tile == at(99, 101) || tile == at(102, 100);
+        assert_eq!(closest_free(around, at(105, 100), free), Some(at(99, 101)));
+        assert_eq!(closest_free(around, around, |tile| tile == around), None);
+        assert_eq!(
+            closest_free(around, around, |tile| tile == at(105, 100)),
+            None
+        );
+    }
 }

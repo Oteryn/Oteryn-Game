@@ -1,6 +1,7 @@
 //! Current transaction reads feed the existing goal, search and DEADLINE_STATE owners.
 use super::creature_step_timer::CurrentStepMap;
 use super::*;
+use crate::ai_think::movement_goal::{CARDINALS, STEPS, route_step};
 use crate::ai_think::{ThinkOccurrence, profile_schedule::decision_occurrence};
 use crate::durability::spell_item_transaction::SpellItemError;
 use crate::movement::monster_map::{CurrentMonsterMap, MonsterPushPreparation};
@@ -115,12 +116,7 @@ impl CreatureAiTable {
             }
             let at = snapshot.position();
             positions.push(at);
-            for step in [
-                crate::movement::CardinalStep::North,
-                crate::movement::CardinalStep::East,
-                crate::movement::CardinalStep::South,
-                crate::movement::CardinalStep::West,
-            ] {
+            for step in STEPS {
                 if let Some(next) = destination(at, step) {
                     positions.push(next);
                 }
@@ -139,12 +135,7 @@ impl CreatureAiTable {
             }
             let at = snapshot.position();
             map.read(runtime, at).await;
-            for step in [
-                crate::movement::CardinalStep::North,
-                crate::movement::CardinalStep::East,
-                crate::movement::CardinalStep::South,
-                crate::movement::CardinalStep::West,
-            ] {
+            for step in STEPS {
                 if let Some(next) = destination(at, step) {
                     map.read(runtime, next).await;
                 }
@@ -154,6 +145,19 @@ impl CreatureAiTable {
             }
             if let Some((_, target)) = entry.state.last.as_ref().and_then(|r| r.goal.target()) {
                 map.read_sight(runtime, at, target).await;
+                // A ranged dance checks sight from each tile it may step to.
+                if matches!(
+                    entry.motion.goal,
+                    MovementGoal::KeepDistance { distance, .. }
+                        if crate::movement::path_search::chebyshev(at, target)
+                            == i64::from(distance)
+                ) {
+                    for step in CARDINALS {
+                        if let Some(next) = destination(at, step) {
+                            map.read_sight(runtime, next, target).await;
+                        }
+                    }
+                }
             }
             if let Some((_, next, _)) = entry.motion.prepared {
                 map.read(runtime, next).await;
@@ -162,11 +166,8 @@ impl CreatureAiTable {
             if let Some(route) = &entry.motion.route {
                 let mut cursor = at;
                 for step in route.steps().iter().skip(entry.motion.cursor) {
-                    let direction = match step.node() {
-                        0 => crate::movement::CardinalStep::North,
-                        1 => crate::movement::CardinalStep::East,
-                        2 => crate::movement::CardinalStep::South,
-                        _ => crate::movement::CardinalStep::West,
+                    let Some(direction) = route_step(step.node()) else {
+                        break;
                     };
                     if let Some(next) = destination(cursor, direction) {
                         map.read(runtime, next).await;
@@ -201,7 +202,6 @@ impl CreatureAiTable {
             .collect();
         order.sort_by_key(|(due, identity, _)| (*due, *identity));
         budget.declare_creatures(order.len());
-        let occupancy = PathOccupancy::current(runtime);
         for (_, _, actor) in order {
             if !budget.admits(now, false, player_waiting) {
                 break;
@@ -220,6 +220,7 @@ impl CreatureAiTable {
                 return Ok(None);
             };
             let start = position.position();
+            let occupancy = PathOccupancy::for_creature(runtime, start, exact);
             let movement = &entry.state.profile.behavior().movement;
             let mut reader = PathRead {
                 map,
@@ -236,7 +237,7 @@ impl CreatureAiTable {
                 ],
             };
             let (route, work) =
-                measured_current_route(start, target, exact, false, &mut reader, budget).await;
+                measured_current_route(start, target, exact, true, &mut reader, budget).await;
             // No await between charging the completed search and retaining its result.
             if let Some(entry) = self.entry_mut(actor) {
                 super::creature_paths::install_route(entry, runtime, start, route, work);
@@ -366,13 +367,7 @@ impl CreatureAiTable {
         }
         let mut suffix = Vec::new();
         for step in motion.route.as_ref()?.steps().iter().skip(motion.cursor) {
-            let direction = match step.node() {
-                0 => crate::movement::CardinalStep::North,
-                1 => crate::movement::CardinalStep::East,
-                2 => crate::movement::CardinalStep::South,
-                3 => crate::movement::CardinalStep::West,
-                _ => return None,
-            };
+            let direction = route_step(step.node())?;
             at = destination(at, direction)?;
             suffix.push(at);
         }
