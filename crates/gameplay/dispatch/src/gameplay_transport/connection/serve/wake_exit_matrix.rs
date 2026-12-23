@@ -840,7 +840,7 @@ async fn serve_case(
                 require_session_binding: false,
                 deadline: None,
                 repaired_io: None,
-                last_probe: &mut 0,
+                liveness: &mut Liveness::new(IDLE_LIVENESS),
             },
         ))
         .await
@@ -1314,7 +1314,9 @@ fn house_accepts_the_ack_of_a_probe_sent_before_the_handoff() -> TestResult {
             let (mut server, mut client) = tokio::io::duplex(1 << 17);
             let mut integrity = integrity::Integrity::default();
             let mut messages = None;
-            let mut last_probe = 7;
+            let mut channel = Liveness::new(IDLE_LIVENESS);
+            channel.last_sent = 7;
+            let mut liveness = channel.handed_off(1);
             let serving = Box::pin(house_transfer::serve(
                 &mut server,
                 admitted,
@@ -1327,7 +1329,7 @@ fn house_accepts_the_ack_of_a_probe_sent_before_the_handoff() -> TestResult {
                     require_session_binding: false,
                     deadline: None,
                     repaired_io: None,
-                    last_probe: &mut last_probe,
+                    liveness: &mut liveness,
                 },
             ));
             let drive = async {
@@ -1342,7 +1344,7 @@ fn house_accepts_the_ack_of_a_probe_sent_before_the_handoff() -> TestResult {
             })
             .await?;
             assert_eq!(next?, 8, "the probes of one socket keep counting");
-            assert_eq!(last_probe, 8);
+            assert_eq!(liveness.last_sent, 8);
             assert!(
                 matches!(
                     end.as_ref().map_err(|end| &**end),

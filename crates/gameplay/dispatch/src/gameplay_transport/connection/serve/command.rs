@@ -762,6 +762,7 @@ where
     }
     let command = match decode_wire_envelope(&frame) {
         Err(error) => return Err(close(stream, session.admitted, error).await),
+        Ok(envelope) if session.liveness.answers_previous_scope(&envelope) => return Ok(()),
         Ok(envelope) if envelope.connection_generation() != session.generation => {
             return Err(close(
                 stream,

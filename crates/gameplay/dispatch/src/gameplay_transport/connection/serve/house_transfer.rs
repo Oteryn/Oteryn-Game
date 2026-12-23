@@ -138,8 +138,8 @@ pub(super) struct Join<'a> {
     pub(super) require_session_binding: bool,
     pub(super) deadline: Option<tokio::time::Instant>,
     pub(super) repaired_io: Option<spell_repair::RepairedIo>,
-    /// Last probe sent on this socket, kept current for the scope that follows.
-    pub(super) last_probe: &'a mut u64,
+    /// The probes of this socket, kept current for the scope that follows.
+    pub(super) liveness: &'a mut Liveness,
 }
 
 async fn emit_party_notices<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
@@ -219,7 +219,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         require_session_binding,
         deadline: join_deadline,
         repaired_io,
-        last_probe,
+        liveness,
     } = join;
     let generation = admitted.continuity.connection_generation;
     let selected = admitted.continuity.selected_capabilities;
@@ -369,17 +369,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     )
     .ok_or_else(|| Box::new(ServeEnd::Disconnected.finish(admitted)))?;
     let mut podium = None::<PodiumWalk>;
-    let (frames, mut liveness, mut cadence) = repaired_io.unwrap_or_else(|| {
+    let (frames, mut cadence) = repaired_io.unwrap_or_else(|| {
         let mut cadence = tokio::time::interval_at(
             tokio::time::Instant::now() + policy.interval,
             policy.interval,
         );
         cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        (
-            FrameReader::default(),
-            Liveness::after(policy, *last_probe),
-            cadence,
-        )
+        (FrameReader::default(), cadence)
     });
     let mut queue = house_hireling::step::Queue::with_frames(frames)
         .bound_to(admitted, require_session_binding);
@@ -540,7 +536,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     let probe = liveness
                         .tick()
                         .map_err(|_| ServeEnd::ControlLost("house_transfer"))?;
-                    *last_probe = probe;
                     let frame = encode_liveness_probe(generation, probe)
                         .map_err(|_| ServeEnd::Disconnected)?;
                     write_frame(stream, &frame)
@@ -608,6 +603,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 house_hireling::step::Event::Input(input) => input,
             };
             let envelope = decode_wire_envelope(&frame).map_err(ServeEnd::Closed)?;
+            if liveness.answers_previous_scope(&envelope) {
+                continue;
+            }
             if envelope.connection_generation() != generation {
                 return Err(ServeEnd::Closed(
                     FoundationProtocolError::StaleConnectionGeneration,

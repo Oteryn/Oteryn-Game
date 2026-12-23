@@ -622,7 +622,7 @@ where
     let mut activity_input = None;
     let mut binding = SocketBinding::new(admitted);
     let mut handoff_effect_start = None;
-    let mut last_probe = 0;
+    let mut liveness = Liveness::new(policy);
     loop {
         crate::gameplay_transport::listener::transport_owner(admitted);
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
@@ -715,15 +715,12 @@ where
                 &mut admitted,
                 authority,
                 policy,
-                last_probe,
+                &mut liveness,
                 join_deadline,
             ))
             .await
             {
-                Ok(io) => {
-                    last_probe = io.1.last_sent;
-                    Some(io)
-                }
+                Ok(io) => Some(io),
                 Err(end) => return end.finish(admitted),
             }
         } else {
@@ -739,6 +736,7 @@ where
         }) {
             // House services carry their own routing and view futures. Keep that
             // branch off the Channel connection's inline future, as for autowalk.
+            let source_generation = admitted.continuity.connection_generation;
             admitted = match house_transfer::start(
                 stream,
                 admitted,
@@ -751,7 +749,7 @@ where
                     require_session_binding: binding.observe(admitted),
                     deadline: join_deadline.take(),
                     repaired_io: repaired_io.take(),
-                    last_probe: &mut last_probe,
+                    liveness: &mut liveness,
                 },
             )
             .await
@@ -759,6 +757,7 @@ where
                 Ok(next) => next,
                 Err(end) => return *end,
             };
+            liveness = liveness.handed_off(source_generation);
             // The House exit is a new destination bootstrap on the same socket.
             join_deadline =
                 Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
@@ -838,10 +837,9 @@ where
                 return end.finish_with_phase(admitted, Some("prepare"));
             }
         };
-        session.liveness.last_sent = last_probe;
-        if let Some((frames, liveness, cadence)) = repaired_io {
+        session.liveness = liveness;
+        if let Some((frames, cadence)) = repaired_io {
             session.frames = frames;
-            session.liveness = liveness;
             session.cadence = cadence;
         }
         if let Some((frames, expected)) = activity_input.take() {
@@ -894,7 +892,7 @@ where
                         std::mem::take(&mut session.frames),
                         session.activity_ack.take(),
                     ));
-                    last_probe = session.liveness.last_sent;
+                    liveness = session.liveness.handed_off(session.generation);
                     admitted = next;
                     integrity = std::mem::take(&mut session.integrity);
                     break;
@@ -964,7 +962,7 @@ where
                         std::mem::take(&mut session.frames),
                         session.activity_ack.take(),
                     ));
-                    last_probe = session.liveness.last_sent;
+                    liveness = session.liveness.handed_off(session.generation);
                     admitted = next;
                     integrity = std::mem::take(&mut session.integrity);
                     break;
@@ -1013,7 +1011,7 @@ where
                             std::mem::take(&mut session.frames),
                             session.activity_ack.take(),
                         ));
-                        last_probe = session.liveness.last_sent;
+                        liveness = session.liveness.handed_off(session.generation);
                         admitted = next;
                         integrity = std::mem::take(&mut session.integrity);
                         break;
@@ -1069,7 +1067,7 @@ where
             .await
             {
                 if let ServeEnd::Transferred(next) = end {
-                    last_probe = session.liveness.last_sent;
+                    liveness = session.liveness.handed_off(session.generation);
                     activity_input = Some((
                         std::mem::take(&mut session.frames),
                         session.activity_ack.take(),

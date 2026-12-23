@@ -28,7 +28,10 @@ fn liveness_counts_only_the_current_probe_and_refuses_unsent_ids() {
 
 #[test]
 fn an_ack_from_before_a_handoff_is_no_sign_of_life() {
-    let mut liveness = Liveness::after(FAST, 7);
+    let mut source = Liveness::new(FAST);
+    source.last_sent = 6;
+    assert_eq!(source.tick(), Ok(7));
+    let mut liveness = source.handed_off(2);
     assert_eq!(
         liveness.ack(8),
         Err(FoundationProtocolError::InvalidWireIdentifier)
