@@ -358,6 +358,13 @@ pub(super) async fn fixture_track(harness: &Harness, key: &str, value: i64) -> T
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    // A quest track needs character revision 2; a no-op for a Character already past 1.
+    sqlx::query(include_str!(
+        "../../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(id(41).as_slice())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value")
         .bind(id(41).as_slice()).bind(key).bind(task_board::QUEST).bind(value).execute(&mut *tx).await?;
     tx.commit().await?;

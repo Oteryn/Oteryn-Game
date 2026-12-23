@@ -259,10 +259,10 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
 
     let mut entries = vec![
         (present, 1);
-        if matches!(case, Case::MusicBoxEndpoints) {
-            4
-        } else {
-            1
+        match case {
+            Case::MusicBoxEndpoints => 4,
+            Case::BusyWriter => 2,
+            _ => 1,
         }
     ];
     if matches!(case, Case::Weight) {
@@ -357,6 +357,14 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
     }
     if matches!(case, Case::BusyWriter) {
         use crate::gameplay_transport::item_craft::HOLD_EVENT_CRAFT_HOLDER;
+        // The first present in a process loads one-time tables inside its command window.
+        // Open one first, so that window measures only the wait for the holder.
+        let (admitted, disposition, _) =
+            exchange(&owner, admitted, command_id, &plain_use, Some(reference)).await?;
+        assert_eq!(disposition, UseDisposition::Committed);
+        assert_eq!(receipt_counts(harness).await?, (1, 1));
+        let before = snapshot().await?;
+        let command_id = admitted.continuity.next_command_id;
         let (disposition, held) = HOLD_EVENT_CRAFT_HOLDER
             .scope(Some(owner.root.clone()).into(), async {
                 let reply =
@@ -367,7 +375,7 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
             .await?;
         assert!(held, "the present must reach its writer");
         assert_eq!(disposition, UseDisposition::Committed);
-        assert_eq!(receipt_counts(harness).await?, (1, 1));
+        assert_eq!(receipt_counts(harness).await?, (2, 2));
         assert_eq!(snapshot().await?.len(), before.len() + 7);
         return Ok(());
     }

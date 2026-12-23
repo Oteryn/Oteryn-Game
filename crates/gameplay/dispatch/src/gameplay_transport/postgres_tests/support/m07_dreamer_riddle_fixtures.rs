@@ -159,6 +159,12 @@ pub(super) async fn exercise(
         .ok_or("pacing")?;
     let payload = encode_step_intent(direction);
     let reply = wire(owner, admitted, 1, 1, payload.clone()).await?;
+    // The STEP is acknowledged before its callback publishes.
+    assert!(
+        owner
+            .settle_step_publications(actor, admitted.game_session_id)
+            .await
+    );
     assert_eq!(
         decode_step_result(&reply).map_err(debug)?,
         StepDisposition::Moved
@@ -301,6 +307,12 @@ pub(super) async fn exercise(
     let press_revision = map.facts.object_revision(source_key);
     assert!(press_revision > 0);
     let reply = wire(owner, admitted, 1, 1, payload).await?;
+    // The STEP is acknowledged before its callback publishes.
+    assert!(
+        owner
+            .settle_step_publications(actor, admitted.game_session_id)
+            .await
+    );
     assert_eq!(
         decode_step_result(&reply).map_err(debug)?,
         StepDisposition::Moved

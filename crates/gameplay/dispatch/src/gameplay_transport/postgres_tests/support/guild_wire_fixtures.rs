@@ -706,7 +706,9 @@ pub(super) async fn capture_activity_return(
         snapshot_rx
             .await
             .map_err(|_| "initial snapshot before the return action")?;
-        action.await
+        // The action stands for the Node's own owner task. Under the connection's holder place,
+        // a lane which the connection holds would refuse the action's wait for a busy holder.
+        crate::durability::DurabilityRoot::with_holder_owner(action).await
     };
     let reading = async {
         let mut snapshot_tx = Some(snapshot_tx);
@@ -781,7 +783,13 @@ pub(super) async fn capture_activity_return(
         | crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenClosed(current, _) => {
             *admitted = current
         }
-        _ => return Err(format!("autonomous capture ended {ended:?}").into()),
+        _ => {
+            return Err(format!(
+                "autonomous capture ended {ended:?}, client {:?}",
+                result.err()
+            )
+            .into());
+        }
     }
     let barrier = result?;
     assert_eq!(barrier.source_session, *before.game_session_id.as_bytes());

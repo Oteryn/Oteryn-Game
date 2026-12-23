@@ -2805,6 +2805,41 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
     }
+    /// The live session and Character fence of a cast, read before the cast takes the lane.
+    async fn read_cast_fence(
+        &self,
+        session: GameSessionId,
+    ) -> Result<
+        Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
+        CharacterAuthorityError,
+    > {
+        use crate::durability::character_progression::CurrentCharacterGameplayFence;
+        use crate::durability::fresh_admission::FreshAdmissionStore;
+        let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
+            .current_session_at(session)
+            .await?;
+        if current.session_state() != crate::foundation::GameSessionState::Active {
+            return Ok(None);
+        }
+        let Ok(character) =
+            crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
+        else {
+            return Ok(None);
+        };
+        let record = self
+            .root
+            .read_current_character(self.character, character)
+            .await?;
+        Ok(Some(CurrentCharacterGameplayFence {
+            character_id: character,
+            game_session_id: session,
+            connection_generation: current.current_connection_generation(),
+            character_lease_generation: current.current_character_lease().generation(),
+            runtime_scope: current.current_runtime_scope(),
+            scope_ownership_generation: current.current_scope_generation(),
+            expected_character_revision: record.revision,
+        }))
+    }
     /// Answers a cast which could not reach its owner write. Contention refuses a fresh
     /// foreground cast. Any other error, and every retained original, keeps its command.
     pub(in crate::gameplay_transport) async fn settle_unreached_cast(
@@ -2976,14 +3011,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         lane: Option<&mut SpellLanePermit>,
     ) -> NativeCastDispatch {
         let _ground_change = super::super::loop_move::GroundChange(Some(&self.states.loop_ground));
-        use crate::durability::character_progression::CurrentCharacterGameplayFence;
-        use crate::durability::fresh_admission::FreshAdmissionStore;
         use crate::durability::item_transfer::CurrentCharacterItemFence;
         use crate::durability::{
             DurabilityError, spell_item_transaction as item_tx,
             spell_items_abi::SpellItemTransactionOutcome,
         };
-        use crate::foundation::{CommandId, GameSessionState};
+        use crate::foundation::CommandId;
         let Some((spell, active_spell)) = self.spells.source_indexed(intent.spell) else {
             return NativeCastDispatch::NotApplicable;
         };
@@ -3069,33 +3102,32 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
             return rejected();
         };
-        let read_fence = async {
-            let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(session)
-                .await?;
-            if current.session_state() != GameSessionState::Active {
-                return Ok(None);
+        // A refused checkout has issued nothing, and no lane or Channel guard is held yet. The
+        // client does not send a refused cast again, so a fresh cast waits here for its holder
+        // turn within one command window. The other callers hold the lane or keep their original
+        // pending.
+        let read = {
+            use super::super::{AdmissionRefusal, AdmissionRetryBudget};
+            let budget = (caller == CastCaller::Foreground && lane.is_none())
+                .then(|| AdmissionRetryBudget::for_command(self.root));
+            loop {
+                let read = self.read_cast_fence(session).await;
+                let busy = matches!(&read, Err(CharacterAuthorityError::Unavailable(error))
+                    if error.is_holder_unavailable());
+                let repeats = match &budget {
+                    Some(budget) if busy => {
+                        budget
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                    }
+                    _ => false,
+                };
+                if !repeats {
+                    break read;
+                }
             }
-            let Ok(character) =
-                crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-            else {
-                return Ok(None);
-            };
-            let record = self
-                .root
-                .read_current_character(self.character, character)
-                .await?;
-            Ok::<_, CharacterAuthorityError>(Some(CurrentCharacterGameplayFence {
-                character_id: character,
-                game_session_id: session,
-                connection_generation: current.current_connection_generation(),
-                character_lease_generation: current.current_character_lease().generation(),
-                runtime_scope: current.current_runtime_scope(),
-                scope_ownership_generation: current.current_scope_generation(),
-                expected_character_revision: record.revision,
-            }))
         };
-        let fence = match read_fence.await {
+        let fence = match read {
             Ok(Some(fence)) => fence,
             Ok(None) => return rejected(),
             Err(error) => {

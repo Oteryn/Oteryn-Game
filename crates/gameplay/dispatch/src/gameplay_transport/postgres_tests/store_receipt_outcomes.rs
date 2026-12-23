@@ -1119,16 +1119,25 @@ fn store_token_noncommit_case(timeout: bool) -> TestResult {
             let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
             let probe = async {
                 barrier.0.notified().await;
-                sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests")
-                    .execute(&h.pool).await?;
-                barrier.1.notify_one();
-                Ok::<_, Box<dyn std::error::Error>>(())
+                let renamed = sqlx::query("ALTER TABLE store_purchase_requests RENAME TO unreadable_purchase_requests")
+                    .execute(&h.pool).await;
+                if let Err(error) = renamed {
+                    return error;
+                }
+                // The purchase repeats a proof read that met a busy holder, so every turn passes.
+                loop {
+                    barrier.1.notify_one();
+                    barrier.0.notified().await;
+                }
             };
             let serving = NONCOMMIT_PROBE_BARRIER.scope(
                 Arc::clone(&barrier), serve(&owner, &mut admitted, &commands),
             );
-            let (replies, ()) = tokio::time::timeout(Duration::from_secs(10), async {
-                tokio::try_join!(serving, probe)
+            let replies = tokio::time::timeout(Duration::from_secs(10), async {
+                tokio::select! {
+                    replies = serving => replies,
+                    error = probe => Err(error.into()),
+                }
             }).await??;
             sqlx::query("ALTER TABLE unreadable_purchase_requests RENAME TO store_purchase_requests")
                 .execute(&h.pool).await?;

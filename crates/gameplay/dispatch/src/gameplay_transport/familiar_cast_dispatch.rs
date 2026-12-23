@@ -7,6 +7,7 @@ use super::super::NativeCastDispatch;
 use super::super::native_combat_cast::{CastCaller, authority_error_token};
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 
 fn familiar_spell(spell: &crate::spell::SpellDefinition) -> bool {
     matches!(&spell.execution, Execution::NativeProfile(profile)
@@ -400,7 +401,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // The pass ended without an answer, possibly before it looked for a committed cast of
         // this command. Only a command with no committed or uncertain original is refused.
+        // An actor that left its slot, or serves another session, has no original to settle.
+        let stale = matches!(
+            self.runtime
+                .lock()
+                .await
+                .player_control_facts(actor, session),
+            Err(CarrierError::StaleActorGeneration | CarrierError::PlayerReservationMismatch)
+        );
         if caller == CastCaller::Foreground
+            && !stale
             && let Some(content) = self
                 .active_generation
                 .and_then(|active| active.native_gameplay())
