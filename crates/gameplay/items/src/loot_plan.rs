@@ -648,9 +648,10 @@ fn loot_factor_percent(draw: u64) -> u32 {
 }
 
 /// `success = draw_ppm < probability_ppm * factor / 100`, compared exactly, `draw_ppm` uniform
-/// over `0..1,000,000`: `probability_ppm == 0` never succeeds. The factor also applies at the full
-/// scale, matching Crystal 201189f8 `data/libs/functions/monstertype.lua:89-100`; therefore its
-/// 95% draw can make a nominal 100% entry miss. A Gut bonus raises the factored chance
+/// over `0..1,000,000`: `probability_ppm == 0` never succeeds. An entry at the full scale always
+/// succeeds: the +-5% variation does not apply to a guaranteed drop (Crystal 9c63b664
+/// `data/libs/functions/monstertype.lua:91-94`). A rated chance above the scale keeps the
+/// variation, because its unrated chance may be below 100%. A Gut bonus raises the factored chance
 /// by `ceil(chance * bonus)` (Crystal and Canary `generateLootRoll`, `adjustedChance +=
 /// math.ceil(adjustedChance * charmChance / 100)`); the donor rounds on its 1/100,000 scale,
 /// Oteryn on the exact ppm-percent product.
@@ -678,6 +679,9 @@ fn factored_success(
     factor_percent: u32,
     gut_bonus_hundredths: u32,
 ) -> bool {
+    if probability_ppm == LOOT_PROBABILITY_PPM_SCALE {
+        return true;
+    }
     let chance = u64::from(probability_ppm) * u64::from(factor_percent);
     let gut = (chance * u64::from(gut_bonus_hundredths)).div_ceil(10_000);
     draw_ppm(draw) * 100 < chance + gut
@@ -694,7 +698,11 @@ pub fn apply_configured_loot_rate(table: &mut LootTableDefinition, rate_percent:
 fn apply_entry_loot_rate(entries: &mut [LootTableEntry], rate_percent: u32) {
     for entry in entries {
         if let Some(probability) = entry.probability_ppm {
-            let rated = u64::from(probability).saturating_mul(u64::from(rate_percent)) / 100;
+            let mut rated = u64::from(probability).saturating_mul(u64::from(rate_percent)) / 100;
+            // Crystal 9c63b664: a 100% entry never takes the variation, also when a rate raises it.
+            if probability >= LOOT_PROBABILITY_PPM_SCALE && rate_percent > 100 {
+                rated = 2 * u64::from(LOOT_PROBABILITY_PPM_SCALE);
+            }
             entry.probability_ppm = Some(rated.min(u64::from(LOOT_PROBABILITY_PPM_SCALE)) as u32);
             entry.details.rated_probability_ppm = (rated > u64::from(LOOT_PROBABILITY_PPM_SCALE))
                 .then(|| rated.min(2_000_000) as u32);
@@ -883,10 +891,11 @@ mod tests {
         };
         let factor =
             |death, kind| loot_factor_percent(deterministic_draw(death, reference, ordinal, kind));
+        // Just below 100%, so that the donor variation still applies to the witness draws.
         let succeeds = |death, kind, factor| {
             factored_success(
                 deterministic_draw(death, reference, ordinal, kind),
-                LOOT_PROBABILITY_PPM_SCALE,
+                LOOT_PROBABILITY_PPM_SCALE - 1,
                 factor,
                 0,
             )
@@ -1531,7 +1540,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_chance_never_drops_and_nominal_max_chance_still_uses_donor_factor() {
+    fn zero_chance_never_drops_and_nominal_max_chance_always_drops() {
         let table_ref = table_ref("oteryn:loot.chance.table");
         let table = LootTableDefinition {
             algorithm: LootSelectionAlgorithm::IndependentBernoulliPpm,
@@ -1560,10 +1569,14 @@ mod tests {
                     .all(|entry| entry.purpose_key != "oteryn:item.chance.never")
             );
         }
-        // Crystal 201189f8 `data/libs/functions/monstertype.lua:89-100` applies the 95..105%
-        // factor before comparing every entry, including MAX_LOOTCHANCE.
-        assert!(!factored_success(999_999, 1_000_000, 95, 0));
-        assert!(factored_success(999_999, 1_000_000, 105, 0));
+        // Crystal 9c63b664 `data/libs/functions/monstertype.lua:91-94`: MAX_LOOTCHANCE takes no
+        // 95..105% variation. Before the fix about 1.4% of these plans lost the guaranteed entry.
+        for actor in 0..4096_u32 {
+            let key = LootPlanDeathKey::new([7; 16], [8; 16], 1, actor, 1);
+            let plan = plan_creature_loot(key, &table_ref, &table).expect("plan");
+            assert_eq!(plan.entries.len(), 1, "actor {actor}");
+            assert_eq!(plan.entries[0].purpose_key, "oteryn:item.chance.always");
+        }
     }
 
     #[test]
@@ -1621,8 +1634,8 @@ mod tests {
     #[test]
     fn configured_loot_rate_above_certainty_survives_the_lowest_loot_factor() {
         let reference = table_ref("oteryn:loot.rate.overflow");
-        let capped = one_entry_table("oteryn:item.rate.overflow", 1, 1, Some(1_000_000));
-        // A nominal 100% entry misses on some 95..99% factor draw.
+        let capped = one_entry_table("oteryn:item.rate.overflow", 1, 1, Some(999_999));
+        // An entry just below 100% still misses on some 95..99% factor draw.
         let miss = (0..4096_u32)
             .map(|actor| LootPlanDeathKey::new([7; 16], [8; 16], 1, actor, 1))
             .find(|key| {
@@ -1631,7 +1644,7 @@ mod tests {
                     .entries
                     .is_empty()
             })
-            .expect("a low factor draw misses a nominal 100% entry");
+            .expect("a low factor draw misses a 99.9999% entry");
         let mut rated = one_entry_table("oteryn:item.rate.overflow", 1, 1, Some(600_000));
         apply_configured_loot_rate(&mut rated, 200);
         assert_eq!(rated.entries[0].probability_ppm, Some(1_000_000));
@@ -1646,6 +1659,18 @@ mod tests {
                 .entries
                 .len(),
             1
+        );
+    }
+
+    #[test]
+    fn configured_loot_rate_keeps_a_guaranteed_entry_certain_just_above_neutral() {
+        // 101% of a 100% entry is 1,010,000 ppm, which a 95% variation would take below certainty.
+        let mut table = one_entry_table("oteryn:item.rate.guaranteed", 1, 1, Some(1_000_000));
+        apply_configured_loot_rate(&mut table, 101);
+        assert_eq!(table.entries[0].probability_ppm, Some(1_000_000));
+        assert_eq!(
+            table.entries[0].details.rated_probability_ppm,
+            Some(2_000_000)
         );
     }
 
@@ -2164,7 +2189,9 @@ mod w22a_tests {
         assert!(factored_success(338_611, 356_433, 95, 0));
         assert!(!factored_success(338_612, 356_433, 95, 0));
         assert!(!factored_success(0, 0, 105, 0));
-        assert!(!factored_success(999_999, 1_000_000, 95, 0));
+        assert!(factored_success(999_999, 1_000_000, 95, 0));
+        // Crystal 9c63b664: a guaranteed drop has no variation; 99.9999% still has it.
+        assert!(!factored_success(999_999, 999_999, 95, 0));
         // The draw is reduced to ppm first.
         assert!(!factored_success(1_000_000 + 475_000, 500_000, 95, 0));
         assert!(factored_success(1_000_000 + 474_999, 500_000, 95, 0));
