@@ -216,7 +216,7 @@ async fn while_holder_is_busy(
     admitted: &mut AdmittedSession,
     commands: &[Command],
     pace: Pace<'_>,
-) -> TestResult<Vec<(u64, CommandStatus, Vec<u8>)>> {
+) -> TestResult<Vec<Reply>> {
     let guards = std::sync::Arc::new(Turn::default());
     let (parked, parks) = tokio::sync::mpsc::unbounded_channel();
     let outlast = match pace {
@@ -239,6 +239,7 @@ async fn while_holder_is_busy(
 
 /// Command id, type and payload.
 type Command = (u64, u32, Vec<u8>);
+type Reply = (u64, CommandStatus, Vec<u8>);
 
 fn busy_report(id: u64) -> TestResult<Command> {
     let request = encode_player_report_request(&bug(&format!("busy {id}"))).map_err(debug)?;
@@ -299,7 +300,7 @@ async fn exchange_all(
     admitted: &mut AdmittedSession,
     commands: &[Command],
     pace: Pace<'_>,
-) -> TestResult<Vec<(u64, CommandStatus, Vec<u8>)>> {
+) -> TestResult<Vec<Reply>> {
     let before = *admitted;
     let (mut server, mut client) = tokio::io::duplex(4096);
     let serving = async move {
@@ -353,7 +354,7 @@ async fn exchange_all(
         client.shutdown().await?;
         Ok(replies)
     };
-    let (ended, result): (_, TestResult<Vec<(u64, CommandStatus, Vec<u8>)>>) =
+    let (ended, result): (_, TestResult<Vec<Reply>>) =
         tokio::time::timeout(
             std::time::Duration::from_secs(30),
             fixture::join_two(serving, driving),
