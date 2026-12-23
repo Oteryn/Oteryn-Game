@@ -286,6 +286,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     let refs = coin_refs()?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_world(clients, 0xb0).await?;
     let services = authored_services(&mut client).await?;
     let initial = earn_gold(&mut client, world, &metadata.npcs, &services, refs).await?;

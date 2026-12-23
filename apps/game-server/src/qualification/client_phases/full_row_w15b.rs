@@ -179,7 +179,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let before_quests = query_quest_journal(&mut client, &mut quests, false).await?;
     let before_items = custody(&client)?;
 
-    let (chest, path) = select_route(world, tile(client.world_spatial().actor_position)?)?;
+    let from = tile(client.world_spatial().actor_position)?;
+    // One search per chest would starve server liveness on the session task.
+    let (chest, path) = off_session_task(&mut client, move || {
+        select_route(world, from).map_err(|error| error.to_string())
+    })
+    .await??;
     walk(&mut client, world, &path)
         .await
         .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step-2: walking to {} failed: {error}", chest.claim), error) })?;
