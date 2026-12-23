@@ -348,6 +348,16 @@ needed only once 2b releases the guards before S.
 - If 2a finds a committing writer whose retained retry path cannot be resumed this way (an input
   only the caster's request carries, or no AlreadyCommitted branch that can finish its install),
   the worker returns a BLOCKER naming it. It does not invent one.
+- **The check after a proven `COMMIT` asks only for what the reservation keeps** (amended
+  2026-12-23). The Channel guards are free while the transaction runs, so by the install another
+  login or logout may have moved a player's entry in `spell_states`, and monsters may have moved
+  around a defender. Neither may refuse a batch that has already committed: that would park the
+  attempt and fence the lane. All committing writers therefore use `check_committed_owner_batch`
+  after `COMMIT`. It finds each player's entry again by actor and session, still requires that
+  entry to equal the state the batch was staged from, and keeps `validate_staged_spell_batch`
+  unchanged. The facts around the actors are checked before `COMMIT`, by `check_owner_batch`.
+  The guarantee holds because `ChannelSpellStates` refuses to replace the state of a player whose
+  slot is reserved.
 - **A parked attempt is always complete.** Today the world-item and parameter casts take `paid`,
   `player` and `physical` out of the attempt before later fallible steps
   (`world_item_cast.rs` after `COMMIT`, `parameter_cast.rs` likewise). A failure there would park

@@ -19,6 +19,8 @@ CREATE TABLE game_character_external_revisions (
     external_revision BIGINT NOT NULL CHECK (external_revision > 0)
 );
 
+-- An error here refuses the calling write on purpose: a raise that is lost would leave a running
+-- session with stale rows.
 CREATE FUNCTION game_raise_character_external_revision(p_character_id UUID) RETURNS BIGINT
 LANGUAGE sql AS $$
     INSERT INTO game_character_external_revisions AS r (character_id, external_revision)
@@ -43,6 +45,10 @@ CREATE TABLE game_session_releases (
 
 -- Called by the transaction that ends the session. It does not filter on the session state: bed
 -- sleep has already made the row terminal in SQL when the ordinary release gets here.
+-- SECURITY INVOKER and executable by every role: whichever role ends a session reaches the block
+-- below, so a missing table grant is a warning too. The function gives no role a right it lacks.
+-- A canceled statement or its timeout is swallowed on purpose: the session must still end, and
+-- the check then records the missing release.
 CREATE FUNCTION game_record_session_release(p_game_session_id UUID, p_released_by SMALLINT)
 RETURNS VOID LANGUAGE plpgsql AS $$
 BEGIN
@@ -172,6 +178,5 @@ GRANT SELECT ON game_character_external_revisions, game_session_releases,
 
 REVOKE ALL ON FUNCTION game_raise_character_external_revision(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_raise_character_external_revision(UUID) TO oteryn_game_runtime;
-REVOKE ALL ON FUNCTION game_record_session_release(UUID, SMALLINT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION game_record_session_release(UUID, SMALLINT) TO oteryn_game_runtime;
+GRANT EXECUTE ON FUNCTION game_record_session_release(UUID, SMALLINT) TO PUBLIC;
 REVOKE ALL ON FUNCTION game_session_end_check() FROM PUBLIC;

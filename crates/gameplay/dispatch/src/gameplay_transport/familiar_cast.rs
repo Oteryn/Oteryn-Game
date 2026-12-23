@@ -511,6 +511,11 @@ mod login_checkout_tests {
         assert!(!final_fence.retryable());
         assert!(final_fence.retry_retained_finish());
 
+        let reserved = FamiliarLoginError::OwnerReserved;
+        assert!(reserved.unavailable());
+        assert!(!reserved.retryable());
+        assert!(reserved.retry_retained_finish());
+
         let unknown = FamiliarLoginError::Write(CharacterProgressionError::Unavailable(
             DurabilityError::CommitOutcomeUnknown,
         ));
@@ -2325,6 +2330,8 @@ pub(in crate::gameplay_transport) enum FamiliarLoginError {
     ProgressionRefused(&'static str, CharacterProgressionError),
     Write(CharacterProgressionError),
     WriteCheckoutUnavailable,
+    /// A PvP hit or spell batch holds the player; nothing was written for this attempt.
+    OwnerReserved,
     RespawnDeferred,
     FinalFence(DurabilityError),
 }
@@ -2354,7 +2361,7 @@ impl FamiliarLoginError {
     }
 
     fn retry_retained_finish(&self) -> bool {
-        matches!(self, Self::WriteCheckoutUnavailable)
+        matches!(self, Self::WriteCheckoutUnavailable | Self::OwnerReserved)
             || matches!(
                 self,
                 Self::FinalFence(error)
@@ -2368,6 +2375,7 @@ impl FamiliarLoginError {
             Self::Preparation(..)
                 | Self::Write(CharacterProgressionError::Unavailable(_))
                 | Self::WriteCheckoutUnavailable
+                | Self::OwnerReserved
                 | Self::FinalFence(_)
         )
     }
@@ -2383,6 +2391,7 @@ impl FamiliarLoginError {
             Self::ProgressionRefused(stage, error) => (*stage, format!("{error:?}")),
             Self::Write(error) => ("write", format!("{error:?}")),
             Self::WriteCheckoutUnavailable => ("write", "RootNotReady".to_owned()),
+            Self::OwnerReserved => ("finish", "OwnerReserved".to_owned()),
             Self::RespawnDeferred => ("write", "RespawnPending".to_owned()),
             Self::FinalFence(error) => ("final_fence", format!("{error:?}")),
         };
@@ -2829,12 +2838,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::character_familiar::FamiliarStateOutcome;
         use crate::spell::companion_lifecycle::commit_lifecycle_familiar;
         use crate::spell::delayed_execution::LifecycleScheduleRequest;
-        use FamiliarLoginError::{Refused, WriteCheckoutUnavailable};
+        use FamiliarLoginError::{OwnerReserved, Refused, WriteCheckoutUnavailable};
         finish.check_deadline()?;
         let actor = prepared.actor;
         let session = prepared.session;
         let index = prepared.spell_index;
         let now = self.owner_now();
+        // The guards stay held from here to the install, so no batch can reserve the player later.
+        if prepared.login_successor.is_some() && runtime.spell_batch_pending(actor) {
+            return Err(OwnerReserved);
+        }
         if states.get(runtime, actor, session) != Some(&prepared.before)
             || !current_owner(runtime, &prepared.fence, actor, session)
         {

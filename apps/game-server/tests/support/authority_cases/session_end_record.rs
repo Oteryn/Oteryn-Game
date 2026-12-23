@@ -150,6 +150,24 @@ fn session_end_record_failure_never_refuses_the_end() -> TestResult {
     })
 }
 
+/// The control role has no right on the record. Its call is a warning, not an error.
+#[test]
+fn session_end_record_role_without_a_grant_is_not_refused() -> TestResult {
+    run("end_no_grant", async |h| {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL ROLE oteryn_game_control")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(RELEASE)
+            .bind(id(SESSION).as_slice())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        assert_eq!(ended(h).await?.1, 0);
+        Ok(())
+    })
+}
+
 #[test]
 fn session_end_record_keeps_only_the_newest_anomalies() -> TestResult {
     run("end_bound", async |h| {

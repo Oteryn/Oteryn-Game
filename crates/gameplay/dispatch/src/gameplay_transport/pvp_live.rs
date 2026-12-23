@@ -338,6 +338,7 @@ pub struct PendingPvpHit {
     ordinal: u16,
     binding: [u8; 32],
 }
+
 /// The other player that a target selection names, if it names one.
 pub(super) fn selected_player(
     runtime: &ChannelRuntimeV1,

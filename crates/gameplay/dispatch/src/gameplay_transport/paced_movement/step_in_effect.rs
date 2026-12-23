@@ -136,31 +136,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         movement: MovementPositionSnapshot,
-    ) {
-        let Some(map) = self.bundle_map() else { return };
+    ) -> Option<()> {
+        let Some(map) = self.bundle_map() else {
+            return Some(());
+        };
         let Some(tile) = special_movement::tile_entries(map, movement.position()) else {
-            return;
+            return Some(());
         };
         let Some(position) = special_movement::tile_position(movement.position()) else {
-            return;
+            return Some(());
         };
         for rule in RULES.iter().filter(|rule| {
             tile.entries
                 .iter()
                 .any(|(_, entry)| entry.appearance_id == rule.appearance)
         }) {
+            // The lane keeps other batches off the player across the claim, so a claimed
+            // deadline always gets its effect. A busy lane leaves the phase pending.
+            let _permit = crate::gameplay_transport::flag_lane_checkout(
+                self.try_spell_lane_permit().await.checkout_outcome(),
+            )?;
             let Ok(Some(fence)) = self.current_quest_fence(session).await else {
-                return;
+                return Some(());
             };
             let fence = fence.item_fence();
-            // The paced caller holds the Channel spell lane across this claim.
             // Stage first so an ineligible effect leaves the deadline untouched.
             let (revision, next) = {
                 let runtime = self.runtime.lock().await;
                 let states = self.states.spell_states.lock().await;
                 let Some(current) = current_player(&runtime, &states, actor, &fence, movement)
                 else {
-                    return;
+                    return Some(());
                 };
                 let Some(next) = rule.successor(
                     current,
@@ -188,7 +194,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             let Some(current) = current_player(&runtime, &states, actor, &fence, movement) else {
-                return;
+                return Some(());
             };
             let next = if current.revision() == revision {
                 next
@@ -212,6 +218,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .send_current(session, ServerMessage::Advance(rule.message.into()));
             }
         }
+        Some(())
     }
 }
 
