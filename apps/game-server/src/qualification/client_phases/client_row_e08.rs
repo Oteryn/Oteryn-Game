@@ -106,7 +106,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     // E07.client leaves stashed arrows: deposit a carried item with nothing in the stash.
     let carried_entries: Vec<_> = client
         .inventory()
-        .map(|inventory| inventory.entries.iter().copied().collect())
+        .map(|inventory| inventory.entries.to_vec())
         .unwrap_or_default();
     let mut chosen = None;
     for entry in carried_entries {
