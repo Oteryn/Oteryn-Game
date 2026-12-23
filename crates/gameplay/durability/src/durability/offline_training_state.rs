@@ -91,7 +91,7 @@ pub(super) fn admits(cause: BuildCause, change: OfflineChange) -> bool {
 pub(super) async fn verify(tx: &mut Transaction<'_, Postgres>) -> Result<(), DurabilityError> {
     let mut after = String::from("00000000-0000-0000-0000-000000000000");
     loop {
-        let ids:Vec<String>=sqlx::query_scalar("SELECT character_id::text FROM game_character_build_state WHERE character_id>$1::uuid ORDER BY character_id LIMIT 256")
+        let ids:Vec<String>=sqlx::query_scalar("SELECT character_id::text FROM game_character_build_state WHERE character_id>$1::uuid ORDER BY game_character_build_state.character_id LIMIT 256")
             .bind(&after).fetch_all(&mut **tx).await?;
         for id in &ids {
             sqlx::query("SELECT game_verify_training_integrity($1::uuid)")

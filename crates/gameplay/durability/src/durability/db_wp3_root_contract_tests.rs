@@ -259,6 +259,7 @@ fn selected_root_profile_is_strict_lazy_and_max_one() -> Result<(), Box<dyn std:
         assert_eq!(options.get_username(), "explicit");
         assert_eq!(options.get_database(), Some("oteryn"));
         assert!(matches!(options.get_ssl_mode(), PgSslMode::VerifyFull));
+        assert_eq!(options.get_options(), Some("-c jit=off"));
         assert!(matches!(
             options.get_authentication_policy(),
             PgAuthenticationPolicy::ScramSha256

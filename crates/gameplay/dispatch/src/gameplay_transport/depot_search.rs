@@ -4,7 +4,7 @@ use super::item_ref_admission::NativeItemWeights;
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{DurabilityError, character_stash::StashRequest};
 use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
-use crate::durability::item_loop_move::DepotSearchRetrieval;
+use crate::durability::item_loop_move::{DepotSearchReceipt, DepotSearchRetrieval};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::depot_search::{
     CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1, Outcome, Reply, Request, SearchResult, TierCount,
@@ -123,6 +123,16 @@ pub(super) async fn recover_retrieval(
     };
     Ok(Some(oteryn_protocol_oteryn::depot_search::encode_reply(&reply)
         .map_err(|_| DurabilityError::InvalidStoredState)?))
+}
+
+/// The reply of a command 182 read under its locks. An absent receipt is the owner's
+/// proof that the retrieval moved nothing.
+pub(super) fn settled_reply(receipt: Option<DepotSearchReceipt>) -> Reply {
+    match receipt {
+        Some(DepotSearchReceipt::Stash(outcome, amount)) => stash_retrieval(outcome, amount),
+        Some(DepotSearchReceipt::Custody(retrieval)) => custody_retrieval(retrieval),
+        None => rejected(),
+    }
 }
 
 fn stash_retrieval(outcome: StashOutcome, amount: u32) -> Reply {

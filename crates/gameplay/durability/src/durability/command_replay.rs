@@ -133,6 +133,28 @@ impl DurabilityRoot {
         key: ReceiptKey<'_>,
         fence: CurrentCharacterItemFence,
     ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        self.replay_receipt(key, fence, false).await
+    }
+
+    /// [`Self::replay_or_fence`] for an Item USE whose original attempt may still be committing:
+    /// it waits for the session's writers first, so a miss proves the command did not commit.
+    pub async fn replay_settled_use(
+        &self,
+        key: ReceiptKey<'_>,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        if key.command_type != world_object::COMMAND_TYPE_USE_INTENT {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        self.replay_receipt(key, fence, true).await
+    }
+
+    async fn replay_receipt(
+        &self,
+        key: ReceiptKey<'_>,
+        fence: CurrentCharacterItemFence,
+        settled: bool,
+    ) -> Result<Option<CommandReceipt>, DurabilityError> {
         if key.command_type == item_forge::COMMAND_TYPE_ITEM_FORGE {
             if key.command.game_session_id() != fence.game_session_id {
                 return Ok(Some(CommandReceipt::Stale));
@@ -164,6 +186,9 @@ impl DurabilityRoot {
         };
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            if settled {
+                super::db::lock_session_writers(&mut tx, fence.game_session_id).await?;
+            }
             if matches!(command_type, quick_loot::COMMAND_TYPE_QUICK_LOOT | quick_loot::COMMAND_TYPE_QUICK_LOOT_V2) {
                 let receipt = super::item_loop_move::read_quick_loot_receipt(
                     &mut tx, command, fence, &payload, command_type,
@@ -218,5 +243,69 @@ impl DurabilityRoot {
             finish_receipt_read(tx, deadline).await?;
             Ok(receipt)
         })).await.map_err(receipt_read_error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A receipt read that recovery answers "rejected" for must wait for the original writer
+    /// after its recovery fence and before it reads the receipt.
+    #[test]
+    fn recovery_receipt_reads_wait_for_the_writer_before_they_report_a_miss() {
+        let reads = [
+            (
+                include_str!("house_hireling/food.rs"),
+                "read_hireling_food_receipt",
+                "SELECT",
+            ),
+            (
+                include_str!("npc_trade/hireling.rs"),
+                "read_hireling_package_receipt",
+                "SELECT",
+            ),
+            (
+                include_str!("item_use/mining.rs"),
+                "read_pick_refining_receipt",
+                "SELECT",
+            ),
+            (
+                include_str!("item_use/drome_cube.rs"),
+                "read_drome_cube_receipt",
+                "SELECT",
+            ),
+            (
+                include_str!("item_use/concoction/kooldown_aid.rs"),
+                "find_kooldown_aid_receipt",
+                "read_receipt(",
+            ),
+            (
+                include_str!("item_quick_loot.rs"),
+                "read_quick_loot_command_receipt",
+                "read_quick_loot_receipt(",
+            ),
+            (
+                include_str!("item_imbuement.rs"),
+                "read_imbuement_command",
+                "replay(",
+            ),
+            (
+                include_str!("item_timed_runtime.rs"),
+                "read_timed_command",
+                "receipt(",
+            ),
+        ];
+        for (source, name, receipt) in reads {
+            let body = source
+                .split_once(&format!("async fn {name}("))
+                .map(|(_, body)| body)
+                .unwrap_or_default();
+            let fence = body.find("assert_recovery_fence(");
+            let after = &body[fence.unwrap_or_default()..];
+            let wait = after
+                .find("lock_session_writers(")
+                .or_else(|| after.find("lock_loop_command("));
+            let read = after.find(receipt);
+            assert!(fence.is_some() && wait.is_some() && wait < read, "{name}");
+        }
     }
 }

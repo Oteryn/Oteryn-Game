@@ -362,14 +362,20 @@ async fn exercise(h: &Harness, level: i64, replay: bool) -> TestResult {
     talk(&mut owner, &admitted, guide, report_command - 3, "hi").await?;
     if replay {
         let key = turn_in.required.first().ok_or("required blessing")?;
+        // Only a death or a staff receipt may remove a blessing; this is fixture seeding.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
         let provenance: String = sqlx::query_scalar(
             "DELETE FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid
              AND blessing_key=$2 RETURNING provenance",
         )
         .bind(character)
         .bind(key)
-        .fetch_one(&h.pool)
+        .fetch_one(&mut *tx)
         .await?;
+        tx.commit().await?;
         talk_expecting(
             &mut owner,
             &admitted,

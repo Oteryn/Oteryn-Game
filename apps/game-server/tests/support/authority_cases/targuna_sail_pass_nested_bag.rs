@@ -52,8 +52,6 @@ async fn scenario(admin: String) -> TestResult {
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(id(fixture::WORLD).as_slice()).bind(id(fixture::CHANNEL).as_slice())
             .bind(digest.as_slice()).bind([4_u8; 32].as_slice()).bind([1_u8; 32].as_slice()).execute(&harness.pool).await?;
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
-            .execute(&harness.pool).await?;
 
         let content = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
         let catalogue = NpcDataCatalogue::load(content, std::ffi::OsStr::new("world"), npc_catalogue_preproduction_limits())?;

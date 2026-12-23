@@ -499,6 +499,18 @@ pub(super) async fn probe_ready_frame(
     Some(probe_receipt(authority, &session.admitted, command).await)
 }
 
+/// Drops the session's stored-value copies when one of its commands ends, on every way out.
+struct DropOwnerCopies<'a, A: FreshAdmissionAuthority> {
+    authority: &'a A,
+    session: crate::foundation::GameSessionId,
+}
+
+impl<A: FreshAdmissionAuthority> Drop for DropOwnerCopies<'_, A> {
+    fn drop(&mut self) {
+        self.authority.drop_owner_copies(self.session);
+    }
+}
+
 pub(super) async fn execute_after_probe<S, A>(
     stream: &mut S,
     authority: &A,
@@ -527,6 +539,14 @@ where
     let command = decode_wire_envelope(&input.frame)
         .and_then(|envelope| envelope.client_command(session.generation))
         .ok();
+    // Any command but a plain step may write what a step reads. This one place covers every
+    // write a command makes for its own Character; other writers drop the copy themselves.
+    let _copies = command
+        .is_some_and(|command| command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT)
+        .then(|| DropOwnerCopies {
+            authority,
+            session: session_id,
+        });
     let identity = command.and_then(|command| {
         crate::gameplay_transport::PendingCommand::from_wire(session_id, command)
     });

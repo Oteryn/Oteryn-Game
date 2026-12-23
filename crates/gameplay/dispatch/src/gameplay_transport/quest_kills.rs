@@ -1,5 +1,9 @@
 //! Source personal kill counters ride the existing native death queue and revision slot.
-use super::{ComposedFreshAdmission, kill_reward::PendingKillSettlement};
+use super::{
+    ComposedFreshAdmission,
+    kill_reward::PendingKillSettlement,
+    owner_copy::{Part, Whose},
+};
 use crate::durability::{
     DurabilityError,
     character_progression::{CharacterProgressionError, ExperienceRewardOccurrence},
@@ -102,7 +106,17 @@ pub(super) async fn settle(
         ) {
             continue;
         }
+        let consumes_worn =
+            oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &death.transition)
+                .and_then(|counter| counter.outfit_reward)
+                .is_some_and(|reward| !reward.consume_equipped.is_empty());
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+        let writing = consumes_worn.then(|| {
+            owner
+                .states
+                .owner_copies
+                .writing(Whose::Session(recipient.session), Part::Worn)
+        });
         let outcome = slot
             .commit_native_quest_kill_with_admission(
                 owner.root,
@@ -118,6 +132,7 @@ pub(super) async fn settle(
                     .and_then(|generation| generation.native_gameplay()),
             )
             .await;
+        drop(writing);
         drop(slot);
         if let Ok(QuestTransitionOutcome::Committed(receipt)) = &outcome
             && let Some((species, npc)) =
@@ -201,13 +216,7 @@ pub(super) async fn settle(
                         return Err(DurabilityError::CommitRejected);
                     }
                 }
-                if oteryn_gameplay_quests::quest::native_kills::counter_for(
-                    catalogue,
-                    &death.transition,
-                )
-                .and_then(|counter| counter.outfit_reward)
-                .is_some_and(|reward| !reward.consume_equipped.is_empty())
-                {
+                if consumes_worn {
                     owner
                         .states
                         .timed_items

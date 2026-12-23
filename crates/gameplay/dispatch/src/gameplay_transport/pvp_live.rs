@@ -6,6 +6,7 @@ use super::{
         ChannelSpellStates, PlayerBatchPreflight, check_owner_batch, install_owner_batch,
     },
     attack::HitModifiers,
+    owner_copy::{Part, Whose},
 };
 use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::character_equipment::{self, EquipmentAuthority, EquipmentSnapshot};
@@ -708,6 +709,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             binding.update(format!("{definition:?}{occurrence:?}").as_bytes());
         }
         let binding = binding.finalize().into();
+        let batch_session = batch.command.game_session_id();
         let hit = PendingPvpHit {
             batch,
             physical,
@@ -724,6 +726,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             binding,
         };
         let mut window = permit.open_commit_window(hit, park);
+        // The hit writes both PvP rows and may spend or expire the target's worn charges.
+        let copies = &self.states.owner_copies;
+        let _source = copies.writing(Whose::Session(batch_session), Part::Pvp);
+        let _target = copies.writing(Whose::Character(target_character), Part::All);
         // Dropping the window on cancellation retains the exact physical reservation.
         let mut context = (
             self,
@@ -922,6 +928,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(self.install_pvp_hit(runtime, states, hit, checked))
     }
 
+    /// Drops the copies of both sides of a harm that the caller's open transaction records. A
+    /// later read waits for that transaction: every read of these rows uses its connection.
+    pub(super) fn drop_harmed_copies(&self, sessions: [GameSessionId; 2]) {
+        for session in sessions {
+            self.states
+                .owner_copies
+                .drop_part(Whose::Session(session), Part::All);
+        }
+    }
+
     pub(super) async fn resolve_pvp_hit(&self, permit: &mut SpellLanePermit, hit: PendingPvpHit) {
         let mut window = permit.open_commit_window(hit, park);
         window.mark_already_committed();
@@ -979,6 +995,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             })
             .await;
+        // The write whose outcome was unknown may have landed after the first drop.
+        let copies = &self.states.owner_copies;
+        copies.drop_part(Whose::Session(command.game_session_id()), Part::Pvp);
+        copies.drop_part(
+            Whose::Character(window.attempt().target_character),
+            Part::All,
+        );
         let mut attack = self.states.attack.lock().await;
         let hit = window.attempt();
         let Some(effect) = hit.batch.effects.first() else {
@@ -1262,6 +1285,7 @@ pub(super) async fn record_spell_harm(
                 return Err(SpellCastDisposition::Rejected);
             }
         }
+        owner.drop_harmed_copies([batch.command.game_session_id(), *target_session]);
         storage::record_live_pvp_harm_in_transaction(
             tx,
             authority,

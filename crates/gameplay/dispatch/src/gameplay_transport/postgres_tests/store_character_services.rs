@@ -591,7 +591,7 @@ async fn root(harness: &Harness) -> TestResult<(String, i16, String)> {
 }
 
 async fn receipt_count(harness: &Harness) -> TestResult<i64> {
-    Ok(sqlx::query_scalar("SELECT count(*) FROM store_delivery_receipts WHERE entitlement_key='store-character-service'")
+    Ok(sqlx::query_scalar("SELECT count(*) FROM game_store_service_decisions WHERE outcome='COMMITTED'")
         .fetch_one(&harness.pool).await?)
 }
 
@@ -607,7 +607,8 @@ async fn reservation(harness: &Harness) -> TestResult<(i16, Option<Vec<u8>>, i64
 
 async fn stored_receipt(harness: &Harness, purchase_id: [u8; 16]) -> TestResult<Vec<u8>> {
     Ok(sqlx::query_scalar(
-        "SELECT receipt FROM store_delivery_receipts WHERE purchase_request_id=$1",
+        "SELECT r.receipt FROM game_store_service_receipts r
+         JOIN game_store_service_decisions d USING(operation_id) WHERE d.purchase_request_id=$1",
     )
     .bind(sqlx::types::Uuid::from_bytes(purchase_id))
     .fetch_one(&harness.pool)

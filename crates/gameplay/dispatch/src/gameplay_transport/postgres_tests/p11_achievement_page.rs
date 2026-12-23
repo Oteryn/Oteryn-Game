@@ -53,6 +53,8 @@ async fn scenario(admin: String) -> TestResult {
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let fence = current_fence(&owner, admitted.game_session_id).await?;
     admitted.item_fence = Some(fence.item_fence());
+    // The logout PvP refresh requires the lease that a normal first entry binds.
+    deps.bind_lease(fence.item_fence()).await?;
     let key = "oteryn:achievement/here_fishy_fishy";
     let grants = h
         .root

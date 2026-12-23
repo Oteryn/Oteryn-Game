@@ -861,7 +861,7 @@ async fn latest_death(bot: &Bot<'_, '_>) -> TestResult<Option<DeathReceipt>> {
          committed_character_revision::text, committed_at, level_before \
          FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid \
          AND death_world_id=encode($2,'hex')::uuid AND death_channel_id=encode($3,'hex')::uuid \
-         ORDER BY committed_at DESC, death_occurrence_id DESC LIMIT 1",
+         ORDER BY committed_at DESC, game_character_death_receipts.death_occurrence_id DESC LIMIT 1",
     )
     .bind(bot.character.as_slice())
     .bind(bot.pair.world.as_slice())

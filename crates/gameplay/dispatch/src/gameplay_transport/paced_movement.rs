@@ -675,6 +675,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         moved: &mut Option<StepAcknowledgement>,
         recollect_from: &mut Option<(MovementPositionSnapshot, u64)>,
     ) -> (StepOutcome, Option<Duration>) {
+        // Ownership of this Channel is no longer proven: it takes no step until it is again.
+        if self.states.owner_copies.holds() {
+            let busy = super::HolderBusy::deadline();
+            return super::park_step(busy);
+        }
         let settled = match self.settle_step_publications_outcome(actor, session).await {
             Ok(settled) => settled,
             Err(busy) => {
@@ -776,7 +781,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (StepOutcome::rejected(), None);
         }
         if let Err(error) = self
-            .refresh_pvp_locks_result(actor, session, Some(generation))
+            .refresh_pvp_locks_for_step(actor, session, generation)
             .await
         {
             if let Some(busy) = super::checkout_outcome(&error) {
@@ -815,6 +820,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .rooms()
             .gate_source_world()
             .is_some_and(|room| room.source_world().is_some());
+        // Field ingress cannot qualify without its registered field-step room
+        // (field_step_ingress.rs); such Worlds keep the ordinary STEP owner.
+        let field_step_room = self.rooms().gate_field_step_ingress().is_some();
         let needs_objects = needs_field_pass || (!source_doors && self.bundle_map().is_none());
         let optional_pvp = match self.observe_special_movement_policy(actor, session).await {
             Ok(policy) => policy,
@@ -903,7 +911,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_actor_position(actor)
                     .is_ok_and(|origin| special_movement::snow_at(map, origin.position()))
             });
-            let pass = if needs_field_pass || snow {
+            // Decided for this step before a connection is taken: only a step that may meet a
+            // blood listener, a cloak-blood cell or a player field reads the ground.
+            let no_ground_read = herald.is_none()
+                && self.bundle_map().is_some()
+                && (!field_step_room
+                    || (states.cloak_blood_cells.is_empty()
+                        && !self
+                            .active_generation
+                            .and_then(|active| active.native_gameplay())
+                            .is_some_and(|native| {
+                                super::soul_war_callbacks::qualifies_source(&runtime, native)
+                            })))
+                && self
+                    .required_capabilities
+                    .effective()
+                    .binary_search(&30)
+                    .is_err();
+            let pass = if (needs_field_pass && !no_ground_read) || snow {
                 // The fallback field path cannot use a pass for an unknown origin.
                 // Avoid parking its asynchronous return ahead of the door callback.
                 let cells = self.movement_cells();
@@ -1166,9 +1191,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Environmental StepIn callbacks survive both a missing optional field
         // capability and loss of volatile MINT hints on owner reconstruction.
         // The reader and Item writer still prove actual scoped Ground custody.
-        // Field ingress cannot qualify without its registered field-step room
-        // (field_step_ingress.rs); such Worlds keep the ordinary STEP owner.
-        let field_step_room = self.rooms().gate_field_step_ingress().is_some();
         let native_blood_listener = field_step_room
             && self
                 .active_generation
@@ -2099,7 +2121,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         }
     }
     assert!(!source_refusal);
-    assert_eq!(parked, 7);
+    assert_eq!(parked, 8);
     assert_eq!(
         terminal,
         BTreeMap::from([

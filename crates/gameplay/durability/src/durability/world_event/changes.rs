@@ -330,7 +330,7 @@ pub(super) async fn record(
     let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
         "SELECT reset_epoch::text, decision FROM game_world_change_days
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch<$2::text::numeric
-         ORDER BY reset_epoch DESC LIMIT 1",
+         ORDER BY game_world_change_days.reset_epoch DESC LIMIT 1",
     )
     .bind(world.as_bytes().as_slice())
     .bind(epoch.to_string())
