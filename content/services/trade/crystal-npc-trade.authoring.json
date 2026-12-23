@@ -58,6 +58,9 @@
       "offers": [
         {"item": 2797, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 50, "line": 107, "service": "oteryn:service.trade_variant.gamon_globe_kit"},
         {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 140}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
       ]
     },
     {
@@ -116,6 +119,206 @@
       "offers": [
         {"item": 3279, "direction": "SellToPlayer", "unit_price": 10000, "line": 204},
         {"item": 3279, "direction": "BuyFromPlayer", "unit_price": 450, "line": 204}
+      ]
+    },
+    {
+      "npc": "dorbin",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dorbin.lua:sha256:2114eb1d8e720cb2b26cc19c0dce850607587c1784f634833811184b59727dfd",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 118}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "eddy",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eddy.lua:sha256:482e5ab6266516db54f98167407a296041b645ab3681a2d78b61d96ef0c6362d",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 124},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 91}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "edvard",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/edvard.lua:sha256:39d1eb6c2a33c2fd17b2567420a05fa1f0125a682667995856504c1300042ed5",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 123}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "feizuhl",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/feizuhl.lua:sha256:3a6f308d860294288adc9abf4b4e677988b5a549b69167d6966fa16138a8e9a5",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 121},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 88}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "haani",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/haani.lua:sha256:5fe5035a7006c5a2e2acb2345a3c93bb80bdea85dff7f800863d6f924f515258",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 114}
+      ]
+    },
+    {
+      "npc": "hofech",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hofech.lua:sha256:db977293f58866b23e914a6f282e6834efc9a0831e4516e59d369acca35a96ce",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 81},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 49}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "inkaef",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/inkaef.lua:sha256:537546828c2c46d2dcf92a50bce12122f78e6f3503eea80e1238a0ebccf28023",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 139}
+      ]
+    },
+    {
+      "npc": "iwar",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/iwar.lua:sha256:4ff86ac54af2810de86f41ea0b5a9841794f7889bf0a7605eaf9b98c22d310ad",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 151},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 118}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "janz",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/janz.lua:sha256:3d6b22ecc0c5280d42fe2370220a74cd58d4deae6907e6b3a4418dc652e05f86",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 113},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 80}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "nicholas",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nicholas.lua:sha256:cff0a007b514026863d96f1cae704430e9f628c338a164bf0243eafee5ef58b1",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 114}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "nydala",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nydala.lua:sha256:bba7eca0b1333a14a74856281abb77283234502c0840f41e27363a300fd72d0e",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 120},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 87}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "peggy",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/peggy.lua:sha256:3ce56e375cde9420e4384e87bae116467a2c0df699dfdcb4559a9f0f9a8f28df",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 113},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 80}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "shiantis",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shiantis.lua:sha256:e702a6b2c8beebb612822e1b75a30ffe23cb8d25f1c16ab85a869aee9549be2f",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 132}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "ukea",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ukea.lua:sha256:3b65f818cca7e9bce1d1fbfb8546d7a085369aa038bb781b7c0003d8815d1937",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 118},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 85}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "vera",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vera.lua:sha256:0090fca065eb21344d0d42dcd8ee3b3bd353ab9b494bf94f8a6755e681dd7924",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 122},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 91}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "yoem",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yoem.lua:sha256:965941151ef81aa22c6014a986a7c7a62e2c8e7c666646a9188a29af80397ab2",
+      "offers": [
+        {"item": 2800, "replaces_item": 2998, "direction": "SellToPlayer", "unit_price": 30, "line": 124},
+        {"item": 2797, "direction": "SellToPlayer", "unit_price": 50, "line": 91}
+      ],
+      "removed": [
+        {"item": 3513, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "sarina",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sarina.lua:sha256:ce1e7426532f795de2971a639491e541d7a301a161d40d09efdf45fd642e26e7",
+      "offers": [
+      ],
+      "removed": [
+        {"item": 3218, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "timur",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/timur.lua:sha256:9331c04947c27ddb4a14ee01a88b0b8e7d65a4a482c77af48d63a28d5bb5cf44",
+      "offers": [
+      ],
+      "removed": [
+        {"item": 3218, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "chephan",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/chephan.lua:sha256:5388144670a938d82afc7038ea344a52a77b2c0cffcc1a8a9f41fbc01429306f",
+      "offers": [
+      ],
+      "removed": [
+        {"item": 7142, "direction": "SellToPlayer", "line": 58},
+        {"item": 7243, "direction": "SellToPlayer", "line": 62},
+        {"item": 8020, "direction": "SellToPlayer"}
+      ]
+    },
+    {
+      "npc": "blind_orc",
+      "source": "tibiawiki:Studded Helmet:npcprice 63, buyfrom Blind Orc",
+      "offers": [
+        {"item": 3376, "direction": "SellToPlayer", "unit_price": 63}
       ]
     }
   ]
