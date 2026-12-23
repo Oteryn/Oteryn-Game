@@ -1115,11 +1115,10 @@ impl Liveness {
 
     /// The state for the scope that follows on this socket; `generation` is the one the ended
     /// scope used. The probes keep counting: the ack of a probe sent just before the handoff
-    /// may arrive after it.
+    /// may arrive after it. The misses count on too, so handoffs do not extend the time a
+    /// silent client keeps control; the next tick counts a probe still unanswered here, once.
     fn handed_off(self, generation: u64) -> Self {
         Self {
-            awaiting: None,
-            missed: 0,
             scope_start: self.last_sent,
             previous: Some(PreviousScope {
                 generation,

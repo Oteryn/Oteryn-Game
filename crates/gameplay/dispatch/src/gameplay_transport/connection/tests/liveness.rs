@@ -36,14 +36,36 @@ fn an_ack_from_before_a_handoff_is_no_sign_of_life() {
         liveness.ack(8),
         Err(FoundationProtocolError::InvalidWireIdentifier)
     );
+    // Probe 7 was unanswered at the handoff. Its late ack does not take the miss back.
+    assert_eq!(liveness.ack(7), Ok(()));
     assert_eq!(liveness.tick(), Ok(8));
     assert_eq!(liveness.ack(7), Ok(()));
     assert_eq!(liveness.tick(), Ok(9));
-    assert_eq!(liveness.ack(7), Ok(()));
-    assert_eq!(liveness.tick(), Ok(10));
     // Three probes are unanswered: the old acks did not restart the count.
     assert_eq!(liveness.ack(7), Ok(()));
     assert_eq!(liveness.tick(), Err(LivenessEnd::ControlLost));
+}
+
+#[test]
+fn a_handoff_carries_the_missed_probes_and_counts_the_outstanding_one_once() {
+    let mut source = Liveness::new(FAST);
+    assert_eq!(source.tick(), Ok(1));
+    assert_eq!(source.tick(), Ok(2));
+    assert_eq!(source.missed, 1);
+    // Two handoffs in a row neither count probe 2 twice nor forget it.
+    let mut silent = source.handed_off(2).handed_off(1);
+    assert_eq!(silent.missed, 1);
+    assert_eq!(silent.tick(), Ok(3));
+    assert_eq!(silent.missed, 2);
+    assert_eq!(silent.tick(), Err(LivenessEnd::ControlLost));
+    // Answered before the handoff, probe 2 is not missed after it.
+    assert_eq!(source.ack(2), Ok(()));
+    let mut answered = source.handed_off(2);
+    assert_eq!(answered.tick(), Ok(3));
+    assert_eq!(answered.missed, 0);
+    // An answer in the new scope restarts the count as before.
+    assert_eq!(silent.ack(3), Ok(()));
+    assert_eq!(silent.missed, 0);
 }
 
 #[test]

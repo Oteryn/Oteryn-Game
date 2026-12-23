@@ -417,3 +417,38 @@ fn only_the_last_scope_may_answer_late_after_entry_and_exit() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn a_handoff_does_not_renew_the_time_a_silent_client_keeps_control() -> TestResult {
+    paused(|| async {
+        for exit in [false, true] {
+            // Probe 2, answered or not when the client crosses the door, and the probes the
+            // destination still sends before control is lost.
+            for (answered, expected) in [(false, vec![3]), (true, vec![3, 4, 5])] {
+                let (source, destination) = resumed_pair(exit)?;
+                let authority = HandoffAuthority::to([destination]);
+                let end = serve_socket(source, &authority, async |client: &mut DuplexStream| {
+                    assert_eq!(next_probe(client, 2).await?, 1);
+                    assert_eq!(next_probe(client, 2).await?, 2);
+                    if answered {
+                        write_frame(client, &encode_liveness_ack(2, 2, 0)?).await?;
+                    }
+                    hand_off(client, &source, &destination).await?;
+                    assert_eq!(
+                        remaining_probes(client).await?,
+                        expected,
+                        "answered={answered}, exit={exit}"
+                    );
+                    Ok(())
+                })
+                .await?;
+                assert!(
+                    matches!(&end, ConnectionEnd::AdmittedThenControlLost(ended)
+                        if ended.game_session_id == destination.game_session_id),
+                    "answered={answered}, exit={exit}: {end:?}"
+                );
+            }
+        }
+        Ok(())
+    })
+}
