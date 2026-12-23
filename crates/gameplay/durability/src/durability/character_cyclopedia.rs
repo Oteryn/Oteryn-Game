@@ -26,6 +26,7 @@ mod speed;
 mod storage;
 mod world;
 pub use raid_warnings::{CommittedRaidPlan, CyclopediaRaidWarnings};
+pub use speed::CyclopediaDiscovery;
 pub use world::CyclopediaWorldBinding;
 
 pub type DiscoveryRoster = std::sync::Arc<[(u32, u32)]>;

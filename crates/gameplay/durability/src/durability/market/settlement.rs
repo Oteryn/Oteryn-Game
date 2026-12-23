@@ -356,12 +356,12 @@ impl DurabilityRoot {
             } else if visible_offset(request.action, request.page).is_none() {
                 Vec::new()
             } else if request.action == 2 {
-                sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND expires_at_us>public.game_market_now_us()) SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id LIMIT 32 OFFSET $4")
+                sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,offer_id) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND state=1 AND expires_at_us>public.game_market_now_us()) SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,CASE WHEN side=2 THEN piece_price END ASC,CASE WHEN side=1 THEN piece_price END DESC,created_at_us,o.offer_id LIMIT 32 OFFSET $4")
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(definition_key).bind(i64::from(MAX_VISIBLE_OFFERS_PER_ITEM_SIDE)).bind(visible_offset(request.action,request.page).ok_or_else(invalid)?).fetch_all(&mut *tx).await?
             } else if request.action == 3 {
                 // An offer still consumes a placement slot until settlement changes its state.
                 sqlx::query("WITH visible AS (SELECT o.*,row_number() OVER(PARTITION BY side ORDER BY created_at_us DESC,offer_id DESC) AS side_row FROM game_market_offers o WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND state=1)
-                    SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,created_at_us DESC,offer_id DESC LIMIT 32 OFFSET $4")
+                    SELECT o.offer_id::text,o.world_id::text,o.definition_key,o.definition_revision,o.side,o.account_id::text,o.character_id::text,o.piece_price::text,o.amount,o.remaining,o.anonymous,o.created_at_us,o.expires_at_us,o.state,o.ended_as,o.escrow_gold::text,o.held_credit_gold::text,o.matching_pending,NULL::integer AS history_amount FROM visible o WHERE side_row<=$3 ORDER BY side,created_at_us DESC,o.offer_id DESC LIMIT 32 OFFSET $4")
                     .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(i64::from(MAX_VISIBLE_OWN_OFFERS_PER_SIDE)).bind(visible_offset(request.action,request.page).ok_or_else(invalid)?).fetch_all(&mut *tx).await?
             } else {
                 Vec::new()
@@ -406,7 +406,7 @@ impl DurabilityRoot {
                         "SELECT offer_id::text FROM game_market_offers
                          WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
                            AND state=1 AND expires_at_us<=public.game_market_statement_us()
-                         ORDER BY expires_at_us,offer_id LIMIT 100",
+                         ORDER BY expires_at_us,game_market_offers.offer_id LIMIT 100",
                     )
                     .bind(world.as_bytes().as_slice())
                     .bind(fence.character_id.as_bytes().as_slice())

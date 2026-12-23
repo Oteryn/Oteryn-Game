@@ -162,7 +162,7 @@ pub async fn execute(
     } else {
         target
     };
-    let members = sqlx::query("SELECT character_id::text,guild_id::text,rank_level FROM game_guild_members WHERE guild_id=encode($3,'hex')::uuid AND ($4 OR character_id IN(encode($1,'hex')::uuid,encode($2,'hex')::uuid)) ORDER BY character_id FOR UPDATE")
+    let members = sqlx::query("SELECT character_id::text,guild_id::text,rank_level FROM game_guild_members WHERE guild_id=encode($3,'hex')::uuid AND ($4 OR character_id IN(encode($1,'hex')::uuid,encode($2,'hex')::uuid)) ORDER BY game_guild_members.character_id FOR UPDATE")
         .bind(actor.as_bytes().as_slice()).bind(member_target.as_bytes().as_slice()).bind(request.guild_id.as_bytes().as_slice()).bind(request.operation == GuildCommand::EditRanks).fetch_all(&mut **tx).await?;
     let member = |id: CharacterId| -> Result<Option<Member>> {
         for row in &members {

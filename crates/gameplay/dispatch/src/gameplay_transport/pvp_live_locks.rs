@@ -1,5 +1,6 @@
 //! Live combat locks and their fenced readmission refresh.
 use super::*;
+use crate::gameplay_transport::owner_copy::{PvpCopy, PvpLocks};
 use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, operation_deadline, within_operation};
 
 pub(in crate::gameplay_transport) fn lock_mut(
@@ -141,6 +142,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    /// The step's refresh: the channel's copy while it is proven, otherwise the stored row.
+    pub(in crate::gameplay_transport) async fn refresh_pvp_locks_for_step(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        // A copy of an earlier connection is read again, never refused.
+        if let Some(copy) = self
+            .states
+            .owner_copies
+            .pvp(session)
+            .filter(|copy| copy.fence.connection_generation.get() == generation)
+        {
+            return self
+                .apply_pvp_locks(actor, session, false, Some(generation), generation, copy)
+                .await;
+        }
+        self.refresh_pvp_locks_result(actor, session, Some(generation))
+            .await
+    }
+
     pub(in crate::gameplay_transport) async fn refresh_pvp_locks_for_logout(
         &self,
         actor: ExactActorRef,
@@ -177,9 +200,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         generation: Option<u64>,
         retry_deadline: tokio::time::Instant,
     ) -> Result<(), crate::durability::DurabilityError> {
-        use crate::durability::{
-            DurabilityError, character_progression::CharacterProgressionError,
-        };
+        use crate::durability::character_progression::CharacterProgressionError;
         // Activities also use Instance scopes. Only a native House actor may
         // select the named-House custody reader. Never hold its runtime lock
         // while waiting for the durability holder.
@@ -194,28 +215,79 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut budget =
             crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(self.root)?;
         budget.deadline = budget.deadline.min(retry_deadline);
-        let (fence, stored) = budget
-            .retry_durability("pvp_refresh", async || {
-                self.root
-                    .read_session_pvp_state(
-                        self.character,
-                        self.holder,
-                        session,
-                        house_scope.then_some(self.channel_id),
-                    )
-                    .await
-                    .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(error) => error,
-                        _ => DurabilityError::CommitRejected,
-                    })
-            })
-            .await?
-            .ok_or(DurabilityError::CommitRejected)?;
+        let copies = &self.states.owner_copies;
+        let (note, fence, stored) = loop {
+            let note = copies.note(session);
+            let (fence, stored) = budget
+                .retry_durability("pvp_refresh", async || {
+                    self.root
+                        .read_session_pvp_state(
+                            self.character,
+                            self.holder,
+                            session,
+                            house_scope.then_some(self.channel_id),
+                        )
+                        .await
+                        .map_err(|error| match error {
+                            CharacterProgressionError::Unavailable(error) => error,
+                            _ => refresh_refused("stored_state"),
+                        })
+                })
+                .await?
+                .ok_or_else(|| refresh_refused("session_not_current"))?;
+            // A write during the read makes its value old; the operation deadline bounds this.
+            if copies.unmoved(note) {
+                break (note, fence, stored);
+            }
+        };
         drop(budget);
+        let now = self.owner_now();
+        let deadline = |left: crate::durability::pvp_state::PvpRemainingMicros| {
+            (left.get() > 0).then(|| {
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
+                    now.get().saturating_add(left.get()),
+                )
+            })
+        };
+        let copy = PvpCopy {
+            fence,
+            locks: stored.map(|stored| PvpLocks {
+                logout: deadline(stored.readmission_remaining.logout),
+                pz: deadline(stored.readmission_remaining.pz),
+                kill: deadline(stored.readmission_remaining.kill),
+                revision: stored.revision,
+            }),
+        };
+        self.apply_pvp_locks(
+            actor,
+            session,
+            house_scope,
+            generation,
+            predecessor_generation,
+            copy,
+        )
+        .await?;
+        if !house_scope {
+            copies.install_pvp(note, copy);
+        }
+        Ok(())
+    }
+
+    /// Installs stored deadlines while the actor still holds the authority they were read
+    /// under. A running lock is never shortened.
+    async fn apply_pvp_locks(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        house_scope: bool,
+        generation: Option<u64>,
+        predecessor_generation: u64,
+        PvpCopy { fence, locks }: PvpCopy,
+    ) -> Result<(), crate::durability::DurabilityError> {
         let runtime = self.runtime.lock().await;
         if house_scope {
             let Ok(house) = runtime.house_actor_state(actor, session) else {
-                return Err(DurabilityError::CommitRejected);
+                return Err(refresh_refused("house_actor"));
             };
             if fence.game_session_id != session
                 || house.scope != fence.runtime_scope
@@ -223,12 +295,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || house.lease.character_id().as_bytes() != fence.character_id.as_bytes()
                 || house.lease.generation() != fence.character_lease_generation
             {
-                return Err(DurabilityError::CommitRejected);
+                return Err(refresh_refused("house_fence"));
             }
         } else {
             let lease = runtime
                 .bound_attacker_lease(actor, session)
-                .map_err(|_| DurabilityError::CommitRejected)?;
+                .map_err(|_| refresh_refused("character_lease"))?;
             let binding = runtime.binding();
             if runtime.player_control_facts(actor, session).is_err()
                 || binding.runtime_scope() != fence.runtime_scope
@@ -236,7 +308,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || lease.character_id().as_bytes() != fence.character_id.as_bytes()
                 || lease.generation() != fence.character_lease_generation
             {
-                return Err(DurabilityError::CommitRejected);
+                return Err(refresh_refused("channel_fence"));
             }
         }
         let mut states = self.states.spell_states.lock().await;
@@ -244,7 +316,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || predecessor_generation != fence.connection_generation.get()
             || !states.current_cooldown_transport(actor, session, predecessor_generation)
         {
-            return Err(DurabilityError::CommitRejected);
+            return Err(refresh_refused("connection_generation"));
         }
         states.pvp_locks.retain(|(a, s, _)| {
             runtime.player_control_facts(*a, *s).is_ok()
@@ -252,20 +324,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         });
         let first_read = !tracked(&states, actor, session);
         lock_mut(&mut states, actor, session);
-        if let Some(stored) = stored {
+        if let Some(locks) = locks {
             let now = self.owner_now().get();
-            let deadline = |left: crate::durability::pvp_state::PvpRemainingMicros| {
-                (left.get() > 0).then(|| {
-                    oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
-                        now.saturating_add(left.get()),
-                    )
-                })
+            // A copied deadline that has passed is unset, as the stored row would report it.
+            let running = |until: Option<oteryn_simulation_determinism::SemanticTimeMicros>| {
+                until.filter(|until| until.get() > now)
             };
             let lock = lock_mut(&mut states, actor, session);
             lock.restore(
-                deadline(stored.readmission_remaining.logout),
-                deadline(stored.readmission_remaining.pz),
-                deadline(stored.readmission_remaining.kill),
+                running(locks.logout),
+                running(locks.pz),
+                running(locks.kill),
             );
             if first_read
                 && !house_scope
@@ -284,6 +353,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
 }
+
+/// Names the check that refused a combat-lock refresh; every caller sees one shared refusal.
+fn refresh_refused(stage: &'static str) -> crate::durability::DurabilityError {
+    crate::gameplay_transport::operator_event(&format!("event=pvp_refresh_refused stage={stage}"));
+    crate::durability::DurabilityError::CommitRejected
+}
+
 pub(in crate::gameplay_transport) struct PvpBlocker<'a> {
     pub inner: &'a dyn crate::map::floor::CellBlocker,
     pub cells: &'a crate::content::NativeEntryMovementCells,

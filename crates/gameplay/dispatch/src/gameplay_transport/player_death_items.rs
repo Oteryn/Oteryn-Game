@@ -1,5 +1,6 @@
 //! C20b: drive receipt-selected one-item operations before any player respawn.
 use super::ComposedFreshAdmission;
+use super::owner_copy::{Part, Whose};
 use crate::durability::character_death::{CommittedCharacterDeath, PlayerDeathOccurrence};
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -84,6 +85,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(items) = &death.items else {
             return Ok(());
         };
+        // The lost items and the amulet leave the worn slots.
+        let _writing = self
+            .states
+            .owner_copies
+            .writing(Whose::Session(fence.game_session_id), Part::Worn);
         let _ground_change = super::loop_move::GroundChange(
             (!items.lost.is_empty()).then_some(&self.states.loop_ground),
         );

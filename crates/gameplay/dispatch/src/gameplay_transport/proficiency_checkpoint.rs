@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::actor_spell::TrainingSave;
+use super::owner_copy::{Part, Whose};
 use super::weapon_proficiency::WeaponProficiencyDispatch;
 use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::durability::character_authority::CharacterAuthorityError;
@@ -285,6 +286,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(retained) = retained else {
             return TrainingSave::Unknown;
         };
+        let writing = self
+            .states
+            .owner_copies
+            .writing(Whose::Session(session), Part::Proficiency);
         let outcome = slot
             .commit_proficiency(
                 self.root,
@@ -335,6 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(_) => return TrainingSave::Unknown,
             },
         };
+        drop(writing);
         let fresh = match budget
             .retry_durability("proficiency_readback", || {
                 self.current_quest_fence_durable(session)

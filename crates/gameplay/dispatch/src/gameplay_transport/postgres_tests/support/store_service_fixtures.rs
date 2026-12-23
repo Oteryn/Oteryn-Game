@@ -2,9 +2,9 @@
 #![allow(clippy::expect_used)]
 
 use super::TestResult;
-use super::fixture::{Harness, debug, id};
+use super::fixture::{Harness, debug, id, run};
 use super::store_fixtures::{platform_answer, platform_bytes, sha256, uuid};
-use crate::gameplay_transport::store::PLATFORM_SERVICES;
+use crate::gameplay_transport::store::active_catalogue_revision;
 use crate::native_admission_source::descriptor::Operation;
 use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
 use serde_json::{Value, json};
@@ -23,6 +23,8 @@ pub(super) struct Script {
     pub(super) unlisted: Vec<Value>,
     pub(super) refunded: BTreeSet<String>,
     pub(super) receipts: Vec<Value>,
+    /// The units whose price went back to the buyer, with the code that caused it.
+    pub(super) refunds: BTreeMap<String, String>,
     pub(super) purchases: Vec<Value>,
     /// The order and the operation of the next purchase; `None` is a conflict.
     pub(super) accept: Option<(String, String)>,
@@ -76,6 +78,25 @@ impl StoreTransport for Platform {
 }
 
 impl Script {
+    /// Give a unit back once: after a refused delivery, or when it was taken back.
+    fn refund(&mut self, receipt: &Value) {
+        let revoked = receipt["operation_kind"] == "REVOKE_UNCLAIMED";
+        if revoked != (receipt["outcome"] == "COMMITTED") {
+            return;
+        }
+        let mut unit = &receipt["operation_id"];
+        if revoked {
+            let mut intents = self.listed.iter().chain(&self.unlisted);
+            match intents.find(|intent| intent["operation_id"] == *unit) {
+                Some(intent) => unit = &intent["delivery_operation_id"],
+                None => return,
+            }
+        }
+        let unit = unit.as_str().expect("unit").to_owned();
+        let code = receipt["result_code"].as_str().expect("code").to_owned();
+        self.refunds.entry(unit).or_insert(code);
+    }
+
     fn answer(
         &mut self,
         operation: Operation,
@@ -149,6 +170,7 @@ impl Script {
                 {
                     assert_eq!(request["binding_digest"], sha256(&service_bytes(intent)));
                 }
+                self.refund(request);
                 // Platform hands out an operation only while it has no receipt.
                 self.listed.retain(|intent| intent["operation_id"] != *id);
                 self.receipts.push(request.clone());
@@ -188,7 +210,7 @@ pub(super) fn service_bytes(intent: &Value) -> Vec<u8> {
 }
 
 pub(super) fn revision() -> &'static str {
-    &PLATFORM_SERVICES.as_ref().expect("service catalogue").0
+    active_catalogue_revision()
 }
 
 /// One purchase of the small Prey wildcard pack. Its ids derive from one seed.
@@ -358,4 +380,22 @@ pub(super) async fn wildcards(h: &Harness) -> TestResult<i64> {
     )
     .fetch_one(&h.pool)
     .await?)
+}
+
+/// Run one scenario on its own database, or nothing without PostgreSQL.
+pub(super) fn case(
+    tag: &'static str,
+    exercise: impl AsyncFnOnce(&Harness) -> TestResult + Send + 'static,
+) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(tag, move || {
+        run(async move |admin| {
+            let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+            let result = exercise(&harness).await;
+            harness.cleanup().await?;
+            result
+        })
+    })
 }

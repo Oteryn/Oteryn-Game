@@ -86,7 +86,7 @@ pub(super) async fn native_asset_revisions(
         .await?;
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT item_instance_id::text,definition_production_key FROM game_item_instances \
-         WHERE world_id=encode($1,'hex')::uuid AND lifecycle=1 ORDER BY item_instance_id LIMIT 100",
+         WHERE world_id=encode($1,'hex')::uuid AND lifecycle=1 ORDER BY game_item_instances.item_instance_id LIMIT 100",
     )
     .bind(id(42).as_slice())
     .fetch_all(&mut *tx)

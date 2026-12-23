@@ -141,6 +141,33 @@ async fn retain_legacy_prey_debit(
     Ok(None)
 }
 
+/// The four character services of `purchase_commands` as Platform holds them for orders
+/// from before the unit kind SERVICE. Only such an order ends in a restore conflict: a
+/// SERVICE unit is decided again, which `store_service_worker` covers.
+fn as_retained_orders(intents: &mut std::collections::BTreeMap<String, serde_json::Value>) -> TestResult {
+    let snapshots: Vec<String> = serde_json::from_slice(include_bytes!(
+        "../../../../../../../rulesets/economy/store/platform-predecessors.json"
+    ))?;
+    let mut changed = 0;
+    for intent in intents.values_mut().filter(|intent| intent["unit_kind"] == "SERVICE") {
+        let (revision, unit) = snapshots.iter().rev().find_map(|bytes| {
+            let document: serde_json::Value = serde_json::from_str(bytes).ok()?;
+            let offer = document["offers"].as_array()?.iter()
+                .find(|offer| offer["offer_key"] == intent["offer_key"])?;
+            let unit = offer["units"][0].clone();
+            (unit["unit_kind"] == "COSMETIC")
+                .then(|| (super::super::store_fixtures::sha256(bytes.as_bytes()), unit))
+        }).ok_or("retained character service")?;
+        intent["catalog_revision"] = revision.into();
+        for field in ["product_id", "product_version", "unit_kind", "grant_key", "grant_revision"] {
+            intent[field] = unit[field].clone();
+        }
+        changed += 1;
+    }
+    assert_eq!(changed, 4);
+    Ok(())
+}
+
 pub(super) async fn reconcile(
     harness: &Harness,
     ledger: &Arc<SyncMutex<Ledger>>,
@@ -171,6 +198,7 @@ pub(super) async fn reconcile(
         platform.recovery_generation = Some(generation.to_string());
         platform.advertise_deliveries = true;
         platform.reopened = true;
+        as_retained_orders(&mut platform.intents)?;
         platform.receipt_ready.clone()
     };
     let client = StoreClient::new(Box::new(FakePlatform(ledger.clone())), "oteryn-game/store-consumer".into());

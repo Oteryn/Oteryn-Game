@@ -139,7 +139,7 @@ async fn read_window(
     let worlds: Vec<(String, String, bool)> = sqlx::query_as(
         "SELECT world_id::text, revision::text, state = 'maintenance'
          FROM admin_world_admission
-         ORDER BY world_id LIMIT 65",
+         ORDER BY admin_world_admission.world_id LIMIT 65",
     )
     .fetch_all(&mut *connection)
     .await?;

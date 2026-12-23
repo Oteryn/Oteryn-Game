@@ -1,8 +1,9 @@
 //! What the buyer's session does with a paid Store service: it decides the unit
 //! and tells the player that it was applied, refused or is still being processed.
 use super::{
-    AdmittedSession, ComposedFreshAdmission, StorePlatform, gameplay_fence, platform_unit_kind,
-    purchase_recovery, refusal, rules, service_worker, uuid_bytes, uuid_text, wire,
+    AdmittedSession, ComposedFreshAdmission, RuntimeCatalogue, StorePlatform, character_services,
+    gameplay_fence, hireling, platform_unit_kind, purchase_recovery, refusal, rules,
+    service_worker, uuid_bytes, uuid_text, wire,
 };
 use crate::durability::store::{
     StoreServiceOperation, StoreServiceOutcome, StoreServicePresence, StoreServicePurchase,
@@ -83,13 +84,64 @@ pub(super) fn in_conflict(unit_kind: &str, purchase: &[u8; 16]) -> bool {
     kept
 }
 
+/// What the journal keeps for this request. `None` is a customization that does not
+/// fit the offer.
+fn requested_binding(
+    admitted: AdmittedSession,
+    catalogue: &RuntimeCatalogue,
+    (account, character): ([u8; 16], [u8; 16]),
+    request: &wire::StorePurchaseRequest,
+    customization: Option<&wire::StoreHirelingCustomization>,
+) -> Option<Vec<u8>> {
+    let quote = service_worker::bought(
+        request.purchase_request_id,
+        account,
+        character,
+        &request.catalog_revision,
+        &request.offer_key,
+        request.price,
+    )?
+    .binding_digest();
+    if let Some(action) =
+        character_services::action(request, admitted, customization.is_some()).ok()?
+    {
+        return character_services::request_binding(quote, &action);
+    }
+    let action = match (catalogue.hireling(&request.offer_key), customization) {
+        (Some(offer), customization) => Some(hireling::action(offer, customization)?),
+        (None, None) => None,
+        (None, Some(_)) => return None,
+    };
+    hireling::request_binding(quote, action.as_ref())
+}
+
+/// The answer to a repeated request. The same purchase with another name or hireling
+/// is no repetition: the reservation refuses it.
+pub(super) async fn repeated(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    catalogue: &RuntimeCatalogue,
+    request: &wire::StorePurchaseRequest,
+    customization: Option<&wire::StoreHirelingCustomization>,
+) -> Option<Option<wire::StorePurchaseResult>> {
+    let account = admitted.controller?.account_id;
+    let character = *admitted.item_fence?.character_id.as_bytes();
+    let buyer = (account, character);
+    match requested_binding(admitted, catalogue, buyer, request, customization) {
+        Some(binding) => decided(owner, account, character, request, Some(binding)).await,
+        None => Some(None),
+    }
+}
+
 /// The answer to a purchase that this store has already decided. A refusal released
 /// the reservation, so only its stored decision can answer the same request again.
-pub(super) async fn decided(
+/// Without a binding the caller has already compared the journal.
+async fn decided(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     account: [u8; 16],
     character: [u8; 16],
     request: &wire::StorePurchaseRequest,
+    binding: Option<Vec<u8>>,
 ) -> Option<Option<wire::StorePurchaseResult>> {
     if request.currency != "TIBIA_COIN" || !sold(&request.catalog_revision, &request.offer_key) {
         return Some(None);
@@ -103,6 +155,7 @@ pub(super) async fn decided(
             offer_key: request.offer_key.clone(),
             catalog_revision: request.catalog_revision.clone(),
             price: request.price,
+            binding,
         })
         .await
         .inspect_err(purchase_recovery::flag_durable)
@@ -132,7 +185,7 @@ pub(super) async fn settle(
     };
     let account = *binding.account_id.as_bytes();
     let character = *binding.character_id.as_bytes();
-    if let Some(result) = decided(owner, account, character, &request).await? {
+    if let Some(result) = decided(owner, account, character, &request, None).await? {
         first_prey_list(owner, admitted, &binding.offer_key, &result).await;
         return Some(result);
     }
@@ -234,7 +287,7 @@ pub(super) fn ids(answer: &super::RetainedAnswer) -> Option<([u8; 16], [u8; 16])
 mod tests {
     use super::*;
     use crate::gameplay_transport::store::{
-        PLATFORM_REVISION, PLATFORM_SERVICES, RuntimeCatalogue, active_catalogue_revision,
+        PLATFORM_OFFERS, PLATFORM_PREDECESSORS, RuntimeCatalogue, active_catalogue_revision,
         load_active_catalogue, services,
     };
 
@@ -268,9 +321,10 @@ mod tests {
 
     #[test]
     fn a_service_catalogue_keeps_its_kind_and_sells_prey_once() -> Result<(), &'static str> {
-        let (revision, document) = PLATFORM_SERVICES.as_ref().ok_or("service catalogue")?;
-        assert_ne!(revision, active_catalogue_revision());
-        assert_eq!(revision.len(), PLATFORM_REVISION.len());
+        let revision = active_catalogue_revision();
+        let document = PLATFORM_OFFERS.as_ref().ok_or("active catalogue")?;
+        // Orders under the catalogue before it stay COSMETIC.
+        let (cosmetic, _) = PLATFORM_PREDECESSORS.last().ok_or("predecessor")?;
         for (key, service, prey) in [
             ("store:character-name-change", true, false),
             ("store:prey-wildcards-5", true, true),
@@ -280,15 +334,16 @@ mod tests {
         ] {
             assert_eq!(sold(revision, key), service, "{key}");
             assert_eq!(service_worker::prey_service(revision, key), prey, "{key}");
-            assert!(!sold(active_catalogue_revision(), key), "{key}");
-            assert!(!service_worker::prey_service(
-                active_catalogue_revision(),
-                key
-            ));
+            assert_eq!(platform_unit_kind(cosmetic, key), Some("COSMETIC"), "{key}");
+            assert!(!service_worker::prey_service(cosmetic, key), "{key}");
         }
         // An unfinished order of a replaced service catalogue keeps its quote.
         let old = RuntimeCatalogue::from_platform(document, revision).ok_or("predecessor")?;
-        for key in ["store:character-name-change", "store:permanent-prey-slot"] {
+        for key in [
+            "store:blessing:the_spark_of_the_phoenix",
+            "store:character-name-change",
+            "store:permanent-prey-slot",
+        ] {
             assert!(old.rules.offer(key).is_some(), "{key}");
         }
         let wildcards = load_active_catalogue(super::super::ITEM_CATALOGUE_JSON)
@@ -299,7 +354,7 @@ mod tests {
             account_id: crate::domain::AccountId::from_bytes(uuid(2)).map_err(|_| "id")?,
             character_id: crate::domain::CharacterId::from_bytes(uuid(3)).map_err(|_| "id")?,
             offer_key: "store:prey-wildcards-5".into(),
-            catalog_revision: revision.clone(),
+            catalog_revision: revision.into(),
             price: 1,
             currency: rules::CurrencyKind::TibiaCoin,
         };
@@ -307,6 +362,26 @@ mod tests {
             services::platform_unit(wildcards, &binding).map(|unit| unit.0),
             Some(UNIT_KIND)
         );
+        Ok(())
+    }
+
+    /// A paid order under any earlier catalogue can still be delivered: its offer keeps
+    /// its quote, or it is a service that the journal alone resumes.
+    #[test]
+    fn every_offer_of_an_earlier_catalogue_can_finish_its_orders() -> Result<(), &'static str> {
+        let active = load_active_catalogue(super::super::ITEM_CATALOGUE_JSON).ok_or("active")?;
+        for (revision, document) in PLATFORM_PREDECESSORS.iter() {
+            let old = RuntimeCatalogue::from_platform(document, revision).ok_or("predecessor")?;
+            for offer in document["offers"].as_array().ok_or("offers")? {
+                let key = offer["offer_key"].as_str().ok_or("offer key")?;
+                assert!(
+                    offer["purchasable"] != true
+                        || old.rules.offer(key).is_some()
+                        || active.service(key).is_some(),
+                    "{revision} {key}"
+                );
+            }
+        }
         Ok(())
     }
 
