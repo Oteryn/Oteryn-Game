@@ -7,6 +7,28 @@ pub enum GuildError {
     ConflictingOccurrence,
     Unavailable(DurabilityError),
 }
+impl GuildError {
+    /// Lost authority or a lost database fails every later Guild or war alike, so it ends a pass.
+    pub fn ends_pass(&self) -> bool {
+        use crate::durability::SqlxFailureClass;
+        matches!(
+            self,
+            Self::NotCurrent
+                | Self::Unavailable(
+                    DurabilityError::Unavailable
+                        | DurabilityError::RootNotReady
+                        | DurabilityError::RootTaskFailed
+                        | DurabilityError::Database(
+                            SqlxFailureClass::Transport
+                                | SqlxFailureClass::Tls
+                                | SqlxFailureClass::Protocol
+                                | SqlxFailureClass::Pool
+                                | SqlxFailureClass::Runtime
+                        )
+                )
+        )
+    }
+}
 impl From<DurabilityError> for GuildError {
     fn from(e: DurabilityError) -> Self {
         Self::Unavailable(e)

@@ -1,7 +1,5 @@
 use super::*;
-pub(super) use crate::durability::guild_chat_fixture::{
-    GUILD_GUARDS_PROPOSAL, GUILD_TABLES_PROPOSAL, sid,
-};
+pub(super) use crate::durability::guild_chat_fixture::{GUILD_GUARDS_ON, sid};
 pub(super) fn character(n: u32) -> CharacterId {
     CharacterId::from_bytes(if n == 0 { id(CHARACTER) } else { sid(n, 1) }).unwrap()
 }
@@ -101,6 +99,30 @@ pub(super) async fn prepare(h: &Harness) -> TestResult {
 }
 pub(super) async fn guard(h: &Harness) -> TestResult {
     crate::durability::guild_chat_fixture::guard(&h.pool).await
+}
+/// With the Guild bank installed the first committed step after a start only pays the balance
+/// out; it writes no cleanup step and leaves the roster alone.
+pub(super) async fn pay_out_bank(
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    job: GuildDisbandJobRequest,
+) -> TestResult {
+    assert_eq!(
+        h.root
+            .advance_guild_disband(authority, &h.node, job)
+            .await
+            .map_err(debug)?,
+        GuildDisbandOutcome::Advanced {
+            step: 1,
+            removed: 0
+        }
+    );
+    let kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM game_guild_bank_operations")
+        .fetch_all(&h.pool)
+        .await?;
+    assert_eq!(kinds, ["GUILD_DISBAND_PAYOUT"]);
+    assert_eq!(h.count("game_guild_disband_steps").await?, 0);
+    Ok(())
 }
 pub(super) async fn apply(
     h: &Harness,

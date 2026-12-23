@@ -7,7 +7,7 @@ use crate::gameplay_transport::spell_presentations::{
 };
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
-    pvp_live::{SpellProtection, SpellTargetEquipment},
+    pvp_live::{PvpPairReads, SpellProtection, SpellPvp, SpellTargetEquipment},
 };
 use crate::spell::ResolvedEffect;
 use crate::spell::cast::PaidOrdinaryCast;
@@ -363,7 +363,7 @@ pub(super) async fn prepare(
     rune: Option<&oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent>,
     legacy: Option<&super::super::super::rune_use_bridge::LegacyRuneUse>,
     attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-    pvp_modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    pvp: SpellPvp<'_>,
     protection: &mut SpellProtection,
     refusal_detail: &mut Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
@@ -390,7 +390,7 @@ pub(super) async fn prepare(
         legacy,
         None,
         attack_target,
-        pvp_modes,
+        pvp,
         protection,
         refusal_detail,
         draw,
@@ -476,7 +476,10 @@ pub(super) async fn prepare_named(
         None,
         Some((named_target, parameter)),
         None,
-        oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
+        SpellPvp {
+            modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
+            reads: &PvpPairReads::default(),
+        },
         protection,
         &mut None,
         draw,
@@ -487,7 +490,9 @@ pub(super) async fn prepare_named(
 #[path = "ordinary_combat/prepare.rs"]
 mod preparation;
 use preparation::prepare_inner;
-pub(in crate::gameplay_transport) use preparation::{Aim, aim, aim_point, aimed_origin};
+pub(in crate::gameplay_transport) use preparation::{
+    Aim, aim, aim_point, aimed_origin, planned_reads,
+};
 
 struct Output {
     batch: OwnerCombatBatch,

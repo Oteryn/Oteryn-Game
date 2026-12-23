@@ -778,7 +778,9 @@ pub async fn reconcile_committed_companion_acquisition_in_transaction(
 pub struct SpellItemAuthority {
     pub(super) root: DurabilityRoot,
     due_read_only: bool,
-    physical_transaction: String,
+    pub(super) physical_transaction: String,
+    /// See `SpellItemAuthority::serve_tiles`.
+    pub(super) served_tiles: std::sync::Mutex<Option<super::native_world_read::CombatTilePrefetch>>,
     world: [u8; 16],
     channel: Option<[u8; 16]>,
     character: [u8; 16],
@@ -1664,6 +1666,7 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
         root: root.clone(),
         due_read_only: false,
         physical_transaction,
+        served_tiles: std::sync::Mutex::new(None),
         world: *world.as_bytes(),
         channel,
         character: *fence.character_id.as_bytes(),
