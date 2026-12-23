@@ -51,7 +51,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         characters: &characters,
         ..*clients
     };
-    // P06.full of the same node has already promoted this character.
+    // A node that also ran P06.full has already promoted this character.
     if super::full_row_p20::promotion_for(clients, &characters[1])
         .await?
         .is_none()
