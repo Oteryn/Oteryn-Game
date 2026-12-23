@@ -350,6 +350,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             && error.is_holder_unavailable()
                         {
                             super::command_write::record_prewrite_read_error(error);
+                            // The repeat must not meet its own cooldown.
+                            if let Ok(mut gate) = self.states.world_gate.lock() {
+                                gate.release(actor);
+                            }
                         }
                         return logged_mint_refusal(command, error);
                     }

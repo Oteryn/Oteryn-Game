@@ -148,6 +148,11 @@ impl WorldActionGate {
     }
 
     /// Admits one `USE` of `actor` at owner-clock time `now`, or refuses it.
+    /// Give back the cooldown of an action that issued nothing and parks.
+    pub fn release(&mut self, actor: ExactActorRef) {
+        self.started.retain(|(who, _)| *who != actor);
+    }
+
     pub fn admit(&mut self, actor: ExactActorRef, now: std::time::Duration) -> bool {
         self.started
             .retain(|(_, at)| now.saturating_sub(*at) < WORLD_ACTION_COOLDOWN);
