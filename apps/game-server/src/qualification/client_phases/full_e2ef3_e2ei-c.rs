@@ -51,7 +51,7 @@ async fn spawn_route(
     let occupied = occupied_tiles(client);
     let approaches = approaches.clone();
     off_session_task(client, move || {
-        let goal = |at| approaches.contains(&at) && hunt_landing_available(at, &occupied);
+        let goal = |at: TilePos| approaches.contains(&at) && hunt_landing_available(at, &occupied);
         // A player takes the sewer grate or ladder: the rats by the temple are under it.
         if let Some(path) = travel_path(world, from, goal, &occupied) {
             return Ok(path);
