@@ -206,12 +206,20 @@ fn parse(text: &str) -> Result<Declaration, String> {
     Ok(declaration)
 }
 
-/// A malformed authored catalogue refuses dialogue; it never substitutes an
+fn document() -> &'static Result<Declaration, String> {
+    static DATA: OnceLock<Result<Declaration, String>> = OnceLock::new();
+    DATA.get_or_init(|| parse(EMBEDDED))
+}
+
+pub(super) fn check() -> Result<(), String> {
+    document().as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+/// A malformed authored catalogue refuses the boot and dialogue; it never substitutes an
 /// invented reply or makes a state-changing choice succeed.
 #[must_use]
 pub fn reply(key: Reply) -> Option<&'static [String]> {
-    static DATA: OnceLock<Result<Declaration, String>> = OnceLock::new();
-    DATA.get_or_init(|| parse(EMBEDDED))
+    document()
         .as_ref()
         .ok()?
         .keywords
@@ -306,6 +314,8 @@ mod tests {
         duplicate["records"][0]["declaration"]["keywords"][1]["key"] = serde_json::json!("living");
         assert!(parse(&duplicate.to_string()).is_err());
         assert!(parse(&EMBEDDED.replace(PIN, "unverified")).is_err());
+        assert!(parse("{").is_err());
+        assert_eq!(check(), Ok(()));
         Ok(())
     }
 }

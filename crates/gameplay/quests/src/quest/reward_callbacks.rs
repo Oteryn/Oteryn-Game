@@ -5,6 +5,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -1500,15 +1501,22 @@ pub(super) fn compose_callbacks(
 /// NPC offer selection excludes donor-unavailable missions. Raw callbacks remain
 /// available to immutable receipt reconciliation and catalogue validation.
 pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback>, String> {
-    let mut callbacks = load_for(catalogue)?;
+    Ok(offered_rows(catalogue)?.into_iter().cloned().collect())
+}
+
+/// The borrowed rows of [`offered_for`], in the same order, for the play paths.
+pub fn offered_rows(catalogue: &QuestStateCatalogue) -> Result<Vec<&RewardCallback>, String> {
     // A replacement can retire a source offer only in a catalogue that admits it.
-    callbacks.retain(|callback| {
-        callback.blessing_purchase.is_none()
-            && catalogue.transition(&callback.key).is_some()
-            && !phantom_army_source_only(&callback.key)
-            && !superseded_arito_offer(&callback.key)
-            && super::authored_bindings::personal_event_offered(callback)
-    });
+    let mut callbacks: Vec<_> = resolved_callbacks(catalogue)?
+        .iter()
+        .filter(|callback| {
+            callback.blessing_purchase.is_none()
+                && catalogue.transition(&callback.key).is_some()
+                && !phantom_army_source_only(&callback.key)
+                && !superseded_arito_offer(&callback.key)
+                && super::authored_bindings::personal_event_offered(callback)
+        })
+        .collect();
     retain_offered_callbacks(&mut callbacks);
     // Civic confirmations must match the exact ballot prepared by Marvin.
     if let Some(election) = oteryn_gameplay_world_change::owner::civic::rathleton() {
@@ -1625,16 +1633,19 @@ fn hunter_sheets_admit_one_fresh_family_and_continue_an_existing_verse() -> Resu
     Ok(())
 }
 
-fn retain_offered_callbacks(callbacks: &mut Vec<RewardCallback>) {
+fn retain_offered_callbacks<T: Borrow<RewardCallback>>(callbacks: &mut Vec<T>) {
     // Elane's common sale handles free accounts and completed outfits. Keep the
     // earlier free-only transition available to replay its durable receipts.
     let elane_sale = callbacks.iter().any(|callback| {
+        let callback: &RewardCallback = callback.borrow();
         callback.key == "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves-sale"
     });
-    let elane_addon = callbacks
-        .iter()
-        .any(|callback| callback.key == "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves");
+    let elane_addon = callbacks.iter().any(|callback| {
+        let callback: &RewardCallback = callback.borrow();
+        callback.key == "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves"
+    });
     callbacks.retain(|callback| {
+        let callback: &RewardCallback = callback.borrow();
         // Historical Sinatuki exchanges still resolve for receipt recovery.
         !sinatuki::historical(callback)
             && super::authored_bindings::personal_event_offered(callback)
@@ -1750,7 +1761,8 @@ pub fn breaks_on_drop(item: &str, revision: &str) -> bool {
         })
 }
 
-fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
+/// The authored reward callbacks, borrowed: play paths do not copy the list.
+pub fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
     Ok(&load_document()?.callbacks)
 }
 

@@ -56,6 +56,7 @@ pub mod dreamer_puzzles;
 pub mod elemental_arrival;
 pub mod elemental_spheres;
 pub mod elvenbane;
+mod embedded_catalogues;
 pub mod falcon;
 pub mod fire_feathered_native;
 pub mod goblin_merchant;

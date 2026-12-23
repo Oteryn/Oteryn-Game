@@ -525,22 +525,44 @@ fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
         .collect()
 }
 
+// Chip buys wood at the Fields of Glory clearing (TibiaWiki 76247, rev 893906).
+// Stan's February prices are from Dia das Máscaras, rev 419853.
+const EVENT_TRADE: &str = include_str!("../../../../content/npcs/event-trade.json");
+
+fn event_offers(text: &str) -> Option<HashMap<String, Vec<ProjectV2ServiceOffer>>> {
+    serde_json::from_str(text).ok()
+}
+
+/// Parses every embedded talk document of this crate, so an invalid one fails the boot by name
+/// and none is parsed for the first time during play.
+fn check_documents() -> Result<(), &'static str> {
+    reward_greetings()?;
+    reward_callback_npcs()?;
+    ordinary::document()?;
+    source_dialogue::catalogue()?;
+    source_dialogue::declines()?;
+    dark_trails::check()?;
+    isle_of_evil::check()?;
+    literal_contacts::check()?;
+    regional_contacts::check()?;
+    crate::quest_greetings::check()?;
+    crate::npc_voice::check_voice_lines()?;
+    event_offers(EVENT_TRADE).ok_or("event-trade.json is invalid")?;
+    world_change_journals::npc_keys(world_change_journals::SOURCE)
+        .ok_or("world-change-journals.json is invalid")?;
+    Ok(())
+}
+
 impl NpcTalkBook {
-    /// The boot binding. It also refuses a book built while an embedded Quest contact,
-    /// greeting or ordinary talk document was invalid, because the constructors then admit none
-    /// of them.
+    /// The boot binding. It also refuses a book built while an embedded talk document was
+    /// invalid, because the constructors then admit none of its rows.
     pub fn bind_source_voices(
         &mut self,
         catalogue: &crate::content::NpcDataCatalogue,
         model: &NpcServiceModel,
         qualify: impl Fn(&str) -> Option<String>,
     ) -> Result<(), crate::npc_voice::VoiceError> {
-        let documents = reward_greetings()
-            .and(reward_callback_npcs())
-            .and(ordinary::document())
-            .and(crate::npc_voice::check_voice_lines())
-            .map(|_| ());
-        self.bind_with_documents(documents, catalogue, model, qualify)
+        self.bind_with_documents(check_documents(), catalogue, model, qualify)
     }
 
     fn bind_with_documents(
@@ -613,12 +635,9 @@ impl NpcTalkBook {
         source: &str,
         greetings: &[RewardMessages],
     ) -> Self {
-        // Chip buys wood at the Fields of Glory clearing (TibiaWiki 76247, rev 893906).
-        // Stan's February prices are from Dia das Máscaras, rev 419853.
-        const EVENT_TRADE: &str = include_str!("../../../../content/npcs/event-trade.json");
-        // Malformed authored offers admit no event trade, as for the journal keys below.
-        let event_offers: HashMap<String, Vec<ProjectV2ServiceOffer>> =
-            serde_json::from_str(EVENT_TRADE).unwrap_or_default();
+        // Malformed authored offers admit no event trade, as for the journal keys below; the
+        // boot binding refuses both.
+        let event_offers = event_offers(EVENT_TRADE).unwrap_or_default();
         let journal_npcs = world_change_journals::npc_keys(source).unwrap_or_default();
         let talk_data = ordinary::data();
         let mut book = Self {
@@ -673,7 +692,9 @@ impl NpcTalkBook {
         for (reference, npc) in model.npcs() {
             book.display_names
                 .insert(reference.key.clone(), npc.name.clone());
-            let source_dialogue = source_dialogue::catalogue().get(&reference.key);
+            let source_dialogue = source_dialogue::catalogue()
+                .ok()
+                .and_then(|rows| rows.get(&reference.key));
             let dark_messages = dark_trails::messages(&reference.key);
             let isle_messages = isle_of_evil::messages(&reference.key);
             let reward_messages = admitted_messages(greetings, &reference.key, native_npcs);

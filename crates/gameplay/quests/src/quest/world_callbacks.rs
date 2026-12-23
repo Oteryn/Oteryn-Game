@@ -317,12 +317,12 @@ impl Disguise {
 pub fn active_disguise(
     tracks: &std::collections::BTreeMap<String, i64>,
 ) -> Result<Option<&'static Disguise>, String> {
-    static RULES: std::sync::OnceLock<Result<Vec<Disguise>, String>> = std::sync::OnceLock::new();
+    static RULES: std::sync::OnceLock<Result<Vec<&Disguise>, String>> = std::sync::OnceLock::new();
     let rules = RULES
         .get_or_init(|| {
-            let rules = load()?
-                .into_iter()
-                .filter_map(|callback| callback.disguise)
+            let rules = embedded_callbacks()?
+                .iter()
+                .filter_map(|callback| callback.disguise.as_ref())
                 .collect::<Vec<_>>();
             if rules.len() > 32 {
                 return Err("quest disguise bounds".into());
@@ -331,7 +331,7 @@ pub fn active_disguise(
         })
         .as_ref()
         .map_err(Clone::clone)?;
-    let mut active = rules.iter().filter(|rule| rule.active(tracks));
+    let mut active = rules.iter().copied().filter(|rule| rule.active(tracks));
     let first = active.next();
     if active.next().is_some() {
         return Err("ambiguous quest disguise".into());
@@ -590,25 +590,33 @@ impl CombatGate {
     }
 }
 
-/// The lethal turn and StepIn consult the same embedded callback definitions.
+/// The lethal turn and StepIn consult the same embedded callback definitions. The boot
+/// refuses invalid ones through `check`, so no gate is missing during play.
 pub fn combat_gates() -> &'static [(&'static str, &'static CombatGate)] {
     static GATES: OnceLock<Vec<(&str, &CombatGate)>> = OnceLock::new();
     GATES.get_or_init(|| {
-        embedded_callbacks().map_or_else(
-            |_| Vec::new(),
-            |callbacks| {
-                callbacks
-                    .iter()
-                    .filter_map(|callback| {
-                        Some((
-                            callback.key.as_str(),
-                            callback.effects.combat_gate.as_ref()?,
-                        ))
-                    })
-                    .collect()
-            },
-        )
+        embedded_callbacks()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|callback| {
+                Some((
+                    callback.key.as_str(),
+                    callback.effects.combat_gate.as_ref()?,
+                ))
+            })
+            .collect()
     })
+}
+
+/// The boot check of the embedded callbacks and the catalogues derived from them.
+pub(super) fn check() -> Result<(), String> {
+    embedded_callbacks()?;
+    combat_gates();
+    active_disguise(&BTreeMap::new())?;
+    escort::rules()?;
+    ground_add::rules().map_err(|error| format!("ancient-tomb-basins.json: {error}"))?;
+    light_period::shared_items()?;
+    Ok(())
 }
 
 /// Predicates on the committed movement and the current character's equipment.
@@ -3179,6 +3187,12 @@ mod shared_event_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_malformed_world_document_is_refused() {
+        assert_eq!(check(), Ok(()));
+        assert!(load_callback_documents(&[("broken.json", "{")], &[]).is_err());
+    }
+
     #[test]
     fn r4a2_world_documents_extend_the_shared_registry() -> Result<(), String> {
         let shared = load_callback_documents(&[], &[])?;

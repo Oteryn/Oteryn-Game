@@ -17,29 +17,31 @@ pub struct Policy {
     pub cap_basis_points: [u32; 3],
 }
 impl Policy {
+    fn parse(text: &str) -> Option<Self> {
+        let p: Self = serde_json::from_str(text).ok()?;
+        (p.schema == "OTERYN_BOUNTY_ELITE/v1"
+            && p.parity == "PARITY_PENDING"
+            && !p.decision.is_empty()
+            && p.cap_basis_points
+                .iter()
+                .try_fold(0_u32, |sum, v| sum.checked_add(*v))
+                .is_some_and(|sum| sum <= 10_000)
+            && (0..3).all(|i| {
+                p.base_basis_points[i] <= p.cap_basis_points[i] && p.increment_basis_points[i] > 0
+            })
+            && p.dust_by_difficulty
+                .iter()
+                .all(|v| *v > 0 && v.checked_mul(8).is_some()))
+        .then_some(p)
+    }
+
     pub fn checked_in() -> Result<&'static Self, TaskBoardRefusal> {
         static TABLE: OnceLock<Option<Policy>> = OnceLock::new();
         TABLE
             .get_or_init(|| {
-                let p: Policy = serde_json::from_str(include_str!(
+                Self::parse(include_str!(
                     "../../../../../content/combat/bounty_elite_v1.json"
                 ))
-                .ok()?;
-                (p.schema == "OTERYN_BOUNTY_ELITE/v1"
-                    && p.parity == "PARITY_PENDING"
-                    && !p.decision.is_empty()
-                    && p.cap_basis_points
-                        .iter()
-                        .try_fold(0_u32, |sum, v| sum.checked_add(*v))
-                        .is_some_and(|sum| sum <= 10_000)
-                    && (0..3).all(|i| {
-                        p.base_basis_points[i] <= p.cap_basis_points[i]
-                            && p.increment_basis_points[i] > 0
-                    })
-                    && p.dust_by_difficulty
-                        .iter()
-                        .all(|v| *v > 0 && v.checked_mul(8).is_some()))
-                .then_some(p)
             })
             .as_ref()
             .ok_or(TaskBoardRefusal::InvalidInput)
@@ -119,4 +121,12 @@ pub(super) fn remember_offers(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn a_malformed_policy_is_refused() {
+    assert!(Policy::checked_in().is_ok());
+    assert!(Policy::parse("{").is_none());
+    assert!(Policy::parse("{}").is_none());
 }

@@ -23,6 +23,10 @@ fn changes(kind: QuestEffectKind) -> bool {
     !matches!(kind, QuestEffectKind::Add(0))
 }
 
+pub(super) fn check() -> Result<(), String> {
+    registry().map(|_| ())
+}
+
 fn registry() -> Result<&'static Registry, String> {
     static REGISTRY: OnceLock<Result<Registry, String>> = OnceLock::new();
     REGISTRY

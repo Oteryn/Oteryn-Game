@@ -286,9 +286,17 @@ fn parse_dialogue(text: &str) -> Result<Dialogue, String> {
     })
 }
 
-fn dialogue() -> Option<&'static Dialogue> {
+fn document() -> &'static Result<Dialogue, String> {
     static DATA: OnceLock<Result<Dialogue, String>> = OnceLock::new();
-    DATA.get_or_init(|| parse_dialogue(DIALOGUE)).as_ref().ok()
+    DATA.get_or_init(|| parse_dialogue(DIALOGUE))
+}
+
+pub(super) fn check() -> Result<(), String> {
+    document().as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+fn dialogue() -> Option<&'static Dialogue> {
+    document().as_ref().ok()
 }
 
 /// Crystal jack_springer.lua:64-67 selects this on a new greeting only.
@@ -446,6 +454,8 @@ mod tests {
         assert_eq!(reply(Reply::Threat).ok_or("threat")?.len(), 6);
         assert!(reply(Reply::FinalReport).ok_or("final")?[0].contains("crippeled"));
         assert!(parse_dialogue(&DIALOGUE.replace(PIN, "unverified")).is_err());
+        assert!(parse_dialogue("{").is_err());
+        assert_eq!(check(), Ok(()));
         Ok(())
     }
 

@@ -157,16 +157,18 @@ impl super::DurabilityRoot {
         use super::character_authority::assert_recovery_fence;
         use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
         use super::db::{begin_semantic_transaction, lock_admission_relations};
-        let callback = oteryn_gameplay_quests::quest::world_callbacks::load_for(&catalogue)
-            .map_err(|_| CharacterProgressionError::InvalidInput)?
-            .into_iter()
-            .find(|callback| {
-                callback.key == callback_key
-                    && (callback.is_read_only()
-                        || callback.effects.scene.is_some()
-                        || callback.effects.ground_scene.is_some())
-            })
-            .ok_or(CharacterProgressionError::InvalidInput)?;
+        let callback =
+            oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
+                .map_err(|_| CharacterProgressionError::InvalidInput)?
+                .iter()
+                .find(|callback| {
+                    callback.key == callback_key
+                        && (callback.is_read_only()
+                            || callback.effects.scene.is_some()
+                            || callback.effects.ground_scene.is_some())
+                })
+                .cloned()
+                .ok_or(CharacterProgressionError::InvalidInput)?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
