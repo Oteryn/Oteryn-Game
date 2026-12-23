@@ -49,6 +49,7 @@ impl PlayView {
                             result_server_sequence: outcome.result_server_sequence,
                             accepted: outcome.status == oteryn_session::CommandStatus::Accepted,
                             moved: outcome.disposition == oteryn_session::StepDisposition::Moved,
+                            disposition: super::StepReceipt::disposition_name(outcome.disposition),
                         });
                     }
                 }
