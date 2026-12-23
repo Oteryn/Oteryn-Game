@@ -72,9 +72,11 @@ struct State {
 
 pub(super) async fn run_row(clients: &SeamClients<'_>, row: Row) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients, row)))
-            .await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(300),
+        verdict::observe(journey(clients, row)),
+    )
+    .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", detail),
         Ok(Err(error)) => ("FAIL", error.to_string()),
@@ -90,7 +92,11 @@ pub(super) async fn run_row(clients: &SeamClients<'_>, row: Row) {
 
 fn position<S: SessionStream>(session: &Session<S>) -> WorldTilePosition {
     let at = session.world_spatial().actor_position;
-    WorldTilePosition { x: at.x, y: at.y, floor: at.floor }
+    WorldTilePosition {
+        x: at.x,
+        y: at.y,
+        floor: at.floor,
+    }
 }
 
 fn distance(from: WorldTilePosition, to: WorldTilePosition) -> u32 {
@@ -103,7 +109,10 @@ fn distance(from: WorldTilePosition, to: WorldTilePosition) -> u32 {
 fn state<S: SessionStream>(session: &Session<S>) -> TestResult<State> {
     Ok(State {
         inventory: current(session)?,
-        views: session.container_views().cloned().ok_or("container views absent")?,
+        views: session
+            .container_views()
+            .cloned()
+            .ok_or("container views absent")?,
         actor: position(session),
     })
 }
@@ -122,7 +131,10 @@ fn listed(view: &tree::ContainerView, definition: NonZeroU32) -> Option<ItemHand
         .map(|entry| entry.handle)
 }
 
-fn carried_handle(inventory: &CharacterInventory, definition: NonZeroU32) -> TestResult<ItemHandle> {
+fn carried_handle(
+    inventory: &CharacterInventory,
+    definition: NonZeroU32,
+) -> TestResult<ItemHandle> {
     Ok(inventory
         .entries
         .iter()
@@ -198,7 +210,13 @@ async fn relocate<S: SessionStream>(
     source: ItemHandle,
     destination: ItemMoveDestination,
 ) -> TestResult {
-    let outcome = session.move_item(&ItemMoveIntent { source, destination }).await?.outcome;
+    let outcome = session
+        .move_item(&ItemMoveIntent {
+            source,
+            destination,
+        })
+        .await?
+        .outcome;
     if outcome != ItemMoveOutcome::Moved {
         return Err(format!("step={step};observed={outcome:?};needed=Moved").into());
     }
@@ -298,7 +316,10 @@ async fn play_parent<S: SessionStream>(
     view(
         session,
         "open-basket",
-        tree::ContainerViewIntent::Open { handle, replace_view: Some(view_id) },
+        tree::ContainerViewIntent::Open {
+            handle,
+            replace_view: Some(view_id),
+        },
         tree::ContainerViewOutcome::Opened,
     )
     .await?;
@@ -358,7 +379,9 @@ async fn play_recipes<S: SessionStream>(
         })
         .map_err(|error| format!("step=recipe;observed={error:?}"))?;
         let reply = session.world_context_use(&payload).await?;
-        let disposition = object::decode_use_result(&reply.payload)
+        let disposition = session
+            .decode_use_receipt(&reply.payload)
+            .map(|receipt| receipt.disposition)
             .map_err(|error| format!("step=recipe;observed={error:?}"))?;
         if reply.status != CommandStatus::Accepted
             || disposition != object::UseDisposition::Committed
@@ -408,8 +431,17 @@ async fn seed(clients: &SeamClients<'_>, row: Row) -> TestResult<WorldTilePositi
     let inventory = current(client.session_mut())?;
     let held = carried(&inventory, definition);
     let source = carried_handle(&inventory, definition)?;
-    relocate(client.session_mut(), "seed-drop", source, ItemMoveDestination::Ground(at)).await?;
-    until(client.session_mut(), "seed-drop", |now| carried(now, definition) + 1 == held).await?;
+    relocate(
+        client.session_mut(),
+        "seed-drop",
+        source,
+        ItemMoveDestination::Ground(at),
+    )
+    .await?;
+    until(client.session_mut(), "seed-drop", |now| {
+        carried(now, definition) + 1 == held
+    })
+    .await?;
     if row == Row::Walk {
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
         let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -442,7 +474,10 @@ async fn journey(clients: &SeamClients<'_>, row: Row) -> TestResult<String> {
 
     let capture = WireCapture::default();
     let mut live = connect_character_observed(clients, 0xe9, 0, Some(capture.clone())).await?;
-    if !live.selected_capabilities().contains(&browse::CAPABILITY_BROWSE_FIELD_V1) {
+    if !live
+        .selected_capabilities()
+        .contains(&browse::CAPABILITY_BROWSE_FIELD_V1)
+    {
         return Err("step=admission;needed:capability-230".into());
     }
     let session_id = live.join_snapshot().game_session_id;
@@ -507,7 +542,11 @@ fn export(row: Row, at: WorldTilePosition, played: &[State]) -> TestResult {
     for state in played {
         let views = tree::encode_container_views_for(&state.views, true)
             .map_err(|error| format!("container views encode: {error:?}"))?;
-        let views = if views.is_empty() { "-".to_owned() } else { hex(&views) };
+        let views = if views.is_empty() {
+            "-".to_owned()
+        } else {
+            hex(&views)
+        };
         text.push_str(&format!(
             "state {} {} {} {views} {}\n",
             state.actor.x,

@@ -137,7 +137,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    let disposition = world_object::decode_use_result(&response.payload)
+    let disposition = client
+        .session_mut()
+        .decode_use_receipt(&response.payload)
+        .map(|receipt| receipt.disposition)
         .map_err(|error| format!("step=use;observed=decode:{error:?}"))?;
     if disposition != expected_refusal(at_slot) {
         return Err(format!(

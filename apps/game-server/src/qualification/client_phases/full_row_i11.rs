@@ -4,8 +4,7 @@
 //! and check the exact bake quantities after fresh admission.
 use super::*;
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 
 const DOUGH: u32 = 3604;
@@ -37,13 +36,12 @@ const OVENS: [&str; 4] = [
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "baked-refused-and-reloaded".to_owned()),
-        Ok(Err(error)) => (
-            "FAIL",
-            error.to_string().replace([' ', '\n', '\r'], "_"),
-        ),
+        Ok(Err(error)) => ("FAIL", error.to_string().replace([' ', '\n', '\r'], "_")),
         Err(_) => ("FAIL", "step-timeout-observed=no-reply".to_owned()),
     };
     if status == "FAIL" {
@@ -61,7 +59,11 @@ fn nearby_station(
 ) -> Option<(TilePos, u8)> {
     for x in at.x.saturating_sub(1)..=at.x.saturating_add(1) {
         for y in at.y.saturating_sub(1)..=at.y.saturating_add(1) {
-            let candidate = TilePos { x, y, floor: at.floor };
+            let candidate = TilePos {
+                x,
+                y,
+                floor: at.floor,
+            };
             if let Some(&ordinal) = stations.get(&candidate) {
                 return Some((candidate, ordinal));
             }
@@ -78,40 +80,50 @@ async fn reach_station(
     keys: &'static [&'static str],
     name: &str,
 ) -> TestResult<(TilePos, u8)> {
-    let stations = crate::qualification::client_world::walk_off_session(client, bytes, move |bytes| {
-        let mut stations = std::collections::BTreeMap::new();
-        oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
-            if here.floor.abs_diff(sector.floor) > 2 {
-                return Ok(());
-            }
-            for tile in sector.tiles {
-                if here.x.abs_diff(tile.x) > 161 || here.y.abs_diff(tile.y) > 161 {
-                    continue;
+    let stations =
+        crate::qualification::client_world::walk_off_session(client, bytes, move |bytes| {
+            let mut stations = std::collections::BTreeMap::new();
+            oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
+                if here.floor.abs_diff(sector.floor) > 2 {
+                    return Ok(());
                 }
-                for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                    if keys.contains(&manifest.palette[item.palette as usize].key.as_str()) {
-                        let at = TilePos { x: tile.x, y: tile.y, floor: sector.floor };
-                        let ordinal = u8::try_from(ordinal).map_err(|_| {
-                            oteryn_world_bundle::Error::Limit("I11 oven ordinal".into())
-                        })?;
-                        stations.entry(at).or_insert(ordinal);
+                for tile in sector.tiles {
+                    if here.x.abs_diff(tile.x) > 161 || here.y.abs_diff(tile.y) > 161 {
+                        continue;
+                    }
+                    for (ordinal, item) in
+                        tile.items.iter().filter(|item| item.depth == 0).enumerate()
+                    {
+                        if keys.contains(&manifest.palette[item.palette as usize].key.as_str()) {
+                            let at = TilePos {
+                                x: tile.x,
+                                y: tile.y,
+                                floor: sector.floor,
+                            };
+                            let ordinal = u8::try_from(ordinal).map_err(|_| {
+                                oteryn_world_bundle::Error::Limit("I11 oven ordinal".into())
+                            })?;
+                            stations.entry(at).or_insert(ordinal);
+                        }
                     }
                 }
-            }
-            Ok(())
-        })?;
-        Ok(stations)
-    })
-    .await?;
+                Ok(())
+            })?;
+            Ok(stations)
+        })
+        .await?;
     let (stations, path) = off_session_task(client, move || {
         let path = route(world, here, |at| nearby_station(at, &stations).is_some());
         (stations, path)
     })
     .await?;
-    let path = path.ok_or_else(|| format!("step={name}-route missing=reachable-compiled-world-station"))?;
+    let path =
+        path.ok_or_else(|| format!("step={name}-route missing=reachable-compiled-world-station"))?;
     walk(client, world, &path).await?;
     let arrived = tile(client.world_spatial().actor_position)?;
-    nearby_station(arrived, &stations).ok_or_else(|| format!("step={name}-route observed=no-station-within-use-distance-after-STEP").into())
+    nearby_station(arrived, &stations).ok_or_else(|| {
+        format!("step={name}-route observed=no-station-within-use-distance-after-STEP").into()
+    })
 }
 
 async fn mill_wheat(
@@ -119,31 +131,55 @@ async fn mill_wheat(
     world: &'static BundleWorld,
     bytes: &[u8],
 ) -> TestResult {
-    super::full_row_i14::acquire(client, world, WHEAT, 1).await.map_err(|error|
-        verdict::context(format!("step=wheat-purchase observed={error}"), error)
-    )?;
+    super::full_row_i14::acquire(client, world, WHEAT, 1)
+        .await
+        .map_err(|error| {
+            verdict::context(format!("step=wheat-purchase observed={error}"), error)
+        })?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (mill, ordinal) = reach_station(client, world, bytes, here, &MILLSTONES, "millstone").await?;
+    let (mill, ordinal) =
+        reach_station(client, world, bytes, here, &MILLSTONES, "millstone").await?;
     let index = provisioning::item_index()?;
     let wheat = provisioning::item_reference(&index, WHEAT)?;
     let flour = provisioning::item_reference(&index, FLOUR)?;
     let before_wheat = quantity(client, wheat)?;
     let before_flour = quantity(client, flour)?;
-    let handle = client.inventory().and_then(|inventory| inventory.entries.iter().find(|entry| entry.item_definition_ref == wheat))
-        .ok_or("step=millstone observed=purchased-wheat-handle-missing")?.handle;
-    let key = crate::map::view::placement_key(mill, ordinal).ok_or("step=millstone observed=placement-key-missing")?;
+    let handle = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == wheat)
+        })
+        .ok_or("step=millstone observed=purchased-wheat-handle-missing")?
+        .handle;
+    let key = crate::map::view::placement_key(mill, ordinal)
+        .ok_or("step=millstone observed=placement-key-missing")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget { placement, expected_revision: 0 })),
+        use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
+            placement,
+            expected_revision: 0,
+        })),
         use_with_position: None,
-    }).map_err(|error| format!("step=millstone encode={error:?}"))?;
+    })
+    .map_err(|error| format!("step=millstone encode={error:?}"))?;
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = decode_use_result(&reply.payload).map_err(|error| format!("step=millstone decode={error:?}"))?;
+    let disposition = client
+        .session_mut()
+        .decode_use_receipt(&reply.payload)
+        .map(|receipt| receipt.disposition)
+        .map_err(|error| format!("step=millstone decode={error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
-        return Err(format!("step=millstone status={:?} disposition={disposition:?}", reply.status).into());
+        return Err(format!(
+            "step=millstone status={:?} disposition={disposition:?}",
+            reply.status
+        )
+        .into());
     }
     wait_quantities(client, wheat, before_wheat - 1, flour, before_flour + 1).await?;
     evidence("I11_CHECK wheat-to-flour PASS");
@@ -168,26 +204,39 @@ async fn mix_dough(
     let flour = provisioning::item_reference(index, FLOUR)?;
     let bucket = provisioning::item_reference(index, BUCKET)?;
     let carried_bucket = |client: &oteryn_dev_client::DevClientSession, subtype| {
-        client.inventory()?.entries.iter()
+        client
+            .inventory()?
+            .entries
+            .iter()
             .find(|item| item.item_definition_ref == bucket && item.sub_type == subtype)
             .map(|item| item.handle)
     };
     if carried_bucket(client, 1).is_none() {
         if carried_bucket(client, 0).is_none() {
-            super::full_row_i14::acquire(client, world, BUCKET, 1).await.map_err(|error|
-                verdict::context(format!("step=dough-water-bucket observed={error}"), error)
-            )?;
+            super::full_row_i14::acquire(client, world, BUCKET, 1)
+                .await
+                .map_err(|error| {
+                    verdict::context(format!("step=dough-water-bucket observed={error}"), error)
+                })?;
         }
         let here = tile(client.world_spatial().actor_position)?;
-        let (water, ordinal) = reach_station(client, world, bytes, here, &WATER_SOURCES, "dough-water").await?;
+        let (water, ordinal) =
+            reach_station(client, world, bytes, here, &WATER_SOURCES, "dough-water").await?;
         let key = crate::map::view::placement_key(water, ordinal)
             .ok_or("step=dough-water missing=placement-key")?;
         let mut placement = world.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
         let empty = carried_bucket(client, 0).ok_or("step=dough-water missing=empty-bucket")?;
-        use_for_mixing(client, empty, MapUseTarget::Object(WorldObjectTarget {
-            placement, expected_revision: 0,
-        }), "dough-water").await?;
+        use_for_mixing(
+            client,
+            empty,
+            MapUseTarget::Object(WorldObjectTarget {
+                placement,
+                expected_revision: 0,
+            }),
+            "dough-water",
+        )
+        .await?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while carried_bucket(client, 1).is_none() {
             if tokio::time::Instant::now() >= deadline {
@@ -197,11 +246,22 @@ async fn mix_dough(
         }
     }
     let water = carried_bucket(client, 1).ok_or("step=dough-mix missing=water-bucket")?;
-    let source = client.inventory().and_then(|inventory| inventory.entries.iter()
-        .find(|item| item.item_definition_ref == flour))
-        .ok_or("step=dough-mix missing=milled-flour")?.handle;
+    let source = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|item| item.item_definition_ref == flour)
+        })
+        .ok_or("step=dough-mix missing=milled-flour")?
+        .handle;
     let bucket_units = |client: &oteryn_dev_client::DevClientSession, subtype| -> TestResult<u64> {
-        Ok(client.inventory().ok_or("step=dough-mix missing=inventory")?.entries.iter()
+        Ok(client
+            .inventory()
+            .ok_or("step=dough-mix missing=inventory")?
+            .entries
+            .iter()
             .filter(|item| item.item_definition_ref == bucket && item.sub_type == subtype)
             .map(|item| u64::from(item.count.get()))
             .sum())
@@ -240,11 +300,20 @@ async fn use_for_mixing(
         use_with: None,
         use_with_map_item: Some(target),
         use_with_position: None,
-    }).map_err(|error| format!("step={step} encode={error:?}"))?;
+    })
+    .map_err(|error| format!("step={step} encode={error:?}"))?;
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = decode_use_result(&reply.payload).map_err(|error| format!("step={step} decode={error:?}"))?;
+    let disposition = client
+        .session_mut()
+        .decode_use_receipt(&reply.payload)
+        .map(|receipt| receipt.disposition)
+        .map_err(|error| format!("step={step} decode={error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
-        return Err(format!("step={step} status={:?} disposition={disposition:?}", reply.status).into());
+        return Err(format!(
+            "step={step} status={:?} disposition={disposition:?}",
+            reply.status
+        )
+        .into());
     }
     Ok(())
 }
@@ -296,11 +365,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .map_err(|error| format!("step-2_observed=encode-{error:?}"))?;
     client.take_events();
-    let reply = client
+    let reply = client.session_mut().world_context_use(&payload).await?;
+    let disposition = client
         .session_mut()
-        .world_context_use(&payload)
-        .await?;
-    let disposition = decode_use_result(&reply.payload)
+        .decode_use_receipt(&reply.payload)
+        .map(|receipt| receipt.disposition)
         .map_err(|error| format!("step-2_observed=reply-decode-{error:?}"))?;
 
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
@@ -310,7 +379,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    wait_quantities(&mut client, dough, before_dough - 1, bread, before_bread + 1).await?;
+    wait_quantities(
+        &mut client,
+        dough,
+        before_dough - 1,
+        bread,
+        before_bread + 1,
+    )
+    .await?;
     let refusal_source = client
         .inventory()
         .and_then(|inventory| {
@@ -342,7 +418,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .world_context_use(&refusal_payload)
         .await?;
-    let refusal_disposition = decode_use_result(&refusal.payload)
+    let refusal_disposition = client
+        .session_mut()
+        .decode_use_receipt(&refusal.payload)
+        .map(|receipt| receipt.disposition)
         .map_err(|error| format!("step-3_observed=reply-decode-{error:?}"))?;
     if refusal.status != CommandStatus::Accepted
         || refusal_disposition != UseDisposition::NothingToUse
@@ -394,7 +473,9 @@ async fn wait_quantities(
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if quantity(client, first)? == first_expected && quantity(client, second)? == second_expected {
+        if quantity(client, first)? == first_expected
+            && quantity(client, second)? == second_expected
+        {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
@@ -430,11 +511,18 @@ mod tests {
         assert!(oven_refusal_source(3003, 3003));
     }
 
-
     #[test]
     fn oven_planning_uses_diagonal_reach_but_never_another_floor() {
-        let at = TilePos { x: 10, y: 10, floor: -7 };
-        let adjacent = TilePos { x: 11, y: 9, floor: -7 };
+        let at = TilePos {
+            x: 10,
+            y: 10,
+            floor: -7,
+        };
+        let adjacent = TilePos {
+            x: 11,
+            y: 9,
+            floor: -7,
+        };
         let below = TilePos { floor: -8, ..at };
         let mut ovens = std::collections::BTreeMap::from([(below, 1)]);
         assert_eq!(nearby_station(at, &ovens), None);
