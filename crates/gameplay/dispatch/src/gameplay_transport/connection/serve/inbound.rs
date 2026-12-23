@@ -537,6 +537,7 @@ async fn hold_or_ack<S: AsyncWrite + Unpin>(
 ) -> Result<(), ServeEnd> {
     let frame = frame.map_err(|_| ServeEnd::Disconnected)?;
     match decode_wire_envelope(&frame) {
+        Ok(envelope) if session.liveness.answers_previous_scope(&envelope) => {}
         Ok(envelope) if envelope.message_type() == MessageType::LivenessAck => {
             if let Err(error) = envelope
                 .liveness_ack(session.generation)

@@ -78,6 +78,14 @@ fn logout_retries_busy_familiar_fence_and_releases_postgres() -> TestResult {
 }
 
 #[test]
+fn familiar_save_waits_for_a_busy_holder_before_its_write_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(false, Finish::SaveReadsBusy)
+}
+
+#[test]
 fn logout_retries_busy_kill_reward_fence_and_releases_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -103,6 +111,7 @@ enum Finish {
     TrainingHolderBusy,
     InventoryCapacityHolderBusy,
     ReleaseFenceBusy(&'static str),
+    SaveReadsBusy,
     Terminal,
     RetiredOwner,
 }
@@ -123,6 +132,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
             (_, Finish::TrainingHolderBusy) => "logout_training_holder_busy",
             (_, Finish::InventoryCapacityHolderBusy) => "logout_inventory_capacity_holder_busy",
             (_, Finish::ReleaseFenceBusy(stage)) => stage,
+            (_, Finish::SaveReadsBusy) => "familiar_save_reads_busy",
             (_, Finish::Terminal) => "familiar_logout_terminal",
             (_, Finish::RetiredOwner) => "familiar_logout_retired",
         };
@@ -182,6 +192,36 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 .item_fence(),
         );
         let store = FreshAdmissionStore::from_root(h.root.clone());
+
+        if matches!(finish, Finish::SaveReadsBusy) {
+            use std::future::{Future, poll_fn};
+            use std::task::Poll;
+
+            // The save's own reads wait: refusing one restarts the whole release attempt.
+            let held = h.root.issue_ready_semantic_pass().await?;
+            {
+                let mut save = std::pin::pin!(pin_future(|| owner.save_familiar_logout(
+                    actor,
+                    session,
+                    FamiliarActorEnd::Logout(controller.transport, 1),
+                )));
+                assert!(
+                    poll_fn(|cx| Poll::Ready(save.as_mut().poll(cx)))
+                        .await
+                        .is_pending()
+                );
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                assert_ne!(
+                    save.await,
+                    FamiliarLogoutSave::Unknown,
+                    "a busy holder before the write must not end the save"
+                );
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
 
         if let Finish::ReleaseFenceBusy(stage) = finish {
             use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
@@ -536,7 +576,8 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 | Finish::TrainingRefused
                 | Finish::TrainingHolderBusy
                 | Finish::InventoryCapacityHolderBusy
-                | Finish::ReleaseFenceBusy(_) => {
+                | Finish::ReleaseFenceBusy(_)
+                | Finish::SaveReadsBusy => {
                     return Err("not a refusal case".into());
                 }
             }
@@ -611,7 +652,8 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
             }
             Finish::TrainingHolderBusy
             | Finish::InventoryCapacityHolderBusy
-            | Finish::ReleaseFenceBusy(_) => {
+            | Finish::ReleaseFenceBusy(_)
+            | Finish::SaveReadsBusy => {
                 return Err("training holder case already finished".into());
             }
             Finish::TrainingRefused => {

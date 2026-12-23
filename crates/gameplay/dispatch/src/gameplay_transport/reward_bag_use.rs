@@ -287,17 +287,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         let write = super::item_craft::test_event_craft_writer(write);
         let result = write.await;
+        // A refused checkout issued nothing: the same command waits for the holder.
+        if let Err(error) = &result
+            && let Some(busy) = super::checkout_outcome(error)
+        {
+            super::park_command(busy);
+            return outcome(UseDisposition::Rejected);
+        }
         match result {
             Ok(Some(result)) => outcome(result),
             Err(
                 crate::durability::DurabilityError::CommitRejected
                 | crate::durability::DurabilityError::CommitTransactionTimeout,
             ) => outcome(UseDisposition::Rejected),
-            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
-                super::park_command(busy);
-                outcome(UseDisposition::Rejected)
+            Ok(None) => Some(None),
+            Err(error) => {
+                super::operator_event(&format!("event=reward_bag_write_unresolved reason={error}"));
+                Some(None)
             }
-            Ok(None) | Err(_) => Some(None),
         }
     }
     fn blue_present_drop_tile(

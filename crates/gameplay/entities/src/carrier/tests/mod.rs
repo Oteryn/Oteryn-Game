@@ -17,3 +17,4 @@ include!("support.rs");
 
 include!("scene_move_batch.rs");
 include!("forced_player_steps.rs");
+include!("live_creature_cells.rs");

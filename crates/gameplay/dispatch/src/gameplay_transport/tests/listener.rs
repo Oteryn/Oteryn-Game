@@ -453,6 +453,123 @@ fn an_online_player_holds_no_login_place_and_all_connections_stay_bounded()
         .map_err(Into::into)
 }
 
+/// Admits only after its own window is spent; the callback step then meets a busy holder.
+struct SlowAdmissionAuthority {
+    released_after: Option<Duration>,
+}
+
+impl FreshAdmissionAuthority for SlowAdmissionAuthority {
+    async fn admit(
+        &self,
+        attempt: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        tokio::time::sleep(crate::durability::ROOT_RECOVERY_WINDOW + Duration::from_millis(100))
+            .await;
+        OnlineAuthority.admit(attempt).await
+    }
+
+    async fn prepare_quest_callback_resume(&self, _: &mut AdmittedSession) -> bool {
+        let started = tokio::time::Instant::now();
+        AdmissionRetryBudget::for_command_with_optional_root(None)
+            .retry_unavailable(async || match self.released_after {
+                Some(after) if started.elapsed() >= after => Ok(()),
+                _ => Err(AdmissionRefusal::Unavailable),
+            })
+            .await
+            .is_ok()
+    }
+
+    async fn observe(&self, actor: ExactActorRef) -> Option<WorldSpatialObservation> {
+        OnlineAuthority.observe(actor).await
+    }
+}
+
+/// The error code that ended the join, or none for a playable session, and the join's length.
+async fn join_after_slow_admission(
+    released_after: Option<Duration>,
+) -> Result<(Option<u32>, Duration), Box<dyn Error>> {
+    let material = material()?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let limits = ListenerLimits::new(1, 1, Duration::from_secs(5)).ok_or("limits")?;
+    let authority = SlowAdmissionAuthority { released_after };
+    let ends = Ends::default();
+    let shutdown = CancellationToken::new();
+    let serve = serve_listener(
+        &listener,
+        &material.server,
+        limits,
+        &authority,
+        &SecureIdentifiers,
+        &ends,
+        &shutdown,
+    );
+    let client = async {
+        let mut stream = material
+            .client
+            .connect(
+                ServerName::try_from("localhost")?,
+                TcpStream::connect(address).await?,
+            )
+            .await?;
+        let started = tokio::time::Instant::now();
+        stream.write_all(&bootstrap_frame()).await?;
+        loop {
+            let frame = tcp_tls::read_frame(&mut stream).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            let refused = match envelope.message_type() {
+                MessageType::SnapshotCommit => None,
+                MessageType::ProtocolError => Some(
+                    oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())?.error_code,
+                ),
+                _ => continue,
+            };
+            return Ok::<_, Box<dyn Error>>((refused, started.elapsed()));
+        }
+    };
+    let check = async {
+        let outcome = client.await;
+        shutdown.cancel();
+        outcome
+    };
+    let ((), outcome) = tokio::time::timeout(Duration::from_secs(60), join(serve, check)).await?;
+    outcome
+}
+
+#[test]
+fn a_slow_admission_leaves_the_held_session_its_own_bounded_window() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let result = (|| -> Result<(), Box<dyn Error>> {
+                runtime()?.block_on(async {
+                    let (released, held) = join(
+                        join_after_slow_admission(Some(Duration::from_millis(300))),
+                        join_after_slow_admission(None),
+                    )
+                    .await;
+                    let ((released, _), (held, ended_after)) = (released?, held?);
+                    assert_eq!(released, None, "a released holder makes the join playable");
+                    assert_eq!(
+                        held,
+                        Some(FoundationProtocolError::SessionJoinUnavailable.code()),
+                        "a holder that stays busy still refuses the join"
+                    );
+                    let window = crate::durability::ROOT_RECOVERY_WINDOW;
+                    assert!(
+                        ended_after >= window * 2 && ended_after < window * 3,
+                        "the held session has exactly one more window: {ended_after:?}"
+                    );
+                    Ok(())
+                })
+            })();
+            result.map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "slow admission listener test panicked")?
+        .map_err(Into::into)
+}
+
 #[test]
 fn released_connection_capacity_wakes_the_isolated_listener() -> Result<(), Box<dyn Error>> {
     struct Completed {

@@ -45,6 +45,10 @@ const RECOVERY_PURPOSE: &str = "existing_actor_recovery";
 /// NSRC-QUEUE-WAIT bound for the lane of one account.
 const PUBLICATION_QUEUE_WAIT: Duration = Duration::from_millis(1_000);
 
+/// The earliest and the latest retry of an acceptance that found the holder busy.
+const ACCEPT_RETRY_FLOOR: Duration = Duration::from_millis(50);
+const ACCEPT_RETRY_CEILING: Duration = Duration::from_millis(250);
+
 /// Why a refresh did not complete; never a statement about the account.
 ///
 /// Every field is a fixed token naming the step that failed and its cause, so
@@ -212,6 +216,46 @@ impl FreshEvidenceSource {
         )
         .await
         .map(|_| ())
+    }
+
+    /// [`Self::refresh_account`], but a busy holder makes only the acceptance wait, until
+    /// `until`, and keeps the answer Platform gave. Running the whole refresh again would ask
+    /// Platform once more for every busy pass and use up its request limit for this node.
+    pub async fn refresh_account_until(
+        &self,
+        root: &DurabilityRoot,
+        custody: &NodeIncarnationProof,
+        account_id: &str,
+        until: tokio::time::Instant,
+    ) -> Result<(), EvidenceUnavailable> {
+        let _lane = self.accounts.enter(account_id).await?;
+        let (observation, _) = self
+            .observe(
+                &account_request(account_id),
+                Operation::ReadAccountSecurityV1,
+            )
+            .await?;
+        loop {
+            let accepted = root
+                .accept_native_source_observation(custody, observation.clone())
+                .await
+                .map_err(|error| EvidenceUnavailable::durability("accept", &error));
+            let now = tokio::time::Instant::now();
+            match accepted {
+                Err(error)
+                    if error.holder_busy()
+                        && now < until
+                        && !crate::durability::holder_wait_forbidden() =>
+                {
+                    root.wait_holder_retry(
+                        (now + ACCEPT_RETRY_FLOOR).min(until),
+                        (now + ACCEPT_RETRY_CEILING).min(until),
+                    )
+                    .await;
+                }
+                accepted => return accepted,
+            }
+        }
     }
 
     /// The public key of `key_id`, while the shared trust answer about it is young. It reads

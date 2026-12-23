@@ -462,6 +462,19 @@ impl BundleFacts {
         })
     }
 
+    /// [`Self::house_tiles`] of every House in one pass over the House records.
+    pub fn tiles_by_house(&self) -> std::collections::BTreeMap<u32, Vec<TilePos>> {
+        let mut tiles = std::collections::BTreeMap::<u32, Vec<TilePos>>::new();
+        for records in self.houses.chunk_by(|(a, _), (b, _)| a == b) {
+            if let [(pos, house)] = records
+                && *house != 0
+            {
+                tiles.entry(*house).or_default().push(*pos);
+            }
+        }
+        tiles
+    }
+
     /// The one source door at this tile of this exact House. Ambiguous tiles grant nothing.
     pub fn house_door(&self, pos: TilePos, house: u32) -> Option<u32> {
         self.house_door_record(pos, house).map(|(number, _)| number)

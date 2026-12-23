@@ -558,3 +558,57 @@ fn review_admission_post_entry_definitive_refusal_does_not_retry() {
         assert_eq!(tokio::time::Instant::now(), now);
     });
 }
+
+/// The arrival writes wait for a busy holder like the reads before them. Any failure that
+/// can hide a commit is returned after its first attempt.
+#[test]
+fn arrival_write_repeats_only_a_pass_the_holder_refused() {
+    run_paused(async {
+        use crate::durability::DurabilityError;
+        use crate::durability::character_progression::CharacterProgressionError;
+        let session = GameSessionId::decode(&uuid_v7(0x40)).expect("session");
+        let budget = AdmissionRetryBudget::new(&session);
+        for refusal in [
+            || DurabilityError::RootNotReady,
+            || DurabilityError::HolderBusy(crate::durability::HolderBusy::deadline()),
+        ] {
+            let mut attempts = 0;
+            let written = budget
+                .retry_refused_pass(progression_pass_refused, async || {
+                    attempts += 1;
+                    if attempts == 1 {
+                        Err(CharacterProgressionError::Unavailable(refusal()))
+                    } else {
+                        Ok(attempts)
+                    }
+                })
+                .await;
+            assert!(matches!(written, Ok(2)));
+        }
+        for definitive in [
+            || CharacterProgressionError::Unavailable(DurabilityError::CommitOutcomeUnknown),
+            || CharacterProgressionError::InvalidInput,
+        ] {
+            let mut attempts = 0;
+            let written = budget
+                .retry_refused_pass(progression_pass_refused, async || {
+                    attempts += 1;
+                    Err::<(), _>(definitive())
+                })
+                .await;
+            assert!(written.is_err());
+            assert_eq!(attempts, 1);
+        }
+        let mut attempts = 0;
+        let written = budget
+            .retry_refused_pass(progression_pass_refused, async || {
+                attempts += 1;
+                Err::<(), _>(CharacterProgressionError::Unavailable(
+                    DurabilityError::RootNotReady,
+                ))
+            })
+            .await;
+        assert!(written.is_err());
+        assert!(attempts > 1);
+    });
+}

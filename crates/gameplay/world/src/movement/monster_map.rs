@@ -31,7 +31,7 @@ use crate::content::{NativeEntryMovementCells, QualifiedNativeEntryRoom};
 use crate::durability::spell_item_transaction::{
     SpellItemError, SpellItemScopeAuthority, creature_ground_scope_empty_in_transaction,
     read_creature_empty_tiles_in_transaction, read_creature_field_positions_in_transaction,
-    read_creature_scope_tile_in_transaction,
+    read_creature_field_scope_positions_in_transaction, read_creature_scope_tile_in_transaction,
 };
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::world_runtime::LocalObjectRuntime;
@@ -369,6 +369,9 @@ impl speed::GroundSpeedSource for MonsterMap {
     }
 }
 
+/// Ground rows the field pass may visit in its one read of the whole scope.
+const FIELD_SCOPE_ROWS: i64 = 4096;
+
 pub struct CurrentMonsterMap<'a, 'db> {
     tx: &'a mut sqlx::Transaction<'db, sqlx::Postgres>,
     authority: &'a SpellItemScopeAuthority,
@@ -665,7 +668,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
     pub async fn creature_field_candidates(
         &mut self,
         runtime: &ChannelRuntimeV1,
-        creatures: &[crate::foundation::carrier::VisibleRuntimeActor],
+        creatures: &[oteryn_gameplay_entities::carrier::runtime_actor_periodic::CreaturePeriodicCensus],
     ) -> Result<Vec<bool>, SpellItemError> {
         if creatures.is_empty() {
             return Ok(Vec::new());
@@ -694,40 +697,59 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
                 ]
             })
             .collect::<Vec<_>>();
-        let cells = creatures
+        let address = |at: MovementLocalPosition| {
+            let mut address = [0; 10];
+            address[..4].copy_from_slice(&at.x.to_be_bytes());
+            address[4..8].copy_from_slice(&at.y.to_be_bytes());
+            address[8..].copy_from_slice(&at.floor.to_be_bytes());
+            address
+        };
+        // A World's ground holds far fewer items than the World has creatures, so ask
+        // once where its fields are. Asking for every creature's cell takes over a
+        // hundred reads while this pass keeps the holder from every player.
+        let positions = if scope_empty {
+            BTreeSet::new()
+        } else {
+            match read_creature_field_scope_positions_in_transaction(
+                self.tx,
+                self.authority,
+                &field_keys,
+                FIELD_SCOPE_ROWS,
+            )
+            .await?
+            {
+                Some(positions) => positions.into_iter().collect::<BTreeSet<_>>(),
+                None => {
+                    let requested = creatures
+                        .iter()
+                        .filter(|creature| !creature.periodic)
+                        .map(|creature| address(creature.position).to_vec())
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    let mut positions = BTreeSet::new();
+                    for batch in requested.chunks(256) {
+                        positions.extend(
+                            read_creature_field_positions_in_transaction(
+                                self.tx,
+                                self.authority,
+                                batch,
+                                &field_keys,
+                            )
+                            .await?,
+                        );
+                    }
+                    positions
+                }
+            }
+        };
+        Ok(creatures
             .iter()
-            .map(|visible| {
-                let at = visible.position;
-                let mut address = [0; 10];
-                address[..4].copy_from_slice(&at.x.to_be_bytes());
-                address[4..8].copy_from_slice(&at.y.to_be_bytes());
-                address[8..].copy_from_slice(&at.floor.to_be_bytes());
-                let residual = runtime.has_creature_periodic_state(visible.actor);
-                (address, residual)
+            .map(|creature| {
+                creature.periodic
+                    || (!positions.is_empty()
+                        && positions.contains(address(creature.position).as_slice()))
             })
-            .collect::<Vec<_>>();
-        let requested = cells
-            .iter()
-            .filter(|(_, residual)| !*residual)
-            .map(|(address, _)| address.to_vec())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>();
-        let mut positions = BTreeSet::new();
-        for batch in requested.chunks(256).filter(|_| !scope_empty) {
-            positions.extend(
-                read_creature_field_positions_in_transaction(
-                    self.tx,
-                    self.authority,
-                    batch,
-                    &field_keys,
-                )
-                .await?,
-            );
-        }
-        Ok(cells
-            .iter()
-            .map(|(address, residual)| *residual || positions.contains(address.as_slice()))
             .collect())
     }
 

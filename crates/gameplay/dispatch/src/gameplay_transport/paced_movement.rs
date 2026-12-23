@@ -605,6 +605,19 @@ impl PendingStepPublication {
     }
 }
 
+/// The answer of a step whose time ran out. A step that moved nothing met a busy store, not an
+/// obstacle: it is parked like a refused holder, so an autowalk repeats it instead of ending.
+fn step_at_deadline(moved: Option<StepAcknowledgement>) -> (StepOutcome, Option<Duration>) {
+    moved.map_or_else(
+        || {
+            operator_event("event=step_rejected_operation_deadline");
+            super::park_command(super::HolderBusy::deadline());
+            (StepOutcome::rejected(), None)
+        },
+        |acknowledgement| acknowledgement.finish(None),
+    )
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn ordinary_paced_step(
         &self,
@@ -649,15 +662,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         })
         .await;
-        result.unwrap_or_else(|_| {
-            moved.map_or_else(
-                || {
-                    operator_event("event=step_rejected_operation_deadline");
-                    (StepOutcome::rejected(), None)
-                },
-                |acknowledgement| acknowledgement.finish(None),
-            )
-        })
+        result.unwrap_or_else(|_| step_at_deadline(moved))
     }
 
     #[allow(
@@ -2278,4 +2283,30 @@ mod reward_step_receipt_tests {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_step_out_of_time_is_parked_so_an_autowalk_repeats_it() {
+    let parked = super::detect_parked_command(async { step_at_deadline(None) }).await;
+    assert!(
+        parked.is_err(),
+        "an unmoved step out of time must be repeated"
+    );
+    let moved = StepAcknowledgement {
+        outcome: StepOutcome {
+            disposition: StepDisposition::Moved,
+            ..StepOutcome::rejected()
+        },
+        duration: Duration::from_millis(400),
+        reward_receipt: None,
+    };
+    let kept = super::detect_parked_command(async { step_at_deadline(Some(moved)) }).await;
+    assert!(
+        kept.is_ok_and(
+            |(outcome, duration)| outcome.disposition == StepDisposition::Moved
+                && duration == Some(Duration::from_millis(400))
+        ),
+        "a committed step must never repeat"
+    );
 }

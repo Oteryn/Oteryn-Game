@@ -1,6 +1,6 @@
 //! The shared frozen one-item retirement workflow for both admitted causes.
 use super::*;
-use crate::durability::db::commit_semantic_read;
+use crate::durability::db::{FinalSemanticPass, commit_semantic_read};
 #[cfg(any(test, feature = "test-support"))]
 use crate::durability::world_reset::test_support::{RetirementPhase, RetirementProbe};
 
@@ -158,11 +158,13 @@ impl DurabilityRoot {
 
     /// Durably charge one DUR03-RL-08 work unit to the reservation in its own
     /// committed transaction before the pass does any work.
+    /// The holder stays checked out for the one pass the unit pays for, so a queued
+    /// waiter cannot take it in between and leave the unit spent on nothing.
     async fn charge_decay_retire_work_unit(
         &self,
         recovery: CharacterRecoveryFenceV1,
         candidate: &mut DecayRetireCandidate,
-    ) -> Result<()> {
+    ) -> Result<FinalSemanticPass> {
         if candidate.work_units_used >= RL08_RETRY_WORK_UNITS_MAX {
             return Err(DecayRetireError::CapacityExceeded);
         }
@@ -173,7 +175,7 @@ impl DurabilityRoot {
         let cause = candidate.step.cause;
         let charged = self
             .try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+            .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -232,9 +234,9 @@ impl DurabilityRoot {
             })
             .await?;
         match charged {
-            Ok(used) => {
+            Ok((used, pass)) => {
                 candidate.work_units_used = used;
-                Ok(())
+                Ok(pass)
             }
             Err(DecayRetireError::CapacityExceeded) => {
                 candidate.work_units_used = RL08_RETRY_WORK_UNITS_MAX;
@@ -262,7 +264,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DecayRetireError::AuthorityRejected)?;
-        self.charge_decay_retire_work_unit(recovery.clone(), candidate)
+        let pass = self
+            .charge_decay_retire_work_unit(recovery.clone(), candidate)
             .await?;
         let step = candidate.step;
         let generation = candidate.fence_generation;
@@ -274,124 +277,33 @@ impl DurabilityRoot {
         let node = node.clone();
         let mut context = permit;
 
-        self.try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, permit| {
-                Box::pin(async move {
-                    let permit: &SpellLanePermit = permit;
-                    #[cfg(any(test, feature = "test-support"))]
-                    let mut profile = RetirementProbe::start(step.item_instance_id);
-                    let mut tx = begin_type2_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    lock_cause(&mut tx, step.item_instance_id).await?;
-                    if !activity_retirement::replay_current(
-                        &mut tx,
-                        Some(&node),
-                        step.cause,
-                        fence.scope_ownership_generation.get(),
-                    )
-                    .await?
-                    {
-                        return Ok(Err(DecayRetireError::AuthorityRejected));
-                    }
+        pass.run_with_context(&mut context, move |holder, deadline, permit| {
+            Box::pin(async move {
+                let permit: &SpellLanePermit = permit;
+                #[cfg(any(test, feature = "test-support"))]
+                let mut profile = RetirementProbe::start(step.item_instance_id);
+                let mut tx = begin_type2_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                lock_cause(&mut tx, step.item_instance_id).await?;
+                if !activity_retirement::replay_current(
+                    &mut tx,
+                    Some(&node),
+                    step.cause,
+                    fence.scope_ownership_generation.get(),
+                )
+                .await?
+                {
+                    return Ok(Err(DecayRetireError::AuthorityRejected));
+                }
 
-                    if let Some(row) = load_receipt(&mut tx, step.item_instance_id).await? {
-                        let committed = decode_receipt(&row)?;
-                        if committed.corpse_item_instance_id != step.corpse_item_instance_id
-                            || !world_reset_cause::receipt_matches(&row, step.cause)?
-                        {
-                            return Ok(Err(DecayRetireError::ConflictingCause));
-                        }
-                        #[cfg(any(test, feature = "test-support"))]
-                        if let Some(profile) = profile.as_mut() {
-                            profile.begin_commit(deadline);
-                        }
-                        tx.commit(deadline).await?;
-                        #[cfg(any(test, feature = "test-support"))]
-                        if let Some(profile) = profile.as_mut() {
-                            profile.committed();
-                        }
-                        return Ok(Ok(DecayRetireOutcome::AlreadyCommitted(committed)));
-                    }
-
-                    if generation != fence.scope_ownership_generation.get() {
-                        return Ok(Err(DecayRetireError::AuthorityRejected));
-                    }
-                    let Some(row) =
-                        load_reservation(&mut tx, step.item_instance_id, &generation.to_string())
-                            .await?
-                    else {
-                        return Ok(Err(DecayRetireError::ConflictingCandidate));
-                    };
-                    let reservation = decode_reservation(&row)?;
-                    if reservation.transaction_id != transaction_id
-                        || reservation.event_id != event_id
-                        || reservation.occurred_at_unix_ms != occurred_at_unix_ms
-                        || reservation.corpse_item_instance_id != step.corpse_item_instance_id
-                        || reservation.cause != step.cause
-                        || reservation.envelope != envelope
+                if let Some(row) = load_receipt(&mut tx, step.item_instance_id).await? {
+                    let committed = decode_receipt(&row)?;
+                    if committed.corpse_item_instance_id != step.corpse_item_instance_id
+                        || !world_reset_cause::receipt_matches(&row, step.cause)?
                     {
-                        return Ok(Err(DecayRetireError::ConflictingCandidate));
+                        return Ok(Err(DecayRetireError::ConflictingCause));
                     }
-                    if identity_reused(&mut tx, transaction_id, event_id).await? {
-                        return Ok(Err(DecayRetireError::ConflictingCandidate));
-                    }
-                    if !fence_matches(&reservation, &node)
-                        || !activity_retirement::cause_fence_is_live(
-                            &mut tx, &node, &fence, step.cause,
-                        )
-                        .await?
-                    {
-                        return Ok(Err(DecayRetireError::AuthorityRejected));
-                    }
-                    let admitted = match admit(&root, &node, &mut tx, &fence, step).await? {
-                        Ok(admitted) => admitted,
-                        Err(error) => return Ok(Err(error)),
-                    };
-                    // The frozen event bytes describe exactly this before-state.
-                    if admitted.quantity_before != reservation.quantity_before
-                        || admitted.placement_ordinal != reservation.placement_ordinal
-                        || admitted.deadline_unix_ms != reservation.deadline_unix_ms
-                    {
-                        return Ok(Err(DecayRetireError::ConflictingCandidate));
-                    }
-                    let tuple = match tx.frozen_tuple(&reservation.envelope) {
-                        Ok(tuple) => tuple,
-                        Err(error) => return Ok(Err(error.into())),
-                    };
-                    // Before-state equality must not reinterpret the frozen event
-                    // using the current process's build identity after a restart.
-                    let (frozen_event, frozen_retirement) =
-                        audit::decode_decay_retire_envelope(&reservation.envelope)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    if frozen_retirement != decay_message(step, &fence, &admitted)
-                        || frozen_event.event_id != event_id
-                        || frozen_event.occurred_at_unix_ms != occurred_at_unix_ms
-                        || frozen_event
-                            .transaction_event
-                            .as_ref()
-                            .is_none_or(|reference| reference.transaction_id != transaction_id)
-                    {
-                        return Ok(Err(DecayRetireError::ConflictingCandidate));
-                    }
-                    world_reset_cause::retire_death_contents(
-                        &mut tx,
-                        permit,
-                        &fence,
-                        &node,
-                        step,
-                        &admitted,
-                        None,
-                        #[cfg(any(test, feature = "test-support"))]
-                        profile.as_mut(),
-                    )
-                    .await?;
-                    #[cfg(any(test, feature = "test-support"))]
-                    if let Some(profile) = profile.as_mut() {
-                        profile.enter(RetirementPhase::Root);
-                    }
-                    let committed =
-                        apply_retire(&mut tx, permit, step, &admitted, &reservation, tuple).await?;
                     #[cfg(any(test, feature = "test-support"))]
                     if let Some(profile) = profile.as_mut() {
                         profile.begin_commit(deadline);
@@ -401,10 +313,98 @@ impl DurabilityRoot {
                     if let Some(profile) = profile.as_mut() {
                         profile.committed();
                     }
-                    Ok(Ok(DecayRetireOutcome::Committed(committed)))
-                })
+                    return Ok(Ok(DecayRetireOutcome::AlreadyCommitted(committed)));
+                }
+
+                if generation != fence.scope_ownership_generation.get() {
+                    return Ok(Err(DecayRetireError::AuthorityRejected));
+                }
+                let Some(row) =
+                    load_reservation(&mut tx, step.item_instance_id, &generation.to_string())
+                        .await?
+                else {
+                    return Ok(Err(DecayRetireError::ConflictingCandidate));
+                };
+                let reservation = decode_reservation(&row)?;
+                if reservation.transaction_id != transaction_id
+                    || reservation.event_id != event_id
+                    || reservation.occurred_at_unix_ms != occurred_at_unix_ms
+                    || reservation.corpse_item_instance_id != step.corpse_item_instance_id
+                    || reservation.cause != step.cause
+                    || reservation.envelope != envelope
+                {
+                    return Ok(Err(DecayRetireError::ConflictingCandidate));
+                }
+                if identity_reused(&mut tx, transaction_id, event_id).await? {
+                    return Ok(Err(DecayRetireError::ConflictingCandidate));
+                }
+                if !fence_matches(&reservation, &node)
+                    || !activity_retirement::cause_fence_is_live(&mut tx, &node, &fence, step.cause)
+                        .await?
+                {
+                    return Ok(Err(DecayRetireError::AuthorityRejected));
+                }
+                let admitted = match admit(&root, &node, &mut tx, &fence, step).await? {
+                    Ok(admitted) => admitted,
+                    Err(error) => return Ok(Err(error)),
+                };
+                // The frozen event bytes describe exactly this before-state.
+                if admitted.quantity_before != reservation.quantity_before
+                    || admitted.placement_ordinal != reservation.placement_ordinal
+                    || admitted.deadline_unix_ms != reservation.deadline_unix_ms
+                {
+                    return Ok(Err(DecayRetireError::ConflictingCandidate));
+                }
+                let tuple = match tx.frozen_tuple(&reservation.envelope) {
+                    Ok(tuple) => tuple,
+                    Err(error) => return Ok(Err(error.into())),
+                };
+                // Before-state equality must not reinterpret the frozen event
+                // using the current process's build identity after a restart.
+                let (frozen_event, frozen_retirement) =
+                    audit::decode_decay_retire_envelope(&reservation.envelope)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                if frozen_retirement != decay_message(step, &fence, &admitted)
+                    || frozen_event.event_id != event_id
+                    || frozen_event.occurred_at_unix_ms != occurred_at_unix_ms
+                    || frozen_event
+                        .transaction_event
+                        .as_ref()
+                        .is_none_or(|reference| reference.transaction_id != transaction_id)
+                {
+                    return Ok(Err(DecayRetireError::ConflictingCandidate));
+                }
+                world_reset_cause::retire_death_contents(
+                    &mut tx,
+                    permit,
+                    &fence,
+                    &node,
+                    step,
+                    &admitted,
+                    None,
+                    #[cfg(any(test, feature = "test-support"))]
+                    profile.as_mut(),
+                )
+                .await?;
+                #[cfg(any(test, feature = "test-support"))]
+                if let Some(profile) = profile.as_mut() {
+                    profile.enter(RetirementPhase::Root);
+                }
+                let committed =
+                    apply_retire(&mut tx, permit, step, &admitted, &reservation, tuple).await?;
+                #[cfg(any(test, feature = "test-support"))]
+                if let Some(profile) = profile.as_mut() {
+                    profile.begin_commit(deadline);
+                }
+                tx.commit(deadline).await?;
+                #[cfg(any(test, feature = "test-support"))]
+                if let Some(profile) = profile.as_mut() {
+                    profile.committed();
+                }
+                Ok(Ok(DecayRetireOutcome::Committed(committed)))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Resolve an unknown outcome. The cause lock waits for any in-flight
@@ -418,45 +418,45 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DecayRetireError::AuthorityRejected)?;
-        self.charge_decay_retire_work_unit(recovery.clone(), candidate)
+        let pass = self
+            .charge_decay_retire_work_unit(recovery.clone(), candidate)
             .await?;
         let step = candidate.step;
         let generation = candidate.fence_generation;
         let activity_node = candidate.activity_node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    if matches!(step.cause, RetireCause::ActivityRetirement(_)) {
-                        lock_admission_relations(&mut tx).await?;
-                    }
-                    lock_cause(&mut tx, step.item_instance_id).await?;
-                    if !activity_retirement::replay_current(
-                        &mut tx,
-                        activity_node.as_ref(),
-                        step.cause,
-                        generation,
-                    )
-                    .await?
-                    {
-                        return Ok(Err(DecayRetireError::AuthorityRejected));
-                    }
-                    let Some(row) = load_receipt(&mut tx, step.item_instance_id).await? else {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(Ok(None));
-                    };
-                    let committed = decode_receipt(&row)?;
-                    if committed.corpse_item_instance_id != step.corpse_item_instance_id
-                        || !world_reset_cause::receipt_matches(&row, step.cause)?
-                    {
-                        return Ok(Err(DecayRetireError::ConflictingCause));
-                    }
+        pass.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                if matches!(step.cause, RetireCause::ActivityRetirement(_)) {
+                    lock_admission_relations(&mut tx).await?;
+                }
+                lock_cause(&mut tx, step.item_instance_id).await?;
+                if !activity_retirement::replay_current(
+                    &mut tx,
+                    activity_node.as_ref(),
+                    step.cause,
+                    generation,
+                )
+                .await?
+                {
+                    return Ok(Err(DecayRetireError::AuthorityRejected));
+                }
+                let Some(row) = load_receipt(&mut tx, step.item_instance_id).await? else {
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(Some(committed)))
-                })
+                    return Ok(Ok(None));
+                };
+                let committed = decode_receipt(&row)?;
+                if committed.corpse_item_instance_id != step.corpse_item_instance_id
+                    || !world_reset_cause::receipt_matches(&row, step.cause)?
+                {
+                    return Ok(Err(DecayRetireError::ConflictingCause));
+                }
+                commit_semantic_read(tx, deadline).await?;
+                Ok(Ok(Some(committed)))
             })
-            .await?
+        })
+        .await?
     }
 
     /// D135 recovery query, run at scope (re)admission and after a corpse

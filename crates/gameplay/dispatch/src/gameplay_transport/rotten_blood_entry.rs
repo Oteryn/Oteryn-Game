@@ -94,6 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
         key: &str,
+        command_id: u64,
     ) -> Result<(), ActivityRefusal> {
         let template = self.rotten_blood_template(key)?;
         let active = self
@@ -128,17 +129,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = admitted
             .item_fence
             .ok_or(ActivityRefusal::AuthorityRejected)?;
-        if !ActivityHandoffOwner::new(self.root.clone())
-            .activate_rotten_blood_boss_catalogue(
-                self.character,
-                self.holder,
-                fence,
-                active,
-                &template,
-                world_origin.as_ref().map(|_| (origin, &origin_pin)),
-            )
+        let owner = ActivityHandoffOwner::new(self.root.clone());
+        if !super::AdmissionRetryBudget::for_command(self.root)
+            .retry_preparation(async || {
+                owner
+                    .activate_rotten_blood_boss_catalogue(
+                        self.character,
+                        self.holder,
+                        fence,
+                        active,
+                        &template,
+                        world_origin.as_ref().map(|_| (origin, &origin_pin)),
+                    )
+                    .await
+            })
             .await
-            .map_err(|_| ActivityRefusal::AuthorityRejected)?
+            .map_err(|error| {
+                super::operator_event(&format!(
+                    "event=boss_activity_refused phase=rotten_blood_catalogue error={error:?} command_id={command_id}",
+                ));
+                if super::transient_preparation(&error) {
+                    ActivityRefusal::Busy
+                } else {
+                    ActivityRefusal::AuthorityRejected
+                }
+            })?
         {
             return Err(ActivityRefusal::ContentChanged);
         }

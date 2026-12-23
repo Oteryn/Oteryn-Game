@@ -1,6 +1,7 @@
 use super::autowalk_fixtures::{read, send};
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_source};
 use super::fixture::{Harness, debug, id, join_two, run};
+use super::held_spell_lane_fixtures::HeldSpellLane;
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::srx3_native_source_cast_fixtures::NativeOwnerClock;
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -139,12 +140,21 @@ fn a_target_cleared_during_the_caster_reads_refuses_the_strike() -> TestResult {
     )
 }
 
+#[test]
+fn busy_spell_lane_refuses_a_fresh_cast_and_keeps_the_connection() -> TestResult {
+    pg_case(
+        "busy_spell_lane_refuses_a_fresh_cast_and_keeps_the_connection",
+        Case::BusyLane,
+    )
+}
+
 #[derive(Clone, Copy)]
 enum Case {
     Client,
     ClientFocus,
     ClientChallenge,
     AttackLock,
+    BusyLane,
     Payment,
     Deadline,
     LostReply,
@@ -920,6 +930,71 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             return Ok(());
         }
 
+        if matches!(case, Case::BusyLane) {
+            let lane = HeldSpellLane::take(&owner).await?;
+            send_cast(&mut client, 1, exura).await?;
+            let refused = reply(&mut client, 1).await?;
+            assert_eq!(refused.status, CommandStatus::Rejected);
+            assert_eq!(
+                actor_spell::decode_spell_cast_result_with_detail(&refused.payload)
+                    .map_err(debug)?,
+                (Cast::Rejected, None)
+            );
+            assert!(refused.cooldowns.is_empty());
+            assert!(paid_receipts(h).await?.is_empty());
+            assert_eq!(
+                owner
+                    .observe_vitals(actor, session)
+                    .await
+                    .ok_or("refused vitals")?
+                    .1,
+                before
+            );
+            lane.release().await?;
+
+            // The same connection casts again and pays once.
+            send_cast(&mut client, 2, exura).await?;
+            let cast = reply(&mut client, 2).await?;
+            assert_eq!(
+                (cast.status, cast.payload.as_slice()),
+                (CommandStatus::Accepted, &[8, Cast::Cast as u8][..])
+            );
+            assert_eq!(cast_vitals(&mut client).await?.mana, before.mana - 20);
+
+            // A committed original is never refused: its command stays owed until it replays.
+            let intent = actor_spell::SpellCastIntent {
+                spell: exura,
+                target: actor_spell::SpellTarget::None,
+                aim_at_target: false,
+            };
+            let lane = HeldSpellLane::take(&owner).await?;
+            let owed = lane
+                .past_deadline(owner.cast_native_combat(
+                    actor,
+                    session,
+                    2,
+                    &intent,
+                    &NonPremiumAccess,
+                ))
+                .await?;
+            assert!(matches!(owed, NativeCastDispatch::Pending), "{owed:?}");
+            lane.release().await?;
+            let replay = owner
+                .cast_native_combat(actor, session, 2, &intent, &NonPremiumAccess)
+                .await;
+            assert!(
+                matches!(replay, NativeCastDispatch::Outcome(outcome)
+                    if outcome.disposition == Cast::Cast),
+                "{replay:?}"
+            );
+            let receipts = paid_receipts(h).await?;
+            assert_eq!(
+                receipts.iter().map(|receipt| receipt.0).collect::<Vec<_>>(),
+                [2]
+            );
+            client.shutdown().await?;
+            return Ok(());
+        }
         send_cast(&mut client, 1, exura).await?;
         if matches!(case, Case::LostReply) {
             // The cooldown publication follows payment and precedes the command result.
@@ -1014,6 +1089,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             | Case::ClientFocus
             | Case::ClientChallenge
             | Case::AttackLock
+            | Case::BusyLane
             | Case::LostReply
             | Case::Refusals
             | Case::Secondary

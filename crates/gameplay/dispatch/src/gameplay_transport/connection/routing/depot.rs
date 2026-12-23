@@ -56,15 +56,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             };
             // A new attempt replaces the connection's previous view, including when
             // the owner cannot complete its read. Never retain stale access on `None`.
-            let previous_items = item_view
+            // Only an attempt the busy holder refused keeps it: the same command runs again
+            // and must resolve the same displayed item.
+            let (previous_open, previous_selection, previous_items) = item_view
                 .as_mut()
                 .map(|view| {
-                    view.open_depot = None;
-                    view.depot_selection = None;
-                    std::mem::take(&mut view.depot_items)
+                    (
+                        view.open_depot.take(),
+                        view.depot_selection.take(),
+                        std::mem::take(&mut view.depot_items),
+                    )
                 })
                 .unwrap_or_default();
-            let mut observation = authority
+            let observation = authority
                 .depot_request(
                     actor,
                     UseCommand {
@@ -75,7 +79,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     request,
                     item,
                 )
-                .await?;
+                .await;
+            let Some(mut observation) = observation else {
+                if crate::durability::checkout_refusal_ended_attempt(false).is_some()
+                    && let Some(view) = item_view.as_mut()
+                {
+                    view.open_depot = previous_open;
+                    view.depot_selection = previous_selection;
+                    view.depot_items = previous_items;
+                }
+                return None;
+            };
             let mut reply = observation.reply;
             let opened = matches!(reply.outcome, DepotOutcome::Opened | DepotOutcome::Moved);
             // A historical MOVED receipt can arrive without a current town or page.

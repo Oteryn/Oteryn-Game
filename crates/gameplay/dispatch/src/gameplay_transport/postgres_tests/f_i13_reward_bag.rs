@@ -26,6 +26,7 @@ enum Case {
     MusicBoxEndpoints,
     Client,
     Rollback,
+    BusyWriter,
 }
 
 #[test]
@@ -86,6 +87,14 @@ fn f_i13_interrupted_christmas_bundle_leaves_no_partial_outputs_or_receipt() -> 
     run_case(
         Case::Rollback,
         "f_i13_interrupted_christmas_bundle_leaves_no_partial_outputs_or_receipt",
+    )
+}
+
+#[test]
+fn f_i13_present_opened_while_the_holder_is_busy_waits_and_opens_once() -> TestResult {
+    run_case(
+        Case::BusyWriter,
+        "f_i13_present_opened_while_the_holder_is_busy_waits_and_opens_once",
     )
 }
 
@@ -342,6 +351,22 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
             .await
             .ok_or("USE after interrupted commit")?;
         assert_eq!(result.disposition, UseDisposition::Committed);
+        assert_eq!(receipt_counts(harness).await?, (1, 1));
+        assert_eq!(snapshot().await?.len(), before.len() + 7);
+        return Ok(());
+    }
+    if matches!(case, Case::BusyWriter) {
+        use crate::gameplay_transport::item_craft::HOLD_EVENT_CRAFT_HOLDER;
+        let (disposition, held) = HOLD_EVENT_CRAFT_HOLDER
+            .scope(Some(owner.root.clone()).into(), async {
+                let reply =
+                    exchange(&owner, admitted, command_id, &plain_use, Some(reference)).await?;
+                let held = HOLD_EVENT_CRAFT_HOLDER.with(|root| root.borrow().is_none());
+                Ok::<_, Box<dyn std::error::Error>>((reply.1, held))
+            })
+            .await?;
+        assert!(held, "the present must reach its writer");
+        assert_eq!(disposition, UseDisposition::Committed);
         assert_eq!(receipt_counts(harness).await?, (1, 1));
         assert_eq!(snapshot().await?.len(), before.len() + 7);
         return Ok(());

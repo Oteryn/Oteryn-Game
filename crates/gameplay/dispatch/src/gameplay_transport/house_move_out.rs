@@ -119,7 +119,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if index == 0 {
                     self.drain_source_house_disposition_unit().await
                 } else {
-                    super::hireling::recall_lost_houses(self).await.ok_or(HouseDispositionError::Rejected)
+                    super::hireling::recall_lost_houses(self, &super::AdmissionRetryBudget::for_optional_read(self.root)).await.ok_or(HouseDispositionError::Rejected)
                 }
             }).await;
             if let Err(error) = result { failure = Some(error); }

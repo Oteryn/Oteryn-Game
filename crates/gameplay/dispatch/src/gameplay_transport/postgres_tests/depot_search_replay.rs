@@ -128,6 +128,9 @@ fn scenario(case: Case) -> TestResult {
                 if let Some(source) = &source {
                     owner.evidence = &source.evidence;
                 }
+                // The replacement authenticates with recovery evidence of its own.
+                let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+                owner.evidence = &recovery.evidence;
                 reconcile_wire_withdrawal(&owner, &h.pool, admitted, resume).await?;
                 assert_eq!(balances(&h.pool).await?, (0, 37, 20));
                 drop(owner);

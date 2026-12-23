@@ -357,6 +357,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .await;
         if !quest_entry_committed {
+            // The close leaves the ordinal to the authenticated recovery; name why.
+            operator_event("event=task_board_unavailable cause=quest_entry_after_commit");
             return TaskBoardReply::Unavailable;
         }
         // Encode the immutable receipt view, not a new read that could change the replay response.
@@ -407,6 +409,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()
             })
         };
+        if encoded.is_none() {
+            operator_event("event=task_board_unavailable cause=reply_not_encoded");
+        }
         encoded.map_or(TaskBoardReply::Unavailable, |payload| {
             if delivery && result.refusal.is_none() {
                 TaskBoardReply::Delivered(payload)

@@ -221,6 +221,7 @@ impl DurabilityRoot {
             probe,
             None,
             ActionContext::CrystalPackage,
+            None,
         )
         .await
     }
@@ -244,6 +245,7 @@ impl DurabilityRoot {
             false,
             None,
             ActionContext::MimarCannon(cannon),
+            None,
         )
         .await
     }
@@ -311,6 +313,7 @@ impl DurabilityRoot {
             probe,
             premium,
             ActionContext::Carried,
+            None,
         )
         .await
     }
@@ -340,7 +343,8 @@ impl DurabilityRoot {
         let mut candidate = self
             .freeze_map_item_mint(recovery, node, fence, mint)
             .await?;
-        self.charge_map_item_mint_work_unit(record, &mut candidate)
+        let pass = self
+            .charge_map_item_mint_work_units(record, &mut [&mut candidate])
             .await?;
         let frozen = FrozenMint::of(&candidate);
         Ok(self
@@ -355,6 +359,7 @@ impl DurabilityRoot {
                 false,
                 None,
                 ActionContext::DispenserMapTarget(&frozen),
+                Some(pass),
             )
             .await?)
     }
@@ -385,6 +390,7 @@ impl DurabilityRoot {
             false,
             None,
             ActionContext::SecretAgentJam,
+            None,
         )
         .await
     }
@@ -404,12 +410,16 @@ impl DurabilityRoot {
         probe: bool,
         premium: Option<&dyn super::consume_transform_cosmetics::ItemCosmeticPremium>,
         ground: ActionContext<'_>,
+        kept: Option<super::db::FinalSemanticPass>,
     ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
         if request.command.game_session_id() != fence.game_session_id
             || request.intent.is_empty()
             || request.intent.len() > oteryn_protocol_oteryn::world_object::MAX_USE_INTENT_BYTES
             || content.loop_content_digest() != native.source_digest()
         {
+            if let Some(pass) = kept {
+                pass.release().await?;
+            }
             return Ok(Some(ConsumeTransformResult::refused(
                 UseDisposition::Rejected,
             )));
@@ -422,7 +432,12 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, premium, ground, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        // A charged map dispenser mint brings the holder its unit already paid for.
+        let pass = match kept {
+            Some(pass) => pass,
+            None => self.try_issue_semantic_pass()?.last(),
+        };
+        pass.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
