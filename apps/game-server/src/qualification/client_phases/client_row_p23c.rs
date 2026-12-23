@@ -38,8 +38,10 @@ async fn send(
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_character(clients, 0x45, 1).await?;
     let (query_bytes, query) = send(&mut client, 0, 0).await?;
-    if query.refused || query.tasks.is_empty() {
-        return Err(format!("query refused or without tasks: {query:?}").into());
+    // The legacy reply keeps only the balances and upgrades of the retired board
+    // (task_board_projection::legacy); generated hunts are on the full reply.
+    if query.refused || !query.tasks.is_empty() {
+        return Err(format!("query refused or listed retired legacy tasks: {query:?}").into());
     }
     capture("p23c-query.bin", &query_bytes);
     let (select_bytes, select) = send(&mut client, 1, 1).await?;
