@@ -289,12 +289,14 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> Tes
     let amulet = reference(3572)?;
     buy(&mut client, world, 3572, 1).await?;
     expect(&mut client, amulet, "equip-amulet", Out::Moved).await?;
+    // The repeat must reach the server inside its 200 ms jewelry gate, so it goes before the
+    // wait for the inventory delta.
+    let refused = hotkey(&mut client, amulet).await?;
     settle(&mut client, amulet, true).await?;
     let slot = worn(&client, amulet).ok_or("step=equip observed=not-worn")?;
     if slot != "Necklace" {
         return Err(format!("step=equip observed=slot:{slot};needed=Necklace").into());
     }
-    let refused = hotkey(&mut client, amulet).await?;
     if refused != Out::Rejected || worn(&client, amulet).is_none() {
         return Err(format!(
             "step=immediate-repeat observed={refused:?};needed=Rejected-and-still-worn"
