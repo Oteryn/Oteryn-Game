@@ -21,7 +21,8 @@ const WATCHES: [u32; 2] = [2906, 6091];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "watch-time-line-and-not-consumed".to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -106,7 +107,7 @@ fn sellers_of(trades: &serde_json::Value, id: u32) -> BTreeSet<String> {
 /// Walk to the nearest NPC seller of item `id`, talk, and buy one through the real trade window.
 async fn acquire(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     id: u32,
     definition: std::num::NonZeroU32,
 ) -> TestResult {
@@ -115,25 +116,32 @@ async fn acquire(
     let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let sellers = sellers_of(&trades, id);
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = metadata
-        .npcs
-        .npcs
-        .iter()
-        .filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            route(world, here, |at| {
-                npc.placements
-                    .iter()
-                    .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
-            })
-            .map(|path| (npc, path))
+    // A route search can outlast server liveness, so it runs off the session task.
+    let (npc, path) =
+        crate::qualification::client_world::walk_off_session(client, &bytes, move |bytes| {
+            let metadata = crate::qualification::client_world::served_walk(bytes)?;
+            metadata
+                .npcs
+                .npcs
+                .iter()
+                .filter(|npc| sellers.contains(&npc.key))
+                .filter_map(|npc| {
+                    route(world, here, |at| {
+                        npc.placements.iter().any(|p| {
+                            p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+                        })
+                    })
+                    .map(|path| (npc.clone(), path))
+                })
+                .min_by_key(|(_, path)| path.len())
+                .ok_or_else(|| {
+                    format!("step=buy observed=no-walk-route-to-seller;item={id}").into()
+                })
         })
-        .min_by_key(|(_, path)| path.len())
-        .ok_or_else(|| format!("step=buy observed=no-walk-route-to-seller;item={id}"))?;
+        .await?;
     walk(client, world, &path).await?;
-    let actor = npc_lookup::live_npc(client, world, npc).await?;
+    let actor = npc_lookup::live_npc(client, world, &npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -191,8 +199,13 @@ async fn acquire(
         client.service_liveness(Duration::from_millis(20)).await?;
         client.take_events();
     }
-    if client.selected_capabilities().contains(&wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1)
-        && !client.session_mut().inventory_npc_purchase_command_ids().contains(&purchase_command_id)
+    if client
+        .selected_capabilities()
+        .contains(&wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1)
+        && !client
+            .session_mut()
+            .inventory_npc_purchase_command_ids()
+            .contains(&purchase_command_id)
     {
         return Err("step=buy observed=missing-purchase-command-attribution".into());
     }
@@ -225,10 +238,7 @@ async fn use_target(
         use_with_position: None,
     })
     .map_err(|error| format!("step=encode observed={error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let reply = client.session_mut().world_context_use(&payload).await?;
     let disposition = world_object::decode_use_result(&reply.payload)
         .map_err(|error| format!("step=use observed=reply-decode:{error:?}"))?;
     Ok((reply.status, disposition))
@@ -294,13 +304,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if found.is_none() {
         // No carried watch: buy one from an NPC seller the committed trade content names.
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-        let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-        let world = load_world(
-            bytes,
-            &pin,
-            WorldId::decode(&clients.world)?,
-            ChannelId::decode(&clients.channel)?,
-        )?;
+        let pin: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+        let world_id = WorldId::decode(&clients.world)?;
+        let channel_id = ChannelId::decode(&clients.channel)?;
+        let world = crate::qualification::client_world::walk_off_session(
+            &mut client,
+            &bytes,
+            move |bytes| load_world(bytes.to_vec(), &pin, world_id, channel_id),
+        )
+        .await?;
         let definition = provisioning::item_reference(&index, WATCHES[0])?;
         if let Err(error) = acquire(&mut client, world, WATCHES[0], definition).await {
             let _ = logout(&mut client).await;
