@@ -226,7 +226,24 @@ const FRESH_TALISMAN: [TalismanPath; 4] = [TalismanPath {
     next_cost: 5,
 }; 4];
 
-fn verify_fresh_query(reply: &Reply, period: u64, shop: &[ShopOffer]) -> TestResult {
+/// An unclaimed daily bounty is due from the server save that opened the World's reset day.
+async fn daily_reroll_at(
+    database: &mut sqlx::PgConnection,
+    world: &[u8; 16],
+) -> TestResult<u64> {
+    let started_at: i64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM game_server_save_at(day, e.legacy_six_am))::bigint
+           FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch)
+           CROSS JOIN LATERAL (SELECT game_task_board_reset_day(a.world_id) AS day) d
+          WHERE a.world_id=encode($1,'hex')::uuid AND day IS NOT NULL",
+    )
+    .bind(world.as_slice())
+    .fetch_one(database)
+    .await?;
+    Ok(u64::try_from(started_at)?)
+}
+
+fn verify_fresh_query(reply: &Reply, period: u64, reroll_at: u64, shop: &[ShopOffer]) -> TestResult {
     if (
         reply.refusal,
         reply.period,
@@ -236,7 +253,7 @@ fn verify_fresh_query(reply: &Reply, period: u64, shop: &[ShopOffer]) -> TestRes
     ) != (0, period, 0, 0, 0)
         || reply.weekly != fresh_weekly()
         || reply.weekly_results.is_some()
-        || reply.bounty != fresh_bounty()
+        || reply.bounty != (Bounty { daily_reroll_at: reroll_at, ..fresh_bounty() })
         || reply.talisman != FRESH_TALISMAN
         || reply.shop != shop
     {
@@ -1216,7 +1233,8 @@ async fn verify_boundary(
     }
     let session = client.join_snapshot().game_session_id;
     let (initial, query) = send(&mut client, 4, 0, case.files[0]).await?;
-    verify_fresh_query(&initial, period, shop)?;
+    let reroll_at = daily_reroll_at(database, &clients.world).await?;
+    verify_fresh_query(&initial, period, reroll_at, shop)?;
     if client
         .selected_capabilities()
         .contains(&task_board::task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1)
@@ -1692,7 +1710,7 @@ mod tests {
             talisman: FRESH_TALISMAN,
             shop: shop.clone(),
         };
-        verify_fresh_query(&initial, 20780, &shop)?;
+        verify_fresh_query(&initial, 20780, 0, &shop)?;
         let mut refused = initial.clone();
         refused.refusal = 3;
         verify_start(&initial, &refused, 399)?;
@@ -1737,7 +1755,7 @@ mod tests {
         ] {
             let mut reply = initial.clone();
             mutate(&mut reply);
-            assert!(verify_fresh_query(&reply, 20780, &shop).is_err());
+            assert!(verify_fresh_query(&reply, 20780, 0, &shop).is_err());
         }
         Ok(())
     }
