@@ -151,7 +151,8 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
             .session_mut()
             .attack_target(Some(&victim_ref))
             .await?;
-        if attack.refusal_detail != Some(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Busy)
+        if attack.refusal_detail
+            != Some(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Busy)
             || tokio::time::Instant::now() >= deadline
         {
             break attack;
