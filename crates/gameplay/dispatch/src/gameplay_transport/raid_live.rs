@@ -27,12 +27,6 @@ struct RaidPollClock<'a> {
     read: &'a (dyn Fn() -> Option<i64> + Sync),
 }
 
-/// Pause after a round in which every live firing was read and applied.
-const RAID_POLL_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
-/// First and longest pause after a round that a busy holder or a failed step refused.
-const RAID_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
-const RAID_RETRY_PAUSE_MAX: std::time::Duration = std::time::Duration::from_millis(500);
-
 #[derive(Default)]
 pub(super) struct RaidEffectProgress {
     seen_dead: BTreeSet<RaidSpawnIdentity>,
@@ -791,14 +785,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut cursor: Option<RaidFiringCursor> = None;
         let mut pending_page = VecDeque::new();
         let mut progress = RaidEffectProgress::default();
-        let mut pause = RAID_RETRY_PAUSE;
         loop {
-            let mut settled = false;
             if self.runtime.lock().await.owner_fence().is_err() {
                 return RespawnExit::StaleOwner;
             }
             if let Some(now_ms) = clock() {
-                settled = true;
                 let mut attempted = BTreeSet::new();
                 let mut retries = VecDeque::from(progress.retry_work());
                 for unit in 0..MAX_CANDIDATES {
@@ -809,7 +800,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .with_background_operation(async {
                             if unit == 0 {
                                 if self.publish_raid_activity(now_ms).await.is_err() {
-                                    settled = false;
                                     super::operator_event("raid_activity_projection_retry");
                                 }
                                 if pending_page.is_empty()
@@ -821,12 +811,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                             cursor = page.next;
                                             pending_page.extend(page.firings);
                                         }
-                                        Err(error) => {
-                                            settled = false;
-                                            super::operator_event(&format!(
-                                                "raid_effect_read_retry reason={error}"
-                                            ));
-                                        }
+                                        Err(error) => super::operator_event(&format!(
+                                            "raid_effect_read_retry reason={error}"
+                                        )),
                                     }
                                 }
                             }
@@ -873,19 +860,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
-            // Every round reads each live firing in several durable passes, although a raid
-            // step is due by the second. A refused round comes back sooner, but backs off:
-            // a retry at a fixed short pause kept the holder busy for the players.
-            let wait = if settled && progress.retries.is_empty() {
-                pause = RAID_RETRY_PAUSE;
-                RAID_POLL_PAUSE
-            } else {
-                let wait = pause;
-                pause = (pause * 2).min(RAID_RETRY_PAUSE_MAX);
-                wait
-            };
             if super::world_respawns::stopping_first(
-                tokio::time::sleep(wait),
+                tokio::time::sleep(std::time::Duration::from_millis(100)),
                 shutdown,
             )
             .await
