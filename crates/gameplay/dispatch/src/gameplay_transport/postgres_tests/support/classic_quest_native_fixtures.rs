@@ -2066,7 +2066,24 @@ pub(super) async fn walk_to(
         cursor = previous;
     }
     let mut fire_fields = 0;
+    let mut shown = None;
     for (position, direction) in path.into_iter().rev() {
+        // Diagnostic: a STEP refused as dead does not say where the health went.
+        let vitals = {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            crate::gameplay_transport::actor_spell::observe_vitals(
+                &runtime,
+                &states,
+                admitted.runtime_actor.ok_or("route actor")?,
+                admitted.game_session_id,
+            )
+            .map(|(_, vitals)| vitals)
+        };
+        if vitals != shown {
+            eprintln!("walk_to before {direction:?} to {position:?}: {vitals:?}");
+            shown = vitals;
+        }
         step(owner, admitted, direction).await?;
         assert_eq!(at(owner, admitted).await?, position);
         if has(owner, position, 2123)? || has(owner, position, 2124)? || has(owner, position, 2125)?

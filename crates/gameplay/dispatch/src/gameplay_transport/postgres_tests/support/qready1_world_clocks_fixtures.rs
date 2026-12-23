@@ -381,7 +381,7 @@ pub(super) async fn bewitched(
     sqlx::query("INSERT INTO game_world_event_rounds VALUES(encode($1,'hex')::uuid,$2,$3,0,$4)")
         .bind(owner.world_id.as_bytes().as_slice()).bind(&rule.key).bind(starts_at).bind(rule.goal - 1)
         .execute(&h.pool).await?;
-    h.root.set_test_quest_clock(starts_at)?;
+    h.root.advance_test_quest_clock(1)?;
     assert_eq!(use_tool(owner, admitted, position, 1, u32::from(item)).await?, UseDisposition::Committed);
     assert_eq!(quantity().await?, rule.goal);
     assert_eq!(balance().await?, favour);
@@ -392,7 +392,7 @@ pub(super) async fn bewitched(
     assert_eq!(use_tool(owner, admitted, position, 1, u32::from(wood)).await?, UseDisposition::Committed);
     assert_eq!(quantity().await?, rule.goal);
     assert_eq!(balance().await?, favour + 1);
-    h.root.set_test_quest_clock(starts_at + rule.round_seconds)?;
+    h.root.advance_test_quest_clock(rule.round_seconds)?;
     assert_eq!(use_tool(owner, admitted, position, 1, u32::from(item)).await?, UseDisposition::Rejected);
     assert_eq!(super::qengine_voucher_stories_fixtures::quantity(h, item).await?, 2);
 

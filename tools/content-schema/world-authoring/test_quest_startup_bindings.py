@@ -96,6 +96,29 @@ class QuestStartupBindingsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing or ambiguous"):
             startup.overlay_outputs(outputs, require_all=True)
 
+    def test_committed_capture_holds_every_listed_selector(self):
+        # A selector added to the lists needs a recapture, or its objects do nothing in the World.
+        captured = {
+            (row["source"].rsplit("/", 1)[1], row["attribute"], row["action"])
+            for row in json.loads((ROOT / startup.CAPTURE).read_bytes())["bindings"]
+        }
+        listed = {
+            (
+                filename,
+                attribute,
+                int(selector.rsplit("ID", 1)[1])
+                if table == "KeyDoorAction"
+                else selector,
+            )
+            for filename, table, selector, attribute in (
+                *startup.SPECS,
+                *startup.ADDITIONAL_ACTIONS,
+                *startup.DREFIA_SPECS,
+                *startup.TIBIA_TALES_SPECS,
+            )
+        }
+        self.assertEqual(listed - captured, set())
+
     def test_capture_parses_pinned_source_shapes_and_hashes_inputs(self):
         # Literal source shapes; CI must not depend on a worker's local donor cache.
         sources = {
