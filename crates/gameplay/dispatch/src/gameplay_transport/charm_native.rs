@@ -680,6 +680,10 @@ impl<F: CharmFacts + Clone> CharmProgressionPort for NativeCharmProgressionPort<
 }
 
 /// The wire outcome of a retained receipt, with the fee it paid.
+#[allow(
+    dead_code,
+    reason = "the game-server Charm suite path-loads this module without the command route"
+)]
 pub(in super::super) fn receipt_outcome(
     receipt: CommittedCharmCommand,
 ) -> (CharmProgressionOutcome, u64) {
