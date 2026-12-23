@@ -409,12 +409,15 @@ fn device_roster_fallback(error: &NativeLoginError) -> bool {
     )
 }
 
-/// A failed remembered login goes to the browser, except on cancel or a release gate.
+/// A failed remembered login goes to the browser, except on cancel, a release gate or the
+/// Platform's source throttle, which a browser sign-in would only meet again.
 fn browser_fallback(error: &NativeLoginError, cancellation: &CancellationToken) -> bool {
     !cancellation.is_cancelled()
         && !matches!(
             error,
-            NativeLoginError::UpdateRequired(_) | NativeLoginError::Maintenance { .. }
+            NativeLoginError::UpdateRequired(_)
+                | NativeLoginError::Maintenance { .. }
+                | NativeLoginError::DeviceRefused(DeviceRefusal { status: 429, .. })
         )
 }
 

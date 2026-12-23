@@ -69,8 +69,8 @@ Round 2 (review findings and small client P2 findings):
 - A reopened container or corpse opens the Containers widget; a failed quick entry shows the chooser;
   a typed World wins over the saved one. The layout is written only when the widget was closed.
 - Sign-out, web link, World names, outfit choice, toolbar manager scroll and boss slots findings.
-- A failed remembered login goes to the browser; an unreadable vault keeps the stored item;
-  remembering is offered only when removal can be proven; the last entry is saved without a device
+- A failed remembered login goes to the browser, except when the Platform throttles it (429);
+  an unreadable vault keeps the stored item; remembering is offered only when removal can be proven; the last entry is saved without a device
   attempt.
 - A headless entry takes the only Channel of its World, a Channel switch keeps its character, and
   reconnect honours "optimise connection".
