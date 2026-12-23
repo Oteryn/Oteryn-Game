@@ -1004,7 +1004,8 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
 
-        let premium = if matches!(case, Case::Koshei) {
+        // Both quests' authored admissions require a live Premium activation.
+        let premium = if matches!(case, Case::Koshei | Case::Wine) {
             use crate::gameplay_transport::spell_premium_coordinator::{
                 SpellPremiumCoordinator, purchase_fixture,
             };
@@ -1047,6 +1048,12 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
             owner.movement_cells = (&cells).into();
             owner.quest_catalogue = catalogue.clone();
             admitted.runtime_actor = Some(deps.actor);
+            super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+                &h,
+                &owner,
+                admitted.game_session_id,
+            )
+            .await?;
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_quest_session(&admitted).await;
             deps.initialize(&owner).await;
