@@ -46,7 +46,7 @@ quest/last_creep_native.rs 2
 quest/lightbearer.rs 2
 quest/lions_rock.rs 6
 quest/liquid_black.rs 5
-quest/loader.rs 41
+quest/loader.rs 36
 quest/log.rs 5
 quest/log/journal_source.rs 2
 quest/log/loader.rs 4
@@ -63,7 +63,7 @@ quest/native_kills/registry.rs 2
 quest/native_rules.rs 1
 quest/nimmersatt.rs 1
 quest/npc_rules.rs 37
-quest/npc_rules/completion_predecessors.rs 9
+quest/npc_rules/completion_predecessors.rs 1
 quest/npc_rules/equipped_storage.rs 5
 quest/npc_rules/evaluate.rs 2
 quest/npc_rules/hidden_threats.rs 3
@@ -83,7 +83,7 @@ quest/planegazer_finale.rs 4
 quest/podzilla.rs 3
 quest/predicate.rs 3
 quest/published_quest_pins.rs 103
-quest/reward_callbacks.rs 176
+quest/reward_callbacks.rs 99
 quest/reward_callbacks/colours_peer.rs 1
 quest/reward_callbacks/sinatuki.rs 1
 quest/reward_callbacks/state_ops.rs 1

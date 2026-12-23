@@ -216,7 +216,8 @@ pub fn load_embedded_quest_state(
     super::published_quest_pins::retain_authored_predecessors(&mut lowered.catalogue);
     super::reward_callbacks::retain_cyclops_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
-    super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
+    super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
     super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
     super::authored_bindings::retain_horse_station_predecessor(&mut lowered.catalogue);
@@ -246,6 +247,7 @@ pub fn load_embedded_quest_state_with_bindings(
 fn check_entry_documents() -> Result<(), QuestLoadError> {
     super::authored_bindings::personal_events::check().map_err(QuestLoadError::Json)?;
     super::world_contributions::check().map_err(QuestLoadError::Json)?;
+    super::definition_pins::check().map_err(QuestLoadError::Json)?;
     super::native_kills::check().map_err(QuestLoadError::Json)?;
     super::kill_objectives::check().map_err(QuestLoadError::Json)?;
     super::published_quest_pins::check().map_err(QuestLoadError::Json)
@@ -321,62 +323,32 @@ pub(crate) fn retain_quest_binding_predecessors(
     use super::{NpcDefinitionPredecessor, definition_hash, reward_callbacks};
 
     let rewards = reward_callbacks::load()?;
-    for (quest, new_track, world, npcs) in [
-        (
-            "oteryn:quest.liquid_black_quest",
-            None,
-            Some("oteryn:quest-callback/liquid-black-coordinates-notes"),
-            &[][..],
-        ),
-        (
-            "oteryn:quest.machinery_of_war_quest",
-            Some("oteryn:quest-progress/m07/machinery_of_war/war_plans"),
-            Some("oteryn:quest-callback/authored-machinery-war-plans"),
-            &[
-                "machinery-war-plans-commission",
-                "machinery-war-plans-report",
-            ][..],
-        ),
-        (
-            reward_callbacks::MAKESHIFT_QUEST,
-            None,
-            None,
-            &["l11-makeshift-reconcile"][..],
-        ),
-        (
-            "oteryn:quest.no_rest_for_the_wicked_quest",
-            Some(
-                "oteryn:quest-progress/crystalserver/quest/u14_10/no_rest_for_the_wicked/lai/initial_essences",
-            ),
-            None,
-            &[
-                "nrwicked-fernlor-investigation",
-                "nrwicked-lai-initial-essences",
-            ][..],
-        ),
-    ] {
+    for (quest, before) in super::definition_predecessors::before_quest_bindings()? {
         if catalogue.definition_hash(quest).is_none() {
             continue;
         }
         let mut tracks: std::collections::BTreeMap<_, _> = catalogue
             .tracks
             .iter()
-            .filter(|(key, track)| track.quest == quest && Some(key.as_str()) != new_track)
+            .filter(|(key, track)| {
+                track.quest == quest && Some(key.as_str()) != before.track.as_deref()
+            })
             .map(|(key, track)| (key.clone(), track.clone()))
             .collect();
         let mut transitions: std::collections::BTreeMap<_, _> = catalogue
             .transitions
             .iter()
-            .filter(|(key, transition)| transition.quest == quest && Some(key.as_str()) != world)
+            .filter(|(key, transition)| {
+                transition.quest == quest && Some(key.as_str()) != before.world_callback.as_deref()
+            })
             .map(|(key, transition)| (key.clone(), transition.clone()))
             .collect();
-        for name in npcs {
-            let key = format!("oteryn:quest-reward/{name}");
+        for key in &before.rewards {
             let callback = rewards
                 .iter()
-                .find(|row| row.key == key)
+                .find(|row| row.key == *key)
                 .ok_or("quest reward")?;
-            transitions.remove(&key);
+            transitions.remove(key);
             transitions.remove(&reward_callbacks::reward_rule_key(callback)?);
         }
         if quest == reward_callbacks::MAKESHIFT_QUEST {

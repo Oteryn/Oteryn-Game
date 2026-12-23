@@ -404,6 +404,7 @@ pub(super) fn retain_source_route_predecessors(catalogue: &mut QuestStateCatalog
 }
 
 // Published by the production loader on main at 95e63dc1c, before Dread Lord.
+#[cfg(test)]
 pub(super) const BROTHERHOOD_BEFORE_DREAD_LORD: DefinitionHash =
     hash(b"4269816e523e2daa58821cadf770d45b98da24e8d149800499f151904dee2905");
 

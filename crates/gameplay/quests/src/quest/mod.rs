@@ -46,6 +46,7 @@ pub mod cults_of_tibia;
 pub mod dark_trails;
 pub mod death_objectives;
 pub mod deepling_boss_access;
+mod definition_pins;
 mod definition_predecessors;
 pub mod distinct_targets;
 pub mod dreamer_carrot;
