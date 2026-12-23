@@ -1,16 +1,18 @@
 use super::fixture::{Harness, debug, id, join_two, run};
 use super::guild_bank_fixtures::transport::exchange;
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
 use super::store_fixtures::{FakePlatform, Ledger, purchase_request, recover_store_result, uuid};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 use crate::durability::{DurabilityRoot, IssuedSemanticPass};
 use crate::foundation::{CommandId, CommandRef, CommandStatus, MessageType, decode_wire_envelope};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    SessionContinuity, serve_admitted,
+    AdmittedSession, ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+    IDLE_LIVENESS, SessionContinuity, serve_admitted,
 };
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use crate::gameplay_transport::{
     ComposedFreshAdmission, ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration,
 };
@@ -55,6 +57,17 @@ fn store_busy_past_the_window_leaves_delivery_to_recovery() -> TestResult {
     })
 }
 
+/// The holder outlasts the wait and the stream closes; the player's own resume delivers once.
+#[test]
+fn store_busy_after_debit_replays_one_charge_receipt_and_inbox_item() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-busy-resume", || {
+        run(async |admin| scenario(admin, Contention::PastWindowResumed).await)
+    })
+}
+
 #[test]
 fn store_session_replaced_during_the_wait_delivers_nothing() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -91,6 +104,7 @@ enum Contention {
     BeforeDebit,
     AfterDebit,
     PastWindow,
+    PastWindowResumed,
     Replaced,
     TwoPurchases,
     Reconfirm,
@@ -129,7 +143,15 @@ impl StoreTransport for HoldOnIntent {
 
 async fn scenario(admin: String, contention: Contention) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "store_holder_busy", true, false).await?;
-    prepare_current_session(&h).await?;
+    // The resumed case loses its connection and comes back through the production path.
+    let recovery = if contention == Contention::PastWindowResumed {
+        let recovery = RecoverySource::start(&h).await?;
+        prepare_owned_session(&h).await?;
+        Some(recovery)
+    } else {
+        prepare_current_session(&h).await?;
+        None
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -158,6 +180,32 @@ async fn scenario(admin: String, contention: Contention) -> TestResult {
         .await?
         .0;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+    if let Some(recovery) = &recovery {
+        const OFFERS: &[OfferedCapability] = &[OfferedCapability {
+            id: wire::CAPABILITY_STORE_V1,
+            requires: &[],
+        }];
+        let fence = admitted.item_fence.ok_or("Store item fence")?;
+        owner.evidence = &recovery.evidence;
+        owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+            &[],
+            fence.runtime_scope,
+            fence.scope_ownership_generation.get(),
+            "policy-1",
+            OFFERS,
+        )
+        .map_err(debug)?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
+    }
     let account: sqlx::types::Uuid =
         sqlx::query_scalar("SELECT account_id FROM game_character_roots")
             .fetch_one(&h.pool)
@@ -200,7 +248,9 @@ async fn scenario(admin: String, contention: Contention) -> TestResult {
         }
         // Past the window the connection parks the command; before that the purchase waits itself.
         let release_at = match contention {
-            Contention::PastWindow | Contention::Reconfirm => RopeHolderRegistration::Command,
+            Contention::PastWindow | Contention::PastWindowResumed | Contention::Reconfirm => {
+                RopeHolderRegistration::Command
+            }
             _ => RopeHolderRegistration::Inner,
         };
         let session = admitted.game_session_id;
@@ -243,6 +293,51 @@ async fn scenario(admin: String, contention: Contention) -> TestResult {
                 assert_eq!(counts(&h).await?, (0, 0));
                 let recovered = recover_store_result(&owner, &mut admitted, first).await?;
                 assert_delivered(&[(CommandStatus::Accepted, recovered)], &[(121, 101)])?;
+            }
+            Contention::PastWindowResumed => {
+                assert!(replies.is_empty(), "{replies:?}");
+                assert_eq!(counts(&h).await?, (0, 0));
+                let ingress = &owner.states.command_ingress;
+                assert!(ingress.pending_reconciliation(first));
+                // Nothing here calls the recovery itself: only the real loss and resume may.
+                assert_eq!(
+                    owner.lose_control(admitted, Duration::ZERO, None).await,
+                    ControlLossResult::Recorded
+                );
+                let resumed = resume_same_session(
+                    &owner,
+                    session,
+                    &RecoverySource::token(92)?,
+                    92,
+                    &[wire::CAPABILITY_STORE_V1],
+                )
+                .await?;
+                assert_eq!(
+                    resumed.continuity.connection_generation,
+                    admitted.continuity.connection_generation + 1
+                );
+                admitted = resumed;
+                assert!(!ingress.pending_reconciliation(first));
+                assert_eq!(counts(&h).await?, (1, 1), "the resume delivers the item");
+                // The original command and its duplicate answer from the retained receipt.
+                let replay = exchange(&owner, &mut admitted, command_id, kind, &payload).await?;
+                assert_eq!(replay.0, CommandStatus::DuplicateReplay, "{replay:?}");
+                assert_delivered(
+                    &[(CommandStatus::Accepted, replay.1.clone())],
+                    &[(121, 101)],
+                )?;
+                assert_eq!(
+                    exchange(&owner, &mut admitted, command_id, kind, &payload).await?,
+                    replay
+                );
+                let journals: (i64, i64) =
+                    sqlx::query_as("SELECT count(*), count(answer) FROM store_purchase_requests")
+                        .fetch_one(&h.pool)
+                        .await?;
+                assert_eq!(
+                    (ledger.lock().map_err(debug)?.purchases, journals),
+                    (1, (1, 1))
+                );
             }
             Contention::Replaced => {
                 assert!(replies.is_empty(), "{replies:?}");
