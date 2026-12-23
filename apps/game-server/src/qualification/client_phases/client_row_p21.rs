@@ -38,6 +38,12 @@ async fn query(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    // A sword (3264) has one imbuement slot and offers; no earlier row has to leave one.
+    super::character_prep::declare_seeded("P21.client", "item-3264", "carried_imbuable_item");
+    let mut seed = connect_character(clients, 0x46, 1).await?;
+    super::character_prep::grant_items(&seed, &[(3264, 1)]).await?;
+    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    drop(seed);
     let mut client = connect_character(clients, 0x46, 1).await?;
     if !client
         .selected_capabilities()

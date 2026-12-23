@@ -26,7 +26,9 @@ const ROPE_TOPS: &[u32] = &[12935];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     let (status, evidence_text) = match result {
         Ok(Ok(())) => ("PASS", None),
         Ok(Err(error)) => {
@@ -103,19 +105,23 @@ fn rope_spots(bytes: &[u8]) -> TestResult<Vec<TilePos>> {
     let mut spots = Vec::new();
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         for tile in sector.tiles {
-            let rope = tile.items.iter().filter(|item| item.depth == 0).any(|item| {
-                crate::map::palette_appearance(&manifest.palette[item.palette as usize].key)
-                    .is_some_and(|id| {
-                        let id = u32::from(id);
-                        let ground = manifest.palette[item.palette as usize].terrain.is_some_and(
-                            |terrain| {
-                                terrain.kind == oteryn_world_bundle::bundle::TerrainKind::Ground
-                            },
-                        );
-                        (ground && ROPE_GROUNDS.contains(&id))
-                            || (!ground && ROPE_TOPS.contains(&id))
-                    })
-            });
+            let rope = tile
+                .items
+                .iter()
+                .filter(|item| item.depth == 0)
+                .any(|item| {
+                    crate::map::palette_appearance(&manifest.palette[item.palette as usize].key)
+                        .is_some_and(|id| {
+                            let id = u32::from(id);
+                            let ground = manifest.palette[item.palette as usize]
+                                .terrain
+                                .is_some_and(|terrain| {
+                                    terrain.kind == oteryn_world_bundle::bundle::TerrainKind::Ground
+                                });
+                            (ground && ROPE_GROUNDS.contains(&id))
+                                || (!ground && ROPE_TOPS.contains(&id))
+                        })
+                });
             if rope {
                 spots.push(TilePos {
                     x: tile.x,
@@ -129,6 +135,19 @@ fn rope_spots(bytes: &[u8]) -> TestResult<Vec<TilePos>> {
     spots.sort();
     spots.dedup();
     Ok(spots)
+}
+
+/// Whether some pushed vitals frame took exactly the spell's cost off the frame
+/// before it: regeneration can tick again before the settle window closes.
+pub(super) fn debited(events: Vec<oteryn_dev_client::SessionEvent>, mut mana: u32) -> bool {
+    events.into_iter().any(|event| {
+        let oteryn_dev_client::SessionEvent::ActorVitals(delta) = event else {
+            return false;
+        };
+        let spent = mana.checked_sub(delta.value.mana) == Some(MANA);
+        mana = delta.value.mana;
+        spent
+    })
 }
 
 async fn settle(client: &mut DevClientSession) -> TestResult {
@@ -148,7 +167,8 @@ fn has_static_landing(rope: TilePos, walkable: impl Fn(TilePos) -> bool) -> bool
             if (dx, dy) == (0, 0) {
                 return false;
             }
-            let (Some(x), Some(y)) = (rope.x.checked_add_signed(dx), rope.y.checked_add_signed(dy)) else {
+            let (Some(x), Some(y)) = (rope.x.checked_add_signed(dx), rope.y.checked_add_signed(dy))
+            else {
                 return false;
             };
             walkable(TilePos { x, y, floor })
@@ -157,6 +177,13 @@ fn has_static_landing(rope: TilePos, walkable: impl Fn(TilePos) -> bool) -> bool
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_M11B_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -186,6 +213,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .ok_or("step-2:missing pre-cast vitals")?
         .mana;
+    client.take_events();
     let cast = say(&mut client).await?;
     if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
         return Err(format!(
@@ -205,7 +233,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     if landed.floor != rope.floor + 1
         || landed.x.abs_diff(rope.x).max(landed.y.abs_diff(rope.y)) != 1
-        || before_mana.checked_sub(MANA) != Some(after_mana)
+        || !debited(client.take_events(), before_mana)
     {
         return Err(format!("step-2:bad landing/delta rope={rope:?} landed={landed:?} mana={before_mana}->{after_mana}").into());
     }
@@ -222,11 +250,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .ok_or("step-3:missing refusal vitals")?
         .mana;
+    client.take_events();
     let refused = say(&mut client).await?;
     settle(&mut client).await?;
     if refused.status != CommandStatus::Accepted
         || tile(client.world_spatial().actor_position)? != refused_at
-        || client.actor_vitals().is_none_or(|v| v.mana != refused_mana)
+        || client.actor_vitals().is_none_or(|v| v.mana < refused_mana)
+        || debited(client.take_events(), refused_mana)
     {
         return Err(format!("step-3:refusal reply={refused:?} position/mana changed").into());
     }
@@ -259,9 +289,18 @@ mod tests {
     use super::*;
     #[test]
     fn rope_planner_requires_an_upstairs_neighbour() {
-        let rope = TilePos { x: 5, y: 6, floor: -8 };
+        let rope = TilePos {
+            x: 5,
+            y: 6,
+            floor: -8,
+        };
         assert!(!has_static_landing(rope, |at| at == TilePos { floor: -7, ..rope }));
-        assert!(has_static_landing(rope, |at| at == TilePos { x: 6, y: 7, floor: -7 }));
+        assert!(has_static_landing(rope, |at| at
+            == TilePos {
+                x: 6,
+                y: 7,
+                floor: -7
+            }));
         assert!(!has_static_landing(TilePos { floor: 0, ..rope }, |_| true));
     }
 

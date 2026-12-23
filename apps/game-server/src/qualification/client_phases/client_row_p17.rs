@@ -75,6 +75,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     capture("p17-denied.bin", &denied_bytes);
 
+    // AddName only edits the list; the whitelist applies once SetModes enables it.
+    if accepted(&mut target, &[0, 2]).await? != [1] {
+        return Err("SetModes(2) lacked the accepted receipt".into());
+    }
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
     if accepted(&mut target, &add).await? != [1] {
@@ -90,7 +94,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     capture("p17-allowed.bin", &allowed_bytes);
 
     let (status, refused) = settings(&mut target, &[0, 32]).await?;
-    if status != CommandStatus::Rejected || !refused.is_empty() {
+    // exiva-settings-v1.md, Reply: a refused edit answers the one byte 0.
+    if status != CommandStatus::Rejected || refused != [0] {
         return Err(format!("malformed SetModes: status={status:?} payload={refused:?}").into());
     }
     let (after_bytes, _) = list(&mut target).await?;

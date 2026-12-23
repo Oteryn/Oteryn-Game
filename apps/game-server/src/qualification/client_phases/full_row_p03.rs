@@ -47,8 +47,9 @@ async fn accepted(
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
         return Err(format!(
-            "P03 step={step} observed-command-status={:?}",
-            response.status
+            "P03 step={step} observed-command-status={:?}-reply={:?}",
+            response.status,
+            wire::decode_reply(&response.payload)
         )
         .into());
     }
@@ -87,7 +88,7 @@ fn same_checkpoint(left: &wire::Slot, right: &wire::Slot) -> bool {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -187,6 +188,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         rerolled
     } else if bonus_reroll.status == CommandStatus::Rejected {
+        // Step 4: a character that owns a wildcard must not be refused.
+        if active.wildcard_balance != 0 {
+            return Err(format!(
+                "P03 step=bonus-reroll observed=refused-with-{}-wildcards-reply={:?}",
+                active.wildcard_balance,
+                wire::decode_reply(&bonus_reroll.payload)
+            )
+            .into());
+        }
         let after = query(&mut client, "bonus-reroll-refusal-check").await?;
         if !same_checkpoint(&selected, slot(&after, number)?) {
             return Err("P03 step=bonus-reroll-refusal observed=active-state-mutated".into());
@@ -242,7 +252,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("P03 step=effect-checkpoint observed={checkpoint:?}").into());
     }
 
-    full_row_p05::logout_after_combat(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     drop(client);
     let mut client = connect_world(clients, 0xa2).await?;
     if client.join_snapshot().game_session_id == initial_session {

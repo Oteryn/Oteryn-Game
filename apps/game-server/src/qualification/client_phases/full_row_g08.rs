@@ -11,6 +11,8 @@
 //!    after logout and a fresh admission.
 //! 3. No player route in the run supplies these items (they are quest/loot/store rewards), so
 //!    the fixture grants one full recipe before the first USE. The mount itself is never granted.
+//! 4. The creature path is not driven, so the row ends FAIL naming it after a proven
+//!    construction.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::world_object::{self, UseDisposition, UseIntent, UseTarget};
@@ -20,7 +22,12 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
-        Ok(Ok(())) => ("PASS", "construction-mount-unlocked-and-durable".to_owned()),
+        // The register also names taming on a source creature, which this row does not drive.
+        Ok(Ok(())) => (
+            "FAIL",
+            "step=creature-taming;observed=not-exercised;construction=validated;needed=carried-taming-item-beside-source-creature"
+                .to_owned(),
+        ),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
         Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
     };

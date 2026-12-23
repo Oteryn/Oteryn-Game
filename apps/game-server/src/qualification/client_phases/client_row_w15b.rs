@@ -15,7 +15,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W15B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W15B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -132,11 +134,51 @@ fn adjacent(a: TilePos, b: TilePos) -> bool {
 }
 
 async fn use_chest(client: &mut DevClientSession, chest: &Chest) -> TestResult<UseDisposition> {
-    Ok(client.session_mut().use_object(&chest.placement, 0).await?.disposition)
+    Ok(client
+        .session_mut()
+        .use_object(&chest.placement, 0)
+        .await?
+        .disposition)
 }
 
-async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<String> {
+/// Character zero stands next to a served chest when none is walkable from where it is;
+/// `origin` keeps the position to put back.
+async fn connect_beside_a_chest(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    origin: &mut Option<TilePos>,
+) -> TestResult<DevClientSession> {
     let mut client = connect_character(clients, 0x87, 0).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let chests = quest_chests(world)?;
+    if chests
+        .iter()
+        .take(12)
+        .any(|chest| route(world, from, |at| adjacent(at, chest.at)).is_some())
+    {
+        return Ok(client);
+    }
+    let Some(beside) = chests
+        .iter()
+        .take(12)
+        .find_map(|chest| super::character_prep::interaction_start(world, chest.at, 1))
+    else {
+        return Ok(client);
+    };
+    let _ = client.session_mut().logout().await;
+    drop(client);
+    super::character_prep::place_released_character(clients, 0, "W15b.client", beside, "chest")
+        .await?;
+    *origin = Some(from);
+    connect_character(clients, 0x87, 0).await
+}
+
+async fn journey(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    origin: &mut Option<TilePos>,
+) -> TestResult<String> {
+    let mut client = connect_beside_a_chest(clients, world, origin).await?;
     let snapshot = client
         .session_mut()
         .gated_snapshot(journal::STATE_DOMAIN_QUEST_LOG)
@@ -164,10 +206,18 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
                 break;
             }
             UseDisposition::NothingToUse => continue,
-            other => return Err(format!("step=use claim={} disposition={other:?}", chest.claim).into()),
+            other => {
+                return Err(format!("step=use claim={} disposition={other:?}", chest.claim).into());
+            }
         }
     }
     let chest = claimed.ok_or("step=use no reachable unclaimed quest reward chest committed")?;
+    // The reward can follow the use result; the claim check below reports a reward that
+    // never arrives.
+    let _ = super::character_prep::await_state(&mut client, "claimed reward", |client, _| {
+        (units(client).ok()? != before_units).then_some(())
+    })
+    .await;
     let after_units = units(&client)?;
     let after_payload = inventory_payload(&client)?;
     let after = list(&mut client).await?;
@@ -199,18 +249,45 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         after.new,
         after.sequence,
     );
+    capture(
+        "w15b-session.txt",
+        session_capabilities(client.selected_capabilities()).as_bytes(),
+    );
     capture("w15b-quest-snapshot.bin", &snapshot.payload);
     capture("w15b-quest-before.bin", &before.payload);
     capture("w15b-quest-after.bin", &after.payload);
     capture("w15b-inventory-before.bin", &before_payload);
     capture("w15b-inventory-after.bin", &after_payload);
     capture("w15b-expected.txt", expected.as_bytes());
-    let _ = client.session_mut().logout().await;
-    Ok(format!("claim={} before={before_units} after={after_units}", chest.claim))
+    super::full_row_p05::logout_after_combat(&mut client).await?;
+    Ok(format!(
+        "claim={} before={before_units} after={after_units}",
+        chest.claim
+    ))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
-    match verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients, world))).await {
+    let mut origin = None;
+    let outcome = verdict::indexed_timeout(
+        Duration::from_secs(180),
+        verdict::observe(journey(clients, world, &mut origin)),
+    )
+    .await;
+    if let Some(at) = origin
+        && let Err(error) = super::character_prep::place_released_character(
+            clients,
+            0,
+            "W15b.client",
+            at,
+            "restore-start",
+        )
+        .await
+    {
+        evidence(&format!(
+            "ROW_FIXTURE_RESTORE_ERROR row=W15b.client error={error}"
+        ));
+    }
+    match outcome {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W15b.client status=CAPTURED evidence={observed}"
         )),
@@ -222,7 +299,14 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
     }
 }
 
-fn encode_inventory(
+/// The `<row>-session.txt` line naming what this session selected, for the replay.
+pub(super) fn session_capabilities(selected: &[u32]) -> String {
+    let selected: Vec<String> = selected.iter().map(u32::to_string).collect();
+    format!("capabilities={}\n", selected.join(","))
+}
+
+/// The carried inventory, equipment included, as this session's capabilities encode it.
+pub(super) fn encode_inventory(
     inventory: &item_view::CharacterInventory,
     selected: &[u32],
 ) -> TestResult<Vec<u8>> {

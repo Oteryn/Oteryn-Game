@@ -93,7 +93,9 @@ def main():
     work = Path(work)
     identity = json.loads((work / "identity.json").read_text())
     report = json.loads((work / "portal-report.json").read_text())
-    accounts = json.loads((work / "row-accounts.json").read_text())
+    accounts = {entry["accountId"]: {"email": entry["email"], "password": entry["password"]}
+                for entry in identity["accounts"]}
+    accounts.update(json.loads((work / "row-accounts.json").read_text()))
     public = loopback(report["baseUrls"]["public"])
     gateway = loopback(report["baseUrls"]["gateway"])
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())

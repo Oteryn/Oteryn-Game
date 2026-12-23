@@ -5,7 +5,7 @@
 use super::*;
 use oteryn_dev_client::client_runtime::boss_encounter as wire;
 
-const BOSS: &str = "oteryn:creature.goshnar_s_cruelty";
+const BOSS: &str = "oteryn:boss.goshnar_s_cruelty";
 
 fn capture(name: &str, bytes: &[u8]) {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
@@ -17,7 +17,23 @@ fn capture(name: &str, bytes: &[u8]) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0x02).await?;
+    // The lever needs the boss level; the row's own account gets the W11 boss build.
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_W11_CLIENT_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let client = connect_world(clients, 0x02).await?;
+    let mut client = provisioning::provision_profile(
+        client,
+        clients,
+        1,
+        crate::node::serve::W11_BOSS_LEVEL,
+        crate::node::serve::W11_BOSS_PROFILE,
+    )
+    .await?;
     let query = wire::query_taints("").ok_or("taint query encoder")?;
     let taints = client
         .session_mut()
@@ -42,7 +58,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         wire::BossActivityReply::Accepted {
             deadline_unix_ms, ..
         } => format!("accepted:{deadline_unix_ms:?}"),
-        wire::BossActivityReply::Refused(reason) => format!("refused:{reason:?}"),
+        // Any character gets a refusal away from the lever; the mechanic is the entry.
+        wire::BossActivityReply::Refused(reason) => {
+            return Err(verdict::HarnessError::boxed(
+                verdict::Cause::Precondition {
+                    name: "accepted-lever-entry".into(),
+                },
+                format!("lever entry refused: {reason:?}"),
+            ));
+        }
     };
     let malformed = client
         .session_mut()
@@ -67,6 +91,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         lever.status
     );
     capture("w11-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";"))
 }
 

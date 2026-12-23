@@ -405,13 +405,14 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         ..*core
     };
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
         &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
+        // The process loads one bundle: the Open PvP World shares the baseline one.
+        WorldId::decode(&core.world)?,
+        ChannelId::decode(&core.channel)?,
     )?;
     let mut client = connect_p12c(clients, 0xca, 0).await.map_err(|error| {
         verdict::context(

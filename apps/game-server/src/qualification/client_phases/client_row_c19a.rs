@@ -19,7 +19,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_world(clients, 0x32).await?;
     let snapshot = client
         .session_mut()
-        .gated_snapshot(item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
+        .admission_snapshot(item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
         .ok_or("inventory join snapshot absent")?
         .clone();
     let inventory = client.inventory().cloned().ok_or("inventory not decoded")?;
@@ -44,6 +44,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             entry.handle, entry.item_definition_ref, entry.count
         ));
     }
+    capture(
+        "c19a-session.txt",
+        super::client_row_w15b::session_capabilities(client.selected_capabilities()).as_bytes(),
+    );
     capture("c19a-snapshot.bin", &snapshot.payload);
     capture("c19a-expected.txt", expected.as_bytes());
     let _ = client.session_mut().logout().await;

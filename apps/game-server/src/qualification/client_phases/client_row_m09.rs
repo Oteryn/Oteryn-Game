@@ -143,7 +143,8 @@ fn shoreline(bytes: &[u8], start: TilePos) -> TestResult<BTreeMap<TilePos, MapOb
 
 async fn buy_tackle(
     client: &mut DevClientSession,
-    seller: TilePos,
+    world: &BundleWorld,
+    seller: &oteryn_world_bundle::npc::Npc,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<[NonZeroU32; 2]> {
     use oteryn_dev_client::client_runtime::npc_shop as shop;
@@ -154,16 +155,7 @@ async fn buy_tackle(
     if supplies.iter().any(|&wanted| units(client, wanted) != 0) {
         return Err("step 1 expected an inventory without fishing supplies before BUY".into());
     }
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && tile(entry.position).ok() == Some(seller)
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("step 1 Gorn not visible in the fresh shop admission")?;
+    let actor = npc_lookup::live_npc(client, world, seller).await?;
     let talk = async |client: &mut DevClientSession, text: &str, domain| -> TestResult<_> {
         let reply = shop::talk(
             client.session_mut(),
@@ -293,18 +285,18 @@ async fn fishing_journey(
             return Err(format!("step 1 Gorn has no authored BUY offer for {key}").into());
         }
     }
-    let metadata = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(bytes)?;
     let gorn = metadata
         .npcs
         .npcs
         .iter()
         .find(|npc| npc.key == "oteryn:npc.gorn")
-        .and_then(|npc| npc.placements.first())
         .ok_or("step 1 Gorn is missing from the served bundle")?;
+    let placement = gorn.placements.first().ok_or("step 1 Gorn has no placement")?;
     let seller = TilePos {
-        x: gorn.x,
-        y: gorn.y,
-        floor: gorn.floor,
+        x: placement.x,
+        y: placement.y,
+        floor: placement.floor,
     };
     let start = world.start();
     let path = route(world, start, |at| {
@@ -324,7 +316,7 @@ async fn fishing_journey(
     if tile(client.world_spatial().actor_position)? != adjacent {
         return Err("step 1 shop placement did not survive admission".into());
     }
-    let [rod_ref, worm_ref] = buy_tackle(&mut client, seller, index).await?;
+    let [rod_ref, worm_ref] = buy_tackle(&mut client, world, gorn, index).await?;
     let fish_ref = reference(index, 3578)?;
     row.pass(
         "player-acquired-rod-and-bait",
@@ -332,7 +324,7 @@ async fn fishing_journey(
     );
 
     let start = tile(client.world_spatial().actor_position)?;
-    let shore = shoreline(bytes, start)?;
+    let shore = crate::qualification::client_world::walk_off_session(&mut client, bytes, move |bytes| shoreline(bytes, start)).await?;
     let path = route(world, start, |at| shore.contains_key(&at))
         .ok_or("step 2 no reachable authored fishing water")?;
     walk(&mut client, world, &path).await?;

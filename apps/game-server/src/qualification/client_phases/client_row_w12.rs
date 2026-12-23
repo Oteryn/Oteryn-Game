@@ -1,5 +1,6 @@
-//! W12 client replay capture: the real Cyclopedia map QUERY reply, the FIND-before-START refusal
-//! (code 4), the START reply (code 0 premium or 2 non-premium) and a malformed intent refusal.
+//! W12 client replay capture: the real Cyclopedia map QUERY, FIND and START replies and a malformed
+//! intent refusal. QUERY and FIND materialize the exploration themselves (`BasicArea::apply`), so
+//! all three succeed with code 0 for a Character that has not discovered the area.
 //! The consumer is `apply` in `apps/client/src/features/0057-cyclopedia-map/protocol.rs`.
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -47,15 +48,16 @@ fn describe(prefix: &str, result: &wire::MapResult) -> String {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0xfc).await?;
+    // `W12.full` can leave the other shared Character with the area discovered.
+    let mut client = connect_character(clients, 0xfc, 0).await?;
     let query = exchange(&mut client, 0, "w12-query.bin").await?;
     let find = exchange(&mut client, 3, "w12-find.bin").await?;
-    if find.code != 4 {
-        return Err(format!("FIND before START was not refused with code 4: {find:?}").into());
+    if query.code != 0 || find.code != 0 {
+        return Err(format!("QUERY/FIND did not succeed: {query:?} {find:?}").into());
     }
     let start = exchange(&mut client, 1, "w12-start.bin").await?;
-    if !matches!(start.code, 0 | 2) {
-        return Err(format!("START returned neither success nor premium refusal: {start:?}").into());
+    if start.code != 0 {
+        return Err(format!("START over the materialized exploration failed: {start:?}").into());
     }
     let refused = client
         .session_mut()
@@ -75,6 +77,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         describe("start", &start)
     );
     capture("w12-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";").replace(' ', ""))
 }
 

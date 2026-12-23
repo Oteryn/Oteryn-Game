@@ -7,21 +7,14 @@ const SELLER: &str = "oteryn:npc.alexander";
 
 async fn buy_rune(
     client: &mut oteryn_dev_client::DevClientSession,
-    seller: TilePos,
+    world: &BundleWorld,
+    seller: &oteryn_world_bundle::npc::Npc,
 ) -> TestResult<std::num::NonZeroU32> {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
     let rune = provisioning::item_reference(&index, 3203)?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Npc && tile(entity.position).ok() == Some(seller)
-            })
-        })
-        .map(|entity| entity.entity)
-        .ok_or("C16c Alexander absent from the admitted buyer's view")?;
+    let actor = npc_lookup::live_npc(client, world, seller).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -98,14 +91,17 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, directory: &Pat
             .await?;
     evidence("FIXTURE_INPUT row=C16c magic_level=4 platinum_coins=4");
     let bundle = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bundle, |_, _| Ok(()))?;
-    let seller = metadata
+    let metadata = crate::qualification::client_world::served_walk(&bundle)?;
+    let alexander = metadata
         .npcs
         .npcs
         .iter()
         .find(|npc| npc.key == SELLER)
-        .and_then(|npc| npc.placements.first())
         .ok_or("C16c Alexander absent from the live world bundle")?;
+    let seller = alexander
+        .placements
+        .first()
+        .ok_or("C16c Alexander has no placement")?;
     let seller = TilePos {
         x: seller.x,
         y: seller.y,
@@ -130,7 +126,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, directory: &Pat
     if tile(client.world_spatial().actor_position)? != at {
         return Err("C16c admission did not restore the buyer beside Alexander".into());
     }
-    let rune = buy_rune(&mut client, seller).await?;
+    let rune = buy_rune(&mut client, world, alexander).await?;
     full_e2ef5::player_logout(&mut client).await?;
     drop(client);
     character_prep::place_released_character(clients, C16C_CHARACTER, "C16c", origin, "hunt-start")

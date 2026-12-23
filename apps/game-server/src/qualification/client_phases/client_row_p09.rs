@@ -50,6 +50,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     else {
         return Err("claim did not decode as a result".into());
     };
+    // Disposition 1 is a committed grant; the unopened shrine must refuse it.
+    if result.disposition == 1 {
+        return Err(format!("claim with an unopened shrine was not refused: {result:?}").into());
+    }
     let status = if matches!(claim.status, CommandStatus::Accepted) {
         "accepted"
     } else {
@@ -60,6 +64,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         wall.lane_day, wall.streak, wall.jokers, wall.claimed, wall.claim_enabled, result.disposition
     );
     capture("p09-expected.txt", expected.as_bytes());
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(expected.replace('\n', ";"))
 }
 

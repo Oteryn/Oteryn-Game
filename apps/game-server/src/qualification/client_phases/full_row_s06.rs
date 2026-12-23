@@ -395,6 +395,12 @@ async fn hunt_hunter(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     let mut removed = false;
     let mut last_position = target.position;
+    let health = |detail: EntityDetail| match detail {
+        EntityDetail::Actor { health_percent, .. }
+        | EntityDetail::ActorWithIcons { health_percent, .. } => Some(health_percent),
+        _ => None,
+    };
+    let mut lowest = health(target.detail).unwrap_or(u8::MAX);
     let corpse = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
@@ -406,6 +412,10 @@ async fn hunt_hunter(client: &mut DevClientSession) -> TestResult {
                     .find(|entry| entry.entity == target.entity)
                 {
                     last_position = updated.position;
+                    if let Some(now) = health(updated.detail).filter(|now| *now < lowest) {
+                        lowest = now;
+                        verdict::Harness::global().progress("hunter-hunt");
+                    }
                 }
                 removed |= delta.value.leave.contains(&target.entity);
             }
@@ -468,7 +478,7 @@ async fn tame_war_bear(
     state: &mut appearance::Snapshot,
 ) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let spawns = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.spawns;
+    let spawns = crate::qualification::client_world::served_walk(&bytes)?.spawns;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -515,6 +525,9 @@ async fn tame_war_bear(
             if tokio::time::Instant::now() + wait >= deadline {
                 break;
             }
+            // Nothing is observable until the authored respawn timer runs out.
+            verdict::Harness::global()
+                .bounded_wait(tokio::time::Instant::now() + wait, "hunter-respawn");
             client.service_liveness(wait).await?;
             client.take_events();
         }
@@ -607,10 +620,12 @@ async fn tame_war_bear(
         )
         .await
         .map_err(|error| format!("step=taming-attempt need=one-use-qualification-draw observed={error}"))?;
-        assert_eq!(
-            armed, "armed",
-            "qualification control must arm the live taming draw",
-        );
+        if armed != "armed" {
+            return Err(format!(
+                "step=taming-attempt observed=control-{armed} need=armed-qualification-draw"
+            )
+            .into());
+        }
         let reply = client.session_mut().world_context_use(&payload).await?;
         let (disposition, _) = world_object::decode_use_result_with_gate(&reply.payload)
             .map_err(|error| format!("step=taming-attempt observed=reply-decode-{error:?}"))?;
@@ -743,7 +758,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut fresh = connect_world(clients, 0xb7).await?;
     let persisted = snapshot(&mut fresh)?;
     let persisted_binding = own_binding(&fresh, &persisted)?;
-    if fresh.join_snapshot().game_session_id == previous
+    let fresh_session = fresh.join_snapshot().game_session_id;
+    let (result, detail, ..) = fixture_logout_retrying_busy(&mut fresh).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=cleanup-logout observed={detail}").into());
+    }
+    if fresh_session == previous
         || persisted.catalogue.selected.as_ref().map(|s| &s.selection) != Some(&mounted)
         || !persisted.catalogue.mounts.contains(&mount)
         || persisted.catalogue.root_revision != committed

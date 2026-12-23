@@ -240,6 +240,7 @@ fn leader_listing() -> LeaderListing {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
+    full_row_s04a::gather_pair_at_town(clients, "S14c").await?;
     let want = leader_listing();
     let (mut lead, mut member, handle) = pair(clients, (0xe4, 0xe5), want).await?;
 

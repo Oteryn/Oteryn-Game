@@ -185,6 +185,16 @@ fn blocked_edge(world: &BundleWorld, at: TilePos) -> Option<StepDirection> {
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let world = qualification_world(clients)?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_character(clients, 0x24, 1).await?;
     if !client
         .selected_capabilities()

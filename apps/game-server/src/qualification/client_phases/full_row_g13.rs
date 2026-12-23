@@ -16,7 +16,8 @@ use oteryn_protocol_oteryn::spellbook_details as wire;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -137,6 +138,18 @@ async fn all(
     }
 }
 
+/// The row's own reading of the filters it sends: the server shares `Query::matches`, so
+/// that predicate cannot judge the server's answer.
+fn expected(filter: &wire::Query, entry: &wire::DetailedSpell) -> bool {
+    (filter.vocation == 0 || entry.vocations & (1 << (filter.vocation - 1)) != 0)
+        && match filter.premium {
+            1 => !entry.premium,
+            2 => entry.premium,
+            _ => true,
+        }
+        && entry.spell.level >= filter.min_level
+}
+
 async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> TestResult {
     let (total, catalogue) = all(client, &query(0, 0, 0, 0)).await?;
     if total == 0 || catalogue.len() != usize::from(total) {
@@ -146,19 +159,31 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
         )
         .into());
     }
-    for filter in [query(0, 1, 0, 0), query(0, 0, 1, 0), query(0, 2, 0, 8)] {
-        let expected = catalogue
+    // Vocation filter value `n` selects served bit `n - 1` (`spellbook_details::vocation_bit`):
+    // 1 is "no vocation", which no spell lists, so the sorcerer is 4.
+    for filter in [query(0, 4, 0, 0), query(0, 0, 1, 0), query(0, 2, 0, 8)] {
+        let wanted: Vec<_> = catalogue
             .iter()
-            .filter(|entry| filter.matches(entry))
-            .count();
+            .filter(|entry| expected(&filter, entry))
+            .collect();
+        // A filter that selects nothing or everything proves nothing about filtering.
+        if wanted.is_empty() || wanted.len() == catalogue.len() {
+            return Err(format!(
+                "step=filter observed=matching:{}-of:{};needed=partial-selection",
+                wanted.len(),
+                catalogue.len()
+            )
+            .into());
+        }
         let (filtered, entries) = all(client, &filter).await?;
-        if usize::from(filtered) != expected
-            || entries.len() != expected
-            || !entries.iter().all(|entry| filter.matches(entry))
+        if usize::from(filtered) != wanted.len()
+            || entries.len() != wanted.len()
+            || !wanted.iter().all(|entry| entries.contains(entry))
         {
             return Err(format!(
-                "step=filter observed=total:{filtered}-entries:{}-expected:{expected}",
-                entries.len()
+                "step=filter observed=total:{filtered}-entries:{}-expected:{}",
+                entries.len(),
+                wanted.len()
             )
             .into());
         }

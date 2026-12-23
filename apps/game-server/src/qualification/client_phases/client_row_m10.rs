@@ -66,6 +66,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
+    // No underwater tile is reachable on foot from the town start; stage the authored shore.
+    character_prep::place_released_character(
+        clients,
+        1,
+        "M10.client",
+        full_row_m10::UNDERWATER_START,
+        "underwater-ground",
+    )
+    .await?;
     let mut client = connect_world(clients, 0xa0).await?;
     let start = tile(client.world_spatial().actor_position)?;
     let mut path = route(world, start, |at| is_underwater(world, at))

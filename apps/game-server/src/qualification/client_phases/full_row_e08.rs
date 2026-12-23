@@ -199,6 +199,16 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let definitions = provisioning::item_index()?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_character(clients, 0xe8, 1).await?;
     if !client
         .selected_capabilities()

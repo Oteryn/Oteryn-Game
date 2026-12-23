@@ -8,24 +8,19 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         return;
     };
-    if let Err(error) = verdict::observe(capture(clients, Path::new(&path))).await {
-        evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=C14.client status=CAPTURE-WRITE-ERROR evidence={}",
-            error.to_string().replace(['\n', '\r'], " ")
-        ));
+    match verdict::observe(capture(clients, Path::new(&path))).await {
+        Ok(()) => evidence(
+            "e2e_all scenario=C14.client status=CAPTURED evidence=skill-display-and-spell-catalog",
+        ),
+        Err(error) => evidence(&format!(
+            "e2e_all scenario=C14.client status=FAIL evidence={error}"
+        )),
     }
 }
 
-async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()?;
-    let path = path.canonicalize()?;
-    if !path.starts_with(root) {
-        return Err("E2E_ALL_CAPTURE_DIR must be inside the Game worktree".into());
-    }
-
-    let mut client = connect_character(clients, 0xc1, 0).await?;
+async fn query_display(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<(Vec<u8>, skill_display::SkillDisplay)> {
     let reply = client
         .session_mut()
         .gated_command(
@@ -39,6 +34,24 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
     }
     let display = skill_display::SkillDisplay::decode(&reply.payload)
         .ok_or("C14 skill-display payload was malformed")?;
+    Ok((reply.payload, display))
+}
+
+async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
+    let path = path.canonicalize()?;
+
+    let mut client = connect_character(clients, 0xc1, 0).await?;
+    let (mut payload, mut display) = query_display(&mut client).await?;
+    // The full row that trains this character can run in another shard.
+    if display.experience == 0 {
+        super::character_prep::declare_seeded(
+            "C14.client",
+            "level-100-build",
+            "capture non-empty skill progression",
+        );
+        client = provisioning::provision_fixture(client, clients, 0, 100).await?;
+        (payload, display) = query_display(&mut client).await?;
+    }
     let catalog = client
         .session_mut()
         .spell_catalog()?
@@ -49,13 +62,26 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
         .ok_or("C14 raw spell-catalog snapshot was absent")?
         .payload
         .clone();
+    // A fresh character has neither: without the progression this capture proves nothing.
+    if display.experience == 0 || !catalog.entries.iter().any(|entry| entry.learned) {
+        return Err(verdict::HarnessError::boxed(
+            verdict::Cause::Precondition {
+                name: "earned-progression".into(),
+            },
+            format!(
+                "C14 character shows no earned progression: {}",
+                expected(&display, &catalog.entries).trim_end()
+            ),
+        ));
+    }
 
-    std::fs::write(path.join("c14-skill-display.bin"), &reply.payload)?;
+    std::fs::write(path.join("c14-skill-display.bin"), &payload)?;
     std::fs::write(path.join("c14-spell-catalog.bin"), catalog_payload)?;
     std::fs::write(
         path.join("c14-expected.txt"),
         expected(&display, &catalog.entries),
     )?;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }
 

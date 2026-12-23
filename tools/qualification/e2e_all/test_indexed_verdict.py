@@ -43,14 +43,29 @@ class IndexedVerdictTests(unittest.TestCase):
 
     def test_every_indexed_dispatch_enters_its_scenario_watch(self):
         source = (PHASES / 'world.rs').read_text()
-        calls = set(re.findall(r'((?:full|client)_row_\w+)::run_packet', source))
-        wrapped = dict(re.findall(
-            r'verdict::indexed\(\s*"([A-Z]\d\d[a-z]?\.(?:full|client))",\s*async \{\s*((?:full|client)_row_\w+)::run_packet', source
-        ))
-        self.assertEqual(calls, set(wrapped.values()))
-        for scenario, module in wrapped.items():
-            kind, _, row = module.partition('_row_')
-            self.assertEqual(scenario, row[0].upper() + row[1:] + '.' + kind)
+        module = r'((?:full|client)_row_\w+)::run_packet\('
+        scenario = r'"([A-Z]\d\d[a-z]?\.(?:full|client))"'
+        calls = re.findall(module, source)
+        # The dispatch opens the watch around the row, or hands the row its own name.
+        wrapped = re.findall(
+            r'verdict::indexed\(\s*' + scenario + r',\s*async \{\s*(?://[^\n]*\s*)*' + module, source)
+        restored = re.findall(
+            r'character_prep::indexed_with_position_restore\(\s*' + scenario
+            + r',\s*[^,]+,\s*[^,]+,\s*async \|\w+\|\s*(?:\{\s*)?' + module, source)
+        named = [(row, name) for name, row in re.findall(module + r'\s*' + scenario, source)]
+        for row, name in named:
+            with self.subTest(self_watched=name):
+                body = packet_body((PHASES / (name + '.rs')).read_text())
+                self.assertRegex(
+                    body, r'character_prep::indexed_with_(?:position_restore|dedicated_character)\(\s*row,')
+                # A row that leaves before its watched journey still reports through the watch.
+                self.assertEqual(body.count('return'), body.count(
+                    'verdict::indexed(row, async { Err(error) }).await;'))
+        watched = wrapped + restored + named
+        self.assertEqual(sorted(calls), sorted(name for _, name in watched))
+        for row, name in watched:
+            kind, _, number = name.partition('_row_')
+            self.assertEqual(row, number[0].upper() + number[1:] + '.' + kind)
 
     def test_row_timeouts_observe_typed_errors_before_reporter_formatting(self):
         for path in PHASES.glob('*_row_*.rs'):

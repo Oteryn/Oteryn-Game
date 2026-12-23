@@ -184,7 +184,13 @@ async fn cast(
             text: format!("exiva \"{target}\""),
         })
         .await?;
-    if outcome.status != CommandStatus::Accepted || outcome.disposition != expected {
+    // A refused chat intent is a REJECTED command (`connection/serve/result.rs`).
+    let status = if expected == ChatDisposition::Rejected {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    if outcome.status != status || outcome.disposition != expected {
         return Err(format!(
             "Exiva reply: status={:?} disposition={:?} expected={expected:?}",
             outcome.status, outcome.disposition
@@ -214,17 +220,39 @@ async fn cast(
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("P17 target logout refused".into());
+    full_row_p05::logout_after_combat(client).await
+}
+
+/// Exiva needs a level 8 caster, which the shared level 1 characters are not.
+async fn exiva_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
+    character_prep::declare_seeded(
+        "P17.full",
+        "level-8-sorcerer-caster",
+        "the shared fixture characters are level 1 and cannot cast Exiva",
+    );
+    let mut client = connect_character(clients, 0xd9, 0).await?;
+    let session = client.join_snapshot().game_session_id;
+    request_fixture_control_at(
+        "NODE_BOOT_CONTROL_SOCKET",
+        uuid_text(session.as_bytes()),
+        "--profile",
+        "c05-exiva".to_owned(),
+    )
+    .await?;
+    full_row_p05::logout_after_combat(&mut client).await?;
+    drop(client);
+    let fresh = connect_character(clients, 0xda, 0).await?;
+    if fresh.join_snapshot().game_session_id == session {
+        return Err("P17 caster preparation reused its previous session".into());
     }
-    Ok(())
+    Ok(fresh)
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut target = connect_character(clients, 0xd4, 0).await?;
-    let mut caster = connect_character(clients, 0xd5, 1).await?;
+    let identity =
+        character_prep::dedicated_character(clients, "NODE_BOOT_P17_CASTER_ACCOUNT").await?;
+    let mut caster = exiva_caster(&identity.clients(clients)).await?;
     if !target
         .selected_capabilities()
         .contains(&CAPABILITY_EXIVA_SETTINGS_V1)
@@ -276,11 +304,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     logout(&mut target).await?;
     drop(target);
     let mut target = connect_character(clients, 0xd6, 0).await?;
-    if target.join_snapshot().game_session_id == previous_session || list(&mut target).await? != allowed
+    if target.join_snapshot().game_session_id == previous_session
+        || list(&mut target).await? != allowed
     {
         return Err("step 6 fresh admission did not retain the durable allow-list".into());
     }
-    row.pass("fresh-admission-state", target.join_snapshot().game_session_id);
+    row.pass(
+        "fresh-admission-state",
+        target.join_snapshot().game_session_id,
+    );
 
     let mut remove = vec![2];
     remove.extend(caster_id);

@@ -31,7 +31,7 @@ fn identity_text(identity: &[u8; 16]) -> String {
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xc6).await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -47,11 +47,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let position = client.world_spatial().actor_position;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities.others().find(|entity| {
-                entity.kind == EntityKind::Creature
+                creature_sweep::creature_named(entity, rat)
                     && entity.position.floor == position.floor
                     && entity.position.x.abs_diff(position.x).max(entity.position.y.abs_diff(position.y)) <= 1
             })
@@ -121,6 +122,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "i06-expected.txt",
         format!("{} {}\n", identity_text(&corpse.entity.identity), remaining).as_bytes(),
     );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     evidence(&format!(
         "SEAM_EVIDENCE e2e_all scenario=I06.client status=PASS corpse={} remaining_loot={remaining}",
         identity_text(&corpse.entity.identity)

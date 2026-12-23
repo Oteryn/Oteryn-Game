@@ -34,10 +34,35 @@ fn save_request(occurrence: [u8; 16], revision: u64, points: [u16; 36]) -> TestR
 }
 
 fn csv(points: &[u16; 36]) -> String {
-    points.iter().map(u16::to_string).collect::<Vec<_>>().join(",")
+    points
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    // A Save needs a promoted Premium character above level 50; the shared character in slot 1
+    // is neither, so this row uses the Wheel's own Premium account like P06.full does.
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P06_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    // A node that also ran P06.full has already promoted this character.
+    if super::full_row_p20::promotion_for(clients, &characters[1])
+        .await?
+        .is_none()
+    {
+        super::full_row_p06::prepare_wheel_character(
+            clients,
+            "N02.client",
+            "level-300-premium-sorcerer,two-crystal-coins",
+        )
+        .await?;
+    }
     capture_journey(
         async |supported: &[u32]| connect_capture_session(clients, 0xad, supported).await,
         |session| session,
@@ -55,22 +80,30 @@ async fn capture_journey<C, S: SessionStream>(
 ) -> TestResult<String> {
     let supported = capture_capabilities();
     let mut connect = async || admit(&supported).await;
-    let frames = WheelCapture { row: "n02", write: capture, diagnostic };
+    let frames = WheelCapture {
+        row: "n02",
+        write: capture,
+        diagnostic,
+    };
     let mut client = connect().await?;
     let session = session_mut(&mut client);
     if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
         return Err("admission omitted Wheel capability 148".into());
     }
     let query = send_wheel(session, "query", WHEEL_QUERY).await?;
-    let initial = wheel::decode_wheel_reply(&query)
-        .map_err(|error| format!("query receipt: {error:?}"))?;
+    let initial =
+        wheel::decode_wheel_reply(&query).map_err(|error| format!("query receipt: {error:?}"))?;
     let (current, _) = frames.followups(session, "query", &query).await?;
     frames.resources(session, "query", true).await?;
     if initial.refused || current != initial {
         return Err(format!("query inconsistent: receipt={initial:?} current={current:?}").into());
     }
     let mut target = initial.points;
-    target[CORE_SLOT] = if initial.points[CORE_SLOT] == 25 { 0 } else { 25 };
+    target[CORE_SLOT] = if initial.points[CORE_SLOT] == 25 {
+        0
+    } else {
+        25
+    };
     client = readmit_if_needed(client, &session_mut, &mut connect).await?;
     let save = send_wheel(
         session_mut(&mut client),
@@ -78,21 +111,25 @@ async fn capture_journey<C, S: SessionStream>(
         &save_request(v7(0xad, 1), initial.revision, target)?,
     )
     .await?;
-    let saved = wheel::decode_wheel_reply(&save)
-        .map_err(|error| format!("save receipt: {error:?}"))?;
+    let saved =
+        wheel::decode_wheel_reply(&save).map_err(|error| format!("save receipt: {error:?}"))?;
     if saved.refused {
         return Err(format!("save was not accepted exactly: {saved:?}").into());
     }
     // Capturing the save is fallible. Keep its receipt so cleanup can use its revision.
     let captured: TestResult = async {
-        let (current, _) = frames.followups(session_mut(&mut client), "save", &save).await?;
+        let (current, _) = frames
+            .followups(session_mut(&mut client), "save", &save)
+            .await?;
         if initial.revision.checked_add(1) != Some(saved.revision)
             || saved.points != target
             || current != saved
         {
             return Err(format!("save inconsistent: receipt={saved:?} current={current:?}").into());
         }
-        let resources = frames.resources(session_mut(&mut client), "save", true).await;
+        let resources = frames
+            .resources(session_mut(&mut client), "save", true)
+            .await;
         let expected = format!(
             "revision={}\npoints={}\nsaved_revision={}\nsaved_points={}\n",
             initial.revision,
@@ -106,7 +143,10 @@ async fn capture_journey<C, S: SessionStream>(
     .await;
     let restore: TestResult = async {
         let scope_changed = matches!(
-            captured.as_ref().err().and_then(|error| error.downcast_ref::<SessionError>()),
+            captured
+                .as_ref()
+                .err()
+                .and_then(|error| error.downcast_ref::<SessionError>()),
             Some(SessionError::ScopeChanged | SessionError::ActivityScopeChanged)
         );
         let mut client = if scope_changed {
@@ -133,7 +173,10 @@ async fn capture_journey<C, S: SessionStream>(
             || restored.vessels != initial.vessels
             || current != restored
         {
-            return Err(format!("restore was not confirmed: receipt={restored:?} current={current:?}").into());
+            return Err(format!(
+                "restore was not confirmed: receipt={restored:?} current={current:?}"
+            )
+            .into());
         }
         let auxiliary: TestResult = async {
             frames.atelier(session, "restore", false).await?;
@@ -150,7 +193,9 @@ async fn capture_journey<C, S: SessionStream>(
     match (captured, restore) {
         (Err(error), Err(restore_error)) => {
             return Err(verdict::context(
-                format!("save capture failed ({error}). Restore also reported an error ({restore_error})."),
+                format!(
+                    "save capture failed ({error}). Restore also reported an error ({restore_error})."
+                ),
                 error,
             ));
         }

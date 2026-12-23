@@ -156,6 +156,7 @@ fn observes_attack_damage(event: &SessionEvent, target: EntityRef) -> bool {
 pub(super) async fn kill_and_open(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
+    hunter: usize,
     key: &str,
     name: &str,
 ) -> TestResult<Vec<ItemEntry>> {
@@ -201,7 +202,7 @@ pub(super) async fn kill_and_open(
     let death = committed_hunt_death(
         client,
         clients,
-        Some(clients.characters[HUNTER]),
+        Some(clients.characters[hunter]),
         key,
         target.entity,
         deadline,
@@ -225,6 +226,26 @@ pub(super) async fn kill_and_open(
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
     };
+    // A hurt creature flees, so the corpse can lie out of USE reach.
+    let at = tile(corpse.position)?;
+    let here = tile(client.world_spatial().actor_position)?;
+    let beside = move |from: TilePos| {
+        from.floor == at.floor && from.x.abs_diff(at.x).max(from.y.abs_diff(at.y)) <= 1
+    };
+    if !beside(here) {
+        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+        let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+        let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
+        let path = off_session_task(client, move || route(world, here, beside))
+            .await?
+            .ok_or("step-3-observed-no-route-to-corpse")?;
+        walk(client, world, &path).await?;
+    }
+    let corpse = client
+        .world_entities()
+        .and_then(|entities| entities.get(&corpse_ref))
+        .copied()
+        .ok_or("step-3-observed-corpse-left-view-on-approach")?;
     let (EntityDetail::Object { item_handle: Some(handle), .. } | EntityDetail::ObjectWithAppearance { item_handle: Some(handle), .. }) = corpse.detail else {
         return Err("step-2-observed-corpse-without-item-handle".into());
     };
@@ -322,7 +343,7 @@ pub(super) async fn move_loot(client: &mut DevClientSession, entries: &[oteryn_p
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -334,7 +355,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     travel_to_named_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat", "Rat").await?;
     row.pass("walk-to-rat", "STEP replies moved to authored rat spawn");
     let mut attempts = 1_u8;
-    let mut entries = kill_and_open(&mut client, clients, "oteryn:creature.rat", "Rat").await?;
+    let mut entries = kill_and_open(&mut client, clients, HUNTER, "oteryn:creature.rat", "Rat").await?;
     row.pass(
         "attack-and-death",
         "ATTACK accepted and damage/removal/corpse frames received",
@@ -364,7 +385,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             }
         }
         attempts += 1;
-        entries = kill_and_open(&mut client, clients, "oteryn:creature.rat", "Rat").await?;
+        entries = kill_and_open(&mut client, clients, HUNTER, "oteryn:creature.rat", "Rat").await?;
     }
     if entries.is_empty() {
         return Err(format!("step-3-empty-chance-roll-observed-after-attempts={attempts}").into());

@@ -54,7 +54,7 @@ impl Row {
 
     fn finish(self, result: TestResult) {
         match &result {
-            Ok(()) => evidence("P01_GAP status=CAPTURED"),
+            Ok(()) => evidence("P01_GAP status=PASS"),
             Err(error) => evidence(&format!(
                 "P01_GAP status=FAIL step={} observed={}",
                 self.step,
@@ -63,7 +63,7 @@ impl Row {
         }
         match result {
             Ok(()) => evidence(&format!(
-                "e2e_capture scenario=P01.full status=CAPTURED seconds={:.3}",
+                "SEAM_EVIDENCE e2e_all scenario=P01.full status=PASS seconds={:.3}",
                 self.started.elapsed().as_secs_f64()
             )),
             Err(error) => evidence(&format!(
@@ -577,24 +577,6 @@ pub(super) async fn hunt_exact_creature(
     use oteryn_dev_client::{EntityKind, SessionEvent};
     use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
     use oteryn_protocol_oteryn::damage_element::DamageElement;
-    if key == "oteryn:creature.troll" && matches!(observations, HuntEvidence::Principal(_)) {
-        let identity = target
-            .entity
-            .identity
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        request_fixture_control(
-            uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-            "--force-enflame",
-            format!("{identity} {} 0:64", target.entity.generation),
-        )
-        .await?;
-        evidence(&format!(
-            "P01_FIXTURE forced proc rolls for unassigned target={:?}",
-            target.entity
-        ));
-    }
     require_empty_hands(client)?;
     let assigned = matches!(observations, HuntEvidence::Contacts(..));
     let old_corpses: Vec<_> = client
@@ -1256,8 +1238,16 @@ pub(super) async fn verify_durable_p01(
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    // Its own untouched character: the build changes and the row needs no earlier kills.
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P01_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -1315,7 +1305,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }),
     )
     .await?;
-    let first_kill = hunt_exact_creature(
+    let hunted = hunt_exact_creature(
         &mut client,
         target,
         rat.key(),
@@ -1324,7 +1314,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         Some(rat_stage),
         HuntEvidence::Principal(clients),
     )
-    .await?;
+    .await;
+    let first_kill = full_row_p05::leave_hunt_on_error(&mut client, world, hunted).await?;
     let current = query(&mut client, "p01-full-mastery.json", &mut frames).await?;
     let mut expected_mastery = initial.clone();
     expected_mastery
@@ -1553,27 +1544,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }),
     )
     .await?;
-    let target_identity = troll
-        .entity
-        .identity
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    // Force one proc, then misses for the rest of this exact Troll's hunt so
-    // the row can require one impact and one Server Log line.
-    let rolls = format!("{target_identity} {} 0:1,9999:63", troll.entity.generation);
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--force-enflame",
-        rolls,
-    )
-    .await?;
-    evidence(&format!(
-        "P01_FIXTURE enflame-rolls target={:?}",
-        troll.entity
-    ));
+    // The proc is left to the server's own rolls; one Troll per run may give none.
     let mut contacts = CombatContacts::default();
-    let kill = hunt_exact_creature(
+    let hunted = hunt_exact_creature(
         &mut client,
         troll,
         troll_key,
@@ -1582,7 +1555,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         None,
         HuntEvidence::Contacts(clients, &mut contacts),
     )
-    .await?;
+    .await;
+    let kill = full_row_p05::leave_hunt_on_error(&mut client, world, hunted).await?;
     if kill.race != race || kill.raw_xp != 20 {
         return Err(format!("incorrect Troll kill credit: {kill:?}").into());
     }
@@ -1627,7 +1601,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     close_relog_fixture(&mut fresh).await?;
     row.at("enflame-attribution");
     if !kill.fire_damage {
-        return Err("no attributed Enflame proc on the selected Troll".into());
+        return Err(
+            "no attributed Enflame proc on the selected Troll; needed: a natural proc within one Troll hunt"
+                .into(),
+        );
     }
     Ok(())
 }

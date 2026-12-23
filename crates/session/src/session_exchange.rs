@@ -785,6 +785,7 @@ impl<S: SessionStream> Session<S> {
                     npc_service::STATE_DOMAIN_NPC_CONVERSATION
                         | npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW
                         | player_trade::STATE_DOMAIN_PLAYER_TRADE
+                        | oteryn_protocol_oteryn::world_clock::STATE_DOMAIN_WORLD_CLOCK
                 ) {
                     return Err(SessionError::UnexpectedDomain {
                         expected: domain_id,

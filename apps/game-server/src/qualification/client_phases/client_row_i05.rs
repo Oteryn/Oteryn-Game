@@ -15,18 +15,78 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     evidence(&format!(
         "e2e_all scenario=I05.client status={}{}",
         if result.is_ok() { "PASS" } else { "FAIL" },
-        result.as_ref().err().map_or(String::new(), |error| format!(" evidence={error}"))
+        result
+            .as_ref()
+            .err()
+            .map_or(String::new(), |error| format!(" evidence={error}"))
     ));
 }
 
+/// Admit the row character wearing the active Energy Ring, granting and equipping one
+/// when no earlier row left it on.
+pub(super) async fn wear_energy_ring(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let index = provisioning::item_index()?;
+    let ring = provisioning::item_reference(&index, 3051)?;
+    let active = provisioning::item_reference(&index, ACTIVE_ENERGY_RING)?;
+    let mut client = connect_world(clients, tag).await?;
+    let worn = |client: &oteryn_dev_client::DevClientSession| {
+        client.inventory().is_some_and(|view| {
+            view.equipment.iter().any(|row| {
+                row.slot == items::EquipmentSlot::Ring && row.item.item_definition_ref == active
+            })
+        })
+    };
+    if worn(&client) {
+        return Ok(client);
+    }
+    super::character_prep::declare_seeded("I05.client", "item-3051", "energy_ring_lifecycle");
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    drop(client);
+    // The committed Energy Ring definition admits only Knight, Monk and Paladin.
+    super::character_prep::prepare_build(clients, 1, 100, "knight").await?;
+    let mut client =
+        super::character_prep::connect_world_with_items(clients, tag, &[(3051, 1)]).await?;
+    let handle = client
+        .inventory()
+        .and_then(|view| {
+            view.entries
+                .iter()
+                .chain(view.main_backpack.iter())
+                .find(|item| item.item_definition_ref == ring)
+        })
+        .map(|item| item.handle)
+        .ok_or("granted Energy Ring 3051 absent")?;
+    let moved = client
+        .move_item(&items::ItemMoveIntent {
+            source: handle,
+            destination: items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ring),
+        })
+        .await?;
+    if moved.outcome != items::ItemMoveOutcome::Moved {
+        return Err(format!("Energy Ring equip refused:{moved:?}").into());
+    }
+    // The move reply may arrive before the inventory delta that shows the ring.
+    super::character_prep::await_state(&mut client, "Energy Ring 3088 worn", |client, _| {
+        worn(client).then_some(())
+    })
+    .await?;
+    client.take_events();
+    Ok(client)
+}
+
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xb2).await?;
+    let mut client = wear_energy_ring(clients, 0xb2).await?;
     let active = provisioning::item_reference(&provisioning::item_index()?, ACTIVE_ENERGY_RING)?;
     let handle = client
         .inventory()
-        .and_then(|view| view.equipment.iter().find(|row| {
-            row.slot == items::EquipmentSlot::Ring && row.item.item_definition_ref == active
-        }))
+        .and_then(|view| {
+            view.equipment.iter().find(|row| {
+                row.slot == items::EquipmentSlot::Ring && row.item.item_definition_ref == active
+            })
+        })
         .map(|row| row.item.handle)
         .ok_or("i05-active-ring-not-durable")?;
 
@@ -50,14 +110,25 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     if moved.outcome != items::ItemMoveOutcome::Moved {
         return Err(format!("i05-reequip-refused:{moved:?}").into());
     }
-    let delta = client
-        .take_events()
-        .into_iter()
-        .find_map(|event| match event {
-            oteryn_dev_client::SessionEvent::Inventory(delta) => Some(delta),
-            _ => None,
-        })
-        .ok_or("i05-reequip-inventory-delta-missing")?;
+    let delta = super::character_prep::await_state(
+        &mut client,
+        "i05-reequip-inventory-delta",
+        |_, events| {
+            events.into_iter().find_map(|event| match event {
+                oteryn_dev_client::SessionEvent::Inventory(delta)
+                    if delta
+                        .value
+                        .equipment
+                        .iter()
+                        .any(|row| row.slot == items::EquipmentSlot::Ring) =>
+                {
+                    Some(delta)
+                }
+                _ => None,
+            })
+        },
+    )
+    .await?;
     let equipped = delta
         .value
         .equipment
@@ -91,7 +162,9 @@ fn write_capture(name: &str, payload: &[u8], expected: &str) {
     };
     let path = Path::new(&path);
     if let Err(error) = std::fs::write(path.join(name), payload) {
-        evidence(&format!("I05_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "I05_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
     if let Err(error) = std::fs::write(path.join("i05-expected.txt"), expected) {
         evidence(&format!(

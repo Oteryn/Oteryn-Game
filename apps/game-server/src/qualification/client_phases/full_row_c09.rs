@@ -49,8 +49,6 @@ impl Row {
         evidence(&format!("C09_CHECK {step} PASS observed={observed:?}"));
     }
     fn finish(self, result: TestResult) {
-        let result: TestResult =
-            result.and(Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into()));
         for step in STEPS {
             if !self.passed.contains(step) {
                 evidence(&format!("C09_CHECK {step} FAIL assertion-not-completed"));
@@ -84,9 +82,12 @@ impl Row {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = verdict::indexed_timeout(Duration::from_secs(300), journey(&mut row, clients))
-        .await
-        .unwrap_or_else(|_| Err("timeout waiting for required C09 server reply/delta".into()));
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(300),
+        with_platform_admission(journey(&mut row, clients)),
+    )
+    .await
+    .unwrap_or_else(|_| Err("timeout waiting for required C09 server reply/delta".into()));
     row.finish(result);
 }
 
@@ -224,10 +225,9 @@ pub(super) async fn buy_meat(
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
-    let metadata = oteryn_world_bundle::bundle::visit(
-        &std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
-        |_, _| Ok(()),
-    )?;
+    let metadata = crate::qualification::client_world::served_walk(&std::fs::read(required(
+        "NODE_BOOT_WORLD_BUNDLE",
+    )?)?)?;
     let here = tile(client.world_spatial().actor_position)?;
     let npc = metadata
         .npcs
@@ -308,10 +308,9 @@ async fn damage_and_spend_mana(
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult<(u32, u32, u32, u32)> {
-    let metadata = oteryn_world_bundle::bundle::visit(
-        &std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
-        |_, _| Ok(()),
-    )?;
+    let metadata = crate::qualification::client_world::served_walk(&std::fs::read(required(
+        "NODE_BOOT_WORLD_BUNDLE",
+    )?)?)?;
     travel_to_spawn(
         client,
         world,
@@ -412,23 +411,6 @@ async fn wait_regeneration(
     }
 }
 
-async fn accepted_logout(client: &mut DevClientSession) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
-    loop {
-        let reply = client.session_mut().logout().await?;
-        match reply.result {
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) => return Ok(()),
-            Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { .. }) => {}
-            _ => return Err(format!("logout reply={reply:?}").into()),
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("logout remained refused; last={reply:?}").into());
-        }
-        client.service_liveness(Duration::from_millis(250)).await?;
-        client.take_events();
-    }
-}
-
 pub(super) async fn food_remaining(
     client: &mut DevClientSession,
     after_result: Option<u64>,
@@ -505,7 +487,7 @@ async fn prove_full_stomach(client: &mut DevClientSession, meat: NonZeroU32) -> 
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -582,7 +564,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
     let durable_quantity = quantity(&client, meat)?;
     let old_session = client.join_snapshot().game_session_id;
-    accepted_logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     drop(client);
     let mut client = connect_world(clients, 0xd9).await?;
     let fed_after = food_remaining(&mut client, None).await?;
@@ -611,7 +593,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ),
     );
     let unspent_meat = prove_full_stomach(&mut client, meat).await?;
-    accepted_logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     row.pass("full-stomach-refusal", unspent_meat);
     Ok(())
 }

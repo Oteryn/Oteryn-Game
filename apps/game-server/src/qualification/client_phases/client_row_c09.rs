@@ -7,14 +7,13 @@ use oteryn_protocol_oteryn::actor_spell::ActorVitals;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(240),
+        verdict::observe(with_platform_admission(journey(clients))),
+    )
+    .await;
     match result {
-        Ok(Ok(())) => evidence(&format!(
-            "e2e_all scenario=C09.client status=FAIL evidence={}",
-            super::full_row_c02::PLATFORM_ADMISSION_GAP
-        )),
+        Ok(Ok(())) => evidence("e2e_all scenario=C09.client status=CAPTURED"),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=C09.client status=FAIL evidence={error}"
         )),
@@ -77,7 +76,7 @@ fn capture(path: &Path, before: ActorVitals, after: ActorVitals) -> TestResult {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -127,9 +126,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 && delta.value.health > before.health
                 && delta.value.mana > before.mana
             {
-                if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-                    capture(Path::new(&root), before, delta.value)?;
-                }
+                let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+                    .ok_or("C09 live capture directory absent")?;
+                capture(Path::new(&root), before, delta.value)?;
+                super::full_row_p05::logout_after_combat(&mut client).await?;
                 return Ok(());
             }
         }

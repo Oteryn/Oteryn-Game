@@ -1,8 +1,9 @@
 //! G07: house furniture rotation and decorations (apps/client 0445-house-furniture-rotation).
 //! 1. Admit the node-boot character; require the rotation capability (needs HOUSE and a native
 //!    bundle map) in the negotiated session.
-//! 2. QUERY page 0 of the rotatable furniture/decorations of the actor's current house: expect an
-//!    accepted catalogue with at least one authoritative target.
+//! 2. QUERY page 0 of the rotatable furniture/decorations within reach of the actor, walking the
+//!    ground-floor tiles of the house until an authoritative target is listed (the server only
+//!    lists targets one tile around the actor).
 //! 3. ROTATE the first target through the same request the panel sends: expect `Applied` with
 //!    `Committed`.
 //! 4. QUERY again: the rotated target must be listed with a newer revision (the state delta).
@@ -54,6 +55,81 @@ async fn exchange(
     }
     wire::Reply::decode(&response.payload)
         .ok_or_else(|| format!("step=decode observed=payload:{:?}", response.payload).into())
+}
+
+/// A wooden chair, rotatable as placed House furniture.
+const CHAIR_KEY: &str = "oteryn:item.tibia.i2358";
+
+/// The run listed no rotatable furniture in the authored House and a Ground drop
+/// is not supported there, so one chair is seeded into its custody rows, as W18 does.
+async fn place_fixture_chair(clients: &SeamClients<'_>) -> TestResult {
+    use full_row_g01::HOUSE;
+    let house = full_row_g01::authored_house()?;
+    let part = |value: &serde_json::Value| value.as_u64().ok_or("G07 authored coordinate");
+    let entrance = [
+        part(&house["entrance"]["x"])?,
+        part(&house["entrance"]["y"])?,
+    ];
+    // The ground-floor House tile nearest the authored entrance.
+    let at = house_floor()?
+        .into_iter()
+        .min_by_key(|tile| {
+            u64::from(tile.x)
+                .abs_diff(entrance[0])
+                .max(u64::from(tile.y).abs_diff(entrance[1]))
+        })
+        .ok_or("G07 authored house has no ground-floor tile")?;
+    let position = [i32::from(at.x), i32::from(at.y), -i32::from(at.floor)]
+        .map(i32::to_be_bytes)
+        .concat();
+    character_prep::declare_seeded(
+        "G07.full",
+        "one wooden chair i2358 placed in the owned House",
+        "no rotatable furniture listed and a Ground drop in a House is not supported",
+    );
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(clients.world.as_slice())
+    .bind(HOUSE)
+    .bind(&position)
+    .execute(&mut *tx)
+    .await?;
+    let placed = sqlx::query(
+        "WITH item AS (
+            INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
+              definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+            VALUES (game_character_uuid_v7(),encode($1,'hex')::uuid,'Item',$2,'definition-r1',
+                    1,1,game_character_uuid_v7())
+            RETURNING item_instance_id,world_id
+         ), location AS (
+            INSERT INTO game_item_house_interior_locations
+            SELECT item_instance_id,world_id,$3,$4,1,game_character_uuid_v7() FROM item
+            RETURNING *
+         )
+         INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,
+              reclaim_subject_character_id,placement_transaction_id,provenance_revision)
+         SELECT item_instance_id,world_id,house_key,encode($5,'hex')::uuid,
+              placed_transaction_id,1 FROM location",
+    )
+    .bind(clients.world.as_slice())
+    .bind(CHAIR_KEY)
+    .bind(HOUSE)
+    .bind(&position)
+    .bind(clients.characters[0].as_slice())
+    .execute(&mut *tx)
+    .await?;
+    if placed.rows_affected() != 1 {
+        return Err("G07 fixture did not place one chair in the settled House".into());
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Stable identity of a target and its current revision.
@@ -171,21 +247,37 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
         house: HOUSE.into(),
     })
     .map_err(|error| format!("G07 house entry encoding: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            transfer::CAPABILITY_HOUSE_TRANSFER_V1,
-            transfer::COMMAND_TYPE_HOUSE_TRANSFER,
-            &request,
+    // A busy database refuses entry with `Busy`, which a client may resend.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = client
+            .session_mut()
+            .gated_command(
+                transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+                transfer::COMMAND_TYPE_HOUSE_TRANSFER,
+                &request,
+            )
+            .await?;
+        if reply.status == CommandStatus::Accepted
+            || transfer::decode_house_transfer_refusal(&reply.payload)
+                != Some(transfer::HouseTransferRefusal::Busy)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!(
+            "step=house-entry status={:?} refusal={:?}",
+            reply.status,
+            transfer::decode_house_transfer_refusal(&reply.payload)
         )
-        .await?;
-    let ack = transfer::decode_house_transfer_ack(&reply.payload).map_err(|error| {
-        format!(
-            "step=house-entry status={:?} decode={error:?}",
-            reply.status
-        )
-    })?;
-    if reply.status != CommandStatus::Accepted || ack.house.as_deref() != Some(HOUSE) {
+        .into());
+    }
+    let ack = transfer::decode_house_transfer_ack(&reply.payload)
+        .map_err(|error| format!("step=house-entry decode={error:?}"))?;
+    if ack.house.as_deref() != Some(HOUSE) {
         return Err("step=house-entry observed=missing-authorized-house-scope".into());
     }
     evidence("G07_CHECK step=house-transfer status=PASS");
@@ -201,6 +293,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ..*clients
     };
     full_row_g01::prepare_owned_house(clients).await?;
+    place_fixture_chair(clients).await?;
     assign_fixture_scope(clients).await?;
     let mut client = connect_character(clients, 0xc9, 0).await?;
     if !client
@@ -215,12 +308,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     enter_house(&mut client, clients).await?;
-    let query = first_entry(&mut client).await;
-    let entry = match query {
-        Ok(Some(entry)) => entry,
+    let query = find_furniture(&mut client, clients).await;
+    let (entry, spot) = match query {
+        Ok(Some(found)) => found,
         other => {
             let observed = match other {
-                Ok(_) => "empty-catalogue;needed=owned-house-with-rotatable-furniture".to_owned(),
+                Ok(_) => "empty-catalogue-on-every-reachable-house-tile;needed=owned-house-with-rotatable-furniture".to_owned(),
                 Err(error) => error.to_string(),
             };
             logout(&mut client).await?;
@@ -250,12 +343,83 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         enter_house(&mut fresh, clients).await?;
     }
+    walk_in_house(
+        &mut fresh,
+        clients,
+        &std::collections::BTreeSet::from([spot]),
+    )
+    .await?;
     let durable = first_entry_with(&mut fresh, &key).await;
     logout(&mut fresh).await?;
     if durable? != after {
         return Err("step=fresh observed=revision-not-durable".into());
     }
     Ok(())
+}
+
+/// Ground-floor tiles of the authored house.
+fn house_floor() -> TestResult<std::collections::BTreeSet<TilePos>> {
+    let house = full_row_g01::authored_house()?;
+    let floor = house["entrance"]["z"].clone();
+    let mut tiles = std::collections::BTreeSet::new();
+    for tile in house["tiles"]
+        .as_array()
+        .ok_or("G07 authored house tiles")?
+    {
+        if tile[2] != floor {
+            continue;
+        }
+        let part = |index: usize| tile[index].as_u64().ok_or("G07 authored house tile");
+        tiles.insert(TilePos {
+            x: u16::try_from(part(0)?)?,
+            y: u16::try_from(part(1)?)?,
+            floor: -i8::try_from(part(2)?)?,
+        });
+    }
+    Ok(tiles)
+}
+
+/// Walk, without leaving the house, to the nearest of `goals`. `false` when none is reachable.
+async fn walk_in_house(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    goals: &std::collections::BTreeSet<TilePos>,
+) -> TestResult<bool> {
+    let from = tile(client.world_spatial().actor_position)?;
+    if goals.contains(&from) {
+        return Ok(true);
+    }
+    let world = full_e2ef7::qualification_world(clients)?;
+    let floor = house_floor()?;
+    let Some(path) = route_avoiding(
+        world,
+        from,
+        |at| goals.contains(&at),
+        |at| floor.contains(&at),
+    ) else {
+        return Ok(false);
+    };
+    walk(client, world, &path).await?;
+    Ok(true)
+}
+
+/// First rotatable target listed on any reachable tile of the house, with the tile it was
+/// listed from.
+async fn find_furniture(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<Option<(wire::Entry, TilePos)>> {
+    let mut unvisited = house_floor()?;
+    loop {
+        let at = tile(client.world_spatial().actor_position)?;
+        unvisited.remove(&at);
+        if let Some(entry) = first_entry(client).await? {
+            return Ok(Some((entry, at)));
+        }
+        if unvisited.is_empty() || !walk_in_house(client, clients, &unvisited).await? {
+            return Ok(None);
+        }
+    }
 }
 
 /// Revision of the target with identity `key` in the current page-0 catalogue.

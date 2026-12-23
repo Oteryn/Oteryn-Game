@@ -12,7 +12,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("S04A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "S04A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -129,7 +131,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     let (duplicate_bytes, duplicate) =
         raw(&mut watcher, &request(wire::Operation::Add, 0, &name)).await?;
-    if duplicate.code != 3 || duplicate.revision != listed.revision {
+    // Every outcome is receipted and advances the list revision, refusals included
+    // (VIP0 decision, the command transaction; `game_vip_execute` in 0163_vip.sql).
+    if duplicate.code != 3 || duplicate.revision != listed.revision + 1 {
         return Err(format!("duplicate Add mismatch: {duplicate:?}").into());
     }
     capture("s04a-duplicate.bin", &duplicate_bytes);
@@ -144,7 +148,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=S04a.client status=CAPTURED evidence={expected}"
         )),

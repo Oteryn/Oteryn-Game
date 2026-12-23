@@ -11,7 +11,8 @@ use oteryn_protocol_oteryn::chat::console as wire;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -48,10 +49,21 @@ async fn send(
     payload: &[u8],
 ) -> TestResult<(CommandStatus, Vec<u8>)> {
     gate(client, capability)?;
-    let reply = client
-        .session_mut()
-        .gated_command(capability, command, payload)
-        .await?;
+    // A busy durability holder refuses without executing; the player presses again.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let reply = loop {
+        let reply = client
+            .session_mut()
+            .gated_command(capability, command, payload)
+            .await?;
+        if reply.status != CommandStatus::Rejected
+            || reply.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
     client.service_liveness(Duration::from_millis(50)).await?;
     Ok((reply.status, reply.payload))
 }
@@ -65,7 +77,7 @@ async fn accepted(
     let (status, payload) = send(client, capability, command, payload).await?;
     if status != CommandStatus::Accepted {
         return Err(format!(
-            "step=command-{command} observed=status:{status:?} needed=accepted-reply"
+            "step=command-{command} observed=status:{status:?},payload:{payload:?} needed=accepted-reply"
         )
         .into());
     }

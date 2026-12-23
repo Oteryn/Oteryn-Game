@@ -105,6 +105,50 @@ fn compact(value: &str) -> String {
         .collect()
 }
 
+/// Rashid trades only with a Character that completed the source travelling-salesman quest
+/// (`npc_command.rs`, `rashid_trade_allowed`); anyone else gets a refusal line and no window.
+pub(super) async fn seed_rashid_access(clients: &SeamClients<'_>, index: usize) -> TestResult {
+    use sqlx::Connection as _;
+    let rule = oteryn_gameplay_content::content::npc_catalogue::quest_access::rule(
+        oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY,
+    )?
+    .ok_or("Rashid has no quest access rule")?;
+    wait_character_released(clients, index).await?;
+    let character = clients.characters[index];
+    let row = super::quest_sweep::SeedRow {
+        quest: rule.quest.clone(),
+        track: rule.track.clone(),
+        value: rule.minimum,
+    };
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        let mut tx = db.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_character_quest_states
+             (character_id,quest_key,pinned_content_revision,definition_hash,
+              started_character_revision,completed_character_revision,committed_character_revision)
+             SELECT character_id,$2,'w05c-fixture',sha256(convert_to($2,'UTF8')),
+                    character_revision,character_revision,character_revision
+             FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
+             ON CONFLICT(character_id,quest_key) DO UPDATE SET
+               completed_character_revision=EXCLUDED.completed_character_revision,
+               committed_character_revision=EXCLUDED.committed_character_revision",
+        )
+        .bind(character.as_slice())
+        .bind(&rule.quest)
+        .execute(&mut *tx)
+        .await?;
+        super::quest_sweep::write_track(&mut tx, character.as_slice(), &row).await?;
+        tx.commit().await?;
+        TestResult::Ok(())
+    };
+    within_fixture_database("Rashid access seed", write).await??;
+    Ok(())
+}
+
 pub(super) async fn run_packet(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
@@ -311,7 +355,7 @@ pub(super) fn rashid_window(
     actor: EntityRef,
 ) -> TestResult<npc::NpcTradeWindow> {
     let window = qualification_npc_trade_window(payload, selected)
-    .map_err(|error| format!("Rashid trade window: {error:?}"))?;
+        .map_err(|error| format!("Rashid trade window: {error:?}"))?;
     if window.open.map(|open| open.0) != Some(actor) {
         return Err("Rashid trade window did not open for the observed NPC".into());
     }
@@ -330,9 +374,9 @@ fn check_rashid_offers(
     // name to the Global Cyclopedia capture and hashed as sorted big-endian
     // (item ID, gold per unit) u32 pairs.
     const GLOBAL_PRICES: [u8; 32] = [
-        0xe6, 0x4d, 0x36, 0xf8, 0x7e, 0xab, 0x37, 0x6f, 0x74, 0xdc, 0x44, 0xd7,
-        0xa1, 0x94, 0xc3, 0xe4, 0x63, 0x4b, 0xf6, 0x11, 0xf7, 0x07, 0xb0, 0xf1,
-        0xd4, 0x1e, 0x4d, 0xcb, 0x36, 0xe9, 0xb5, 0x16,
+        0xe6, 0x4d, 0x36, 0xf8, 0x7e, 0xab, 0x37, 0x6f, 0x74, 0xdc, 0x44, 0xd7, 0xa1, 0x94, 0xc3,
+        0xe4, 0x63, 0x4b, 0xf6, 0x11, 0xf7, 0x07, 0xb0, 0xf1, 0xd4, 0x1e, 0x4d, 0xcb, 0x36, 0xe9,
+        0xb5, 0x16,
     ];
     let mut prices = BTreeMap::new();
     for offer in offers {
@@ -371,7 +415,9 @@ fn outside_rashid_range(at: TilePos, anchor: TilePos) -> bool {
 }
 
 fn range_refused(status: CommandStatus, disposition: npc::NpcIntentDisposition) -> bool {
-    status == CommandStatus::Rejected && disposition == npc::NpcIntentDisposition::NotInRange
+    // The NPC result contract: only `Rejected` carries a rejected status; every
+    // other disposition, the range refusal included, is an accepted command.
+    status == CommandStatus::Accepted && disposition == npc::NpcIntentDisposition::NotInRange
 }
 
 async fn refusal(
@@ -401,7 +447,7 @@ async fn refusal(
     let disposition = npc::decode_npc_intent_result(&reply.payload)
         .map_err(|error| format!("refusal reply: {error:?}"))?;
     if !range_refused(reply.status, disposition) {
-        return Err(format!("step=out-of-range-refusal observed=status:{:?},reply:{disposition:?} need=Rejected/NotInRange", reply.status).into());
+        return Err(format!("step=out-of-range-refusal observed=status:{:?},reply:{disposition:?} need=Accepted/NotInRange", reply.status).into());
     }
     client.service_liveness(Duration::from_millis(250)).await?;
     let trade_window = client
@@ -417,7 +463,7 @@ async fn refusal(
         });
     if let Some(delta) = trade_window {
         return Err(format!(
-            "step=out-of-range-refusal observed=status:{:?},reply:{disposition:?},new-trade-window:{:?} need=Rejected/NotInRange-without-new-trade-window",
+            "step=out-of-range-refusal observed=status:{:?},reply:{disposition:?},new-trade-window:{:?} need=Accepted/NotInRange-without-new-trade-window",
             reply.status, delta.value
         )
         .into());
@@ -542,6 +588,7 @@ async fn journey(
     fixture: &mut character_prep::PositionFixture,
 ) -> TestResult {
     let world = qualification_world(clients)?;
+    seed_rashid_access(clients, 1).await?;
     let mut client = connect_world(clients, 0xe5).await?;
     let target = destination_tile(today()?);
     // A missing weekday destination does not prevent observing the timed NPC.
@@ -674,8 +721,6 @@ mod tests {
         Ok(())
     }
 
-
-
     #[test]
     fn review_rashid_refusal_covers_the_whole_wander_area() {
         let anchor = TilePos {
@@ -686,12 +731,16 @@ mod tests {
         assert!(!outside_rashid_range(TilePos { x: 107, ..anchor }, anchor));
         assert!(outside_rashid_range(TilePos { x: 108, ..anchor }, anchor));
         assert!(range_refused(
-            CommandStatus::Rejected,
+            CommandStatus::Accepted,
             npc::NpcIntentDisposition::NotInRange
         ));
         assert!(!range_refused(
-            CommandStatus::Rejected,
+            CommandStatus::Accepted,
             npc::NpcIntentDisposition::RateLimited
+        ));
+        assert!(!range_refused(
+            CommandStatus::Rejected,
+            npc::NpcIntentDisposition::NotInRange
         ));
     }
 

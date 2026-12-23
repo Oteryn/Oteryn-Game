@@ -9,6 +9,11 @@ use super::*;
 use oteryn_dev_client::CharacterInventory;
 use oteryn_protocol_oteryn::item_view as items;
 
+/// The plain bag that `player_death_items.rs::REPLACEMENT_BAG` leaves for a lost main backpack.
+pub(super) fn replacement_bag() -> TestResult<std::num::NonZeroU32> {
+    provisioning::item_reference(&provisioning::item_index()?, 2853)
+}
+
 pub(super) fn capture(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
     let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         return Ok(());
@@ -16,8 +21,10 @@ pub(super) fn capture(client: &mut oteryn_dev_client::DevClientSession) -> TestR
     let inventory = client
         .inventory()
         .ok_or("C20b fresh admission did not install inventory")?;
-    if inventory.main_backpack.is_some() || !inventory.entries.is_empty() {
-        return Err("C20b final server-observed inventory retained backpack custody".into());
+    if inventory.main_backpack.map(|bag| bag.item_definition_ref) != Some(replacement_bag()?)
+        || !inventory.entries.is_empty()
+    {
+        return Err("C20b final server-observed inventory is not one empty replacement bag".into());
     }
     if ![
         items::CAPABILITY_ITEM_EQUIP_DROP_V1,
@@ -33,7 +40,7 @@ pub(super) fn capture(client: &mut oteryn_dev_client::DevClientSession) -> TestR
         .session_mut()
         .raw_inventory_snapshot()
         .ok_or("C20b fresh admission omitted the inventory snapshot")?;
-    let expected = format!("revision={revision}\nbackpack=0\nentries=0\nequipment={equipment}\n");
+    let expected = format!("revision={revision}\nbackpack=1\nentries=0\nequipment={equipment}\n");
     for (name, bytes) in [
         ("c20b-inventory.bin", payload),
         ("c20b-expected.txt", expected.as_bytes()),

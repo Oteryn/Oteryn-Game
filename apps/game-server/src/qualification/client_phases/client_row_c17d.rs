@@ -43,8 +43,18 @@ fn own(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // Challenge is a knight spell.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(0, "NODE_BOOT_C17D_CLIENT_ACCOUNT")])
+            .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    super::character_prep::prepare_build(clients, 0, 100, "knight").await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     let mut victim = connect_character(clients, 0xd4, 1).await?;
@@ -55,8 +65,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         at.floor == victim_at.floor && at.x.abs_diff(victim_at.x).max(at.y.abs_diff(victim_at.y)) <= 1
     }, true, |at| at != victim_at).ok_or("no route for Challenge caster")?;
     walk_town_actions(&mut caster, world, &path).await?;
+    let rat_name = creature_sweep::display_name("oteryn:creature.rat")?;
     let rat = caster.world_entities().and_then(|entities| entities.iter().find(|entry| {
-        entry.kind == oteryn_dev_client::EntityKind::Creature
+        creature_sweep::creature_named(entry, rat_name)
             && entry.position.floor == caster.world_spatial().actor_position.floor
             && entry.position.x.abs_diff(caster.world_spatial().actor_position.x)
                 .max(entry.position.y.abs_diff(caster.world_spatial().actor_position.y)) <= 1
@@ -106,5 +117,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             }
         }
     }
+    // Both at once: an idle client must not wait out the other's logout block.
+    tokio::try_join!(
+        super::full_row_p05::logout_after_combat(&mut victim),
+        super::full_row_p05::logout_after_combat(&mut caster),
+    )?;
     Ok(())
 }

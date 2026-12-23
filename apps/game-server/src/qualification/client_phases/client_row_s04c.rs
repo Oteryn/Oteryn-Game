@@ -58,6 +58,13 @@ async fn say(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_S04C_CLIENT_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory missing")?;
     let mut client = full_row_s04c::connect_speaker(clients, "S04c.client", 0x63, 1).await?;
     let rooms = full_row_s04c::offered_rooms(&mut client).await?;

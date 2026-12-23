@@ -106,7 +106,7 @@ async fn acquire(
         })
         .collect();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
     let (npc, path) = metadata
         .npcs
@@ -124,20 +124,7 @@ async fn acquire(
         .min_by_key(|(_, path)| path.len())
         .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
     walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("seller not visible after walk")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -302,12 +289,14 @@ async fn journey(clients: &SeamClients<'_>, mut client: DevClientSession) -> Tes
     let amulet = reference(3572)?;
     buy(&mut client, world, 3572, 1).await?;
     expect(&mut client, amulet, "equip-amulet", Out::Moved).await?;
+    // The repeat must reach the server inside its 200 ms jewelry gate, so it goes before the
+    // wait for the inventory delta.
+    let refused = hotkey(&mut client, amulet).await?;
     settle(&mut client, amulet, true).await?;
     let slot = worn(&client, amulet).ok_or("step=equip observed=not-worn")?;
     if slot != "Necklace" {
         return Err(format!("step=equip observed=slot:{slot};needed=Necklace").into());
     }
-    let refused = hotkey(&mut client, amulet).await?;
     if refused != Out::Rejected || worn(&client, amulet).is_none() {
         return Err(format!(
             "step=immediate-repeat observed={refused:?};needed=Rejected-and-still-worn"

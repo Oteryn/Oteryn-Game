@@ -1,16 +1,20 @@
 //! G27: account friends and badge visibility (caps 43 and 199).
 //! Two sessions (the two provisioned accounts): both choose a main character, the first invites
 //! the second by its main-character name, the inviter's own accept is refused (code 10), the
-//! invitee accepts, the inviter sees the main character, and a revoke empties the list. Badge
-//! visibility is then driven through the Cyclopedia badge request; a character with no earned
-//! badge cannot toggle one, so that leg ends FAIL `needed:earned-badge`.
+//! invitee accepts, the inviter sees the main character, and a revoke empties the list. Before
+//! the revoke, the inviter hides and restores a badge through the Cyclopedia badge request.
+//! The badge is earned at the inviter's admission from a seeded Platform loyalty projection of
+//! 101 points (more than 100 grants Tibia Loyalist grade 1). The friendship is revoked even
+//! when the badge leg fails. Only the owner's view of the visibility is served to a client.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use sqlx::Connection;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -57,14 +61,25 @@ async fn friends(
         groups: vec![],
     })
     .map_err(|error| format!("step=vip-encode observed={error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(vip::CAPABILITY_VIP_V1, kind, &bytes)
-        .await?;
+    // A busy durability holder refuses without executing; the player presses again.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let response = loop {
+        let response = client
+            .session_mut()
+            .gated_command(vip::CAPABILITY_VIP_V1, kind, &bytes)
+            .await?;
+        if response.status != CommandStatus::Rejected
+            || response.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break response;
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
     if response.status != CommandStatus::Accepted {
         return Err(format!(
-            "step=vip-{operation:?} observed=status:{:?}",
-            response.status
+            "step=vip-{operation:?} observed=status:{:?},payload:{:?}",
+            response.status, response.payload
         )
         .into());
     }
@@ -93,11 +108,87 @@ async fn panel_call(
     Ok(cyc::apply_result(panel, &reply))
 }
 
+/// Loyalty is Platform authority; the run has no Platform, so project the points directly.
+async fn seed_loyalty(clients: &SeamClients<'_>, index: usize) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    sqlx::query(
+        "INSERT INTO game_account_loyalty_projections AS current(account_id,loyalty_points,platform_revision)
+         VALUES($1::uuid,101,1)
+         ON CONFLICT (account_id) DO UPDATE SET
+             loyalty_points=greatest(current.loyalty_points,101),
+             platform_revision=current.platform_revision+1",
+    )
+    .bind(&clients.accounts[index])
+    .execute(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(())
+}
+
+/// Hide and restore the first earned badge, returning its id.
+async fn badge_visibility(client: &mut DevClientSession) -> TestResult<u8> {
+    let mut panel = cyc::CyclopediaCharacterPanel {
+        selected: true,
+        ..Default::default()
+    };
+    if !panel_call(client, &mut panel, cyc::Intent::Badges).await? {
+        return Err("step=badges observed=reply-not-applied".into());
+    }
+    let badge = *panel
+        .badges
+        .as_ref()
+        .and_then(|earned| earned.first())
+        .ok_or("step=badges observed=none-earned;needed=earned-badge")?;
+    if !panel_call(
+        client,
+        &mut panel,
+        cyc::Intent::SetBadgeVisibility {
+            badge,
+            public: false,
+        },
+    )
+    .await?
+    {
+        return Err("step=badge-hide observed=reply-not-applied".into());
+    }
+    if !panel_call(client, &mut panel, cyc::Intent::Badges).await?
+        || !panel.badge_visibility_known
+        || !panel.server_hidden_badges.contains(&badge)
+    {
+        return Err(format!(
+            "step=badge-hide observed=server-hidden:{:?};known:{};needed=contains-{badge}",
+            panel.server_hidden_badges, panel.badge_visibility_known
+        )
+        .into());
+    }
+    if !panel_call(
+        client,
+        &mut panel,
+        cyc::Intent::SetBadgeVisibility {
+            badge,
+            public: true,
+        },
+    )
+    .await?
+    {
+        return Err("step=badge-restore observed=reply-not-applied".into());
+    }
+    if !panel_call(client, &mut panel, cyc::Intent::Badges).await?
+        || !panel.badge_visibility_known
+        || panel.server_hidden_badges.contains(&badge)
+    {
+        return Err(format!(
+            "step=badge-restore observed=server-hidden:{:?};known:{};needed=not-contains-{badge}",
+            panel.server_hidden_badges, panel.badge_visibility_known
+        )
+        .into());
+    }
+    Ok(badge)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let (name_a, name_b) = (
-        character_name(clients, 0).await?,
-        character_name(clients, 1).await?,
-    );
+    let name_b = character_name(clients, 1).await?;
+    seed_loyalty(clients, 0).await?;
     let mut a = connect_character(clients, 0xd7, 0).await?;
     let mut b = connect_world(clients, 0xd8).await?;
     for client in [&a, &b] {
@@ -150,65 +241,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         )
         .into());
     }
-    let mut panel = cyc::CyclopediaCharacterPanel {
-        selected: true,
-        ..Default::default()
-    };
-    if !panel_call(&mut a, &mut panel, cyc::Intent::Badges).await? {
-        return Err("step=badges observed=reply-not-applied".into());
-    }
-    let earned = panel
-        .badges
-        .clone()
-        .ok_or("step=badges observed=no-badge-list")?;
-    let mut badge_note = "no-earned-badge".to_owned();
-    if let Some(&badge) = earned.first() {
-        if !panel_call(
-            &mut a,
-            &mut panel,
-            cyc::Intent::SetBadgeVisibility {
-                badge,
-                public: false,
-            },
-        )
-        .await?
-        {
-            return Err("step=badge-hide observed=reply-not-applied".into());
-        }
-        if !panel_call(&mut a, &mut panel, cyc::Intent::Badges).await?
-            || !panel.badge_visibility_known
-            || !panel.server_hidden_badges.contains(&badge)
-        {
-            return Err(format!(
-                "step=badge-hide observed=server-hidden:{:?};known:{};needed=contains-{badge}",
-                panel.server_hidden_badges, panel.badge_visibility_known
-            )
-            .into());
-        }
-        if !panel_call(
-            &mut a,
-            &mut panel,
-            cyc::Intent::SetBadgeVisibility {
-                badge,
-                public: true,
-            },
-        )
-        .await?
-        {
-            return Err("step=badge-restore observed=reply-not-applied".into());
-        }
-        if !panel_call(&mut a, &mut panel, cyc::Intent::Badges).await?
-            || !panel.badge_visibility_known
-            || panel.server_hidden_badges.contains(&badge)
-        {
-            return Err(format!(
-                "step=badge-restore observed=server-hidden:{:?};known:{};needed=not-contains-{badge}",
-                panel.server_hidden_badges, panel.badge_visibility_known
-            )
-            .into());
-        }
-        badge_note = format!("badge-{badge}-hidden-and-restored");
-    }
+    let badge = badge_visibility(&mut a).await;
     let (code, _) = friends(&mut a, vip::Operation::FriendRevoke, outgoing, "").await?;
     if code != 1 {
         return Err(format!("step=revoke observed=code:{code};needed=1").into());
@@ -220,11 +253,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("step=revoke observed=friend-still-listed".into());
     }
-    let _ = name_a;
     harness_support::asserted_logout(&mut a, clients.url).await?;
     harness_support::asserted_logout(&mut b, clients.url).await?;
-    if earned.is_empty() {
-        return Err(format!("friends-invite-accept-revoke-proven;step=badge-visibility observed={badge_note};needed:earned-badge").into());
-    }
-    Ok(format!("friends-and-{badge_note}"))
+    Ok(format!("friends-and-badge-{}-hidden-and-restored", badge?))
 }

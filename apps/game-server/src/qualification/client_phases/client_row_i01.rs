@@ -29,13 +29,7 @@ fn capture(snapshot: &[u8], update: &[u8], revisions: &str, expected: &str) {
         return;
     };
     let result = (|| -> TestResult {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()?;
         let directory = Path::new(&directory).canonicalize()?;
-        if !directory.starts_with(root) {
-            return Err("E2E_ALL_CAPTURE_DIR must be inside the Game worktree".into());
-        }
         std::fs::write(directory.join("i01-snapshot.bin"), snapshot)?;
         std::fs::write(directory.join("i01-update.bin"), update)?;
         std::fs::write(directory.join("i01-revisions.txt"), revisions)?;
@@ -97,6 +91,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ),
         &expected,
     );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     evidence(&format!(
         "e2e_all scenario=I01.client status=PASS evidence=domain-14-real-payload;{}",
         expected.replace([' ', '\n'], "_")
@@ -105,7 +100,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let result = verdict::indexed_timeout(Duration::from_secs(30), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(30), verdict::observe(journey(clients))).await;
     if let Err(error) = result.unwrap_or_else(|_| Err("I01 client capture timeout".into())) {
         evidence(&format!(
             "e2e_all scenario=I01.client status=FAIL evidence={}",

@@ -186,6 +186,22 @@ async fn popularity(connection: &mut sqlx::PgConnection, offer_key: &str) -> Tes
     Ok(purchases.unwrap_or(0))
 }
 
+/// Title (1 up, 2 down) and price (3 up, 4 down) sorts break ties by ascending offer key.
+fn follows_sort(products: &[wire::Product], sort: u8) -> bool {
+    products.windows(2).all(|pair| {
+        let (a, b) = (&pair[0].offer, &pair[1].offer);
+        let title = || a.title.to_lowercase().cmp(&b.title.to_lowercase());
+        let primary = match sort {
+            1 => title(),
+            2 => title().reverse(),
+            3 => a.price.cmp(&b.price),
+            4 => a.price.cmp(&b.price).reverse(),
+            _ => return false,
+        };
+        primary.then_with(|| a.offer_key.cmp(&b.offer_key)).is_le()
+    })
+}
+
 async fn body(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
     let first = browse(client, 0, String::new()).await?;
     let total = first.total;
@@ -195,6 +211,9 @@ async fn body(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestR
         let sorted = catalogue(client, sort, first).await?;
         if !same_offers(&offers, &sorted, |product| &product.offer.offer_key) {
             return Err(format!("step=sort observed=offer-set-differs-for-sort-{sort}").into());
+        }
+        if !follows_sort(&sorted, sort) {
+            return Err(format!("step=sort observed=wrong-order-for-sort-{sort}").into());
         }
     }
 
@@ -369,6 +388,29 @@ mod tests {
     fn pinned_sword_delivers_a_global_item() {
         assert!(delivered_item_id(SANDBOX_OFFER).is_ok_and(|id| id > 0));
         assert!(delivered_item_id("store:not-an-offer").is_err());
+    }
+
+    #[test]
+    fn title_and_price_sorts_break_ties_by_offer_key() {
+        let product = |key: &str, title: &str, price| wire::Product {
+            category: String::new(),
+            revision: String::new(),
+            offer: oteryn_protocol_oteryn::store::StoreOffer {
+                offer_key: key.into(),
+                title: title.into(),
+                price,
+                currency: String::new(),
+            },
+            artwork: wire::Artwork::default(),
+        };
+        let a = product("a", "Beta", 10);
+        let b = product("b", "alpha", 10);
+        let c = product("c", "Alpha", 20);
+        assert!(follows_sort(&[b.clone(), c.clone(), a.clone()], 1));
+        assert!(follows_sort(&[a.clone(), b.clone(), c.clone()], 2));
+        assert!(follows_sort(&[a.clone(), b.clone(), c.clone()], 3));
+        assert!(follows_sort(&[c.clone(), a.clone(), b.clone()], 4));
+        assert!(!follows_sort(&[a, b, c], 1));
     }
 
     #[test]

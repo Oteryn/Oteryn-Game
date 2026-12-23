@@ -133,7 +133,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let offer = load_offer()?;
     let npc = metadata
         .npcs
@@ -143,13 +143,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or("step=select;needed=hanna-placement")?;
     let mut client = connect_world(clients, 0xe4).await?;
     let here = tile(client.world_spatial().actor_position)?;
-    let path = route(world, here, |at| {
-        npc.placements.iter().any(|p| {
-            p.floor == at.floor
-                && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= wire::TALK_RANGE_TILES
+    // Stop as close to the placement as the map allows: a stop at the edge of talk range,
+    // outside the shop's wall, leaves no short way to a wandered Hanna.
+    let path = (1..=wire::TALK_RANGE_TILES)
+        .find_map(|range| {
+            route(world, here, |at| {
+                npc.placements.iter().any(|p| {
+                    p.floor == at.floor
+                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= range
+                })
+            })
         })
-    })
-    .ok_or("step=select;needed=walkable-hanna-approach")?;
+        .ok_or("step=select;needed=walkable-hanna-approach")?;
     let mut before = Vec::new();
     for (track, set) in &offer.tracks {
         let value = track_value(clients, track).await?;
@@ -160,20 +165,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         before.push(value);
     }
     walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("step=walk;observed=npc-not-visible")?;
+    let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
     for text in ["hi", "addon"] {
         let reply = runtime::talk(
             client.session_mut(),

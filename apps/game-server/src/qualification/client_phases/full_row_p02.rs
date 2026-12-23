@@ -132,6 +132,16 @@ async fn kill(
     s: &oteryn_world_bundle::spawn::Table,
     key: &str,
 ) -> TestResult {
+    let killed = attack_until_dead(c, w, s, key).await;
+    full_row_p05::leave_hunt_on_error(c, w, killed).await
+}
+
+async fn attack_until_dead(
+    c: &mut DevClientSession,
+    w: &BundleWorld,
+    s: &oteryn_world_bundle::spawn::Table,
+    key: &str,
+) -> TestResult {
     let target = full_row_p05::wait_for_spawn(c, w, s, key).await?;
     let r = c.session_mut().attack_target(Some(&target.entity)).await?;
     if r.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
@@ -178,9 +188,39 @@ fn boosted_exclusion_slot(
         .map(|index| index + 1)
 }
 
+/// Gives the row its own untouched Knight with the level and weapon that the boss kills need;
+/// both are declared seeding.
+async fn prepare_hunter(clients: &SeamClients<'_>) -> TestResult {
+    character_prep::declare_seeded(
+        "P02.full",
+        "knight-level-1000,one-hand-sword",
+        "a level-one Character cannot kill the Bosstiary bosses",
+    );
+    let mut client = connect_character(clients, 0xb1, 1).await?;
+    request_fixture_control_at(
+        "NODE_BOOT_CONTROL_SOCKET",
+        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        "--profile",
+        "p11-corridor-knight".to_owned(),
+    )
+    .await?;
+    character_prep::grant_items(&client, &[(full_row_p11::WEAPON_ID, 1)]).await?;
+    full_row_p05::logout_after_combat(&mut client).await?;
+    drop(client);
+    wait_character_released(clients, 1).await
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
+    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_P02_ACCOUNT").await?;
+    let (accounts, characters) = identity.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    prepare_hunter(clients).await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let meta = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let meta = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -189,6 +229,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut c = connect_world(clients, 0xb2).await?;
+    full_row_p11::equip_corridor_weapon(&mut c).await?;
     let mut before = snapshot(&mut c).await?;
     let initial_slot = slot(&mut c, BossSlotRequest::Query).await?;
     row.pass(
@@ -332,11 +373,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         },
     )
     .await?;
-    if refused.status == 0 || refused.bosses != equipped.bosses {
+    // Slot one is occupied, so the only permitted answer is status 2 (occupied or duplicate).
+    if refused.status != 2 || refused.bosses != equipped.bosses {
         return Err(format!("step slot-refusal: reply={refused:?}").into());
     }
     row.pass("slot-refusal", &refused);
-    full_row_p05::logout_after_combat(&mut c).await?;
+    full_row_s15b::retreat_and_logout(&mut c, world).await?;
     drop(c);
     let mut c = connect_world(clients, 0xb3).await?;
     let durable = snapshot(&mut c).await?;

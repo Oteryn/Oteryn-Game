@@ -400,6 +400,11 @@ async fn initial_capacity(
     use oteryn_dev_client::native_session::SessionEvent;
     // Initial advisory capacity is refreshed every five seconds and can be
     // deferred by the durability holder. No movement command has been sent.
+    // The first push after the admission snapshots carries the capacity.
+    let first_sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("M01 capacity sequence overflow")?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
         let mut capacity = None;
@@ -422,11 +427,10 @@ async fn initial_capacity(
             }
         }
         if let Some(capacity) = capacity {
-            // In this capability set the admission snapshots end at sequence 3.
             let mut assertions = harness_support::CapacityAssertions::capacity_baseline(
                 client.session_mut().selected_capabilities(),
                 committed,
-                4,
+                first_sequence,
             )?;
             assertions.observe_capacity(capacity.value, capacity.server_sequence, &mut None)?;
             evidence(&format!(
@@ -818,6 +822,20 @@ fn verify_walk_cancellation(log: &str, session: &str, command_id: u64) -> TestRe
 }
 
 async fn journey(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
+    // Untouched Characters: what earlier rows walked, looted or built cannot change this row.
+    let (accounts, characters) = super::character_prep::dedicated_slots(
+        clients,
+        &[
+            (0, "NODE_BOOT_M01_PEER_ACCOUNT"),
+            (1, "NODE_BOOT_M01_WALKER_ACCOUNT"),
+        ],
+    )
+    .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut client = connect_world(clients, 0x6d).await?;
     let capture = Capture::start(&client, scenario)?;
     if position(&client) != temple(0) {

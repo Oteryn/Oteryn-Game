@@ -31,7 +31,7 @@ fn capture(name: &str, bytes: &[u8]) {
     };
     if let Err(error) = std::fs::write(Path::new(&directory).join(name), bytes) {
         evidence(&format!(
-            "e2e_all scenario=I03.client status=CAPTURE-WRITE-ERROR evidence={name}:{error}"
+            "I03_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
         ));
     }
 }
@@ -81,6 +81,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "i03-expected.txt",
         format!("self={own_text:?}\nitem={item_text:?}\nrefusal=Look refused\n").as_bytes(),
     );
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     Ok(())
 }
 

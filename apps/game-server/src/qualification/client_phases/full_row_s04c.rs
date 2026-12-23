@@ -14,7 +14,8 @@
 //!    with a positive wait; require every OK reply to have its exact line delta and the refused
 //!    line to produce none.
 //! 6. Log out and freshly admit the same character. Require a new game session with its
-//!    own room membership. Reopen World and verify that the fresh limiter admits speech.
+//!    own room membership. Reopen World and require the durable mute to still refuse a line
+//!    with `Muted`, wait out the reported seconds, then verify that speech is admitted.
 
 use super::*;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatRoom, DevClientSession};
@@ -171,6 +172,9 @@ fn same_chat_session(before: &[u8; 16], after: &[u8; 16]) -> bool {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_S04C_ACCOUNT").await?;
+    let scoped = dedicated.clients(clients);
+    let clients = &scoped;
     let mut client = connect_speaker(clients, "S04c.full", 0xc4, 0).await?;
     offered_rooms(&mut client).await?;
     for room in ROOMS {
@@ -263,6 +267,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         );
     }
     open(&mut client, ChatRoom::World).await?;
+    // CHAT-0 §6: the mute survives a fresh relog.
+    let still_muted = "S04c muted after relog";
+    let reply = client
+        .chat(&ChatIntent::Room {
+            room: ChatRoom::World,
+            text: still_muted.into(),
+        })
+        .await?;
+    if reply.disposition != ChatDisposition::Muted || reply.wait_seconds == 0 {
+        return Err(format!("step 6 restored mute: observed reply {reply:?} after mute reply {muted_reply:?}; server must keep the mute across a fresh admission").into());
+    }
+    require_no_line(&mut client, ChatRoom::World, still_muted).await?;
+    let expiry = tokio::time::Instant::now() + Duration::from_secs(u64::from(reply.wait_seconds));
+    while tokio::time::Instant::now() < expiry {
+        client.service_liveness(Duration::from_millis(20)).await?;
+        client.take_events();
+    }
     send_line(&mut client, ChatRoom::World, "S04c fresh-session message").await?;
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)

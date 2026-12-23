@@ -117,6 +117,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
                 .as_bytes(),
             );
         }
+        super::full_row_p05::logout_after_combat(&mut client).await?;
         return Ok(());
     }
     Err("C18b.client no crosshair spell was cast by the real player".into())
@@ -169,7 +170,7 @@ async fn ready(client: &mut oteryn_dev_client::DevClientSession, micros: u64) ->
 fn write_capture(path: std::path::PathBuf, bytes: &[u8]) {
     if let Err(error) = std::fs::write(&path, bytes) {
         evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario=C18b.client status=CAPTURE-WRITE-ERROR evidence={}:{}",
+            "C18B_CLIENT_CAPTURE_WRITE_ERROR file={} error={}",
             path.display(),
             error
         ));

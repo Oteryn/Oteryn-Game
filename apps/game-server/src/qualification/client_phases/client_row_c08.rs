@@ -52,7 +52,7 @@ async fn next_damage(client: &mut DevClientSession, above: u32, seconds: u64) ->
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -60,7 +60,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0x30).await?;
+    // The served `exana pox` needs level 10 (player-spells.json), so seed the fixture build first.
+    super::character_prep::declare_seeded("C08.client", "level-100-build", "cast exana pox");
+    let client = connect_world(clients, 0x30).await?;
+    let mut client = provisioning::provision_fixture(client, clients, 1, 100).await?;
     travel_to_spawn(
         &mut client,
         world,

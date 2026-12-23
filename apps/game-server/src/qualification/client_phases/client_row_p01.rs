@@ -128,7 +128,9 @@ pub(super) async fn walk_rat_route(
     reserved: &BTreeSet<TilePos>,
     mut observe: impl FnMut(&SessionEvent),
 ) -> TestResult {
-    for &direction in path {
+    let mut path: std::collections::VecDeque<StepDirection> = path.iter().copied().collect();
+    let mut detours = 0;
+    while let Some(direction) = path.pop_front() {
         let before = tile(client.world_spatial().actor_position)?;
         let landing =
             destination(world, before, direction).ok_or("P01 route step has no landing")?;
@@ -136,17 +138,40 @@ pub(super) async fn walk_rat_route(
             return Err(format!("P01 route enters reserved tile {landing:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut detour = None;
         loop {
             let Some((_, occupant)) = route_occupants(client).find(|(at, _)| *at == landing) else {
                 break;
             };
             if tokio::time::Instant::now() >= deadline {
+                // A standing occupant does not leave: go around it to the same goal.
+                detour = (detours < 3)
+                    .then(|| {
+                        route_around_blocker(
+                            before,
+                            before,
+                            landing,
+                            &occupied_rat_route_tiles(client),
+                            &path,
+                            |at| !reserved.contains(&at),
+                            |at, direction| destination(world, at, direction),
+                        )
+                    })
+                    .flatten();
+                if detour.is_some() {
+                    break;
+                }
                 return Err(
                     format!("P01 landing {landing:?} occupied by {:?}", occupant.entity).into(),
                 );
             }
             client.service_liveness(VISIBILITY_TICK).await?;
             client.take_events().iter().for_each(&mut observe);
+        }
+        if let Some(detour) = detour {
+            path = detour.into();
+            detours += 1;
+            continue;
         }
         let step_wait_ms =
             harness_support::route_step_observed(client, direction, before, landing)
@@ -226,7 +251,7 @@ async fn logout_from_protected_ground(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,

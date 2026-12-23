@@ -11,11 +11,13 @@
 //!    a consented crash preview is Accepted with the one-byte stored reply; no consent yields no
 //!    command at all.
 //! 6. party list (`client_runtime::party` query): Ok disposition and a decodable current view.
-//! 7. log out and require Accepted.
+//! 7. market wares page 0 at the same locker: an accepted wares reply.
+//! 8. cosmetic-token balance (cap 479): an accepted, decodable balance.
+//! 9. log out and require Accepted.
 //!
 //! A failed probe makes the row FAIL. The row never reports PASS or MISSING-CLIENT: the
-//! action-bar cooldown query needs an item definition the character owns, and the cosmetic-token,
-//! imbue, market and chat-dialog windows are not driven here, so a row whose probes all pass ends
+//! action-bar cooldown query needs an item definition the character owns, and the imbue and
+//! chat-dialog windows are not driven here, so a row whose probes all pass ends
 //! FAIL naming those undriven windows (`needed:`), not a claimed missing client surface.
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -27,12 +29,13 @@ use oteryn_dev_client::client_runtime::{
 use oteryn_protocol_oteryn::stash::{StashAction, StashIntent, StashOutcome};
 use oteryn_protocol_oteryn::task_board::full::Request;
 
-const UNDRIVEN: &str =
-    "needed:driver-for-0463-cooldowns-0479-cosmetic-tokens-0068-imbue-0063-market-0007-chat-dialog";
+const UNDRIVEN: &str = "needed:driver-for-0463-cooldowns-0068-imbue-0007-chat-dialog";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(failures)) if failures.is_empty() => ("FAIL", UNDRIVEN.to_owned()),
         Ok(Ok(failures)) => ("FAIL", token(&failures.join(";"))),
@@ -80,7 +83,14 @@ async fn highscores(client: &mut DevClientSession) -> TestResult {
             || !reply.payload.is_empty()
             || tokio::time::Instant::now() >= deadline
         {
-            return Err(format!("status:{:?}", reply.status).into());
+            return Err(format!(
+                "status:{:?};command_type={};payload_len={};payload={}",
+                reply.status,
+                command.command_type,
+                reply.payload.len(),
+                super::client_row_i17::hex(&reply.payload)
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
@@ -108,13 +118,27 @@ async fn daily_wall(client: &mut DevClientSession) -> TestResult {
         )
         .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("status:{:?}", reply.status).into());
+        return Err(format!(
+            "refused;command_type={};status={:?};payload_len={};payload={}",
+            wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
+        )
+        .into());
     }
     match daily_reward::decode_reply(daily_reward::DailyRewardCommand::Query, &reply.payload)? {
         daily_reward::DailyRewardReply::Wall(_) => Ok(()),
         daily_reward::DailyRewardReply::Result(_)
         | daily_reward::DailyRewardReply::RemoteWall(_, _)
-        | daily_reward::DailyRewardReply::RemoteResult(_) => Err("not-a-wall".into()),
+        | daily_reward::DailyRewardReply::RemoteResult(_) => Err(format!(
+            "not-a-wall;command_type={};status={:?};payload_len={};payload={}",
+            wire::COMMAND_TYPE_DAILY_REWARD_QUERY,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
+        )
+        .into()),
     }
 }
 
@@ -184,6 +208,42 @@ async fn stash_browse(client: &mut DevClientSession, world: &BundleWorld) -> Tes
     Ok(())
 }
 
+/// Runs after the stash probe, which leaves the character beside a depot locker.
+async fn market_wares(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::market::MarketRequest;
+    character_prep::grant_premium(client).await?;
+    let reply = full_row_e06::command(
+        client,
+        MarketRequest {
+            action: 1,
+            definition: 0,
+            offer: [0; 16],
+            amount: 0,
+            price: 0,
+            anonymous: false,
+            page: 0,
+        },
+    )
+    .await?;
+    if reply.code != 1 || reply.action != 1 {
+        return Err(format!("code:{},action:{}", reply.code, reply.action).into());
+    }
+    Ok(())
+}
+
+async fn cosmetic_tokens(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::store::cosmetic_tokens as wire;
+    let reply = client
+        .session_mut()
+        .gated_command(wire::CAPABILITY, wire::BALANCE, &[])
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("status:{:?}", reply.status).into());
+    }
+    wire::decode_balance(&reply.payload).map_err(|error| format!("decode:{error:?}"))?;
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -207,6 +267,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
     record(&mut failures, "support-intake", result);
     let result = party_list(&mut client).await;
     record(&mut failures, "party-list", result);
+    let result = market_wares(&mut client).await;
+    record(&mut failures, "market", result);
+    let result = cosmetic_tokens(&mut client).await;
+    record(&mut failures, "cosmetic-tokens", result);
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {

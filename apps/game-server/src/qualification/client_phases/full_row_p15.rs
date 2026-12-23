@@ -97,20 +97,26 @@ async fn command(
             &payload,
         )
         .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "server command status={:?}; need=accepted exercise reply",
-            reply.status
-        )
-        .into());
-    }
-    decode_result(&reply.payload).ok_or_else(|| {
+    let decoded = decode_result(&reply.payload).ok_or_else(|| {
         format!(
             "malformed training reply={:?}; need=TrainingResult",
             reply.payload
         )
-        .into()
-    })
+    })?;
+    // A refusal is a rejected command that carries the inert result.
+    let expected = if decoded == wire::TrainingResult::REFUSED {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    if reply.status != expected {
+        return Err(format!(
+            "server command status={:?}; need={expected:?} exercise reply",
+            reply.status
+        )
+        .into());
+    }
+    Ok(decoded)
 }
 
 fn push_varint(out: &mut Vec<u8>, mut value: u64) {
@@ -285,7 +291,9 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
     verdict.pass(2, refused);
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let positions = dummy_positions(&bytes)?;
+    let positions =
+        crate::qualification::client_world::walk_off_session(&mut client, &bytes, dummy_positions)
+            .await?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -295,6 +303,15 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
     )?;
     if carried_weapon(&client).is_err() {
         let definitions = provisioning::item_index()?;
+        // The exercise weapon costs up to 434,028 gold, far past the rat hunt.
+        character_prep::declare_seeded(
+            "P15.full",
+            "44 carried crystal coins",
+            "exercise weapon i28552 costs up to 434,028 gold",
+        );
+        character_prep::grant_items(&client, &[(3043, 44)]).await?;
+        harness_support::asserted_logout(&mut client, clients.url).await?;
+        client = connect_character(clients, 0xb5, 0).await?;
         super::full_e2ef7::acquire(
             &mut client,
             world,
@@ -367,11 +384,9 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
         .into());
     }
     verdict.pass(5, stopped);
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("logout reply refused; need=accepted durable save".into());
-    }
+    full_row_p05::logout_after_combat(&mut client)
+        .await
+        .map_err(|error| format!("logout={error}; need=accepted durable save"))?;
     drop(client);
     let mut client = connect_character(clients, 0xb6, 0).await?;
     let (weapon, _, _) = carried_weapon(&client)?;
@@ -394,8 +409,7 @@ async fn journey(verdict: &mut Verdict, clients: &SeamClients<'_>) -> TestResult
         );
     }
     verdict.pass(6, restored);
-    let _ = client.session_mut().logout().await?;
-    Ok(())
+    full_row_p05::logout_after_combat(&mut client).await
 }
 
 #[cfg(test)]

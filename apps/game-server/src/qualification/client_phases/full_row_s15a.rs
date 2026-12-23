@@ -3,7 +3,8 @@
 //! 2. On fresh admission, bind the live rat and require no monster-attributed damage
 //!    frame and no HP loss during the protection window.
 //! 3. After the window, require a monster-attributed damage frame and a lower HP, proving the
-//!    monster was only held back by the protection, then log out once the combat lock expires.
+//!    monster was only held back by the protection, then retreat to a protection zone and log
+//!    out once the combat lock expires.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent};
 use sqlx::Connection;
@@ -13,7 +14,7 @@ const CHARACTER: usize = 1;
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -27,18 +28,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     drop(setup);
     place_character(clients, placement).await?;
 
+    // The server starts login protection while it admits, so only a window counted from before
+    // the join lies wholly inside it; counted from the admitted client it can outlast it.
+    let requested = tokio::time::Instant::now();
     let mut client = connect_character(clients, 0x8d, CHARACTER).await?;
-    let admitted = tokio::time::Instant::now();
+    expect(
+        requested.elapsed() < WINDOW,
+        "fixture-admission",
+        "admission-outlasted-login-protection",
+    )?;
     let actual = tile(client.world_spatial().actor_position)?;
     expect(actual == placement, "fixture-admission-position", actual)?;
     let (monster, own) = actors(&client)?;
     evidence(&format!("S15A_TARGET monster={monster:?} player={own:?}"));
-    // Absolute boundary: quiet through admission + 10 s, damage counts only after it.
+    // Absolute boundary: quiet through join request + 10 s, damage counts only after it.
     require_quiet(
         &mut client,
         monster,
         own,
-        admitted + WINDOW,
+        requested + WINDOW,
         "step=protected-window",
     )
     .await?;
@@ -50,11 +58,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "step=after-window",
     )
     .await?;
-    logout_after_combat(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     Ok((
         "PASS",
         format!(
-            "quiet-until-{:.1}s-after-admission-then-monster-damage",
+            "quiet-until-{:.1}s-after-join-request-then-monster-damage",
             WINDOW.as_secs_f64()
         ),
     ))
@@ -217,24 +225,6 @@ async fn require_damage(
         "{step};observed=damage-frame:{frame},hp-before:{before};needed=monster-damage-after-window"
     )
     .into())
-}
-
-/// A logout refused for combat is retried until the combat lock expires.
-async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
-    loop {
-        let reply = client.session_mut().logout().await?;
-        match reply.result {
-            Some(LogoutResult::Accepted) => return Ok(()),
-            Some(LogoutResult::InFight { .. } | LogoutResult::Busy)
-                if tokio::time::Instant::now() < deadline =>
-            {
-                client.service_liveness(Duration::from_millis(250)).await?;
-            }
-            other => return Err(format!("step=logout;observed={other:?}").into()),
-        }
-    }
 }
 
 type Verdict = (&'static str, String);

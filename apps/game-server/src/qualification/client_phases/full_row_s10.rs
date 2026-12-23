@@ -194,7 +194,7 @@ async fn talk(
     }
 }
 
-fn actor_at(
+fn rashid_at(
     client: &DevClientSession,
     npc: &oteryn_world_bundle::npc::Npc,
 ) -> Option<oteryn_dev_client::EntityRef> {
@@ -210,16 +210,12 @@ fn actor_at(
                         .abs_diff(i32::from(p.x))
                         .max(entry.position.y.abs_diff(i32::from(p.y)));
                     entry.position.floor == -i16::from(p.floor)
-                        && if npc.key == "oteryn:npc.rashid" {
-                            distance <= 3
-                                && entry
-                                    .display_name
-                                    .as_ref()
-                                    .and_then(|name| name.as_str().ok())
-                                    == Some("Rashid")
-                        } else {
-                            distance == 0
-                        }
+                        && distance <= 3
+                        && entry
+                            .display_name
+                            .as_ref()
+                            .and_then(|name| name.as_str().ok())
+                            == Some("Rashid")
                 })
         })
         .map(|entry| entry.entity)
@@ -240,13 +236,7 @@ async fn approach(
     }
         .ok_or_else(|| format!("step approach-{}: no legitimate walking route inside the compiled town window; need authored reachable placement/travel chain", npc.key))?;
     walk(client, world, &path).await?;
-    actor_at(client, npc).ok_or_else(|| {
-        format!(
-            "step approach-{}: walked to authored placement but no NPC entity delta was served",
-            npc.key
-        )
-        .into()
-    })
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 fn walking_approach(
@@ -302,7 +292,7 @@ async fn approach_rashid(
         if utc_rashid_destination()? != today {
             return Err("step=rashid-gate observed=weekday-changed-on-route".into());
         }
-        let actor = actor_at(client, &npc)
+        let actor = rashid_at(client, &npc)
             .ok_or("step=rashid-gate need=live-Rashid-at-weekday-placement")?;
         let visible = client
             .world_entities()
@@ -417,7 +407,7 @@ async fn earn(
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -425,6 +415,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_character(clients, 0xf8, 1).await?;
     let here = tile(client.world_spatial().actor_position)?;
     let expected_rashid = utc_rashid_destination()?;

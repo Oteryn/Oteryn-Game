@@ -10,7 +10,7 @@
 //!    inventory or vitals mutation.
 //! 5. Logout, obtain a fresh admission, and assert a new game-session id plus the durable
 //!    potion/meat/flask quantities and vitals observed after the committed uses.
-//! 6. Through the native hotkey encoder, attempt an uncarried consumable variant (268); assert
+//! 6. Through the native hotkey encoder, attempt an uncarried consumable variant (237); assert
 //!    `NothingToUse` and no state delta. This exercises the audited missing-profile path rather
 //!    than turning a source inspection into a verdict.
 use super::*;
@@ -105,7 +105,7 @@ async fn wait_quantities(client: &mut DevClientSession, expected: &[(std::num::N
     }
 }
 
-pub(super) async fn acquire(client: &mut DevClientSession, world: &BundleWorld, id: u32, amount: u32) -> TestResult<u64> {
+pub(super) async fn acquire(client: &mut DevClientSession, world: &'static BundleWorld, id: u32, amount: u32) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
@@ -118,13 +118,19 @@ pub(super) async fn acquire(client: &mut DevClientSession, world: &BundleWorld, 
             .then(|| declaration["identity"]["key"].as_str()).flatten()?.strip_prefix("oteryn:service.trade.").map(|name| format!("oteryn:npc.{name}"))
     }).collect();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = metadata.npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key)).filter_map(|npc| {
-        route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)).map(|path| (npc, path))
-    }).min_by_key(|(_, path)| path.len()).ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
+    let npcs = metadata.npcs.npcs;
+    // One search per seller would starve server liveness on the session task.
+    let (npc, path) = off_session_task(client, move || {
+        npcs.into_iter().filter(|npc| sellers.contains(&npc.key)).filter_map(|npc| {
+            let path = route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3))?;
+            Some((npc, path))
+        }).min_by_key(|(_, path)| path.len()).ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))
+    })
+    .await??;
     walk(client, world, &path).await?;
-    let actor = client.world_entities().and_then(|entities| entities.iter().find(|entity| entity.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|p| entity.position.x == i32::from(p.x) && entity.position.y == i32::from(p.y) && entity.position.floor == -i16::from(p.floor)))).map(|entry| entry.entity).ok_or("seller not visible after walk")?;
+    let actor = npc_lookup::live_npc(client, world, &npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("NPC {text} reply={reply:?}").into()); }
@@ -163,8 +169,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let potion = provisioning::item_reference(&index, 266)?;
     let meat = provisioning::item_reference(&index, 3577)?;
     let flask = provisioning::item_reference(&index, 285)?;
-    let missing = provisioning::item_reference(&index, 268)?;
-    let mut client = connect_world(clients, 0xb4).await?;
+    let missing = provisioning::item_reference(&index, 237)?;
+    character_prep::declare_seeded(
+        "I14.full",
+        "2 carried platinum coins",
+        "meat and two health potions cost more than the starting gold",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xb4, &[(3035, 2)]).await?;
     let purchase_meat = acquire(&mut client, world, 3577, 2).await?;
     full_e2ef7::earn_gold(
         &mut client,
@@ -201,6 +213,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // inventory frame; encode the hotkey command directly, as required for an uncarried variant.
     let intent = oteryn_protocol_oteryn::world_object::UseIntent { target: oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(missing), use_with: None, use_with_map_item: None, use_with_position: None };
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(|error| format!("variant encoder: {error:?}"))?;
+    // Starter kits carry mana potions (268), so the variant must be one nothing grants.
+    if quantity(&client, missing)? != 0 {
+        return Err("missing-variant precondition: strong mana potion 237 is carried".into());
+    }
     let before_missing = quantities(&client)?;
     let reply = client.session_mut().world_context_use(&payload).await?;
     let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload).map_err(|error| format!("variant reply decode status={:?}: {error:?}", reply.status))?;
@@ -216,7 +232,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
 async fn refill_keg(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     flask: std::num::NonZeroU32,
     potion: std::num::NonZeroU32,
 ) -> TestResult {

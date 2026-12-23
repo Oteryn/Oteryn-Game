@@ -64,7 +64,15 @@ fn blue_surprise_bag_inventory_payload_replays_and_invalid_delta_is_atomic() -> 
                 &[4, 6, 12],
                 &[],
                 item_snapshot(vec![])?,
-                &[inventory_domain(3, &before)?],
+                // The captured Character wears equipment, which only the capability 12 encoding
+                // (selected above) carries.
+                &[(
+                    STATE_DOMAIN_CHARACTER_INVENTORY,
+                    3,
+                    item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                    item_view::encode_character_inventory_with_equip_drop(&before, true)
+                        .map_err(|error| format!("{error:?}"))?,
+                )],
             )
             .await?;
             write_frame(

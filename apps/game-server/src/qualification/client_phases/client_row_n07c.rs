@@ -6,7 +6,7 @@
 //! analyser reducer in `apps/client/src/features/0010-analyser/protocol.rs`.
 use super::*;
 use oteryn_dev_client::client_runtime::analyser::{AnalyserFact, AnalyserImpact};
-use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
+use oteryn_dev_client::{DevClientSession, SessionEvent};
 
 fn capture(name: &str, bytes: &[u8]) {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
@@ -64,8 +64,7 @@ fn collect(
                     .value
                     .iter()
                     .map(|fact| {
-                        encode_attributed_analyser_fact(&fact.fact, fact.attacker.as_ref())
-                            .map(hex)
+                        encode_attributed_analyser_fact(&fact.fact, fact.attacker.as_ref()).map(hex)
                     })
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|error| format!("analyser capture codec: {error:?}"))?;
@@ -94,11 +93,12 @@ async fn fight(
     selected: bool,
 ) -> TestResult<(Vec<AnalyserFact>, Vec<String>)> {
     let here = client.world_spatial().actor_position;
+    let rat = creature_sweep::display_name("oteryn:creature.rat")?;
     let target = client
         .world_entities()
         .and_then(|entities| {
             entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
+                creature_sweep::creature_named(entry, rat)
                     && entry.position.floor == here.floor
                     && entry
                         .position
@@ -162,7 +162,7 @@ fn line(fact: &AnalyserFact) -> String {
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -214,6 +214,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         expected.push_str(&format!("event_{index}={event}\n"));
     }
     capture("n07c-expected.txt", expected.as_bytes());
+    // The other creatures keep the character in fight where it stands; leave for a protection
+    // zone before logging out, as N07c.full does.
+    super::full_row_s15b::retreat_and_logout(&mut client, world).await?;
     Ok(expected.replace('\n', ";"))
 }
 

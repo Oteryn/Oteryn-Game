@@ -6,12 +6,16 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_ui::stash as ui;
 use oteryn_protocol_oteryn::stash;
 
+const ARROW: u32 = 3447;
+
 fn capture(name: &str, bytes: &[u8]) {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("E07_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "E07_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -59,7 +63,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let definitions = provisioning::item_index()?;
+    // The stash takes only stackable marketable items, which the starter backpack need not hold:
+    // carry a few arrows, then re-admit so that the served inventory shows them.
     let mut client = connect_character(clients, 0x39, 1).await?;
+    character_prep::grant_items(&client, &[(ARROW, 5)]).await?;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("stash fixture logout refused: {detail}").into());
+    }
+    drop(client);
+    wait_character_released(clients, 1).await?;
+    let mut client = connect_character(clients, 0x39, 1).await?;
+    let arrow = provisioning::item_reference(&definitions, ARROW)?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         near_locker(world, at)
     })
@@ -80,11 +95,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             inventory
                 .entries
                 .iter()
-                .find(|entry| entry.count.get() >= 2)
-                .or(inventory.entries.first())
+                .find(|entry| entry.item_definition_ref == arrow && entry.count.get() >= 2)
         })
         .copied()
-        .ok_or("no carried stack to stow")?;
+        .ok_or("granted arrow stack not carried")?;
     let (key, revision) = definitions
         .definition_at(item.item_definition_ref)
         .map(|(key, revision)| (key.to_owned(), revision.to_owned()))
@@ -138,7 +152,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=E07.client status=CAPTURED evidence={observed}"
         )),

@@ -83,35 +83,54 @@ fn door_in_route_window(from: TilePos, door: TilePos) -> bool {
         && from.y.abs_diff(door.y) <= 161
 }
 
-fn approach_path(world: &BundleWorld, from: TilePos, door: Door) -> Option<Vec<StepDirection>> {
-    if !door_in_route_window(from, door.at) {
-        return None;
-    }
-    route(world, from, |at| {
-        at.floor == door.at.floor && at.x.abs_diff(door.at.x).max(at.y.abs_diff(door.at.y)) == 1
+/// A walking route to a tile next to the nearest of `doors`, in one search off the session task.
+async fn path_to_nearest(
+    client: &mut DevClientSession,
+    world: &'static BundleWorld,
+    doors: Vec<TilePos>,
+) -> TestResult<Option<Vec<StepDirection>>> {
+    let from = tile(client.world_spatial().actor_position)?;
+    crate::qualification::client_world::walk_off_session(client, &[], move |_| {
+        Ok(route(world, from, |at| {
+            doors
+                .iter()
+                .any(|door| door_in_route_window(from, *door) && next_to(at, *door))
+        }))
     })
+    .await
 }
 
-async fn approach(client: &mut DevClientSession, world: &BundleWorld, door: Door) -> TestResult {
-    let from = tile(client.world_spatial().actor_position)?;
-    let path = approach_path(world, from, door)
+fn next_to(at: TilePos, door: TilePos) -> bool {
+    at.floor == door.floor && at.x.abs_diff(door.x).max(at.y.abs_diff(door.y)) == 1
+}
+
+async fn approach(
+    client: &mut DevClientSession,
+    world: &'static BundleWorld,
+    door: Door,
+) -> TestResult {
+    let path = path_to_nearest(client, world, vec![door.at])
+        .await?
         .ok_or_else(|| format!("M06 no walking route to door {:?}", door.at))?;
     walk(client, world, &path).await
 }
 
 async fn reach_door(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     doors: impl Iterator<Item = Door>,
     missing: &'static str,
 ) -> TestResult<Door> {
-    let from = tile(client.world_spatial().actor_position)?;
-    let (door, path) = doors
-        .filter_map(|door| approach_path(world, from, door).map(|path| (door, path)))
-        .min_by_key(|(_, path)| path.len())
+    let doors: Vec<Door> = doors.collect();
+    let path = path_to_nearest(client, world, doors.iter().map(|door| door.at).collect())
+        .await?
         .ok_or(missing)?;
     walk(client, world, &path).await?;
-    Ok(door)
+    let reached = tile(client.world_spatial().actor_position)?;
+    doors
+        .into_iter()
+        .find(|door| next_to(reached, door.at))
+        .ok_or_else(|| missing.into())
 }
 
 async fn use_door(
@@ -141,10 +160,7 @@ async fn use_carried_on_door(
     };
     let payload = encode_item_use_intent(&intent)
         .map_err(|error| format!("M06 USE-WITH encode: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let reply = client.session_mut().world_context_use(&payload).await?;
     let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload)
         .map_err(|error| format!("M06 USE-WITH reply {:?}: {error:?}", reply.status))?;
     Ok((reply.status, disposition))
@@ -158,7 +174,11 @@ fn overlay_revision(client: &DevClientSession, placement: &[u8]) -> u64 {
         .map_or(0, |entry| entry.revision)
 }
 
-async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, bytes: &[u8]) -> TestResult {
+async fn journey(
+    clients: &SeamClients<'_>,
+    world: &'static BundleWorld,
+    bytes: &[u8],
+) -> TestResult {
     let authored = doors(bytes, world)?;
     let mut client = connect_world(clients, 0xb6).await?;
     let key = reach_door(
@@ -180,10 +200,12 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, bytes: &[u8]) -
     ));
 
     let level = reach_door(
-        &mut client, world,
+        &mut client,
+        world,
         authored.iter().copied().filter(|door| door.action > 1000),
         "step=level-door-route missing=reachable-authored-level-predicate",
-    ).await?;
+    )
+    .await?;
     let level_reply = use_door(&mut client, world, level).await?;
     evidence(&format!(
         "M06_CHECK step=3 action=USE-before-progression level_required={} observed={level_reply:?}",
@@ -191,10 +213,15 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, bytes: &[u8]) -
     ));
 
     let quest = reach_door(
-        &mut client, world,
-        authored.iter().copied().filter(|door| door.action <= 1000 && door.appearance != 1628),
+        &mut client,
+        world,
+        authored
+            .iter()
+            .copied()
+            .filter(|door| door.action <= 1000 && door.appearance != 1628),
         "step=quest-door-route missing=reachable-authored-quest-predicate",
-    ).await?;
+    )
+    .await?;
     let quest_reply = use_door(&mut client, world, quest).await?;
     evidence(&format!(
         "M06_CHECK step=4 action=USE-before-transition storage_action={} observed={quest_reply:?}",
@@ -274,7 +301,11 @@ mod tests {
 
     #[test]
     fn route_window_includes_doors_adjacent_to_its_edge() {
-        let from = TilePos { x: 100, y: 100, floor: -7 };
+        let from = TilePos {
+            x: 100,
+            y: 100,
+            floor: -7,
+        };
         assert!(door_in_route_window(from, TilePos { x: 261, ..from }));
         assert!(!door_in_route_window(from, TilePos { x: 262, ..from }));
         assert!(!door_in_route_window(from, TilePos { floor: -10, ..from }));

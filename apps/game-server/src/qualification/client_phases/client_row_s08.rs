@@ -46,6 +46,14 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // Expert modes exist only in an Open PvP World (gameplay_transport/pvp_expert.rs).
+    let opened = pvp_fixture::PvpWorld::prepared(
+        clients,
+        "S08",
+        &[pvp_fixture::ADVENTURER, pvp_fixture::KILLER],
+    )
+    .await?;
+    let clients = &opened.clients(clients);
     let mut victim = connect_character(clients, 0x67, 0).await?;
     let mut attacker = connect_character(clients, 0x68, 1).await?;
     let open = |at: TilePos| {
@@ -54,8 +62,16 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
             .tile(at.x, at.y, at.floor)
             .is_some_and(|t| !t.protection_zone())
     };
-    let path = route(world, tile(attacker.world_spatial().actor_position)?, open)
-        .ok_or("step=walk no outside-PZ tile for the attacker")?;
+    // The other player (the victim at first) may stand on the direct way out, so plan around
+    // every visible body.
+    let occupied = visible_blocking_tiles(&attacker);
+    let path = route_avoiding(
+        world,
+        tile(attacker.world_spatial().actor_position)?,
+        open,
+        |at| !occupied.contains(&at),
+    )
+    .ok_or("step=walk no outside-PZ tile for the attacker")?;
     for direction in path {
         let (moved, serviced) = join(
             walk(&mut attacker, world, &[direction]),
@@ -68,12 +84,18 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
         victim.take_events();
     }
     let spot = tile(attacker.world_spatial().actor_position)?;
-    let path = route(world, tile(victim.world_spatial().actor_position)?, |at| {
-        at != spot
-            && at.floor == spot.floor
-            && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) <= 1
-            && open(at)
-    })
+    let occupied = visible_blocking_tiles(&victim);
+    let path = route_avoiding(
+        world,
+        tile(victim.world_spatial().actor_position)?,
+        |at| {
+            at != spot
+                && at.floor == spot.floor
+                && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) <= 1
+                && open(at)
+        },
+        |at| at != spot && !occupied.contains(&at),
+    )
     .ok_or("step=walk no outside-PZ tile beside the attacker")?;
     for direction in path {
         let (moved, serviced) = join(
@@ -118,8 +140,25 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
     if pvp_expert::decode_expert_fight_modes(&delta.payload).ok() != Some(expected) {
         return Err("step=expert the served mode differs from Red Fist".into());
     }
-    let health = victim.actor_vitals().map(|v| v.health).ok_or("victim vitals absent")?;
-    let attack = attacker.session_mut().attack_target(Some(&victim_ref)).await?;
+    let health = victim
+        .actor_vitals()
+        .map(|v| v.health)
+        .ok_or("victim vitals absent")?;
+    // A busy refusal applied nothing: ask again while the server answers with it.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let attack = loop {
+        let attack = attacker
+            .session_mut()
+            .attack_target(Some(&victim_ref))
+            .await?;
+        if attack.refusal_detail
+            != Some(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Busy)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break attack;
+        }
+        poll(&mut attacker, &mut victim).await?;
+    };
     if attack.disposition != attacks::AttackIntentDisposition::Ok {
         return Err(format!("step=attack {attack:?}").into());
     }
@@ -152,6 +191,8 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
     if icon.skull != 3 {
         return Err(format!("step=skull attacker skull {} is not white", icon.skull).into());
     }
+    // A level 100 attacker must not kill the victim during the pz lock wait below.
+    attacker.session_mut().attack_target(None).await?;
     let expected = format!(
         "identity={}\ngeneration={}\nskull={}\n",
         attacker_ref
@@ -189,7 +230,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
                     ("s08-expected.txt", expected.as_bytes()),
                 ] {
                     if let Err(error) = std::fs::write(root.join(name), bytes) {
-                        evidence(&format!("S08_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+                        evidence(&format!(
+                            "S08_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+                        ));
                     }
                 }
             }

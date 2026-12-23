@@ -99,7 +99,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let mut client = connect_character(clients, 0xcb, MONK_CHARACTER)
         .await
         .map_err(|error| admission_error("initial-admission", error))?;

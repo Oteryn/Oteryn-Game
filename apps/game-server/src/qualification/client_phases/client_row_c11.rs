@@ -27,8 +27,21 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
     let status = wire::BattleInstinctStatus::decode(&reply.payload)
         .ok_or("Battle Instinct query returned a malformed payload")?;
+    // Every character answers this query; only an active perk with its bonus is the mechanic.
+    if !status.active || (status.melee == 0 && status.shielding == 0) {
+        return Err(verdict::HarnessError::boxed(
+            verdict::Cause::Precondition {
+                name: "active-battle-instinct".into(),
+            },
+            format!(
+                "Battle Instinct is not active: active={} melee={} shielding={}",
+                status.active, status.melee, status.shielding
+            ),
+        ));
+    }
 
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+    {
+        let path = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("E2E_ALL_CAPTURE_DIR is not set")?;
         let path = Path::new(&path);
         let expected = format!(
             "active={} melee={} shielding={}\n",
@@ -40,13 +53,12 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             ("c11-battle-instinct.bin", std::fs::write(path.join("c11-battle-instinct.bin"), &reply.payload)),
             ("c11-expected.txt", std::fs::write(path.join("c11-expected.txt"), expected)),
         ] {
-            if let Err(error) = result {
-                evidence(&format!("C11_CAPTURE_WRITE_ERROR file={name} error={error}"));
-            }
+            result.map_err(|error| format!("C11 capture write {name}: {error}"))?;
         }
     }
+    super::full_row_p05::logout_after_combat(&mut client).await?;
     evidence(&format!(
-        "SEAM_EVIDENCE e2e_all scenario=C11.client status=PASS evidence=active-{}-melee-{}-shielding-{}",
+        "SEAM_EVIDENCE e2e_all scenario=C11.client status=CAPTURED evidence=active-{}-melee-{}-shielding-{}",
         status.active, status.melee, status.shielding
     ));
     Ok(())

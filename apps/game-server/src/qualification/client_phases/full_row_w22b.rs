@@ -123,7 +123,7 @@ fn gut_and_rat_indexes() -> TestResult<(std::num::NonZeroU32, std::num::NonZeroU
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let spawns = &metadata.spawns;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
@@ -182,7 +182,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }).ok_or_else(|| format!("daily boost selects {key}; pinned creature display name absent"))?;
         super::full_row_w22a::travel_to_named_spawn(&mut client, world, spawns, &key, name).await
             .map_err(|error| format!("daily boost selects {key}; authored spawn route failed: {error}"))?;
-        let entries = super::full_row_w22a::kill_and_open(&mut client, clients, &key, name).await?;
+        let entries = super::full_row_w22a::kill_and_open(&mut client, clients, HUNTER, &key, name).await?;
         super::full_row_w22a::move_loot(&mut client, &entries).await?;
         let count = entries.len();
         looted |= count > 0;
@@ -332,7 +332,7 @@ async fn hunt_rat(
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<usize> {
     super::full_row_w22a::travel_to_named_spawn(client, world, spawns, "oteryn:creature.rat", "Rat").await?;
-    let entries = super::full_row_w22a::kill_and_open(client, clients, "oteryn:creature.rat", "Rat").await?;
+    let entries = super::full_row_w22a::kill_and_open(client, clients, HUNTER, "oteryn:creature.rat", "Rat").await?;
     super::full_row_w22a::move_loot(client, &entries).await?;
     Ok(entries.len())
 }

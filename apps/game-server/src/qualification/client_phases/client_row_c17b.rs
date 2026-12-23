@@ -3,9 +3,8 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::actor_spell::SpellTarget;
 use oteryn_protocol_oteryn::world_spatial_entities::{
-    EntityFields, EntityLights, WorldSpatialEntitiesSnapshot,
-    encode_world_spatial_entities_delta_with_fields,
-    encode_world_spatial_entities_snapshot_with_fields,
+    WorldSpatialEntitiesSnapshot, encode_world_spatial_entities_delta_with_item_handles,
+    encode_world_spatial_entities_snapshot_with_item_handles,
 };
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -97,8 +96,18 @@ pub(super) fn observer_route(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    // Invisible needs level 35 and 440 mana.
+    let (accounts, characters) =
+        super::character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C17B_CLIENT_ACCOUNT")])
+            .await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    super::character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -128,47 +137,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if entities.get(&caster_ref).is_none() {
         return Err("C17b.client caster was not initially visible".into());
     }
-    let fields = EntityFields::selected(observer.selected_capabilities());
     let snapshot = WorldSpatialEntitiesSnapshot {
         content_generation: observer.world_spatial().content_generation,
         actor_position: observer.world_spatial().actor_position,
         own_identity: *entities.own_identity(),
         entities: entities.iter().copied().collect(),
     };
-    let snapshot_payload = encode_world_spatial_entities_snapshot_with_fields(
-        &snapshot,
-        fields,
-        &EntityLights::new(),
-    )
-    .map_err(|error| format!("C17b.client snapshot encode: {error:?}"))?;
+    let snapshot_payload = encode_world_spatial_entities_snapshot_with_item_handles(&snapshot)
+        .map_err(|error| format!("C17b.client snapshot encode: {error:?}"))?;
     observer.take_events();
     let cast = caster
         .cast_spell(spell_index()?, SpellTarget::None, false)
         .await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let removed = loop {
+    let mut priors = Vec::new();
+    let removed = 'found: loop {
         observer.service_liveness(Duration::from_millis(50)).await?;
-        let found = observer.take_events().into_iter().find_map(|event| match event {
-            SessionEvent::WorldSpatialEntities(delta)
-                if delta.value.leave.contains(&caster_ref) =>
-            {
-                Some(delta)
+        for event in observer.take_events() {
+            if let SessionEvent::WorldSpatialEntities(delta) = event {
+                if delta.value.leave.contains(&caster_ref) {
+                    break 'found delta;
+                }
+                let payload = encode_world_spatial_entities_delta_with_item_handles(&delta.value)
+                    .map_err(|error| format!("C17b.client prior encode: {error:?}"))?;
+                priors.push((delta.base_revision, delta.new_revision, payload));
             }
-            _ => None,
-        });
-        if let Some(delta) = found {
-            break delta;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("C17b.client visibility leave delta absent".into());
         }
     };
-    let delta_payload = encode_world_spatial_entities_delta_with_fields(
-        &removed.value,
-        fields,
-        &EntityLights::new(),
-    )
-    .map_err(|error| format!("C17b.client delta encode: {error:?}"))?;
+    let delta_payload = encode_world_spatial_entities_delta_with_item_handles(&removed.value)
+        .map_err(|error| format!("C17b.client delta encode: {error:?}"))?;
+    super::client_row_m07::write_priors("c17b", &priors)?;
     write_capture("c17b-snapshot.bin", &snapshot_payload);
     write_capture("c17b-invisible.bin", &delta_payload);
     write_capture(
@@ -187,6 +188,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .as_bytes(),
     );
+    // Both at once: an idle client must not wait out the other's logout block.
+    tokio::try_join!(
+        super::full_row_p05::logout_after_combat(&mut caster),
+        super::full_row_p05::logout_after_combat(&mut observer),
+    )?;
     evidence(&format!(
         "SEAM_EVIDENCE e2e_all scenario=C17b.client status=PASS cast_sequence={} leave_sequence={}",
         cast.result_server_sequence, removed.server_sequence

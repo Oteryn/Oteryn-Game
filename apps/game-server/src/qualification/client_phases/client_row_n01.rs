@@ -87,6 +87,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (private, path) = chosen.ok_or("no reachable private house on the first page")?;
     walk_town_actions(&mut client, world, &path).await?;
     let maximum = private.price.max(private.rent).max(1);
+    // The bid reserves escrow from the bidder's bank; a fresh Character has none.
+    let escrow = i64::try_from(maximum + private.rent)?;
+    super::full_row_e06::deposit_bank_gold(clients, 0, "N01", escrow).await?;
     let bid = house::mutation(world_bytes, &private.house, private.revision, &house::Action::Bid(maximum))
         .map_err(|error| format!("bid encode {error}"))?;
     let bid_reply = send(&mut client, bid).await?;

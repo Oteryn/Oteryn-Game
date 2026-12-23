@@ -2,7 +2,7 @@
 //! Crystal `watch.lua`).
 //! 1. Admit the node-boot character and look for a carried watch (items 2906 and 6091).
 //! 2. USE it by handle: expect an accepted `Committed` reply and a private "Game" chat line
-//!    `The time is H:MM.` published by the server with an in-range Tibian minute.
+//!    `The time is H:MM.` published by the server with the World clock minute of that USE.
 //! 3. The watch is not consumed: the carried count is unchanged.
 //! 4. Log out, freshly admit and use again: the line is published again (not a one-shot).
 //!
@@ -21,7 +21,8 @@ const WATCHES: [u32; 2] = [2906, 6091];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "watch-time-line-and-not-consumed".to_owned()),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -46,15 +47,39 @@ fn time_line_minute(text: &str) -> Option<u32> {
         .then_some(hours * 60 + minutes)
 }
 
-fn game_time_lines(client: &DevClientSession) -> usize {
-    client.chat_log().map_or(0, |log| {
+/// The minutes of the server's time lines, oldest first.
+fn game_time_lines(client: &DevClientSession) -> Vec<u32> {
+    client.chat_log().map_or_else(Vec::new, |log| {
         log.lines()
-            .filter(|line| {
-                matches!(line, ChatLine::Private { speaker_name, text }
-                    if speaker_name == "Game" && time_line_minute(text).is_some())
+            .filter_map(|line| match line {
+                ChatLine::Private { speaker_name, text } if speaker_name == "Game" => {
+                    time_line_minute(text)
+                }
+                _ => None,
             })
-            .count()
+            .collect()
     })
+}
+
+const DAY_MINUTES: u32 = 24 * 60;
+
+/// The World clock minute now, from the same clock and epoch the server reads.
+fn world_minute() -> TestResult<u32> {
+    crate::world_clock::now_utc_ms()
+        .and_then(|now| {
+            crate::world_clock::WorldClockSource::new(
+                crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
+            )
+            .tibian_minute(now)
+        })
+        .ok_or_else(|| "step=chat observed=no-world-clock".into())
+}
+
+/// `minute` lies between `first` and `last`, with one minute of process skew, across midnight.
+fn minute_in_window(minute: u32, first: u32, last: u32) -> bool {
+    let start = (first + DAY_MINUTES - 1) % DAY_MINUTES;
+    let span = (last + DAY_MINUTES - start) % DAY_MINUTES + 1;
+    (minute + DAY_MINUTES - start) % DAY_MINUTES <= span
 }
 
 /// Seller NPC keys (`oteryn:npc.<name>`) whose committed trade content sells `id` to players.
@@ -82,7 +107,7 @@ fn sellers_of(trades: &serde_json::Value, id: u32) -> BTreeSet<String> {
 /// Walk to the nearest NPC seller of item `id`, talk, and buy one through the real trade window.
 async fn acquire(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     id: u32,
     definition: std::num::NonZeroU32,
 ) -> TestResult {
@@ -91,38 +116,31 @@ async fn acquire(
     let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
     let sellers = sellers_of(&trades, id);
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = metadata
-        .npcs
-        .npcs
-        .iter()
-        .filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            route(world, here, |at| {
-                npc.placements
-                    .iter()
-                    .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
-            })
-            .map(|path| (npc, path))
-        })
-        .min_by_key(|(_, path)| path.len())
-        .ok_or_else(|| format!("step=buy observed=no-walk-route-to-seller;item={id}"))?;
-    walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
+    // A route search can outlast server liveness, so it runs off the session task.
+    let (npc, path) =
+        crate::qualification::client_world::walk_off_session(client, &bytes, move |bytes| {
+            let metadata = crate::qualification::client_world::served_walk(bytes)?;
+            let found = metadata
+                .npcs
+                .npcs
+                .iter()
+                .filter(|npc| sellers.contains(&npc.key))
+                .filter_map(|npc| {
+                    route(world, here, |at| {
+                        npc.placements.iter().any(|p| {
+                            p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+                        })
                     })
-            })
+                    .map(|path| (npc.clone(), path))
+                })
+                .min_by_key(|(_, path)| path.len())
+                .ok_or_else(|| format!("step=buy observed=no-walk-route-to-seller;item={id}"))?;
+            Ok(found)
         })
-        .map(|entry| entry.entity)
-        .ok_or("step=buy observed=seller-not-visible-after-walk")?;
+        .await?;
+    walk(client, world, &path).await?;
+    let actor = npc_lookup::live_npc(client, world, &npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -180,8 +198,13 @@ async fn acquire(
         client.service_liveness(Duration::from_millis(20)).await?;
         client.take_events();
     }
-    if client.selected_capabilities().contains(&wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1)
-        && !client.session_mut().inventory_npc_purchase_command_ids().contains(&purchase_command_id)
+    if client
+        .selected_capabilities()
+        .contains(&wire::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1)
+        && !client
+            .session_mut()
+            .inventory_npc_purchase_command_ids()
+            .contains(&purchase_command_id)
     {
         return Err("step=buy observed=missing-purchase-command-attribution".into());
     }
@@ -214,10 +237,7 @@ async fn use_target(
         use_with_position: None,
     })
     .map_err(|error| format!("step=encode observed={error:?}"))?;
-    let reply = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
+    let reply = client.session_mut().world_context_use(&payload).await?;
     let disposition = world_object::decode_use_result(&reply.payload)
         .map_err(|error| format!("step=use observed=reply-decode:{error:?}"))?;
     Ok((reply.status, disposition))
@@ -227,7 +247,8 @@ async fn read_time(
     client: &mut DevClientSession,
     handle: oteryn_dev_client::ItemHandle,
 ) -> TestResult {
-    let before = game_time_lines(client);
+    let before = game_time_lines(client).len();
+    let first = world_minute()?;
     let (status, disposition) = use_target(client, UseTarget::Item(handle)).await?;
     if status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(
@@ -235,12 +256,20 @@ async fn read_time(
         );
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while game_time_lines(client) <= before {
+    while game_time_lines(client).len() <= before {
         if tokio::time::Instant::now() >= deadline {
             return Err("step=chat observed=no-server-time-line;needed=The-time-is-H:MM".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
+    }
+    let last = world_minute()?;
+    let shown = game_time_lines(client).last().copied();
+    if !shown.is_some_and(|minute| minute_in_window(minute, first, last)) {
+        return Err(format!(
+            "step=chat observed=minute:{shown:?};needed=between:{first}-and-{last}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -274,13 +303,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if found.is_none() {
         // No carried watch: buy one from an NPC seller the committed trade content names.
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-        let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-        let world = load_world(
-            bytes,
-            &pin,
-            WorldId::decode(&clients.world)?,
-            ChannelId::decode(&clients.channel)?,
-        )?;
+        let pin: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+        let world_id = WorldId::decode(&clients.world)?;
+        let channel_id = ChannelId::decode(&clients.channel)?;
+        let world = crate::qualification::client_world::walk_off_session(
+            &mut client,
+            &bytes,
+            move |bytes| load_world(bytes.to_vec(), &pin, world_id, channel_id),
+        )
+        .await?;
         let definition = provisioning::item_reference(&index, WATCHES[0])?;
         if let Err(error) = acquire(&mut client, world, WATCHES[0], definition).await {
             let _ = logout(&mut client).await;
@@ -332,6 +364,10 @@ mod tests {
         assert_eq!(time_line_minute("The time is 23:59."), Some(1439));
         assert_eq!(time_line_minute("The time is 24:00."), None);
         assert_eq!(time_line_minute("It is noon."), None);
+        assert!(minute_in_window(425, 425, 426));
+        assert!(minute_in_window(1439, 0, 1));
+        assert!(minute_in_window(0, 1439, 1439));
+        assert!(!minute_in_window(400, 425, 426));
         assert_eq!(token("a  b"), "a-b");
     }
 }

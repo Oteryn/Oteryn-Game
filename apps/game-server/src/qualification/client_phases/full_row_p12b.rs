@@ -184,12 +184,7 @@ fn expect(ok: bool, step: &str, observed: impl std::fmt::Debug) -> TestResult {
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    expect(
-        reply.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
-        "logout",
-        reply.result,
-    )
+    full_row_p05::logout_after_combat(client).await
 }
 
 #[cfg(test)]

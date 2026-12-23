@@ -24,6 +24,10 @@ use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind, SessionEvent
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 use std::collections::BTreeSet;
 
+/// Rats attacked, within the unchanged combat deadline, until one is seen at its
+/// flee boundary.
+const MAX_RATS: u32 = 3;
+
 const STEPS: &[&str] = &[
     "authored-rat",
     "target-and-chase",
@@ -135,20 +139,13 @@ async fn wait_for_motion(
     let initial = distance(before, player);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     loop {
-        client.service_liveness(Duration::from_millis(50)).await?;
-        let mut latest = None;
-        for event in client.take_events() {
-            if let SessionEvent::WorldSpatialEntities(delta) = event {
-                latest = delta
-                    .value
-                    .update
-                    .iter()
-                    .find(|entry| entry.entity == entity)
-                    .map(|entry| entry.position)
-                    .or(latest);
-            }
-        }
-        if let Some(position) = latest {
+        // The creature may already have moved while the player was walking, so
+        // compare its current position and not only the next delta.
+        if let Some(position) = client
+            .world_entities()
+            .and_then(|entities| entities.get(&entity))
+            .map(|entry| entry.position)
+        {
             let now = distance(position, player);
             if position != before && ((toward && now < initial) || (!toward && now > initial)) {
                 return Ok(position);
@@ -157,12 +154,14 @@ async fn wait_for_motion(
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("step={} observed=no-qualifying-spatial-delta entity={entity:?} from={before:?} player={player:?} need=monster-think-movement", if toward { "target-and-chase" } else { "low-health-flee" }).into());
         }
+        client.service_liveness(Duration::from_millis(50)).await?;
+        client.take_events();
     }
 }
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -170,10 +169,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    // The shared core character stands wherever an earlier row left it.
+    reset_core_fixture_position(
+        clients,
+        ActorPosition {
+            x: i32::from(TOWN.x),
+            y: i32::from(TOWN.y),
+            floor: -i16::from(TOWN.floor),
+        },
+    )
+    .await?;
     let mut client = connect_world(clients, 0xa1).await?;
 
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
-    let target = visible_adjacent_rat(&client)?;
+    let mut target = visible_adjacent_rat(&client)?;
     row.pass("authored-rat", (target.entity, target.position));
 
     // Create room for the AI to chase using only ordinary cardinal movement.
@@ -227,6 +236,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
     let mut low = None;
     let mut last_position = chased;
+    let mut rats = 1;
     while low.is_none() {
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
@@ -255,7 +265,28 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             .world_entities()
             .is_some_and(|view| view.get(&target.entity).is_none())
         {
-            return Err("step=low-health-flee observed=rat-died-before-flee-delta need=nonlethal-player-damage-window".into());
+            // One correct hit can take a Rat from above its flee boundary to
+            // zero. Only a Rat seen alive at that boundary proves fleeing.
+            if rats == MAX_RATS {
+                return Err(format!("step=low-health-flee observed={rats}-rats-died-before-flee-delta need=nonlethal-player-damage-window").into());
+            }
+            rats += 1;
+            travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+            target = visible_adjacent_rat(&client)?;
+            last_position = target.position;
+            // The dead rat's health proves nothing about this one.
+            low = None;
+            client.take_events();
+            let reply = client
+                .session_mut()
+                .attack_target(Some(&target.entity))
+                .await?;
+            if reply.disposition != AttackIntentDisposition::Ok {
+                return Err(format!(
+                    "step=low-health-flee observed=attack-reply-{reply:?} need=accepted-native-attack"
+                )
+                .into());
+            }
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(

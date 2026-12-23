@@ -5,7 +5,8 @@
 //!    the server catalogue and the coin worth must be exactly 1, 100 and 10000 for the three coins.
 //! 3. Query the party hunt analyser (735) from both members with a price list: both members'
 //!    names (read-only SQL) must appear in each reply.
-//! 4. Leave the party and log both out. No kills are made, so loot tracker totals stay zero.
+//! 4. Leave the party and log both out. No kills are made, so loot tracker totals stay zero
+//!    and the row ends FAIL naming the missing party kill, after the steps above succeed.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -18,9 +19,11 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
+        // The register also names the loot tracker, which no query here can fill without a kill.
         Ok(Ok(())) => (
-            "PASS",
-            "analyser-item-and-party-queries-validated".to_owned(),
+            "FAIL",
+            "step=loot-tracker-observed=no-kill-made;queries=validated;needed=party-kill-with-loot"
+                .to_owned(),
         ),
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
         Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
@@ -117,7 +120,7 @@ async fn pump(a: &mut DevClientSession, b: &mut DevClientSession) -> TestResult 
 }
 
 /// Waits until `a` sees `b`; returns `b` as `a` sees it.
-async fn see_each_other(
+pub(super) async fn see_each_other(
     a: &mut DevClientSession,
     b: &mut DevClientSession,
     clients: &SeamClients<'_>,

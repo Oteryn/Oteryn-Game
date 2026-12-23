@@ -26,10 +26,12 @@ pub(in crate::qualification) async fn provision_profile(
     expected_level: u32,
     profile: &str,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
+    let socket = client_world::pvp_fixture::control_socket(clients.world)?;
     let vocation = match profile {
-        "explorer" | "gem-use" => "knight",
-        "c16c-sorcerer" | "g23" => "sorcerer",
+        "explorer" | "gem-use" | "knight-level8" => "knight",
+        "c10-soul" | "c16c-sorcerer" | "death-sorcerer" | "g23" | "levitate" | "w09-aid-audit" => {
+            "sorcerer"
+        }
         crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile,
     };
@@ -43,7 +45,8 @@ pub(in crate::qualification) async fn provision_profile(
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");
-    let profile = profile.to_owned();
+    let profile_name = profile.to_owned();
+    let profile = profile_name.clone();
     let status = tokio::task::spawn_blocking(move || {
         crate::qualification::provision_python()
             .arg(script)
@@ -71,6 +74,13 @@ pub(in crate::qualification) async fn provision_profile(
     let vitals = client.actor_vitals().ok_or("provisioned vitals missing")?;
     if vitals.max_health != max_health || vitals.max_mana != max_mana || vitals.mana == 0 {
         return Err("fresh admission did not load the provisioned build and mana".into());
+    }
+    // These builds add no Item (node/serve/qualification_fixture.rs keeps the starter custody).
+    if matches!(profile_name.as_str(), "c20a" | "w09-aid-audit") {
+        evidence(&format!(
+            "provisioning build=fenced level={expected_level} items=none reload=fresh_admission"
+        ));
+        return Ok(client);
     }
     let definitions = item_index()?;
     for id in [3276, 3003, 3457] {

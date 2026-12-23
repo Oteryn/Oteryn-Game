@@ -8,7 +8,7 @@
 //!    conversation delta confirming that the first real mission started.
 //! 3. Send `QuestLogQuery::List` and `QuestLogQuery::Quest` for the started quest;
 //!    require matching domain deltas and retain its mission projection.
-//! 4. Send `QuestLogQuery::Track`; require an accepted command and a delta whose
+//! 4. Track the quest's first mission; require an accepted command and a delta whose
 //!    tracked line is that concrete quest.
 //! 5. Exercise the refusal path with a protocol-encoded query for an unlisted quest;
 //!    require `Rejected` and an empty command reply rather than fabricated state.
@@ -119,6 +119,34 @@ async fn query(
         .map_err(|error| format!("query={query:?}:delta-decode={error:?}").into())
 }
 
+/// Tracks the first mission of `line`: the session selects mission tracking, so the server takes
+/// missions, not quest indexes.
+async fn track(
+    client: &mut DevClientSession,
+    line: &wire::QuestLine,
+) -> TestResult<wire::QuestLog> {
+    let pair = wire::TrackedMission {
+        quest_index: line.quest_index,
+        mission_index: line
+            .missions
+            .first()
+            .ok_or_else(|| format!("track={}:quest-has-no-mission", line.quest_index))?
+            .mission_index,
+    };
+    let payload = wire::encode_quest_mission_track(&[pair])
+        .map_err(|error| format!("track={pair:?}:encode={error:?}"))?;
+    let reply = runtime::send(client.session_mut(), &payload).await?;
+    if reply.status != CommandStatus::Accepted || !reply.payload.is_empty() {
+        return Err(format!("track={pair:?}:reply={reply:?}").into());
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(runtime::STATE_DOMAIN_QUEST_LOG, 1)
+        .await?;
+    wire::decode_quest_log(&delta.payload)
+        .map_err(|error| format!("track={pair:?}:delta-decode={error:?}").into())
+}
+
 async fn settle_rate(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_millis(1050);
     while tokio::time::Instant::now() < deadline {
@@ -194,11 +222,17 @@ async fn talk(
         }
         break reply;
     };
+    // A named failure before the watchdog's no-progress abort.
+    let answer_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
-        let delta = client
-            .session_mut()
-            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1)
-            .await?;
+        let delta = tokio::time::timeout_at(
+            answer_deadline,
+            client
+                .session_mut()
+                .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1),
+        )
+        .await
+        .map_err(|_| format!("npc={NPC}:text={text}:no-conversation-delta-within-30s"))??;
         if delta.server_sequence <= reply.server_sequence {
             continue;
         }
@@ -219,7 +253,7 @@ async fn journey(
     mut client: DevClientSession,
 ) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -248,20 +282,7 @@ async fn journey(
     })
     .ok_or_else(|| format!("npc-command-not-sent:no-player-walking-route-to:{NPC}"))?;
     walk(&mut client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|place| {
-                        entry.position.x == i32::from(place.x)
-                            && entry.position.y == i32::from(place.y)
-                            && entry.position.floor == -i16::from(place.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or_else(|| format!("npc-command-not-sent:actor-not-visible:{NPC}"))?;
+    let actor = npc_lookup::live_npc(&mut client, world, npc).await?;
     talk(&mut client, actor, "hi").await?;
     talk(&mut client, actor, "amulet").await?;
     let accepted = talk(&mut client, actor, "yes").await?;
@@ -288,13 +309,7 @@ async fn journey(
     )?;
     row.pass(3, &before);
     settle_rate(&mut client).await?;
-    let tracked = query(
-        &mut client,
-        &wire::QuestLogQuery::Track {
-            quest_indexes: vec![started_index],
-        },
-    )
-    .await?;
+    let tracked = track(&mut client, &before).await?;
     if tracked
         .tracked
         .iter()
@@ -357,13 +372,7 @@ async fn journey(
         .into());
     }
     settle_rate(&mut client).await?;
-    let tracked = query(
-        &mut client,
-        &wire::QuestLogQuery::Track {
-            quest_indexes: vec![changed_index],
-        },
-    )
-    .await?;
+    let tracked = track(&mut client, &changed).await?;
     if tracked
         .tracked
         .iter()

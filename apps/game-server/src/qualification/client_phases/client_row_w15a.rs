@@ -1,5 +1,5 @@
-//! W15a client replay capture: an ordinary player queries the quest journal (`List`, the first
-//! listed `Quest` line and `Track`) and the raw `QuestLog` delta payloads the server sent are
+//! W15a client replay capture: an ordinary player queries the quest journal (`List` and the first
+//! listed `Quest` line), tracks that quest's first mission, and the raw `QuestLog` delta payloads the server sent are
 //! written byte for byte, together with the snapshot the join delivered. The native quest log
 //! reducer (`crates/client-runtime/src/features/0016-quest-log/state.rs`) consumes them in
 //! `tests/e2e_w15a.rs`. The query for an unlisted quest is refused with an empty reply.
@@ -12,12 +12,16 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W15A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W15A_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
 fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t")
+    text.replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
 }
 
 fn line_text(prefix: &str, line: &journal::QuestLine) -> String {
@@ -79,7 +83,70 @@ async fn query(
     })
 }
 
+/// Sends one mission tracking command and returns the raw delta the server published.
+async fn track(
+    client: &mut DevClientSession,
+    pair: journal::TrackedMission,
+) -> TestResult<RawDelta> {
+    settle_rate(client).await?;
+    let payload = journal::encode_quest_mission_track(&[pair])
+        .map_err(|error| format!("quest mission track encode: {error:?}"))?;
+    let reply = journal::send(client.session_mut(), &payload).await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("track={pair:?} reply={reply:?}").into());
+    }
+    let delta = client
+        .session_mut()
+        .read_gated_delta(journal::STATE_DOMAIN_QUEST_LOG, 1)
+        .await?;
+    Ok(RawDelta {
+        server_sequence: delta.server_sequence,
+        base_revision: delta.base_revision,
+        new_revision: delta.new_revision,
+        payload: delta.payload,
+    })
+}
+
+/// The authored start only lists the quest: its missions show on their own tracks. Put the
+/// released fixture at the start of the first mission too, so there is a mission to track.
+async fn seed_first_mission(clients: &SeamClients<'_>, index: usize, quest: &str) -> TestResult {
+    let lowered =
+        oteryn_gameplay_quests::quest::loader::load_embedded_quest_state(SERVED_CONTENT_REVISION)
+            .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+    let log =
+        oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+    let mission = log
+        .active()
+        .quests()
+        .iter()
+        .find(|entry| entry.key == quest)
+        .and_then(|entry| entry.missions.first())
+        .ok_or("seeded quest has no mission")?;
+    wait_character_released(clients, index).await?;
+    let row = super::quest_sweep::SeedRow {
+        quest: quest.to_owned(),
+        track: mission.track.clone(),
+        value: mission.start_value,
+    };
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        let mut tx = db.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        super::quest_sweep::write_track(&mut tx, clients.characters[index].as_slice(), &row)
+            .await?;
+        tx.commit().await?;
+        TestResult::Ok(())
+    };
+    within_fixture_database("started mission seed", write).await??;
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    // The journal lists started quests only; a fresh Character has none.
+    super::quest_sweep::seed_started_quest(clients, 1, CORE_QUEST).await?;
+    seed_first_mission(clients, 1, CORE_QUEST).await?;
     let mut client = connect_world(clients, 0x86).await?;
     let snapshot = client
         .session_mut()
@@ -95,7 +162,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         other => return Err(format!("step=list view={other:?}").into()),
     };
     let index = list[0].quest_index;
-    let lined = query(&mut client, &journal::QuestLogQuery::Quest { quest_index: index }).await?;
+    let lined = query(
+        &mut client,
+        &journal::QuestLogQuery::Quest { quest_index: index },
+    )
+    .await?;
     let line = match journal::decode_quest_log(&lined.payload)
         .map_err(|error| format!("step=line decode={error:?}"))?
         .view
@@ -103,9 +174,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         Some(journal::QuestLogView::Line(line)) if line.quest_index == index => line,
         other => return Err(format!("step=line index={index} view={other:?}").into()),
     };
-    let tracked = query(
+    // The session selects mission tracking, so the server takes missions, not quest indexes.
+    let mission_index = line
+        .missions
+        .first()
+        .ok_or_else(|| format!("step=track index={index} quest has no mission"))?
+        .mission_index;
+    let tracked = track(
         &mut client,
-        &journal::QuestLogQuery::Track { quest_indexes: vec![index] },
+        journal::TrackedMission {
+            quest_index: index,
+            mission_index,
+        },
     )
     .await?;
     let track = journal::decode_quest_log(&tracked.payload)
@@ -117,9 +197,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or_else(|| format!("step=track index={index} tracked={track:?}"))?;
     // An unlisted quest is refused with an empty reply and no delta.
     settle_rate(&mut client).await?;
-    let invalid = list.iter().map(|entry| entry.quest_index).max().unwrap_or(0).saturating_add(1);
-    let payload = journal::encode_quest_log_query(&journal::QuestLogQuery::Quest { quest_index: invalid })
-        .map_err(|error| format!("step=refusal encode={error:?}"))?;
+    let invalid = list
+        .iter()
+        .map(|entry| entry.quest_index)
+        .max()
+        .unwrap_or(0)
+        .saturating_add(1);
+    let payload = journal::encode_quest_log_query(&journal::QuestLogQuery::Quest {
+        quest_index: invalid,
+    })
+    .map_err(|error| format!("step=refusal encode={error:?}"))?;
     let refused = client
         .session_mut()
         .gated_command(
@@ -145,22 +232,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         tracked.server_sequence
     );
     for entry in &list {
-        expected.push_str(&format!("list={}\t{}\n", entry.quest_index, u8::from(entry.completed)));
+        expected.push_str(&format!(
+            "list={}\t{}\n",
+            entry.quest_index,
+            u8::from(entry.completed)
+        ));
     }
     expected.push_str(&line_text("line", &line));
     expected.push_str(&line_text("tracked", tracked_line));
-    expected.push_str(&format!("invalid={invalid}\nrefused={:?}\n", refused.status));
+    expected.push_str(&format!(
+        "invalid={invalid}\nrefused={:?}\n",
+        refused.status
+    ));
     capture("w15a-snapshot.bin", &snapshot.payload);
     capture("w15a-list.bin", &listed.payload);
     capture("w15a-line.bin", &lined.payload);
     capture("w15a-track.bin", &tracked.payload);
     capture("w15a-expected.txt", expected.as_bytes());
-    let _ = client.session_mut().logout().await;
-    Ok(format!("quests={} line={index} missions={}", list.len(), line.missions.len()))
+    super::full_row_p05::logout_after_combat(&mut client).await?;
+    Ok(format!(
+        "quests={} line={index} missions={}",
+        list.len(),
+        line.missions.len()
+    ))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W15a.client status=CAPTURED evidence={observed}"
         )),

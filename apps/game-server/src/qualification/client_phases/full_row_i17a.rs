@@ -1,5 +1,7 @@
 //! I17a: hotkey equip, a worn item by definition id from the backpack and from a loot pouch.
-//! Buys a leather helmet (3355) and a bag (2853) from an NPC seller with the character's own gold,
+//! Uses the worn starter leather helmet (3355), taken off first, or buys one when the character
+//! has none, and buys a bag (2853) from an NPC seller with the character's own gold (placed beside
+//! the seller by the saved-position fixture, then placed back). It then
 //! equips the helmet from the backpack (Moved, Head slot, backpack debit), toggles it back,
 //! then moves it into the bag and equips from there: with capability 180 (carried selection)
 //! the server must equip it; without it the server must refuse `NotSupported` with no change
@@ -8,9 +10,13 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use std::collections::{BTreeMap, BTreeSet};
 
+const SELLER: &str = "oteryn:npc.richard";
+
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", token(&detail)),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
@@ -94,7 +100,7 @@ async fn acquire(
         })
         .collect();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
     let (npc, path) = metadata
         .npcs
@@ -112,20 +118,7 @@ async fn acquire(
         .min_by_key(|(_, path)| path.len())
         .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
     walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("seller not visible after walk")?;
+    let actor = npc_lookup::live_npc(client, world, npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -275,6 +268,47 @@ async fn buy(
         })
 }
 
+/// The walkable tile beside Richard, a bag seller whose placement lies inside the served town
+/// regions. No seller of the bag has a walking route from the town.
+fn seller_side(world: &BundleWorld) -> TestResult<TilePos> {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
+    let home = metadata
+        .npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == SELLER)
+        .and_then(|npc| npc.placements.first())
+        .ok_or("step=seller;observed=no-placement")?;
+    [(0, -1), (1, 0), (0, 1), (-1, 0)]
+        .into_iter()
+        .filter_map(|(dx, dy)| {
+            Some(TilePos {
+                x: home.x.checked_add_signed(dx)?,
+                y: home.y.checked_add_signed(dy)?,
+                floor: home.floor,
+            })
+        })
+        .find(|at| world.enterable(*at))
+        .ok_or_else(|| "step=seller;observed=no-walkable-adjacent-tile".into())
+}
+
+/// Re-admit at `at` through the saved-position fixture.
+async fn relog_at(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    at: TilePos,
+    purpose: &str,
+) -> TestResult<DevClientSession> {
+    logout(client).await?;
+    character_prep::place_released_character(clients, 1, "I17a.full", at, purpose).await?;
+    let client = connect_world(clients, 0xe1).await?;
+    if tile(client.world_spatial().actor_position)? != at {
+        return Err(format!("step={purpose};observed=not-admitted-at:{at:?}").into());
+    }
+    Ok(client)
+}
+
 async fn relog(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
@@ -286,18 +320,30 @@ async fn relog(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = open_world(clients).await?;
+    let beside_seller = seller_side(world)?;
     use oteryn_dev_client::ItemMoveOutcome as Out;
     let helmet = reference(3355)?;
     let bag = reference(2853)?;
     let mut client = connect_world(clients, 0xe1).await?;
-    // A spare helmet in the backpack would be picked by the hotkey instead of the pouch one.
+    // A second helmet would be picked by the hotkey instead of the pouch one.
     let spare = quantity(&client, helmet)?;
-    if spare != 0 || worn(&client, helmet).is_some() {
+    let wearing = worn(&client, helmet).is_some();
+    if spare + u64::from(wearing) > 1 {
         logout(&mut client).await?;
-        return Err(format!("step=precondition observed=helmet-backpack:{spare};needed:character-without-leather-helmet").into());
+        return Err(format!("step=precondition observed=helmet-backpack:{spare},worn:{wearing};needed:at-most-one-leather-helmet").into());
     }
-    buy(&mut client, world, 3355, 1).await?;
+    if wearing {
+        expect(&mut client, helmet, "starter-toggle-off", Out::Moved).await?;
+        settle(&mut client, helmet, false).await?;
+        wait_quantity(&mut client, helmet, 1).await?;
+    }
+    let origin = tile(client.world_spatial().actor_position)?;
+    let mut client = relog_at(&mut client, clients, beside_seller, SELLER).await?;
+    if !wearing && spare == 0 {
+        buy(&mut client, world, 3355, 1).await?;
+    }
     buy(&mut client, world, 2853, 1).await?;
+    let mut client = relog_at(&mut client, clients, origin, "restore-position").await?;
     expect(&mut client, helmet, "equip-from-backpack", Out::Moved).await?;
     settle(&mut client, helmet, true).await?;
     if quantity(&client, helmet)? != 0 {

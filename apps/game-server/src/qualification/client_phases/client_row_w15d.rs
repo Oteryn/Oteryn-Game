@@ -11,7 +11,11 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::quest_log as journal;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-const SHRINE: TilePos = TilePos { x: 32454, y: 32292, floor: -7 };
+const SHRINE: TilePos = TilePos {
+    x: 32454,
+    y: 32292,
+    floor: -7,
+};
 const APPEARANCE: u16 = 50242;
 
 fn capture(name: &str, bytes: &[u8]) {
@@ -19,7 +23,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("W15D_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "W15D_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -97,8 +103,37 @@ fn shrine_placement(world: &BundleWorld) -> TestResult<(Vec<u8>, u64)> {
     Ok((placement, world.facts().object_revision(key)))
 }
 
-async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<String> {
+/// The shrine lies too far from the shared start to walk within the row budget, so the Character
+/// starts beside it; `origin` keeps the position to put back.
+async fn connect_beside_the_shrine(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    origin: &mut Option<TilePos>,
+) -> TestResult<DevClientSession> {
+    let beside = super::character_prep::interaction_start(world, SHRINE, 1)
+        .ok_or("step=walk no fixture approach to the guidance shrine")?;
     let mut client = connect_world(clients, 0x88).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    super::full_row_p05::logout_after_combat(&mut client).await?;
+    drop(client);
+    super::character_prep::place_released_character(
+        clients,
+        1,
+        "W15d.client",
+        beside,
+        "guidance-shrine",
+    )
+    .await?;
+    *origin = Some(from);
+    connect_world(clients, 0x89).await
+}
+
+async fn journey(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    origin: &mut Option<TilePos>,
+) -> TestResult<String> {
+    let mut client = connect_beside_the_shrine(clients, world, origin).await?;
     let snapshot = client
         .session_mut()
         .gated_snapshot(journal::STATE_DOMAIN_QUEST_LOG)
@@ -113,7 +148,10 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     walk(&mut client, world, &path).await?;
     let (placement, revision) = shrine_placement(world)?;
     let before = list(&mut client).await?;
-    let used = client.session_mut().use_object(&placement, revision).await?;
+    let used = client
+        .session_mut()
+        .use_object(&placement, revision)
+        .await?;
     let outcome = match (used.status, used.disposition) {
         (CommandStatus::Accepted, UseDisposition::Committed) => "Committed",
         (CommandStatus::Rejected, UseDisposition::Rejected) => "Rejected",
@@ -141,12 +179,36 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     capture("w15d-before.bin", &before.payload);
     capture("w15d-after.bin", &after.payload);
     capture("w15d-expected.txt", expected.as_bytes());
-    let _ = client.session_mut().logout().await;
-    Ok(format!("use={outcome} before={} after={}", list_text(&before.entries), list_text(&after.entries)))
+    super::full_row_p05::logout_after_combat(&mut client).await?;
+    Ok(format!(
+        "use={outcome} before={} after={}",
+        list_text(&before.entries),
+        list_text(&after.entries)
+    ))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
-    match verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients, world))).await {
+    let mut origin = None;
+    let outcome = verdict::indexed_timeout(
+        Duration::from_secs(180),
+        verdict::observe(journey(clients, world, &mut origin)),
+    )
+    .await;
+    if let Some(at) = origin
+        && let Err(error) = super::character_prep::place_released_character(
+            clients,
+            1,
+            "W15d.client",
+            at,
+            "restore-start",
+        )
+        .await
+    {
+        evidence(&format!(
+            "ROW_FIXTURE_RESTORE_ERROR row=W15d.client error={error}"
+        ));
+    }
+    match outcome {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=W15d.client status=CAPTURED evidence={observed}"
         )),

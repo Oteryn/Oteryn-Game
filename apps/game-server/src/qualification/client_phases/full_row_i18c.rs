@@ -71,7 +71,7 @@ async fn wait_quantity(
 
 async fn acquire(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     id: u32,
     amount: u32,
 ) -> TestResult<u64> {
@@ -98,38 +98,33 @@ async fn acquire(
         })
         .collect();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = metadata
-        .npcs
-        .npcs
-        .iter()
-        .filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            route(world, here, |at| {
-                npc.placements
-                    .iter()
-                    .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
-            })
-            .map(|path| (npc, path))
-        })
-        .min_by_key(|(_, path)| path.len())
-        .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
-    walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
+    // A route search can outlast server liveness, so it runs off the session task.
+    let (npc, path) =
+        crate::qualification::client_world::walk_off_session(client, &bytes, move |bytes| {
+            let metadata = crate::qualification::client_world::served_walk(bytes)?;
+            let found = metadata
+                .npcs
+                .npcs
+                .iter()
+                .filter(|npc| sellers.contains(&npc.key))
+                .filter_map(|npc| {
+                    route(world, here, |at| {
+                        npc.placements.iter().any(|p| {
+                            p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+                        })
                     })
-            })
+                    .map(|path| (npc.clone(), path))
+                })
+                .min_by_key(|(_, path)| path.len())
+                .ok_or_else(|| {
+                    format!("no walk route to seller for item {id}; sellers={sellers:?}")
+                })?;
+            Ok(found)
         })
-        .map(|entry| entry.entity)
-        .ok_or("seller not visible after walk")?;
+        .await?;
+    walk(client, world, &path).await?;
+    let actor = npc_lookup::live_npc(client, world, &npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -212,9 +207,31 @@ use oteryn_protocol_oteryn::browse_field as browse;
 use oteryn_protocol_oteryn::container_tree as tree;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 
-fn view_of(selected: &[u32], payload: &[u8]) -> TestResult<tree::ContainerViews> {
-    selected_container_views(selected, payload)
-        .map_err(|error| format!("step=views-decode observed={error:?}").into())
+/// Waits for the container views pushed after the command result at `after`, folding other
+/// pushed deltas (the server may push an unrelated one first).
+async fn pushed_views(
+    client: &mut DevClientSession,
+    after: u64,
+) -> TestResult<tree::ContainerViews> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let views = client
+            .take_events()
+            .into_iter()
+            .find_map(|event| match event {
+                SessionEvent::ContainerViews(update) if update.server_sequence > after => {
+                    Some(update.value)
+                }
+                _ => None,
+            });
+        if let Some(views) = views {
+            return Ok(views);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=views observed=no-container-view-delta".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
 }
 
 async fn browse_open(
@@ -233,18 +250,20 @@ async fn browse_open(
         )
         .await?;
     let outcome = tree::decode_container_view_result(&reply.payload)
-        .map_err(|error| format!("step=browse-reply observed={error:?}"))?;
+        .map_err(|error| {
+        format!(
+            "step=browse-reply observed={error:?};command_type={};status={:?};payload_len={};payload={}",
+            browse::COMMAND_TYPE_BROWSE_FIELD_INTENT,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
+        )
+    })?;
     if outcome != tree::ContainerViewOutcome::Opened {
         return Ok((outcome, None));
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(
-            tree::STATE_DOMAIN_CONTAINER_VIEWS,
-            tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
-        )
-        .await?;
-    let view = view_of(client.selected_capabilities(), &delta.payload)?
+    let view = pushed_views(client, reply.server_sequence)
+        .await?
         .views
         .into_iter()
         .find(|view| view.browse.is_some());
@@ -266,27 +285,19 @@ async fn view_intent(
         )
         .await?;
     let outcome = tree::decode_container_view_result(&reply.payload)
-        .map_err(|error| format!("step=view-reply observed={error:?}"))?;
-    let delta = client
-        .session_mut()
-        .read_gated_delta(
-            tree::STATE_DOMAIN_CONTAINER_VIEWS,
-            tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
+        .map_err(|error| {
+        format!(
+            "step=view-reply observed={error:?};command_type={};status={:?};payload_len={};payload={}",
+            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+            reply.status,
+            reply.payload.len(),
+            super::client_row_i17::hex(&reply.payload)
         )
-        .await?;
+    })?;
     Ok((
         outcome,
-        view_of(client.selected_capabilities(), &delta.payload)?.views,
+        pushed_views(client, reply.server_sequence).await?.views,
     ))
-}
-
-fn here(client: &DevClientSession) -> WorldTilePosition {
-    let at = client.world_spatial().actor_position;
-    WorldTilePosition {
-        x: at.x,
-        y: at.y,
-        floor: -at.floor,
-    }
 }
 
 fn ground(client: &DevClientSession) -> WorldTilePosition {
@@ -388,7 +399,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 error,
             )
         })?;
-    let at = here(&client);
+    let at = ground(&client);
     drop_first(&mut client, Some(basket)).await?;
     let (outcome, view) = browse_open(&mut client, at).await?;
     let browse_view =

@@ -21,7 +21,9 @@ const OBELISK_KEY: &str = "oteryn:item.tibia.i47367";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+            .await;
     let detail = match result {
         Ok(Ok(observed)) => {
             format!("needed:soul-core-in-custody-for-fight-entry;observed={observed}")
@@ -123,14 +125,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         use_with_position: None,
     })
     .map_err(|error| format!("step=encode;observed={error:?}"))?;
-    let response = client
-        .session_mut()
-        .world_context_use(&payload)
-        .await?;
-    let disposition = world_object::decode_use_result(&response.payload)
-        .map_err(|error| format!("step=use;observed=decode:{error:?}"))?;
+    let response = client.session_mut().world_context_use(&payload).await?;
     logout(&mut client).await?;
-    if response.status != CommandStatus::Accepted || disposition != expected_refusal(at_slot) {
+    if response.status != CommandStatus::Accepted {
+        return Err(format!(
+            "step=use;observed=refused;command_type={};status={:?};payload_len={};payload={}",
+            world_object::COMMAND_TYPE_USE_INTENT,
+            response.status,
+            response.payload.len(),
+            super::client_row_i17::hex(&response.payload)
+        )
+        .into());
+    }
+    let disposition = client
+        .session_mut()
+        .decode_use_receipt(&response.payload)
+        .map(|receipt| receipt.disposition)
+        .map_err(|error| format!("step=use;observed=decode:{error:?}"))?;
+    if disposition != expected_refusal(at_slot) {
         return Err(format!(
             "step=use;observed=status:{:?},disposition:{disposition:?},at_slot:{at_slot},walked:{walked};needed=refusal:{:?}",
             response.status,

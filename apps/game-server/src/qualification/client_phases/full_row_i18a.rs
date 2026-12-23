@@ -9,10 +9,10 @@ use oteryn_dev_client::{
     CharacterInventory, SessionEvent,
     native_session::{Admission, Session},
 };
-use oteryn_protocol_oteryn::item_view::ItemEntry;
 use oteryn_protocol_oteryn::inventory_capacity::{
     CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
 };
+use oteryn_protocol_oteryn::item_view::ItemEntry;
 use oteryn_protocol_oteryn::world_spatial_entities::{
     EntityFields, decode_world_spatial_entities_delta_with_sidecar,
 };
@@ -359,7 +359,10 @@ async fn logout(
     // This row checks item and spatial evidence. The capacity sidecar is unnegotiated.
     let mut capacity = harness_support::CapacityAssertions::new(
         client.selected_capabilities(),
-        InventoryCapacity { capacity: 0, free: 0 },
+        InventoryCapacity {
+            capacity: 0,
+            free: 0,
+        },
         0,
         0,
     )?;
@@ -1056,8 +1059,46 @@ fn verify_stack_order(view: &tree::ContainerView, expected: &[ItemEntry]) -> Tes
     Ok(())
 }
 
+/// Grants two unstackable tools the backpack does not carry, so the two newest stacks have
+/// definitions no other stack shares, whatever earlier rows left in the backpack.
+async fn seed_distinct_stacks(clients: &SeamClients<'_>) -> TestResult {
+    // Pick, shovel, scythe, machete and fishing rod.
+    const TOOLS: [u32; 5] = [3456, 3457, 3453, 3308, 3483];
+    wait_character_released(clients, 1).await?;
+    let mut client = connect_world(clients, 0xe6).await?;
+    let definitions = provisioning::item_index()?;
+    let mut missing = Vec::new();
+    for id in TOOLS {
+        let reference = provisioning::item_reference(&definitions, id)?;
+        let carried = client
+            .inventory()
+            .ok_or("step=seed observed=no-inventory")?
+            .entries
+            .iter()
+            .any(|item| item.item_definition_ref == reference);
+        if !carried && missing.len() < 2 {
+            missing.push((id, 1));
+        }
+    }
+    if missing.len() < 2 {
+        return Err("step=seed observed=no-two-uncarried-tools".into());
+    }
+    character_prep::declare_seeded(
+        "I18a.full",
+        "two carried tools",
+        "the drop legs need two stacks with definitions of their own",
+    );
+    character_prep::grant_items(&client, &missing).await?;
+    let (result, detail, ..) = logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=seed observed=logout:{detail}").into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = open_world(clients).await?;
+    seed_distinct_stacks(clients).await?;
     wait_character_released(clients, 1).await?;
     let (mut client, observed, stream) = connect_browse(clients).await?;
     let t0 = tile(client.world_spatial().actor_position)?;

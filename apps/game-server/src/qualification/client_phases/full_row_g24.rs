@@ -1,9 +1,11 @@
 //! G24 market details and statistics (capability 63, command 6126).
-//! 1. Admit the node-boot character; read the market catalogue page 0: every ware must satisfy
-//!    the (empty) filter, and a name search built from the first ware must keep that ware.
-//! 2. Query the statistics and the order book of that ware: the echoed definition must match.
-//! 3. The price statistics must come from completed trades; a node-boot server with no trade
-//!    history fails naming that precondition. The row never creates offers or trades.
+//! 1. Make one real trade: the node-boot character places a buy offer for a dagger (declared
+//!    Premium and bank gold) and the second node-boot character, holding a declared dagger in its
+//!    depot, accepts it.
+//! 2. Read the market catalogue page 0: every ware must satisfy the (empty) filter, and a name
+//!    search built from the first ware must keep that ware.
+//! 3. Query the statistics and the order book of the dagger: the echoed definition must match and
+//!    the completed trades must have advanced by the trade of step 1.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -13,7 +15,8 @@ use oteryn_protocol_oteryn::market_details as wire;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -102,7 +105,11 @@ async fn ask(client: &mut DevClientSession, query: &wire::Query) -> TestResult<w
     Ok(reply)
 }
 
-async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> TestResult {
+async fn trades(client: &mut DevClientSession, definition: u32) -> TestResult<wire::Reply> {
+    ask(client, &wire::Query::Statistics { definition }).await
+}
+
+async fn body(client: &mut DevClientSession, definition: u32, before: u64) -> TestResult {
     let filter = wire::Filter::default();
     let wire::Reply::Catalogue { items, .. } = ask(
         client,
@@ -141,10 +148,7 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
     {
         return Err(format!("step=search observed=items:{}", found.len()).into());
     }
-    let definition = first.definition;
-    let wire::Reply::Statistics(statistics) =
-        ask(client, &wire::Query::Statistics { definition }).await?
-    else {
+    let wire::Reply::Statistics(statistics) = trades(client, definition).await? else {
         return Err("step=statistics observed=not-statistics".into());
     };
     if statistics.definition != definition {
@@ -172,10 +176,10 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
     if echoed != definition {
         return Err(format!("step=book observed=definition-{echoed}").into());
     }
-    let trades = statistics.buy.trades + statistics.sell.trades;
-    if trades == 0 {
+    let completed = statistics.trades;
+    if completed <= before {
         return Err(format!(
-            "step=statistics observed=trades:0-book-rows:{} needed=completed-market-trade-history",
+            "step=statistics observed=trades:{completed}-before:{before}-book-rows:{} needed=completed-market-trade-history",
             rows.len()
         )
         .into());
@@ -183,11 +187,139 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
     Ok(())
 }
 
+/// The traded ware: the dagger P18 fuses (`full_row_p18.rs`).
+const WARE: u32 = 3267;
+const PRICE: u64 = 7;
+
+async fn to_locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| near_locker(world, at))
+        .ok_or("step=locker observed=no-reachable-authored-depot-locker")?;
+    walk(client, world, &path).await
+}
+
+/// Put one carried dagger into the depot and return its market definition.
+async fn stock_depot(client: &mut DevClientSession) -> TestResult<std::num::NonZeroU32> {
+    use oteryn_protocol_oteryn::depot;
+    let definitions = provisioning::item_index()?;
+    let key = format!("oteryn:item.tibia.i{WARE}");
+    let item = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory.entries.iter().copied().find(|entry| {
+                definitions
+                    .definition_at(entry.item_definition_ref)
+                    .is_some_and(|(held, _)| held == key)
+            })
+        })
+        .ok_or("step=stock observed=no-carried-dagger")?;
+    let definition = item.item_definition_ref;
+    let held = full_row_e08::carried_count(client, definition);
+    let browse = full_row_e08::depot_intent(
+        client,
+        depot::DepotIntent {
+            town: None,
+            box_number: 1,
+            page: 0,
+            action: depot::DepotAction::Browse,
+        },
+    )
+    .await?;
+    if browse.outcome != depot::DepotOutcome::Opened || browse.town.is_none() {
+        return Err(format!("step=stock observed=browse:{:?}", browse.outcome).into());
+    }
+    let moved = full_row_e08::depot_intent(
+        client,
+        depot::DepotIntent {
+            town: browse.town,
+            box_number: 1,
+            page: 0,
+            action: depot::DepotAction::Deposit(item.handle),
+        },
+    )
+    .await?;
+    if moved.outcome != depot::DepotOutcome::Moved {
+        return Err(format!("step=stock observed=deposit:{:?}", moved.outcome).into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while full_row_e08::carried_count(client, definition) >= held {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=stock observed=deposited-dagger-still-carried".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+    Ok(definition)
+}
+
+fn offer(
+    action: u8,
+    definition: u32,
+    id: [u8; 16],
+) -> oteryn_protocol_oteryn::market::MarketRequest {
+    oteryn_protocol_oteryn::market::MarketRequest {
+        action,
+        definition,
+        offer: id,
+        amount: 1,
+        price: if action == 5 { PRICE } else { 0 },
+        anonymous: false,
+        page: 0,
+    }
+}
+
+async fn completed_trades(client: &mut DevClientSession, definition: u32) -> TestResult<u64> {
+    let wire::Reply::Statistics(statistics) = trades(client, definition).await? else {
+        return Err("step=statistics observed=not-statistics".into());
+    };
+    Ok(statistics.trades)
+}
+
+/// The buyer places a buy offer and the seller accepts it out of its depot stock.
+async fn trade(
+    buyer: &mut DevClientSession,
+    seller: &mut DevClientSession,
+    definition: u32,
+) -> TestResult {
+    let created = full_row_e06::command(buyer, offer(5, definition, [0; 16])).await?;
+    if created.code != 1 || created.offer == [0; 16] {
+        return Err(format!("step=buy-offer observed=code:{}", created.code).into());
+    }
+    let accepted = full_row_e06::command(seller, offer(8, 0, created.offer)).await?;
+    if accepted.code != 1 {
+        return Err(format!("step=accept observed=code:{}", accepted.code).into());
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    character_prep::declare_seeded(
+        "G24",
+        "one-dagger-premium-and-opening-bank-gold",
+        "the trade itself is made through the market commands",
+    );
+    let world = full_e2ef7::qualification_world(clients)?;
+    let mut grant = connect_character(clients, 0x89, 0).await?;
+    character_prep::grant_items(&grant, &[(WARE, 1)]).await?;
+    harness_support::asserted_logout(&mut grant, clients.url).await?;
+    drop(grant);
+    full_row_e06::deposit_bank_gold(clients, 1, "G24", 10_000).await?;
+
+    let mut seller = connect_character(clients, 0x8b, 0).await?;
     let mut client = connect_world(clients, 0x8a).await?;
-    let outcome = verdict::observe(body(&mut client, clients)).await;
+    character_prep::grant_premium(&client).await?;
+    // Both walk at once: a session left idle while the other walks misses server liveness.
+    tokio::try_join!(to_locker(&mut seller, world), to_locker(&mut client, world))?;
+    let definition = stock_depot(&mut seller).await?.get();
+    let before = completed_trades(&mut client, definition).await?;
+    let traded = verdict::observe(trade(&mut client, &mut seller, definition)).await;
+    let outcome = match traded {
+        Ok(()) => verdict::observe(body(&mut client, definition, before)).await,
+        Err(error) => Err(error),
+    };
+    let seller_closed = verdict::observe(finish(&mut seller)).await;
     let closed = verdict::observe(finish(&mut client)).await;
     outcome?;
+    seller_closed?;
     closed
 }
 

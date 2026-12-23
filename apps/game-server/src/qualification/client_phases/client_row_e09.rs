@@ -2,8 +2,8 @@
 //! admitted character through an authored mailbox, then post the other to an unknown recipient.
 //! Client owner: the Mail panel in `apps/client/src/features/0115-mail/protocol.rs`.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind};
-use oteryn_protocol_oteryn::{item_view, mail, npc_service};
+use oteryn_dev_client::DevClientSession;
+use oteryn_protocol_oteryn::{item_view, mail};
 use std::num::NonZeroU32;
 
 fn capture(name: &str, bytes: &[u8]) {
@@ -11,7 +11,9 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("E09_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "E09_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
@@ -75,110 +77,6 @@ async fn wait_units(
         client.service_liveness(Duration::from_millis(25)).await?;
     }
     Ok(())
-}
-
-async fn acquire(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    npcs: &oteryn_world_bundle::npc::Table,
-    definition: NonZeroU32,
-    count: u32,
-) -> TestResult {
-    use oteryn_dev_client::client_runtime::npc_shop;
-    for npc in &npcs.npcs {
-        let Some(path) = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            npc.placements
-                .iter()
-                .any(|p| p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 3)
-        }) else {
-            continue;
-        };
-        walk(client, world, &path).await?;
-        let Some(actor) = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == EntityKind::Npc
-                        && npc.placements.iter().any(|p| {
-                            entity.position
-                                == ActorPosition {
-                                    x: i32::from(p.x),
-                                    y: i32::from(p.y),
-                                    floor: -i16::from(p.floor),
-                                }
-                        })
-                })
-            })
-            .map(|entity| entity.entity)
-        else {
-            continue;
-        };
-        for text in ["hi", "trade"] {
-            let disposition = npc_shop::talk(
-                client.session_mut(),
-                &npc_service::NpcTalkIntent {
-                    npc_actor: actor,
-                    text: text.into(),
-                },
-            )
-            .await?;
-            if disposition != npc_service::NpcIntentDisposition::Ok {
-                break;
-            }
-            let domain = if text == "hi" {
-                npc_service::STATE_DOMAIN_NPC_CONVERSATION
-            } else {
-                npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW
-            };
-            let delta = client.session_mut().read_gated_delta(domain, 1).await?;
-            if text == "hi" {
-                continue;
-            }
-            let window = qualification_npc_trade_window(
-                &delta.payload,
-                client.selected_capabilities(),
-            )
-                .map_err(|e| format!("trade window: {e:?}"))?;
-            let Some((index, offer)) = window.offers.iter().enumerate().find(|(_, offer)| {
-                offer.side == npc_service::NpcTradeSide::Buy
-                    && offer.item_definition_ref == definition.get()
-            }) else {
-                break;
-            };
-            if !count.is_multiple_of(offer.count) {
-                return Err(format!(
-                    "step=buy-mail-items observed=definition-{definition}-offer-count-{}-requested-{count} need=exact-purchased-unit-count",
-                    offer.count
-                )
-                .into());
-            }
-            let quantity = count / offer.count;
-            let before = units(client, definition);
-            let observed = npc_shop::buy(
-                client.session_mut(),
-                &npc_service::NpcTradeIntent {
-                    npc_actor: actor,
-                    catalogue_revision: window.open.ok_or("trade window closed")?.1,
-                    offer_index: u32::try_from(index)?,
-                    side: offer.side,
-                    quantity,
-                    expected_unit_price: offer.unit_price,
-                },
-            )
-            .await?;
-            if observed != npc_service::NpcIntentDisposition::Ok {
-                return Err(format!("step=buy-mail-items observed=npc-{}-BUY-{observed:?}-price-{}-quantity-{quantity} need=player-earned-gold-or-accepted-trade", npc.key, offer.unit_price).into());
-            }
-            wait_units(
-                client,
-                definition,
-                before + u64::from(quantity) * u64::from(offer.count),
-            )
-            .await?;
-            return Ok(());
-        }
-    }
-    Err(format!("step=buy-mail-items observed=no-reachable-vendor-offer-definition-{definition} need=reachable-postal-NPC").into())
 }
 
 fn mailbox(
@@ -276,7 +174,7 @@ fn visible_mailbox_handle(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -286,7 +184,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )?;
     let definitions = provisioning::item_index()?;
     let letter = provisioning::item_reference(&definitions, 3505)?;
-    let mut client = connect_world(clients, 0x3a).await?;
+    character_prep::declare_seeded(
+        "E09.client",
+        "100-carried-gold",
+        "the letters cost gold that a fresh Character does not carry",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0x3a, &[(3031, 100)]).await?;
     let entities = client.world_entities().ok_or("own entities absent")?;
     let own_identity = *entities.own_identity();
     let own_name = entities
@@ -297,7 +201,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .as_str()
         .map_err(|e| format!("own name: {e:?}"))?
         .to_owned();
-    acquire(&mut client, world, &metadata.npcs, letter, 2).await?;
+    super::full_row_e09::acquire(&mut client, world, &metadata.npcs, letter, 2).await?;
     let first = item(&client, letter)?;
     let address = format!("{own_name}\nThais");
     let (status, written) = mail_command(
@@ -374,7 +278,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(300), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=E09.client status=CAPTURED evidence={observed}"
         )),
