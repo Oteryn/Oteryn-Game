@@ -76,9 +76,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         with_platform_admission(journey(&mut row, clients)),
     )
     .await
-        .unwrap_or_else(|_| {
-            Err("step=journey observed=timeout-900s need=responsive-mail-route".into())
-        });
+    .unwrap_or_else(|_| {
+        Err("step=journey observed=timeout-900s need=responsive-mail-route".into())
+    });
     row.finish(result);
 }
 
@@ -249,7 +249,7 @@ fn one_delivery(before: u32, after: u32) -> bool {
     before.checked_add(1) == Some(after)
 }
 
-async fn acquire(
+pub(super) async fn acquire(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
@@ -272,9 +272,10 @@ async fn acquire(
                 .any(|offer| {
                     offer["direction"] == "SellToPlayer"
                         && offer["item"]["key"].as_str().is_some_and(|key| {
-                            index.revision(key).and_then(|revision| {
-                                index.definition_ref("Item", key, revision)
-                            }) == Some(definition)
+                            index
+                                .revision(key)
+                                .and_then(|revision| index.definition_ref("Item", key, revision))
+                                == Some(definition)
                         })
                 })
                 .then(|| declaration["identity"]["key"].as_str())
@@ -292,8 +293,7 @@ async fn acquire(
             continue;
         };
         walk(client, world, &path).await?;
-        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await
-        else {
+        let Ok(actor) = npc_lookup::live_npc(client, world, npc).await else {
             continue;
         };
         for text in ["hi", "trade"] {
@@ -317,11 +317,9 @@ async fn acquire(
             if text == "hi" {
                 continue;
             }
-            let window = qualification_npc_trade_window(
-                &delta.payload,
-                client.selected_capabilities(),
-            )
-                .map_err(|e| format!("trade window: {e:?}"))?;
+            let window =
+                qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+                    .map_err(|e| format!("trade window: {e:?}"))?;
             let Some((index, offer)) = window.offers.iter().enumerate().find(|(_, offer)| {
                 offer.side == npc_service::NpcTradeSide::Buy
                     && offer.item_definition_ref == definition.get()
@@ -481,7 +479,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         },
     )
     .await?;
-    let mut client = connect_world(clients, 0xe9).await?;
+    character_prep::declare_seeded(
+        "E09.full",
+        "100-carried-gold",
+        "the mail items cost gold that a fresh Character does not carry",
+    );
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xe9, &[(3031, 100)]).await?;
     let mut recipient =
         super::full_e2ef4::keep_alive(&mut client, connect_character(clients, 0xeb, 0)).await?;
     let recipient_session = recipient.join_snapshot().game_session_id;
