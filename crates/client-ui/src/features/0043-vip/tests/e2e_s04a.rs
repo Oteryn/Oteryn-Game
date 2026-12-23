@@ -36,7 +36,7 @@ fn load() -> Result<Replay, Error> {
     Ok(Replay {
         added: encode(1, 5, 4, "")?,
         listed: encode(1, 8, 0, view)?,
-        duplicate: encode(3, 8, 0, "")?,
+        duplicate: encode(3, 9, 0, "")?,
         expected:
             "name=Berenike\nentry=4\ngroup=2\nrevision=8\nadded_revision=5\nduplicate_code=3\n"
                 .into(),
@@ -107,11 +107,12 @@ fn vip_replay_add_edit_query_and_duplicate_refusal() -> Result<(), Error> {
     assert_eq!(Some(panel_text(&panel)), panel.view.clone());
     let listed_view = panel.view.clone();
 
-    // The duplicate Add is refused: the revision stays and the list view is not replaced.
+    // The duplicate Add is refused: its receipt still advances the list revision
+    // (`game_vip_execute`, 0163_vip.sql) and the list view is not replaced.
     assert!(request(&mut panel, Intent::Add(name.into())).is_some());
     apply_result(&mut panel, &response(&replay.duplicate)?);
     assert_eq!(value(&replay.expected, "duplicate_code")?, "3");
-    assert_eq!(panel.revision, revision);
+    assert_eq!(panel.revision, revision + 1);
     assert_eq!(
         panel.feedback.as_deref(),
         Some("Character is already listed")
