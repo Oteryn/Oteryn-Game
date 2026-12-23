@@ -63,10 +63,11 @@ fn graphics_frame_limit_and_fps_indicator_apply_and_pace_frames() -> TestResult 
             .id();
         app.init_non_send::<crate::play::PerformancePacer>()
             .add_systems(Update, pace);
-        app.update();
+        // Ten frames a second: the second frame waits out the first one's 100 ms interval. The
+        // clock starts before the first frame, so a pause between them on a busy machine counts.
         let started = Instant::now();
         app.update();
-        // Ten frames a second: the second frame waits out the first one's 100 ms interval.
+        app.update();
         assert!(started.elapsed() >= Duration::from_millis(95));
         let text = app.world().get::<Text>(indicator).ok_or("indicator text")?;
         assert!(text.0.starts_with("FPS: "), "indicator: {}", text.0);
