@@ -1,0 +1,9696 @@
+{
+ "add": [
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.mitmah_vanguard.corrected-melee",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Melee",
+        "needs_direction": false,
+        "needs_target": true,
+        "range_tiles": 1
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.mitmah_vanguard.corrected-melee",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "physical",
+       "mitigated_by": [
+        "Armor",
+        "Shield"
+       ]
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.mitmah_vanguard.corrected-melee",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 1256,
+       "minimum": 500
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.mitmah_vanguard.corrected-melee-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.mitmah_vanguard.corrected-melee",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.mitmah_vanguard.corrected-melee",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.mitmah_vanguard.corrected-melee-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.mitmah_vanguard.corrected-melee",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.mitmah_vanguard.corrected-melee-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "radius_tiles": 4,
+         "shape": "Circle"
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.honey_elemental.corrected-earth-ring",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": false,
+        "needs_target": false,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.honey_elemental.corrected-earth-ring",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "earth"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.honey_elemental.corrected-earth-ring",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 175,
+       "minimum": 100
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.honey_elemental.corrected-earth-ring-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.honey_elemental.corrected-earth-ring",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.honey_elemental.corrected-earth-ring",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.honey_elemental.corrected-earth-ring-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.honey_elemental.corrected-earth-ring",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.honey_elemental.corrected-earth-ring-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "radius_tiles": 4,
+         "shape": "Circle"
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.honey_elemental.corrected-physical-ring",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": false,
+        "needs_target": false,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.honey_elemental.corrected-physical-ring",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "physical"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.honey_elemental.corrected-physical-ring",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 300,
+       "minimum": 100
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.honey_elemental.corrected-physical-ring-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.honey_elemental.corrected-physical-ring",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.honey_elemental.corrected-physical-ring",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.honey_elemental.corrected-physical-ring-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.honey_elemental.corrected-physical-ring",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.honey_elemental.corrected-physical-ring-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "radius_tiles": 3,
+         "shape": "Circle"
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.honey_elemental.corrected-earth-ball",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": false,
+        "needs_target": true,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.honey_elemental.corrected-earth-ball",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "earth"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.honey_elemental.corrected-earth-ball",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 275,
+       "minimum": 100
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.honey_elemental.corrected-earth-ball-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.honey_elemental.corrected-earth-ball",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.honey_elemental.corrected-earth-ball",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.honey_elemental.corrected-earth-ball-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.honey_elemental.corrected-earth-ball",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.honey_elemental.corrected-earth-ball-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "radius_tiles": 4,
+         "shape": "Circle"
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.dryad.corrected-earth-ball",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": false,
+        "needs_target": true,
+        "range_tiles": 7
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.dryad.corrected-earth-ball",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "earth"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.dryad.corrected-earth-ball",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 40,
+       "minimum": 20
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.dryad.corrected-earth-ball-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.dryad.corrected-earth-ball",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.dryad.corrected-earth-ball",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.dryad.corrected-earth-ball-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.dryad.corrected-earth-ball",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.dryad.corrected-earth-ball-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "radius_tiles": 4,
+         "shape": "Circle"
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.candy_horror.corrected-earth-ring",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": false,
+        "needs_target": false,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.candy_horror.corrected-earth-ring",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "earth"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.candy_horror.corrected-earth-ring",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 400,
+       "minimum": 0
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.candy_horror.corrected-earth-ring-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.candy_horror.corrected-earth-ring",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.candy_horror.corrected-earth-ring",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.candy_horror.corrected-earth-ring-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.candy_horror.corrected-earth-ring",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.candy_horror.corrected-earth-ring-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "length_tiles": 6,
+         "shape": "Beam"
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.elder_bloodjaw.corrected-life-wave",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": true,
+        "needs_target": false,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "life_drain"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.elder_bloodjaw.corrected-life-wave",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 2000,
+       "minimum": 1500
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.elder_bloodjaw.corrected-life-wave-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.elder_bloodjaw.corrected-life-wave",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.elder_bloodjaw.corrected-life-wave-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.elder_bloodjaw.corrected-life-wave",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.elder_bloodjaw.corrected-life-wave-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "radius_tiles": 4,
+         "shape": "Circle"
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.sopping_corpus.corrected-death-ring",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": false,
+        "needs_target": false,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "death"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.sopping_corpus.corrected-death-ring",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 1500,
+       "minimum": 1200
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.sopping_corpus.corrected-death-ring-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.sopping_corpus.corrected-death-ring",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.sopping_corpus.corrected-death-ring-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.sopping_corpus.corrected-death-ring",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.sopping_corpus.corrected-death-ring-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.gazer_spectre.corrected-mana-drain",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": false,
+        "needs_target": false,
+        "range_tiles": 7
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.gazer_spectre.corrected-mana-drain",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "mana_drain"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.gazer_spectre.corrected-mana-drain",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 35,
+       "minimum": 10
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.gazer_spectre.corrected-mana-drain-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.gazer_spectre.corrected-mana-drain",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.gazer_spectre.corrected-mana-drain",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.gazer_spectre.corrected-mana-drain-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.gazer_spectre.corrected-mana-drain",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.gazer_spectre.corrected-mana-drain-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  },
+  {
+   "profiles": [
+    {
+     "data": {
+      "kind": "Ability",
+      "profile": {
+       "details": {
+        "area": {
+         "length_tiles": 8,
+         "shape": "Beam"
+        },
+        "effects": [
+         {
+          "effect": {
+           "family": "Effect",
+           "key": "oteryn:effect.creature.iks_yapunac.corrected-earth-wave",
+           "revision": "definition-r1"
+          },
+          "kind": "Executable"
+         }
+        ],
+        "kind": "Spell",
+        "needs_direction": true,
+        "needs_target": false,
+        "range_tiles": 0
+       }
+      }
+     },
+     "target": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.iks_yapunac.corrected-earth-wave",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Effect",
+      "profile": {
+       "damage_type": "earth"
+      }
+     },
+     "target": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.iks_yapunac.corrected-earth-wave",
+      "revision": "definition-r1"
+     }
+    },
+    {
+     "data": {
+      "kind": "Formula",
+      "profile": {
+       "formula": "Range",
+       "maximum": 295,
+       "minimum": 100
+      }
+     },
+     "target": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.iks_yapunac.corrected-earth-wave-1",
+      "revision": "definition-r1"
+     }
+    }
+   ],
+   "records": [
+    {
+     "effects": [
+      {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.iks_yapunac.corrected-earth-wave",
+       "revision": "definition-r1"
+      }
+     ],
+     "identity": {
+      "family": "Ability",
+      "key": "oteryn:ability.creature.iks_yapunac.corrected-earth-wave",
+      "revision": "definition-r1"
+     },
+     "kind": "Ability"
+    },
+    {
+     "client_projection": "ServerOnly",
+     "effect_family": "Damage",
+     "formula": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.iks_yapunac.corrected-earth-wave-1",
+      "revision": "definition-r1"
+     },
+     "identity": {
+      "family": "Effect",
+      "key": "oteryn:effect.creature.iks_yapunac.corrected-earth-wave",
+      "revision": "definition-r1"
+     },
+     "kind": "Effect"
+    },
+    {
+     "identity": {
+      "family": "Formula",
+      "key": "oteryn:formula.creature.iks_yapunac.corrected-earth-wave-1",
+      "revision": "definition-r1"
+     },
+     "kind": "Formula"
+    }
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct"
+  }
+ ],
+ "append": [
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.mitmah_vanguard"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.mitmah_vanguard.corrected-melee",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.mitmah_vanguard"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.mitmah_vanguard.corrected-melee",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 1000000,
+    "interval_ms": 2500
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.honey_elemental"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.honey_elemental.corrected-earth-ring",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.honey_elemental"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.honey_elemental.corrected-earth-ring",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 170000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.honey_elemental"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.honey_elemental.corrected-physical-ring",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.honey_elemental"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.honey_elemental.corrected-physical-ring",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 140000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.honey_elemental"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.honey_elemental.corrected-earth-ball",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.honey_elemental"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.honey_elemental.corrected-earth-ball",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 120000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.dryad"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.dryad.corrected-earth-ball",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.dryad"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.dryad.corrected-earth-ball",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 150000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.candy_horror"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.candy_horror.corrected-earth-ring",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.candy_horror"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.candy_horror.corrected-earth-ring",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 150000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.elder_bloodjaw"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.elder_bloodjaw"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.elder_bloodjaw.corrected-life-wave",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 250000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.sopping_corpus"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sopping_corpus"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.sopping_corpus.corrected-death-ring",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 150000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.gazer_spectre"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.gazer_spectre.corrected-mana-drain",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.gazer_spectre"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.gazer_spectre.corrected-mana-drain",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 100000,
+    "interval_ms": 2000
+   }
+  },
+  {
+   "path": [
+    "abilities"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Creature",
+    "oteryn:creature.iks_yapunac"
+   ],
+   "value": {
+    "family": "Ability",
+    "key": "oteryn:ability.creature.iks_yapunac.corrected-earth-wave",
+    "revision": "definition-r1"
+   }
+  },
+  {
+   "path": [
+    "attacks"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.iks_yapunac"
+   ],
+   "value": {
+    "ability": {
+     "family": "Ability",
+     "key": "oteryn:ability.creature.iks_yapunac.corrected-earth-wave",
+     "revision": "definition-r1"
+    },
+    "chance_ppm": 200000,
+    "interval_ms": 2000
+   }
+  }
+ ],
+ "loot": [
+  {
+   "after": [
+    [
+     1,
+     10,
+     755525
+    ]
+   ],
+   "before": [
+    [
+     1,
+     11,
+     755525
+    ]
+   ],
+   "creature": "oteryn:creature.crimson_frog",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "max: wiki max (4420 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     13,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     18,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.makara",
+   "item": "oteryn:item.tibia.i3035",
+   "source": "max: wiki max (9062 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     100557
+    ]
+   ],
+   "before": [
+    [
+     1,
+     2,
+     100557
+    ]
+   ],
+   "creature": "oteryn:creature.makara",
+   "item": "oteryn:item.tibia.i39401",
+   "source": "max: wiki max (9062 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     15,
+     719456
+    ]
+   ],
+   "before": [
+    [
+     1,
+     15,
+     720000
+    ],
+    [
+     1,
+     15,
+     720000
+    ]
+   ],
+   "creature": "oteryn:creature.salamander",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:salamander 160297/222803 kills; max: wiki max (222803 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     2,
+     103495
+    ]
+   ],
+   "before": [
+    [
+     1,
+     2,
+     122700
+    ]
+   ],
+   "creature": "oteryn:creature.calamary",
+   "item": "oteryn:item.tibia.i3581",
+   "source": "TibiaWiki Loot Statistics:calamary 305/2947 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     191,
+     982400
+    ]
+   ],
+   "before": [
+    [
+     1,
+     75,
+     560000
+    ],
+    [
+     1,
+     100,
+     960000
+    ]
+   ],
+   "creature": "oteryn:creature.crustacea_gigantica",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "max: larger of wiki 191 and Crystal 175"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     98137
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     145000
+    ]
+   ],
+   "creature": "oteryn:creature.deepling_brawler",
+   "item": "oteryn:item.tibia.i14017",
+   "source": "TibiaWiki Loot Statistics:deepling_brawler 158/1610 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     189,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     100,
+     1000000
+    ],
+    [
+     1,
+     86,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.deepling_elite",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "max: wiki max (2361 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     2741
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     350
+    ]
+   ],
+   "creature": "oteryn:creature.deepling_master_librarian",
+   "item": "oteryn:item.tibia.i14247",
+   "source": "TibiaWiki Loot Statistics:deepling_master_librarian 5/1824 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     180,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     100,
+     600000
+    ],
+    [
+     1,
+     80,
+     600000
+    ]
+   ],
+   "creature": "oteryn:creature.deepling_warrior",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:deepling_warrior 65033/65033 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     50,
+     999560
+    ]
+   ],
+   "before": [
+    [
+     1,
+     100,
+     999560
+    ]
+   ],
+   "creature": "oteryn:creature.quara_constrictor_scout",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "max: wiki max (61363 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     3,
+     100661
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     51400
+    ]
+   ],
+   "creature": "oteryn:creature.quara_constrictor_scout",
+   "item": "oteryn:item.tibia.i3581",
+   "source": "TibiaWiki Loot Statistics:quara_constrictor_scout 5754/57162 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     110,
+     905665
+    ]
+   ],
+   "before": [
+    [
+     1,
+     50,
+     400000
+    ],
+    [
+     1,
+     60,
+     500000
+    ]
+   ],
+   "creature": "oteryn:creature.quara_hydromancer",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:quara_hydromancer 13844/15286 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     140,
+     900337
+    ]
+   ],
+   "before": [
+    [
+     1,
+     90,
+     400000
+    ],
+    [
+     1,
+     50,
+     490000
+    ]
+   ],
+   "creature": "oteryn:creature.quara_hydromancer_scout",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:quara_hydromancer_scout 22178/24633 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     130,
+     799403
+    ]
+   ],
+   "before": [
+    [
+     1,
+     100,
+     50000
+    ],
+    [
+     1,
+     29,
+     290000
+    ]
+   ],
+   "creature": "oteryn:creature.quara_mantassin",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:quara_mantassin 14458/18086 kills; max: wiki max (24644 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     150,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     100,
+     500000
+    ],
+    [
+     1,
+     50,
+     500000
+    ]
+   ],
+   "creature": "oteryn:creature.quara_pincher",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:quara_pincher 22903/22903 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     129,
+     899544
+    ]
+   ],
+   "before": [
+    [
+     1,
+     29,
+     400000
+    ],
+    [
+     1,
+     100,
+     490000
+    ]
+   ],
+   "creature": "oteryn:creature.quara_pincher_scout",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:quara_pincher_scout 47164/52431 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     154,
+     780819
+    ]
+   ],
+   "before": [
+    [
+     1,
+     100,
+     280000
+    ],
+    [
+     1,
+     54,
+     500000
+    ]
+   ],
+   "creature": "oteryn:creature.quara_predator",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:quara_predator 23163/29665 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     132,
+     989620
+    ]
+   ],
+   "before": [
+    [
+     1,
+     72,
+     480000
+    ],
+    [
+     1,
+     60,
+     500000
+    ]
+   ],
+   "creature": "oteryn:creature.quara_predator_scout",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:quara_predator_scout 62734/63392 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     65118
+    ]
+   ],
+   "before": [
+    [
+     1,
+     5,
+     65118
+    ]
+   ],
+   "creature": "oteryn:creature.renegade_quara_constrictor",
+   "item": "oteryn:item.tibia.i238",
+   "source": "max: wiki max (3486 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     53000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     4,
+     53000
+    ]
+   ],
+   "creature": "oteryn:creature.renegade_quara_constrictor",
+   "item": "oteryn:item.tibia.i3581",
+   "source": "max: wiki max (3486 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     71400
+    ]
+   ],
+   "before": [
+    [
+     1,
+     4,
+     71400
+    ]
+   ],
+   "creature": "oteryn:creature.renegade_quara_hydromancer",
+   "item": "oteryn:item.tibia.i3581",
+   "source": "max: wiki max (3241 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     39500
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     39500
+    ]
+   ],
+   "creature": "oteryn:creature.renegade_quara_mantassin",
+   "item": "oteryn:item.tibia.i3581",
+   "source": "max: wiki max (3892 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     48100
+    ]
+   ],
+   "before": [
+    [
+     1,
+     5,
+     48100
+    ]
+   ],
+   "creature": "oteryn:creature.renegade_quara_pincher",
+   "item": "oteryn:item.tibia.i3581",
+   "source": "max: wiki max (3110 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     45100
+    ]
+   ],
+   "before": [
+    [
+     1,
+     5,
+     45100
+    ]
+   ],
+   "creature": "oteryn:creature.renegade_quara_predator",
+   "item": "oteryn:item.tibia.i3581",
+   "source": "max: wiki max (3369 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     138,
+     913894
+    ]
+   ],
+   "before": [
+    [
+     1,
+     38,
+     410000
+    ],
+    [
+     1,
+     100,
+     500000
+    ]
+   ],
+   "creature": "oteryn:creature.shark",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "TibiaWiki Loot Statistics:shark 11261/12322 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     75,
+     662232
+    ]
+   ],
+   "before": [
+    [
+     1,
+     100,
+     662232
+    ]
+   ],
+   "creature": "oteryn:creature.berserker_chicken",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "max: wiki max (3322 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     2,
+     17637
+    ]
+   ],
+   "before": [
+    [
+     1,
+     2,
+     21200
+    ]
+   ],
+   "creature": "oteryn:creature.chicken",
+   "item": "oteryn:item.tibia.i3577",
+   "source": "TibiaWiki Loot Statistics:chicken 394/22340 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     88251
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     88251
+    ]
+   ],
+   "creature": "oteryn:creature.chicken",
+   "item": "oteryn:item.tibia.i3492",
+   "source": "max: wiki max (22340 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     4,
+     110400
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     110400
+    ]
+   ],
+   "creature": "oteryn:creature.dire_penguin",
+   "item": "oteryn:item.tibia.i3578",
+   "source": "max: larger of wiki 4 and Crystal 4"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.dire_penguin",
+   "item": "oteryn:item.tibia.i3322",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:dire_penguin 0/55 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     47570
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     47570
+    ]
+   ],
+   "creature": "oteryn:creature.headpecker",
+   "item": "oteryn:item.tibia.i3595",
+   "source": "max: wiki max (10653 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     97277
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     97277
+    ]
+   ],
+   "creature": "oteryn:creature.terror_bird",
+   "item": "oteryn:item.tibia.i3492",
+   "source": "max: wiki max (10863 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     40000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     57000
+    ]
+   ],
+   "creature": "oteryn:creature.bibby_bloodbath",
+   "item": "oteryn:item.tibia.i817",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:bibby_bloodbath 15/666 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     277800
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     54500
+    ]
+   ],
+   "creature": "oteryn:creature.big_boss_trolliver",
+   "item": "oteryn:item.tibia.i3336",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:big_boss_trolliver 6/22 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     111100
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.big_boss_trolliver",
+   "item": "oteryn:item.tibia.i3277",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:big_boss_trolliver 2/22 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     143,
+     407100
+    ]
+   ],
+   "before": [
+    [
+     1,
+     80,
+     230000
+    ],
+    [
+     1,
+     56,
+     230000
+    ]
+   ],
+   "creature": "oteryn:creature.black_knight",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "max: wiki max (3864 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     15,
+     222200
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     222200
+    ]
+   ],
+   "creature": "oteryn:creature.brain_head",
+   "item": "oteryn:item.tibia.i7440",
+   "source": "max: larger of wiki 15 and Crystal 10"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     31000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.brain_head",
+   "item": "oteryn:item.tibia.i32578",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:brain_head 0/128 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     31000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.brain_head",
+   "item": "oteryn:item.tibia.i32705",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:brain_head 0/128 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     2,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.bullwark",
+   "item": "oteryn:item.tibia.i5878",
+   "source": "max: larger of wiki 1 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     55600
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     15000
+    ]
+   ],
+   "creature": "oteryn:creature.bullwark",
+   "item": "oteryn:item.tibia.i5911",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:bullwark 9/168 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     18500
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     3500
+    ]
+   ],
+   "creature": "oteryn:creature.bullwark",
+   "item": "oteryn:item.tibia.i21219",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:bullwark 3/168 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     21300
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.custodian",
+   "item": "oteryn:item.tibia.i30396",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:custodian 1/271 kills; max: larger of wiki 1 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     10000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.dharalion",
+   "item": "oteryn:item.tibia.i2902",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:dharalion 0/103 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     10000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.dharalion",
+   "item": "oteryn:item.tibia.i2917",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:dharalion 0/103 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     10000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.dharalion",
+   "item": "oteryn:item.tibia.i5805",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:dharalion 0/103 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     335000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     2,
+     335000
+    ]
+   ],
+   "creature": "oteryn:creature.gaffir",
+   "item": "oteryn:item.tibia.i3033",
+   "source": "max: wiki max (595 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     137600
+    ]
+   ],
+   "before": [
+    [
+     1,
+     2,
+     335000
+    ]
+   ],
+   "creature": "oteryn:creature.gaffir",
+   "item": "oteryn:item.tibia.i3030",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gaffir 80/595 kills; max: wiki max (595 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     2,
+     9000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1000
+    ],
+    [
+     1,
+     1,
+     125600
+    ]
+   ],
+   "creature": "oteryn:creature.gaffir",
+   "item": "oteryn:item.tibia.i31678",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gaffir 1/595 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     70000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.general_murius",
+   "item": "oteryn:item.tibia.i3409",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     60000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.general_murius",
+   "item": "oteryn:item.tibia.i3358",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     80000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.general_murius",
+   "item": "oteryn:item.tibia.i3377",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     55000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.general_murius",
+   "item": "oteryn:item.tibia.i3073",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:general_murius 0/37 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     80,
+     583300
+    ]
+   ],
+   "before": [
+    [
+     1,
+     80,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.grandfather_tridian",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:grandfather_tridian 7/12 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     83300
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.grandfather_tridian",
+   "item": "oteryn:item.tibia.i5801",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:grandfather_tridian 1/12 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     50000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     50000
+    ]
+   ],
+   "creature": "oteryn:creature.grandfather_tridian",
+   "item": "oteryn:item.tibia.i3725",
+   "source": "max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     83300
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.grandfather_tridian",
+   "item": "oteryn:item.tibia.i3002",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:grandfather_tridian 0/12 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     83300
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.grandfather_tridian",
+   "item": "oteryn:item.tibia.i7426",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:grandfather_tridian 0/12 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     76900
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     9000
+    ]
+   ],
+   "creature": "oteryn:creature.gravelord_oshuran",
+   "item": "oteryn:item.tibia.i820",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gravelord_oshuran 2/27 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     153800
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     3000
+    ]
+   ],
+   "creature": "oteryn:creature.gravelord_oshuran",
+   "item": "oteryn:item.tibia.i8076",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gravelord_oshuran 4/27 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     192300
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     46500
+    ]
+   ],
+   "creature": "oteryn:creature.gravelord_oshuran",
+   "item": "oteryn:item.tibia.i3059",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gravelord_oshuran 5/27 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     115000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.groam",
+   "item": "oteryn:item.tibia.i3032",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:groam 0/24 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     2,
+     250000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     250000
+    ]
+   ],
+   "creature": "oteryn:creature.hairman_the_huge",
+   "item": "oteryn:item.tibia.i3587",
+   "source": "max: larger of wiki 2 and Crystal 2"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     250000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.hairman_the_huge",
+   "item": "oteryn:item.tibia.i3050",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:hairman_the_huge 0/16 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     100000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.hairman_the_huge",
+   "item": "oteryn:item.tibia.i3084",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:hairman_the_huge 0/16 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     111910
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.mitmah_vanguard",
+   "item": "oteryn:item.tibia.i32623",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mitmah_vanguard 20/311 kills; max: larger of wiki 1 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     37000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     90000
+    ]
+   ],
+   "creature": "oteryn:creature.mitmah_vanguard",
+   "item": "oteryn:item.tibia.i44728",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mitmah_vanguard 9/311 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     7,
+     240997
+    ]
+   ],
+   "before": [
+    [
+     1,
+     12,
+     240997
+    ]
+   ],
+   "creature": "oteryn:creature.sugar_mommy",
+   "item": "oteryn:item.tibia.i48249",
+   "source": "max: larger of wiki 7 and Crystal 7"
+  },
+  {
+   "after": [
+    [
+     1,
+     5,
+     199446
+    ]
+   ],
+   "before": [
+    [
+     1,
+     11,
+     199446
+    ]
+   ],
+   "creature": "oteryn:creature.sugar_mommy",
+   "item": "oteryn:item.tibia.i48250",
+   "source": "max: larger of wiki 5 and Crystal 5"
+  },
+  {
+   "after": [
+    [
+     1,
+     180,
+     948691
+    ]
+   ],
+   "before": [
+    [
+     1,
+     358,
+     948691
+    ]
+   ],
+   "creature": "oteryn:creature.diamond_servant_replica",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "max: wiki max (8520 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     178,
+     877778
+    ]
+   ],
+   "before": [
+    [
+     1,
+     270,
+     877778
+    ]
+   ],
+   "creature": "oteryn:creature.golden_servant_replica",
+   "item": "oteryn:item.tibia.i3031",
+   "source": "max: wiki max (7811 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     11136
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     47610
+    ]
+   ],
+   "creature": "oteryn:creature.brinebrute_inferniarch",
+   "item": "oteryn:item.tibia.i49894",
+   "source": "TibiaWiki Loot Statistics:brinebrute_inferniarch 15/1347 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     6682
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1550
+    ]
+   ],
+   "creature": "oteryn:creature.brinebrute_inferniarch",
+   "item": "oteryn:item.tibia.i49908",
+   "source": "TibiaWiki Loot Statistics:brinebrute_inferniarch 9/1347 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     8166
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     2000
+    ]
+   ],
+   "creature": "oteryn:creature.brinebrute_inferniarch",
+   "item": "oteryn:item.tibia.i3063",
+   "source": "TibiaWiki Loot Statistics:brinebrute_inferniarch 11/1347 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     396779
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i8853",
+   "source": "TibiaWiki Loot Statistics:undead_jester 1084/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     5857
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     47478
+    ]
+   ],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i3081",
+   "source": "TibiaWiki Loot Statistics:undead_jester 16/2732 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     8785
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i5914",
+   "source": "TibiaWiki Loot Statistics:undead_jester 24/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     9517
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i5912",
+   "source": "TibiaWiki Loot Statistics:undead_jester 26/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     10249
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i7159",
+   "source": "TibiaWiki Loot Statistics:undead_jester 28/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     11713
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i5909",
+   "source": "TibiaWiki Loot Statistics:undead_jester 32/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     10249
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i7158",
+   "source": "TibiaWiki Loot Statistics:undead_jester 28/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     9151
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i5910",
+   "source": "TibiaWiki Loot Statistics:undead_jester 25/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     9883
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i5913",
+   "source": "TibiaWiki Loot Statistics:undead_jester 27/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1830
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i901",
+   "source": "TibiaWiki Loot Statistics:undead_jester 5/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     3294
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i5911",
+   "source": "TibiaWiki Loot Statistics:undead_jester 9/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     3660
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i8779",
+   "source": "TibiaWiki Loot Statistics:undead_jester 10/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     9517
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i8780",
+   "source": "TibiaWiki Loot Statistics:undead_jester 26/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     37701
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i8781",
+   "source": "TibiaWiki Loot Statistics:undead_jester 103/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     37701
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i8782",
+   "source": "TibiaWiki Loot Statistics:undead_jester 103/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     37701
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i8783",
+   "source": "TibiaWiki Loot Statistics:undead_jester 103/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     37701
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.undead_jester",
+   "item": "oteryn:item.tibia.i8784",
+   "source": "TibiaWiki Loot Statistics:undead_jester 103/2732 kills; max: wiki max (2732 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     4,
+     745633
+    ]
+   ],
+   "before": [
+    [
+     1,
+     5,
+     745633
+    ]
+   ],
+   "creature": "oteryn:creature.ogre_ruffian",
+   "item": "oteryn:item.tibia.i3035",
+   "source": "max: wiki max (1762 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     13917
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     13917
+    ]
+   ],
+   "creature": "oteryn:creature.orclops_doomhauler",
+   "item": "oteryn:item.tibia.i17828",
+   "source": "max: wiki max (12224 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     500000
+    ]
+   ],
+   "creature": "oteryn:creature.cake_golem",
+   "item": "oteryn:item.tibia.i12143",
+   "source": "TibiaWiki Loot Statistics:cake_golem 202/202 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     333300
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     15300
+    ]
+   ],
+   "creature": "oteryn:creature.essence_of_malice",
+   "item": "oteryn:item.tibia.i22721",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:essence_of_malice 28/119 kills"
+  },
+  {
+   "after": [],
+   "before": [
+    [
+     1,
+     1,
+     2232
+    ]
+   ],
+   "creature": "oteryn:creature.the_sandking",
+   "item": "oteryn:item.tibia.i5809",
+   "source": "not in the_sandking table or statistics (0/351), not in Crystal HEAD"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     181800
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     15320
+    ]
+   ],
+   "creature": "oteryn:creature.the_souldespoiler",
+   "item": "oteryn:item.tibia.i22721",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_souldespoiler 25/94 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     17800
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.the_source_of_corruption",
+   "item": "oteryn:item.tibia.i7418",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_source_of_corruption 1/156 kills; max: larger of wiki 1 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     307700
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     27320
+    ]
+   ],
+   "creature": "oteryn:creature.the_unarmored_voidborn",
+   "item": "oteryn:item.tibia.i22516",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_unarmored_voidborn 35/116 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     230800
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     15320
+    ]
+   ],
+   "creature": "oteryn:creature.the_unarmored_voidborn",
+   "item": "oteryn:item.tibia.i22721",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_unarmored_voidborn 23/116 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     285700
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.lady_tenebris",
+   "item": "oteryn:item.tibia.i22516",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:lady_tenebris 56/196 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     142900
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.the_blazing_time_guardian",
+   "item": "oteryn:item.tibia.i22721",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_blazing_time_guardian 11/57 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     384600
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.the_freezing_time_guardian",
+   "item": "oteryn:item.tibia.i22721",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_freezing_time_guardian 12/43 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     307700
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.the_freezing_time_guardian",
+   "item": "oteryn:item.tibia.i22516",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_freezing_time_guardian 15/43 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     375000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.the_time_guardian",
+   "item": "oteryn:item.tibia.i22721",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_time_guardian 11/52 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     7,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.eradicator2",
+   "item": "oteryn:item.tibia.i22721",
+   "source": "max: larger of wiki 7 and Crystal 7"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     194000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     11000
+    ]
+   ],
+   "creature": "oteryn:creature.jaul",
+   "item": "oteryn:item.tibia.i13997",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:jaul 50/243 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     129000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     15000
+    ]
+   ],
+   "creature": "oteryn:creature.jaul",
+   "item": "oteryn:item.tibia.i14001",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:jaul 44/243 kills"
+  },
+  {
+   "after": [],
+   "before": [
+    [
+     1,
+     1,
+     6500
+    ]
+   ],
+   "creature": "oteryn:creature.jaul",
+   "item": "oteryn:item.tibia.i50176",
+   "source": "not in jaul table or statistics (0/243), not in Crystal HEAD"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     500000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     13000
+    ]
+   ],
+   "creature": "oteryn:creature.obujos",
+   "item": "oteryn:item.tibia.i13991",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:obujos 103/239 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     230000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     11000
+    ]
+   ],
+   "creature": "oteryn:creature.tanjis",
+   "item": "oteryn:item.tibia.i14001",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:tanjis 125/468 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     270000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     11000
+    ]
+   ],
+   "creature": "oteryn:creature.tanjis",
+   "item": "oteryn:item.tibia.i14000",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:tanjis 102/468 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     930000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.mr_punish",
+   "item": "oteryn:item.tibia.i6499",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mr_punish 13/14 kills; max: larger of wiki 1 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     2,
+     143000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.mr_punish",
+   "item": "oteryn:item.tibia.i3035",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mr_punish 2/14 kills; max: larger of wiki 2 and Crystal 2"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     50000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.mr_punish",
+   "item": "oteryn:item.tibia.i7435",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:mr_punish 0/14 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     350000
+    ]
+   ],
+   "creature": "oteryn:creature.the_handmaiden",
+   "item": "oteryn:item.tibia.i6539",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_handmaiden 18/18 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.the_handmaiden",
+   "item": "oteryn:item.tibia.i6499",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_handmaiden 18/18 kills; max: larger of wiki 1 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     220000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.the_handmaiden",
+   "item": "oteryn:item.tibia.i3554",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_handmaiden 4/18 kills; max: larger of wiki 1 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     56000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.the_handmaiden",
+   "item": "oteryn:item.tibia.i3029",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_handmaiden 1/18 kills; max: larger of wiki 1 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.plunder_patriarch",
+   "item": "oteryn:item.tibia.i50188",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:plunder_patriarch 0/10 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     1000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.plunder_patriarch",
+   "item": "oteryn:item.tibia.i50147",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:plunder_patriarch 0/10 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     5,
+     111560
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     111560
+    ]
+   ],
+   "creature": "oteryn:creature.chagorz",
+   "item": "oteryn:item.tibia.i3041",
+   "source": "max: larger of wiki 5 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     40,
+     139720
+    ]
+   ],
+   "before": [
+    [
+     1,
+     21,
+     67920
+    ]
+   ],
+   "creature": "oteryn:creature.chagorz",
+   "item": "oteryn:item.tibia.i7443",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:chagorz 18/89 kills; max: larger of wiki 40 and Crystal 23"
+  },
+  {
+   "after": [
+    [
+     1,
+     127,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     108,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.chagorz",
+   "item": "oteryn:item.tibia.i3043",
+   "source": "max: larger of wiki 127 and Crystal 89"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     450000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     105460
+    ]
+   ],
+   "creature": "oteryn:creature.chagorz",
+   "item": "oteryn:item.tibia.i30061",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:chagorz 26/89 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     46,
+     239450
+    ]
+   ],
+   "before": [
+    [
+     1,
+     28,
+     55300
+    ]
+   ],
+   "creature": "oteryn:creature.chagorz",
+   "item": "oteryn:item.tibia.i7440",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:chagorz 27/89 kills; max: larger of wiki 46 and Crystal 13"
+  },
+  {
+   "after": [
+    [
+     1,
+     29,
+     221210
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     134650
+    ]
+   ],
+   "creature": "oteryn:creature.chagorz",
+   "item": "oteryn:item.tibia.i3039",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:chagorz 31/89 kills; max: larger of wiki 4 and Crystal 29"
+  },
+  {
+   "after": [
+    [
+     1,
+     208,
+     57520
+    ]
+   ],
+   "before": [
+    [
+     1,
+     107,
+     57520
+    ]
+   ],
+   "creature": "oteryn:creature.chagorz",
+   "item": "oteryn:item.tibia.i23373",
+   "source": "max: larger of wiki 208 and Crystal 100"
+  },
+  {
+   "after": [
+    [
+     1,
+     4,
+     96000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     3,
+     96000
+    ]
+   ],
+   "creature": "oteryn:creature.chagorz",
+   "item": "oteryn:item.tibia.i32769",
+   "source": "max: larger of wiki 4 and Crystal 4"
+  },
+  {
+   "after": [
+    [
+     1,
+     3,
+     140710
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     140710
+    ]
+   ],
+   "creature": "oteryn:creature.chagorz",
+   "item": "oteryn:item.tibia.i3037",
+   "source": "max: larger of wiki 3 and Crystal 3"
+  },
+  {
+   "after": [
+    [
+     1,
+     130,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     115,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.ichgahal",
+   "item": "oteryn:item.tibia.i3043",
+   "source": "max: larger of wiki 130 and Crystal 91"
+  },
+  {
+   "after": [
+    [
+     1,
+     46,
+     220000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     45,
+     146510
+    ]
+   ],
+   "creature": "oteryn:creature.ichgahal",
+   "item": "oteryn:item.tibia.i7440",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:ichgahal 32/113 kills; max: larger of wiki 46 and Crystal 34"
+  },
+  {
+   "after": [
+    [
+     1,
+     45,
+     249730
+    ]
+   ],
+   "before": [
+    [
+     1,
+     45,
+     149730
+    ]
+   ],
+   "creature": "oteryn:creature.ichgahal",
+   "item": "oteryn:item.tibia.i7439",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:ichgahal 32/113 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     283940
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     83940
+    ]
+   ],
+   "creature": "oteryn:creature.ichgahal",
+   "item": "oteryn:item.tibia.i3041",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:ichgahal 29/113 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     46,
+     137830
+    ]
+   ],
+   "before": [
+    [
+     1,
+     36,
+     137830
+    ]
+   ],
+   "creature": "oteryn:creature.ichgahal",
+   "item": "oteryn:item.tibia.i7443",
+   "source": "max: larger of wiki 46 and Crystal 34"
+  },
+  {
+   "after": [
+    [
+     1,
+     195,
+     62120
+    ]
+   ],
+   "before": [
+    [
+     1,
+     102,
+     62120
+    ]
+   ],
+   "creature": "oteryn:creature.murcion",
+   "item": "oteryn:item.tibia.i23375",
+   "source": "max: larger of wiki 195 and Crystal 28"
+  },
+  {
+   "after": [
+    [
+     1,
+     4,
+     400000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     2,
+     108960
+    ]
+   ],
+   "creature": "oteryn:creature.murcion",
+   "item": "oteryn:item.tibia.i3039",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:murcion 21/77 kills; max: larger of wiki 4 and Crystal 4"
+  },
+  {
+   "after": [
+    [
+     1,
+     46,
+     300000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     15,
+     95340
+    ]
+   ],
+   "creature": "oteryn:creature.murcion",
+   "item": "oteryn:item.tibia.i7440",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:murcion 20/77 kills; max: larger of wiki 46 and Crystal 25"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     212500
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     54050
+    ]
+   ],
+   "creature": "oteryn:creature.murcion",
+   "item": "oteryn:item.tibia.i32625",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:murcion 25/77 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     128,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     125,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.vemiath",
+   "item": "oteryn:item.tibia.i3043",
+   "source": "max: larger of wiki 128 and Crystal 99"
+  },
+  {
+   "after": [
+    [
+     1,
+     203,
+     480000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     179,
+     480000
+    ]
+   ],
+   "creature": "oteryn:creature.vemiath",
+   "item": "oteryn:item.tibia.i23375",
+   "source": "max: larger of wiki 203 and Crystal 154"
+  },
+  {
+   "after": [
+    [
+     1,
+     5,
+     330000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     5,
+     86040
+    ]
+   ],
+   "creature": "oteryn:creature.vemiath",
+   "item": "oteryn:item.tibia.i3037",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 33/97 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     45,
+     280000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     45,
+     93950
+    ]
+   ],
+   "creature": "oteryn:creature.vemiath",
+   "item": "oteryn:item.tibia.i7439",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 31/97 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     4,
+     280000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     4,
+     62210
+    ]
+   ],
+   "creature": "oteryn:creature.vemiath",
+   "item": "oteryn:item.tibia.i3038",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 31/97 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     46,
+     165300
+    ]
+   ],
+   "before": [
+    [
+     1,
+     26,
+     65300
+    ]
+   ],
+   "creature": "oteryn:creature.vemiath",
+   "item": "oteryn:item.tibia.i7443",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 21/97 kills; max: larger of wiki 46 and Crystal 22"
+  },
+  {
+   "after": [
+    [
+     1,
+     44,
+     227000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     44,
+     57000
+    ]
+   ],
+   "creature": "oteryn:creature.vemiath",
+   "item": "oteryn:item.tibia.i7440",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 25/97 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     208660
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     108660
+    ]
+   ],
+   "creature": "oteryn:creature.vemiath",
+   "item": "oteryn:item.tibia.i9058",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:vemiath 20/97 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     4,
+     72100
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     72100
+    ]
+   ],
+   "creature": "oteryn:creature.vemiath",
+   "item": "oteryn:item.tibia.i3036",
+   "source": "max: larger of wiki 4 and Crystal 3"
+  },
+  {
+   "after": [
+    [
+     1,
+     6,
+     1000000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     5,
+     959200
+    ],
+    [
+     1,
+     3,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.plagueroot",
+   "item": "oteryn:item.tibia.i22516",
+   "source": "max: larger of wiki 4 and Crystal 6"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     166700
+    ]
+   ],
+   "before": [
+    [
+     1,
+     1,
+     10000
+    ]
+   ],
+   "creature": "oteryn:creature.ghulosh",
+   "item": "oteryn:item.tibia.i22721",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:ghulosh 12/34 kills"
+  },
+  {
+   "after": [
+    [
+     1,
+     7,
+     400000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     6,
+     10000
+    ]
+   ],
+   "creature": "oteryn:creature.gorzindel",
+   "item": "oteryn:item.tibia.i22721",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gorzindel 7/33 kills; max: larger of wiki 7 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     11,
+     800000
+    ]
+   ],
+   "before": [
+    [
+     1,
+     6,
+     10000
+    ]
+   ],
+   "creature": "oteryn:creature.gorzindel",
+   "item": "oteryn:item.tibia.i22516",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:gorzindel 28/33 kills; max: larger of wiki 11 and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     11,
+     571400
+    ]
+   ],
+   "before": [
+    [
+     1,
+     4,
+     300000
+    ]
+   ],
+   "creature": "oteryn:creature.lokathmor",
+   "item": "oteryn:item.tibia.i22516",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:lokathmor 18/32 kills; max: larger of wiki 11 and Crystal 6"
+  },
+  {
+   "after": [
+    [
+     1,
+     1,
+     40000
+    ]
+   ],
+   "before": [],
+   "creature": "oteryn:creature.the_horned_fox",
+   "item": "oteryn:item.tibia.i3073",
+   "source": "Crystal HEAD, fits TibiaWiki Loot Statistics:the_horned_fox 0/32 kills; max: larger of wiki None and Crystal 1"
+  },
+  {
+   "after": [
+    [
+     1,
+     26,
+     476923
+    ]
+   ],
+   "before": [
+    [
+     1,
+     25,
+     476923
+    ]
+   ],
+   "creature": "oteryn:creature.crape_man",
+   "item": "oteryn:item.tibia.i3035",
+   "source": "max: wiki max (6234 kills)"
+  },
+  {
+   "after": [
+    [
+     1,
+     5,
+     488506
+    ]
+   ],
+   "before": [
+    [
+     1,
+     5,
+     581081
+    ]
+   ],
+   "creature": "oteryn:creature.herald_of_fire",
+   "item": "oteryn:item.tibia.i268",
+   "source": "TibiaWiki Loot Statistics:herald_of_fire 255/522 kills"
+  }
+ ],
+ "loot_tables": [
+  {
+   "after": [
+    [
+     3031,
+     1,
+     21,
+     500000
+    ],
+    [
+     3035,
+     1,
+     3,
+     1000000
+    ],
+    [
+     7368,
+     1,
+     8,
+     1000000
+    ],
+    [
+     27463,
+     1,
+     1,
+     1000000
+    ],
+    [
+     677,
+     1,
+     1,
+     1000000
+    ],
+    [
+     238,
+     1,
+     2,
+     1000000
+    ],
+    [
+     27462,
+     1,
+     1,
+     1000000
+    ],
+    [
+     50183,
+     1,
+     1,
+     2500
+    ],
+    [
+     3027,
+     1,
+     2,
+     500000
+    ],
+    [
+     7642,
+     1,
+     2,
+     500000
+    ],
+    [
+     23374,
+     1,
+     2,
+     250000
+    ],
+    [
+     23373,
+     1,
+     2,
+     250000
+    ],
+    [
+     3049,
+     1,
+     1,
+     750000
+    ],
+    [
+     10389,
+     1,
+     1,
+     2500
+    ],
+    [
+     3038,
+     1,
+     1,
+     4000
+    ],
+    [
+     27706,
+     1,
+     1,
+     2500
+    ],
+    [
+     3070,
+     1,
+     1,
+     250000
+    ],
+    [
+     22083,
+     1,
+     1,
+     6000
+    ],
+    [
+     3741,
+     1,
+     1,
+     4000
+    ],
+    [
+     22060,
+     1,
+     1,
+     4000
+    ],
+    [
+     8027,
+     1,
+     1,
+     2500
+    ],
+    [
+     22516,
+     1,
+     1,
+     15400
+    ],
+    [
+     14142,
+     1,
+     1,
+     1000
+    ],
+    [
+     22084,
+     1,
+     1,
+     1000
+    ],
+    [
+     3055,
+     1,
+     1,
+     2500
+    ],
+    [
+     27565,
+     1,
+     1,
+     5000
+    ]
+   ],
+   "before": [
+    [
+     14142,
+     1,
+     1,
+     1000
+    ],
+    [
+     22084,
+     1,
+     1,
+     1000
+    ],
+    [
+     22516,
+     1,
+     1,
+     1000
+    ],
+    [
+     8027,
+     1,
+     1,
+     2500
+    ],
+    [
+     10389,
+     1,
+     1,
+     2500
+    ],
+    [
+     22516,
+     1,
+     1,
+     2500
+    ],
+    [
+     27706,
+     1,
+     1,
+     2500
+    ],
+    [
+     3038,
+     1,
+     1,
+     4000
+    ],
+    [
+     3741,
+     1,
+     1,
+     4000
+    ],
+    [
+     22060,
+     1,
+     1,
+     4000
+    ],
+    [
+     3031,
+     1,
+     100,
+     1000000
+    ],
+    [
+     3031,
+     1,
+     100,
+     1000000
+    ],
+    [
+     3035,
+     1,
+     10,
+     1000000
+    ],
+    [
+     7368,
+     1,
+     9,
+     1000000
+    ],
+    [
+     3027,
+     1,
+     2,
+     1000000
+    ],
+    [
+     238,
+     1,
+     2,
+     1000000
+    ],
+    [
+     7642,
+     1,
+     2,
+     1000000
+    ],
+    [
+     677,
+     1,
+     2,
+     1000000
+    ],
+    [
+     23373,
+     1,
+     2,
+     1000000
+    ],
+    [
+     23374,
+     1,
+     2,
+     1000000
+    ],
+    [
+     27462,
+     1,
+     2,
+     1000000
+    ],
+    [
+     3070,
+     1,
+     1,
+     1000000
+    ],
+    [
+     3049,
+     1,
+     1,
+     1000000
+    ],
+    [
+     27463,
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.black_vixen",
+   "source": "Crystal 777782d data-global/monster/quests/the_curse_spreads/black_vixen.lua"
+  },
+  {
+   "after": [
+    [
+     3031,
+     1,
+     60,
+     1000000
+    ],
+    [
+     22054,
+     1,
+     2,
+     1000000
+    ],
+    [
+     22053,
+     1,
+     2,
+     1000000
+    ],
+    [
+     22087,
+     1,
+     2,
+     1000000
+    ],
+    [
+     3035,
+     1,
+     6,
+     1000000
+    ],
+    [
+     3039,
+     1,
+     1,
+     500000
+    ],
+    [
+     239,
+     1,
+     10,
+     500000
+    ],
+    [
+     676,
+     1,
+     3,
+     500000
+    ],
+    [
+     7432,
+     1,
+     1,
+     750000
+    ],
+    [
+     16126,
+     1,
+     2,
+     750000
+    ],
+    [
+     3081,
+     1,
+     1,
+     750000
+    ],
+    [
+     7643,
+     1,
+     10,
+     500000
+    ],
+    [
+     22085,
+     1,
+     1,
+     4000
+    ],
+    [
+     7419,
+     1,
+     1,
+     4000
+    ],
+    [
+     22102,
+     1,
+     1,
+     2500
+    ],
+    [
+     22516,
+     1,
+     1,
+     17900
+    ],
+    [
+     7452,
+     1,
+     1,
+     2500
+    ],
+    [
+     7457,
+     1,
+     1,
+     4000
+    ],
+    [
+     22084,
+     1,
+     1,
+     1000
+    ],
+    [
+     22060,
+     1,
+     1,
+     3000
+    ],
+    [
+     22083,
+     1,
+     1,
+     6000
+    ],
+    [
+     27565,
+     1,
+     1,
+     5000
+    ]
+   ],
+   "before": [
+    [
+     22084,
+     1,
+     1,
+     1000
+    ],
+    [
+     22102,
+     1,
+     1,
+     2500
+    ],
+    [
+     22516,
+     1,
+     1,
+     2500
+    ],
+    [
+     7419,
+     1,
+     1,
+     4000
+    ],
+    [
+     22085,
+     1,
+     1,
+     4000
+    ],
+    [
+     7457,
+     1,
+     1,
+     4000
+    ],
+    [
+     3031,
+     1,
+     100,
+     1000000
+    ],
+    [
+     3031,
+     1,
+     100,
+     1000000
+    ],
+    [
+     3035,
+     1,
+     10,
+     1000000
+    ],
+    [
+     239,
+     1,
+     10,
+     1000000
+    ],
+    [
+     16126,
+     1,
+     2,
+     1000000
+    ],
+    [
+     676,
+     1,
+     3,
+     1000000
+    ],
+    [
+     7432,
+     1,
+     1,
+     1000000
+    ],
+    [
+     3039,
+     1,
+     1,
+     1000000
+    ],
+    [
+     7452,
+     1,
+     1,
+     1000000
+    ],
+    [
+     3081,
+     1,
+     1,
+     1000000
+    ],
+    [
+     22053,
+     1,
+     2,
+     1000000
+    ],
+    [
+     22087,
+     1,
+     2,
+     1000000
+    ],
+    [
+     22054,
+     1,
+     2,
+     1000000
+    ],
+    [
+     7643,
+     1,
+     1,
+     505000
+    ]
+   ],
+   "creature": "oteryn:creature.bloodback",
+   "source": "Crystal 777782d data-global/monster/quests/the_curse_spreads/bloodback.lua"
+  },
+  {
+   "after": [
+    [
+     3031,
+     1,
+     44,
+     1000000
+    ],
+    [
+     3035,
+     1,
+     6,
+     1000000
+    ],
+    [
+     7439,
+     1,
+     2,
+     1000000
+    ],
+    [
+     22052,
+     1,
+     1,
+     1000000
+    ],
+    [
+     10317,
+     1,
+     1,
+     1000000
+    ],
+    [
+     5897,
+     1,
+     1,
+     1000000
+    ],
+    [
+     675,
+     1,
+     2,
+     1000000
+    ],
+    [
+     7643,
+     1,
+     2,
+     1000000
+    ],
+    [
+     3027,
+     1,
+     4,
+     1000000
+    ],
+    [
+     7428,
+     1,
+     1,
+     500000
+    ],
+    [
+     22193,
+     1,
+     1,
+     500000
+    ],
+    [
+     3081,
+     1,
+     1,
+     500000
+    ],
+    [
+     3741,
+     1,
+     1,
+     250000
+    ],
+    [
+     7419,
+     1,
+     1,
+     4000
+    ],
+    [
+     7394,
+     1,
+     1,
+     4000
+    ],
+    [
+     22084,
+     1,
+     1,
+     1000
+    ],
+    [
+     22516,
+     1,
+     1,
+     35200
+    ],
+    [
+     10389,
+     1,
+     1,
+     2500
+    ],
+    [
+     22083,
+     1,
+     1,
+     6000
+    ],
+    [
+     3055,
+     1,
+     1,
+     8000
+    ],
+    [
+     22060,
+     1,
+     1,
+     4000
+    ],
+    [
+     3053,
+     1,
+     1,
+     9000
+    ],
+    [
+     27565,
+     1,
+     1,
+     5000
+    ]
+   ],
+   "before": [
+    [
+     22084,
+     1,
+     1,
+     1000
+    ],
+    [
+     10389,
+     1,
+     1,
+     2500
+    ],
+    [
+     22516,
+     1,
+     1,
+     2500
+    ],
+    [
+     7428,
+     1,
+     1,
+     4000
+    ],
+    [
+     7419,
+     1,
+     1,
+     4000
+    ],
+    [
+     22060,
+     1,
+     1,
+     4000
+    ],
+    [
+     3031,
+     1,
+     100,
+     1000000
+    ],
+    [
+     3031,
+     1,
+     100,
+     1000000
+    ],
+    [
+     3035,
+     1,
+     10,
+     1000000
+    ],
+    [
+     7439,
+     1,
+     3,
+     1000000
+    ],
+    [
+     3027,
+     1,
+     3,
+     1000000
+    ],
+    [
+     22193,
+     1,
+     5,
+     1000000
+    ],
+    [
+     675,
+     1,
+     10,
+     1000000
+    ],
+    [
+     7643,
+     1,
+     5,
+     1000000
+    ],
+    [
+     3055,
+     1,
+     1,
+     1000000
+    ],
+    [
+     3081,
+     1,
+     1,
+     1000000
+    ],
+    [
+     3053,
+     1,
+     1,
+     1000000
+    ],
+    [
+     3741,
+     1,
+     2,
+     1000000
+    ],
+    [
+     10317,
+     1,
+     2,
+     1000000
+    ],
+    [
+     5897,
+     1,
+     2,
+     1000000
+    ],
+    [
+     7394,
+     1,
+     1,
+     1000000
+    ],
+    [
+     22052,
+     1,
+     1,
+     1000000
+    ]
+   ],
+   "creature": "oteryn:creature.darkfang",
+   "source": "Crystal 777782d data-global/monster/quests/the_curse_spreads/darkfang.lua"
+  },
+  {
+   "after": [
+    [
+     3031,
+     1,
+     43,
+     1000000
+    ],
+    [
+     3035,
+     1,
+     3,
+     1000000
+    ],
+    [
+     5896,
+     1,
+     1,
+     1000000
+    ],
+    [
+     22056,
+     1,
+     1,
+     1000000
+    ],
+    [
+     22057,
+     1,
+     1,
+     1000000
+    ],
+    [
+     675,
+     1,
+     1,
+     1000000
+    ],
+    [
+     3027,
+     1,
+     2,
+     1000000
+    ],
+    [
+     7432,
+     1,
+     1,
+     1000000
+    ],
+    [
+     239,
+     1,
+     1,
+     500000
+    ],
+    [
+     22194,
+     1,
+     1,
+     500000
+    ],
+    [
+     22103,
+     1,
+     1,
+     500000
+    ],
+    [
+     24961,
+     1,
+     1,
+     500000
+    ],
+    [
+     3582,
+     1,
+     1,
+     1000000
+    ],
+    [
+     282,
+     1,
+     1,
+     50000
+    ],
+    [
+     7419,
+     1,
+     1,
+     5500
+    ],
+    [
+     5902,
+     1,
+     1,
+     250000
+    ],
+    [
+     3098,
+     1,
+     1,
+     150000
+    ],
+    [
+     7452,
+     1,
+     1,
+     250000
+    ],
+    [
+     7643,
+     1,
+     1,
+     500000
+    ],
+    [
+     22083,
+     1,
+     1,
+     6000
+    ],
+    [
+     22060,
+     1,
+     1,
+     4000
+    ],
+    [
+     22085,
+     1,
+     1,
+     5500
+    ],
+    [
+     3081,
+     1,
+     1,
+     150000
+    ],
+    [
+     22084,
+     1,
+     1,
+     1000
+    ],
+    [
+     22516,
+     1,
+     1,
+     21200
+    ],
+    [
+     7383,
+     1,
+     1,
+     5500
+    ],
+    [
+     7439,
+     1,
+     1,
+     300000
+    ],
+    [
+     27565,
+     1,
+     1,
+     5000
+    ]
+   ],
+   "before": [
+    [
+     22084,
+     1,
+     1,
+     1000
+    ],
+    [
+     22516,
+     1,
+     1,
+     1500
+    ],
+    [
+     22103,
+     1,
+     1,
+     1500
+    ],
+    [
+     7419,
+     1,
+     1,
+     5500
+    ],
+    [
+     22085,
+     1,
+     1,
+     5500
+    ],
+    [
+     7383,
+     1,
+     1,
+     5500
+    ],
+    [
+     281,
+     1,
+     1,
+     50000
+    ],
+    [
+     3031,
+     1,
+     200,
+     1000000
+    ],
+    [
+     3031,
+     1,
+     100,
+     1000000
+    ],
+    [
+     3035,
+     1,
+     5,
+     1000000
+    ],
+    [
+     3027,
+     1,
+     2,
+     1000000
+    ],
+    [
+     3582,
+     1,
+     2,
+     1000000
+    ],
+    [
+     22194,
+     1,
+     2,
+     1000000
+    ],
+    [
+     675,
+     1,
+     2,
+     1000000
+    ],
+    [
+     5896,
+     1,
+     2,
+     1000000
+    ],
+    [
+     7432,
+     1,
+     1,
+     1000000
+    ],
+    [
+     239,
+     1,
+     5,
+     1000000
+    ],
+    [
+     5902,
+     1,
+     2,
+     1000000
+    ],
+    [
+     7452,
+     1,
+     1,
+     1000000
+    ],
+    [
+     7643,
+     1,
+     5,
+     1000000
+    ],
+    [
+     22057,
+     1,
+     2,
+     1000000
+    ],
+    [
+     22056,
+     1,
+     2,
+     1000000
+    ],
+    [
+     3098,
+     1,
+     1,
+     30538
+    ],
+    [
+     24961,
+     1,
+     2,
+     505000
+    ]
+   ],
+   "creature": "oteryn:creature.shadowpelt",
+   "source": "Crystal 777782d data-global/monster/quests/the_curse_spreads/shadowpelt.lua"
+  },
+  {
+   "after": [
+    [
+     3031,
+     1,
+     64,
+     1000000
+    ],
+    [
+     3035,
+     1,
+     7,
+     1000000
+    ],
+    [
+     238,
+     1,
+     1,
+     1000000
+    ],
+    [
+     22051,
+     1,
+     1,
+     1000000
+    ],
+    [
+     22055,
+     1,
+     1,
+     1000000
+    ],
+    [
+     22193,
+     1,
+     2,
+     500000
+    ],
+    [
+     678,
+     1,
+     1,
+     500000
+    ],
+    [
+     22086,
+     1,
+     1,
+     4000
+    ],
+    [
+     8017,
+     1,
+     1,
+     500000
+    ],
+    [
+     8082,
+     1,
+     1,
+     4000
+    ],
+    [
+     8094,
+     1,
+     1,
+     4000
+    ],
+    [
+     3741,
+     1,
+     1,
+     500000
+    ],
+    [
+     22083,
+     1,
+     15,
+     3000
+    ],
+    [
+     23373,
+     1,
+     1,
+     500000
+    ],
+    [
+     22516,
+     1,
+     1,
+     17200
+    ],
+    [
+     3098,
+     1,
+     1,
+     150000
+    ],
+    [
+     3055,
+     1,
+     1,
+     10000
+    ],
+    [
+     22101,
+     1,
+     1,
+     50000
+    ],
+    [
+     22060,
+     1,
+     1,
+     8000
+    ],
+    [
+     3725,
+     1,
+     1,
+     750000
+    ],
+    [
+     22084,
+     1,
+     1,
+     2500
+    ],
+    [
+     27565,
+     1,
+     1,
+     5000
+    ]
+   ],
+   "before": [
+    [
+     22084,
+     1,
+     1,
+     2500
+    ],
+    [
+     22086,
+     1,
+     1,
+     4000
+    ],
+    [
+     8082,
+     1,
+     1,
+     4000
+    ],
+    [
+     8094,
+     1,
+     1,
+     4000
+    ],
+    [
+     3031,
+     1,
+     100,
+     1000000
+    ],
+    [
+     3031,
+     1,
+     100,
+     1000000
+    ],
+    [
+     3035,
+     1,
+     10,
+     1000000
+    ],
+    [
+     3725,
+     1,
+     9,
+     1000000
+    ],
+    [
+     22193,
+     1,
+     9,
+     1000000
+    ],
+    [
+     678,
+     1,
+     9,
+     1000000
+    ],
+    [
+     8017,
+     1,
+     9,
+     1000000
+    ],
+    [
+     238,
+     1,
+     9,
+     1000000
+    ],
+    [
+     3055,
+     1,
+     1,
+     1000000
+    ],
+    [
+     3098,
+     1,
+     1,
+     1000000
+    ],
+    [
+     3741,
+     1,
+     9,
+     1000000
+    ],
+    [
+     23373,
+     1,
+     9,
+     1000000
+    ],
+    [
+     22051,
+     1,
+     9,
+     1000000
+    ],
+    [
+     22055,
+     1,
+     9,
+     1000000
+    ],
+    [
+     22516,
+     1,
+     1,
+     8402
+    ],
+    [
+     22101,
+     1,
+     1,
+     8402
+    ]
+   ],
+   "creature": "oteryn:creature.sharpclaw",
+   "source": "Crystal 777782d data-global/monster/quests/the_curse_spreads/sharpclaw.lua"
+  }
+ ],
+ "races": {
+  "oteryn:creature.arbaziloth": "undead",
+  "oteryn:creature.brinebrute_inferniarch": "undead",
+  "oteryn:creature.broodrider_inferniarch": "undead",
+  "oteryn:creature.chocolate_blob": "chocolate",
+  "oteryn:creature.gorger_inferniarch": "undead",
+  "oteryn:creature.hellhunter_inferniarch": "undead",
+  "oteryn:creature.honey_elemental": "candy",
+  "oteryn:creature.magnor_mournbringer": "undead",
+  "oteryn:creature.mushroom": "venom",
+  "oteryn:creature.nargol_the_impaler": "undead",
+  "oteryn:creature.rewar_the_bloody": "undead",
+  "oteryn:creature.rewar_the_bloody_inv": "undead",
+  "oteryn:creature.sineater_inferniarch": "undead",
+  "oteryn:creature.spellreaper_inferniarch": "undead",
+  "oteryn:creature.sugar_daddy": "candy",
+  "oteryn:creature.sugar_mommy": "candy",
+  "oteryn:creature.the_end_of_days": "fire",
+  "oteryn:creature.the_primal_menace": "venom",
+  "oteryn:creature.the_red_knight": "undead",
+  "oteryn:creature.the_rootkraken": "blood"
+ },
+ "schema_version": 1,
+ "set": [
+  {
+   "after": 400,
+   "before": 600,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.mitmah_vanguard.attack-1-1"
+   ]
+  },
+  {
+   "after": 856,
+   "before": 800,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.mitmah_vanguard.attack-1-1"
+   ]
+  },
+  {
+   "after": 300,
+   "before": 550,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_daddy.attack-1-1"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 250,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_daddy.attack-4-1"
+   ]
+  },
+  {
+   "after": 350,
+   "before": 410,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_daddy.attack-4-1"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 300,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_daddy.attack-2-1"
+   ]
+  },
+  {
+   "after": 350,
+   "before": 500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_daddy.attack-2-1"
+   ]
+  },
+  {
+   "after": 200,
+   "before": 350,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_mommy.attack-1-1"
+   ]
+  },
+  {
+   "after": 50,
+   "before": 70,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_mommy.attack-2-1"
+   ]
+  },
+  {
+   "after": 250,
+   "before": 180,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_mommy.attack-2-1"
+   ]
+  },
+  {
+   "after": 90,
+   "before": 170,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_mommy.attack-3-1"
+   ]
+  },
+  {
+   "after": 180,
+   "before": 280,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_mommy.attack-3-1"
+   ]
+  },
+  {
+   "after": 250,
+   "before": 400,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_mommy.defense-1-1"
+   ]
+  },
+  {
+   "after": 300,
+   "before": 600,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_mommy.defense-1-1"
+   ]
+  },
+  {
+   "after": {
+    "damage_type": "earth"
+   },
+   "before": {
+    "damage_type": "energy",
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/powerful_hearts"
+    }
+   },
+   "path": [],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Effect",
+    "oteryn:effect.creature.sugar_mommy.attack-4"
+   ]
+  },
+  {
+   "after": {
+    "area": {
+     "radius_tiles": 12,
+     "shape": "Circle"
+    },
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.sugar_mommy.attack-4",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "kind": "Spell",
+    "needs_direction": false,
+    "needs_target": false,
+    "range_tiles": 0
+   },
+   "before": {
+    "area": {
+     "radius_tiles": 4,
+     "shape": "Circle"
+    },
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.sugar_mommy.attack-4",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "impact_cue": "canary.sound:effect/2029",
+    "kind": "Spell",
+    "needs_direction": false,
+    "needs_target": false,
+    "range_tiles": 0
+   },
+   "path": [
+    "details"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Ability",
+    "oteryn:ability.creature.sugar_mommy.attack-4"
+   ]
+  },
+  {
+   "after": 75,
+   "before": 250,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_mommy.attack-4-1"
+   ]
+  },
+  {
+   "after": 110,
+   "before": 310,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sugar_mommy.attack-4-1"
+   ]
+  },
+  {
+   "after": 180000,
+   "before": 250000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.sugar_mommy.attack-4"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sugar_mommy"
+   ]
+  },
+  {
+   "after": 650,
+   "before": 800,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.the_rootkraken.attack-1-1"
+   ]
+  },
+  {
+   "after": 1650,
+   "before": 1200,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.the_rootkraken.attack-1-1"
+   ]
+  },
+  {
+   "after": 150,
+   "before": 130,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.diamond_servant_replica.defense-1-1"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 520,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.brinebrute_inferniarch.attack-1-1"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 600,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.brinebrute_inferniarch.attack-1-1"
+   ]
+  },
+  {
+   "after": 250,
+   "before": 167,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.broodrider_inferniarch.attack-1-1"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 374,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.broodrider_inferniarch.attack-1-1"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 402,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.broodrider_inferniarch.attack-2-1"
+   ]
+  },
+  {
+   "after": 470,
+   "before": 426,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.broodrider_inferniarch.attack-2-1"
+   ]
+  },
+  {
+   "after": 340,
+   "before": 400,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.broodrider_inferniarch.attack-4-1"
+   ]
+  },
+  {
+   "after": 370,
+   "before": 472,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.broodrider_inferniarch.attack-4-1"
+   ]
+  },
+  {
+   "after": 180,
+   "before": 80,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.demon.defense-1-1"
+   ]
+  },
+  {
+   "after": 110,
+   "before": 130,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.frost_flower_asura.attack-1-1"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 440,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.frost_flower_asura.attack-1-1"
+   ]
+  },
+  {
+   "after": 185,
+   "before": 200,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.frost_flower_asura.attack-2-1"
+   ]
+  },
+  {
+   "after": 210,
+   "before": 230,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.frost_flower_asura.attack-2-1"
+   ]
+  },
+  {
+   "after": 120,
+   "before": 250,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.frost_flower_asura.attack-3-1"
+   ]
+  },
+  {
+   "after": 200,
+   "before": 250,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.frost_flower_asura.attack-3-1"
+   ]
+  },
+  {
+   "after": 450,
+   "before": 500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.gorger_inferniarch.attack-3-1"
+   ]
+  },
+  {
+   "after": 450,
+   "before": 500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.gorger_inferniarch.attack-4-1"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 100,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.gorger_inferniarch.defense-1-1"
+   ]
+  },
+  {
+   "after": 600,
+   "before": 150,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.gorger_inferniarch.defense-1-1"
+   ]
+  },
+  {
+   "after": 2000,
+   "before": 3000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.spell.extended_fire_chain"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.gorger_inferniarch"
+   ]
+  },
+  {
+   "after": 200000,
+   "before": 100000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.gorger_inferniarch.attack-3"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.gorger_inferniarch"
+   ]
+  },
+  {
+   "after": 1000,
+   "before": 2000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.gorger_inferniarch.attack-4"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.gorger_inferniarch"
+   ]
+  },
+  {
+   "after": 1000,
+   "before": 2000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.gorger_inferniarch.defense-1"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.gorger_inferniarch"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 50000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.gorger_inferniarch.defense-1"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.gorger_inferniarch"
+   ]
+  },
+  {
+   "after": 200,
+   "before": 0,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sineater_inferniarch.attack-1-1"
+   ]
+  },
+  {
+   "after": 255,
+   "before": 300,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sineater_inferniarch.attack-1-1"
+   ]
+  },
+  {
+   "after": 350,
+   "before": 100,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sineater_inferniarch.attack-2-1"
+   ]
+  },
+  {
+   "after": 415,
+   "before": 500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sineater_inferniarch.attack-2-1"
+   ]
+  },
+  {
+   "after": 350,
+   "before": 150,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sineater_inferniarch.attack-4-1"
+   ]
+  },
+  {
+   "after": 405,
+   "before": 450,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sineater_inferniarch.attack-4-1"
+   ]
+  },
+  {
+   "after": 200,
+   "before": 100,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sineater_inferniarch.defense-1-1"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 350,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sineater_inferniarch.defense-1-1"
+   ]
+  },
+  {
+   "after": 200000,
+   "before": 170000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.sineater_inferniarch.attack-2"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sineater_inferniarch"
+   ]
+  },
+  {
+   "after": 2000,
+   "before": 3500,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.spell.big_death_wave"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sineater_inferniarch"
+   ]
+  },
+  {
+   "after": 100000,
+   "before": 250000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.spell.big_death_wave"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sineater_inferniarch"
+   ]
+  },
+  {
+   "after": 2700,
+   "before": 3000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.sineater_inferniarch.attack-4"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sineater_inferniarch"
+   ]
+  },
+  {
+   "after": 370000,
+   "before": 150000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.sineater_inferniarch.attack-4"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sineater_inferniarch"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 100000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.sineater_inferniarch.attack-5"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sineater_inferniarch"
+   ]
+  },
+  {
+   "after": 250000,
+   "before": 50000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.sineater_inferniarch.defense-1"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sineater_inferniarch"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 75,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.true_frost_flower_asura.attack-1-1"
+   ]
+  },
+  {
+   "after": 250,
+   "before": 550,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.true_frost_flower_asura.attack-1-1"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 75,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.true_frost_flower_asura.attack-2-1"
+   ]
+  },
+  {
+   "after": 250,
+   "before": 300,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.true_frost_flower_asura.attack-2-1"
+   ]
+  },
+  {
+   "after": 550,
+   "before": 600,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.true_frost_flower_asura.attack-3-1"
+   ]
+  },
+  {
+   "after": 780,
+   "before": 820,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.true_frost_flower_asura.attack-3-1"
+   ]
+  },
+  {
+   "after": 100,
+   "before": 130,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.true_frost_flower_asura.attack-4-1"
+   ]
+  },
+  {
+   "after": 300,
+   "before": 330,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.true_frost_flower_asura.attack-4-1"
+   ]
+  },
+  {
+   "after": 252,
+   "before": 260,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.honey_elemental.attack-1-1"
+   ]
+  },
+  {
+   "after": 100,
+   "before": 125,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.honey_elemental.attack-2-1"
+   ]
+  },
+  {
+   "after": 253,
+   "before": 235,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.honey_elemental.attack-2-1"
+   ]
+  },
+  {
+   "after": 5,
+   "before": 15,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.undead_jester.self_healing"
+   ]
+  },
+  {
+   "after": 160000,
+   "before": 50000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.undead_jester.self_healing"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.undead_jester"
+   ]
+  },
+  {
+   "after": 120000,
+   "before": 200000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.undead_jester.invisibility"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.undead_jester"
+   ]
+  },
+  {
+   "after": 90,
+   "before": 150,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.dryad.attack-1-1"
+   ]
+  },
+  {
+   "after": 90,
+   "before": 120,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_alchemist.attack-1-1"
+   ]
+  },
+  {
+   "after": 390,
+   "before": 270,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_alchemist.attack-1-1"
+   ]
+  },
+  {
+   "after": 150,
+   "before": 300,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_alchemist.attack-2-1"
+   ]
+  },
+  {
+   "after": 450,
+   "before": 420,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_alchemist.attack-2-1"
+   ]
+  },
+  {
+   "after": 90,
+   "before": 170,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_brute.attack-1-1"
+   ]
+  },
+  {
+   "after": 290,
+   "before": 300,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_brute.attack-1-1"
+   ]
+  },
+  {
+   "after": 150,
+   "before": 400,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_brute.attack-3-1"
+   ]
+  },
+  {
+   "after": 550,
+   "before": 500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_brute.attack-3-1"
+   ]
+  },
+  {
+   "after": 100,
+   "before": 450,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_brute.attack-2-1"
+   ]
+  },
+  {
+   "after": 500,
+   "before": 600,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_brute.attack-2-1"
+   ]
+  },
+  {
+   "after": 200000,
+   "before": 150000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.bulltaur_brute.attack-3"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.bulltaur_brute"
+   ]
+  },
+  {
+   "after": 90,
+   "before": 270,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_forgepriest.attack-1-1"
+   ]
+  },
+  {
+   "after": 390,
+   "before": 300,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_forgepriest.attack-1-1"
+   ]
+  },
+  {
+   "after": 150,
+   "before": 300,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bulltaur_forgepriest.attack-6-1"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 200000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.spell.bulltaurewave"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.bulltaur_forgepriest"
+   ]
+  },
+  {
+   "after": 100000,
+   "before": 80000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.twisted_shaper.attack-4"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.twisted_shaper"
+   ]
+  },
+  {
+   "after": 65,
+   "before": 35,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.necromancer.attack-3-1"
+   ]
+  },
+  {
+   "after": 120,
+   "before": 95,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.necromancer.attack-3-1"
+   ]
+  },
+  {
+   "after": 50,
+   "before": 42,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.necromancer.defense-1-1"
+   ]
+  },
+  {
+   "after": 80,
+   "before": 68,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.necromancer.defense-1-1"
+   ]
+  },
+  {
+   "after": 352,
+   "before": 200,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.candy_horror.attack-1-1"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 120,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.candy_horror.attack-3-1"
+   ]
+  },
+  {
+   "after": 170,
+   "before": 350,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.candy_horror.attack-3-1"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 120,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.candy_horror.attack-2-1"
+   ]
+  },
+  {
+   "after": 252,
+   "before": 300,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.candy_horror.attack-2-1"
+   ]
+  },
+  {
+   "after": {
+    "damage_type": "mana_drain"
+   },
+   "before": {
+    "damage_type": "life_drain",
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/yellowenergy"
+    }
+   },
+   "path": [],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Effect",
+    "oteryn:effect.creature.feversleep.attack-5"
+   ]
+  },
+  {
+   "after": {
+    "area": {
+     "radius_tiles": 5,
+     "shape": "Circle"
+    },
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.feversleep.attack-5",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "kind": "Spell",
+    "needs_direction": false,
+    "needs_target": false,
+    "range_tiles": 0
+   },
+   "before": {
+    "area": {
+     "length_tiles": 6,
+     "shape": "Beam",
+     "spread_tiles": 0
+    },
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.feversleep.attack-5",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "kind": "Spell",
+    "needs_direction": true,
+    "needs_target": true,
+    "range_tiles": 0
+   },
+   "path": [
+    "details"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Ability",
+    "oteryn:ability.creature.feversleep.attack-5"
+   ]
+  },
+  {
+   "after": 70,
+   "before": 250,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.feversleep.attack-5-1"
+   ]
+  },
+  {
+   "after": 100,
+   "before": 300,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.feversleep.attack-5-1"
+   ]
+  },
+  {
+   "after": 250,
+   "before": 225,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.feversleep.defense-1-1"
+   ]
+  },
+  {
+   "after": 425,
+   "before": 350,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.feversleep.defense-1-1"
+   ]
+  },
+  {
+   "after": 100000,
+   "before": 80000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.feversleep.defense-2"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.feversleep"
+   ]
+  },
+  {
+   "after": 275,
+   "before": 200,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.nibblemaw.attack-1-1"
+   ]
+  },
+  {
+   "after": {
+    "damage_type": "physical"
+   },
+   "before": {
+    "damage_type": "death",
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/mortarea",
+     "projectile_asset_binding": "canary.appearance:missile/suddendeath"
+    }
+   },
+   "path": [],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Effect",
+    "oteryn:effect.creature.nibblemaw.attack-2"
+   ]
+  },
+  {
+   "after": {
+    "area": {
+     "radius_tiles": 4,
+     "shape": "Circle"
+    },
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.nibblemaw.attack-2",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "kind": "Spell",
+    "needs_direction": false,
+    "needs_target": false,
+    "range_tiles": 0
+   },
+   "before": {
+    "cast_cue": "canary.sound:effect/9",
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.nibblemaw.attack-2",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "impact_cue": "canary.sound:effect/2006",
+    "kind": "Spell",
+    "needs_direction": false,
+    "needs_target": true,
+    "range_tiles": 6
+   },
+   "path": [
+    "details"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Ability",
+    "oteryn:ability.creature.nibblemaw.attack-2"
+   ]
+  },
+  {
+   "after": 100,
+   "before": 70,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.nibblemaw.attack-2-1"
+   ]
+  },
+  {
+   "after": 180000,
+   "before": 100000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.nibblemaw.attack-2"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.nibblemaw"
+   ]
+  },
+  {
+   "after": 200000,
+   "before": 150000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.nibblemaw.attack-3"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.nibblemaw"
+   ]
+  },
+  {
+   "after": 140000,
+   "before": 150000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.nibblemaw.attack-4"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.nibblemaw"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 300,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.terrorsleep.defense-1-1"
+   ]
+  },
+  {
+   "after": 600,
+   "before": 500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.terrorsleep.defense-1-1"
+   ]
+  },
+  {
+   "after": 100000,
+   "before": 70000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.spell.feversleep_skill_reducer"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.terrorsleep"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 270,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.ratmiral_blackwhiskers.attack-1-1"
+   ]
+  },
+  {
+   "after": 1000,
+   "before": 500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.ratmiral_blackwhiskers.attack-1-1"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 30,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.angry_demon.attack-2-1"
+   ]
+  },
+  {
+   "after": 150,
+   "before": 120,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.angry_demon.attack-2-1"
+   ]
+  },
+  {
+   "after": 650,
+   "before": 150,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.angry_demon.attack-3-1"
+   ]
+  },
+  {
+   "after": 900,
+   "before": 250,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.angry_demon.attack-3-1"
+   ]
+  },
+  {
+   "after": 800,
+   "before": 480,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.angry_demon.attack-5-1"
+   ]
+  },
+  {
+   "after": 1050,
+   "before": 210,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.angry_demon.attack-6-1"
+   ]
+  },
+  {
+   "after": 1500,
+   "before": 300,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.angry_demon.attack-6-1"
+   ]
+  },
+  {
+   "after": 900,
+   "before": 80,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.angry_demon.defense-1-1"
+   ]
+  },
+  {
+   "after": 1250,
+   "before": 250,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.angry_demon.defense-1-1"
+   ]
+  },
+  {
+   "after": 100,
+   "before": 50,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.armenius_creature.attack-2-1"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 200,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.armenius_creature.attack-2-1"
+   ]
+  },
+  {
+   "after": 30,
+   "before": 15,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.armenius_creature.defense-3-1"
+   ]
+  },
+  {
+   "after": 50,
+   "before": 25,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.armenius_creature.defense-3-1"
+   ]
+  },
+  {
+   "after": 100,
+   "before": 0,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.goldhanded_cultist.attack-3-1"
+   ]
+  },
+  {
+   "after": 300,
+   "before": 200,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.goldhanded_cultist.attack-3-1"
+   ]
+  },
+  {
+   "after": 20,
+   "before": 200,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.misguided_thief.defense-1-1"
+   ]
+  },
+  {
+   "after": 140,
+   "before": 450,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.misguided_thief.defense-1-1"
+   ]
+  },
+  {
+   "after": 325,
+   "before": 800,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.count_vlarkorth.attack-1-1"
+   ]
+  },
+  {
+   "after": 480,
+   "before": 250,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.count_vlarkorth.attack-2-1"
+   ]
+  },
+  {
+   "after": 1200,
+   "before": 350,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.count_vlarkorth.attack-2-1"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 200,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.magnor_mournbringer.attack-1-1"
+   ]
+  },
+  {
+   "after": 1000,
+   "before": 600,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.magnor_mournbringer.attack-1-1"
+   ]
+  },
+  {
+   "after": 500,
+   "before": 1520,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.arbaziloth.attack-1-1"
+   ]
+  },
+  {
+   "after": 790,
+   "before": 2000,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.arbaziloth.attack-1-1"
+   ]
+  },
+  {
+   "after": 1100,
+   "before": 200,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.arbaziloth.defense-1-1"
+   ]
+  },
+  {
+   "after": 2000,
+   "before": 600,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.arbaziloth.defense-1-1"
+   ]
+  },
+  {
+   "after": 1000,
+   "before": 2000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.arbaziloth.defense-1"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.arbaziloth"
+   ]
+  },
+  {
+   "after": 100000,
+   "before": 50000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.arbaziloth.defense-1"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.arbaziloth"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 60,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.overcharged_demon.attack-2-1"
+   ]
+  },
+  {
+   "after": 320,
+   "before": 120,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.overcharged_demon.attack-2-1"
+   ]
+  },
+  {
+   "after": 450,
+   "before": 250,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.overcharged_demon.attack-3-1"
+   ]
+  },
+  {
+   "after": 590,
+   "before": 480,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.overcharged_demon.attack-8-1"
+   ]
+  },
+  {
+   "after": 180,
+   "before": 150,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.overcharged_demon.defense-1-1"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 140000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.overcharged_demon.defense-1"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.overcharged_demon"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 100000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.overcharged_demon.defense-2"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.overcharged_demon"
+   ]
+  },
+  {
+   "after": 1200,
+   "before": 2500,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bakragore.defense-1-1"
+   ]
+  },
+  {
+   "after": 4300,
+   "before": 3500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bakragore.defense-1-1"
+   ]
+  },
+  {
+   "after": {
+    "damage_type": "death"
+   },
+   "before": {
+    "damage_type": "physical",
+    "mitigated_by": [
+     "Armor"
+    ],
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/ghostly_bite"
+    }
+   },
+   "path": [],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Effect",
+    "oteryn:effect.creature.bloated_man_maggot.attack-2"
+   ]
+  },
+  {
+   "after": {
+    "area": {
+     "radius_tiles": 5,
+     "shape": "Circle"
+    },
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.bloated_man_maggot.attack-2",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "kind": "Spell",
+    "needs_direction": false,
+    "needs_target": true,
+    "range_tiles": 0
+   },
+   "before": {
+    "area": {
+     "radius_tiles": 5,
+     "shape": "Circle"
+    },
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.bloated_man_maggot.attack-2",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "impact_cue": "canary.sound:effect/2034",
+    "kind": "Spell",
+    "needs_direction": false,
+    "needs_target": true,
+    "range_tiles": 0
+   },
+   "path": [
+    "details"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Ability",
+    "oteryn:ability.creature.bloated_man_maggot.attack-2"
+   ]
+  },
+  {
+   "after": 1100,
+   "before": 1400,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bloated_man_maggot.attack-2-1"
+   ]
+  },
+  {
+   "after": 1800,
+   "before": 1700,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bloated_man_maggot.attack-2-1"
+   ]
+  },
+  {
+   "after": 1100,
+   "before": 1400,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bloated_man_maggot.attack-3-1"
+   ]
+  },
+  {
+   "after": 1650,
+   "before": 1900,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bloated_man_maggot.attack-3-1"
+   ]
+  },
+  {
+   "after": 1100,
+   "before": 1400,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bloated_man_maggot.attack-4-1"
+   ]
+  },
+  {
+   "after": 1650,
+   "before": 1550,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.bloated_man_maggot.attack-4-1"
+   ]
+  },
+  {
+   "after": 2000,
+   "before": 2500,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.bloated_man_maggot.attack-3"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.bloated_man_maggot"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 200000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.bloated_man_maggot.attack-3"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.bloated_man_maggot"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 200000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.bloated_man_maggot.attack-4"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.bloated_man_maggot"
+   ]
+  },
+  {
+   "after": 1500,
+   "before": 2500,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.converter.attack-3"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.converter"
+   ]
+  },
+  {
+   "after": 1100,
+   "before": 1400,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.darklight_emitter.attack-2-1"
+   ]
+  },
+  {
+   "after": 1100,
+   "before": 1000,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.darklight_emitter.attack-3-1"
+   ]
+  },
+  {
+   "after": 1700,
+   "before": 1600,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.darklight_emitter.attack-3-1"
+   ]
+  },
+  {
+   "after": 1800,
+   "before": 1600,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.darklight_source.attack-3-1"
+   ]
+  },
+  {
+   "after": 1200,
+   "before": 1100,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.darklight_striker.attack-1-1"
+   ]
+  },
+  {
+   "after": 300,
+   "before": 0,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.elder_bloodjaw.attack-1-1"
+   ]
+  },
+  {
+   "after": 690,
+   "before": 490,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.elder_bloodjaw.attack-1-1"
+   ]
+  },
+  {
+   "after": 2100,
+   "before": 65,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.elder_bloodjaw.attack-3-1"
+   ]
+  },
+  {
+   "after": 2500,
+   "before": 135,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.elder_bloodjaw.attack-3-1"
+   ]
+  },
+  {
+   "after": 950,
+   "before": 1150,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.meandering_mushroom.attack-1-1"
+   ]
+  },
+  {
+   "after": 900,
+   "before": 1800,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.meandering_mushroom.attack-2-1"
+   ]
+  },
+  {
+   "after": 1400,
+   "before": 1900,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.meandering_mushroom.attack-2-1"
+   ]
+  },
+  {
+   "after": 900,
+   "before": 1700,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.meandering_mushroom.attack-3-1"
+   ]
+  },
+  {
+   "after": 1500,
+   "before": 1700,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.meandering_mushroom.attack-3-1"
+   ]
+  },
+  {
+   "after": 900,
+   "before": 1100,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.meandering_mushroom.attack-4-1"
+   ]
+  },
+  {
+   "after": 1700,
+   "before": 1300,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.meandering_mushroom.attack-4-1"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 800,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.murcion.defense-1-1"
+   ]
+  },
+  {
+   "after": 5600,
+   "before": 1500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.murcion.defense-1-1"
+   ]
+  },
+  {
+   "after": 900,
+   "before": 800,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.vemiath.defense-1-1"
+   ]
+  },
+  {
+   "after": 5300,
+   "before": 1500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.vemiath.defense-1-1"
+   ]
+  },
+  {
+   "after": 800,
+   "before": 1500,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.oozing_carcass.attack-2-1"
+   ]
+  },
+  {
+   "after": 1800,
+   "before": 1600,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.oozing_carcass.attack-2-1"
+   ]
+  },
+  {
+   "after": 1750,
+   "before": 1550,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.oozing_carcass.attack-4-1"
+   ]
+  },
+  {
+   "after": {
+    "damage_type": "earth"
+   },
+   "before": {
+    "damage_type": "earth",
+    "presentation": {
+     "impact_asset_binding": "canary.appearance:effect/poisonarea"
+    }
+   },
+   "path": [],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Effect",
+    "oteryn:effect.creature.sopping_corpus.attack-6"
+   ]
+  },
+  {
+   "after": {
+    "area": {
+     "radius_tiles": 4,
+     "shape": "Circle"
+    },
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.sopping_corpus.attack-6",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "kind": "Spell",
+    "needs_direction": false,
+    "needs_target": false,
+    "range_tiles": 0
+   },
+   "before": {
+    "area": {
+     "length_tiles": 8,
+     "shape": "Beam",
+     "spread_tiles": 3
+    },
+    "effects": [
+     {
+      "effect": {
+       "family": "Effect",
+       "key": "oteryn:effect.creature.sopping_corpus.attack-6",
+       "revision": "definition-r1"
+      },
+      "kind": "Executable"
+     }
+    ],
+    "kind": "Spell",
+    "needs_direction": true,
+    "needs_target": false,
+    "range_tiles": 0
+   },
+   "path": [
+    "details"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Ability",
+    "oteryn:ability.creature.sopping_corpus.attack-6"
+   ]
+  },
+  {
+   "after": 1400,
+   "before": 1200,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sopping_corpus.attack-6-1"
+   ]
+  },
+  {
+   "after": 1600,
+   "before": 1500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.sopping_corpus.attack-6-1"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 200000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.sopping_corpus.attack-6"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sopping_corpus"
+   ]
+  },
+  {
+   "after": 1400,
+   "before": 1200,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.walking_pillar.attack-4-1"
+   ]
+  },
+  {
+   "after": 1100,
+   "before": 1400,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.wandering_pillar.attack-2-1"
+   ]
+  },
+  {
+   "after": 1850,
+   "before": 1650,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.wandering_pillar.attack-2-1"
+   ]
+  },
+  {
+   "after": 1700,
+   "before": 1500,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.wandering_pillar.attack-3-1"
+   ]
+  },
+  {
+   "after": 1900,
+   "before": 1700,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.wandering_pillar.attack-4-1"
+   ]
+  },
+  {
+   "after": 110,
+   "before": 45,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.travelling_merchant.attack-1-1"
+   ]
+  },
+  {
+   "after": 900,
+   "before": 850,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.monk_s_apparition.attack-1-1"
+   ]
+  },
+  {
+   "after": 840,
+   "before": 1080,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.monk_s_apparition.attack-2-1"
+   ]
+  },
+  {
+   "after": 1000,
+   "before": 1300,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.monk_s_apparition.attack-2-1"
+   ]
+  },
+  {
+   "after": 1100,
+   "before": 1250,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.monk_s_apparition.attack-5-1"
+   ]
+  },
+  {
+   "after": 260000,
+   "before": 310000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.monk_s_apparition.attack-2"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.monk_s_apparition"
+   ]
+  },
+  {
+   "after": 340000,
+   "before": 370000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.spell.ice_chain"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.monk_s_apparition"
+   ]
+  },
+  {
+   "after": 5000,
+   "before": 4000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.monk_s_apparition.attack-4"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.monk_s_apparition"
+   ]
+  },
+  {
+   "after": 520000,
+   "before": 550000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.monk_s_apparition.attack-4"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.monk_s_apparition"
+   ]
+  },
+  {
+   "after": 4000,
+   "before": 3000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.monk_s_apparition.attack-5"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.monk_s_apparition"
+   ]
+  },
+  {
+   "after": 140000,
+   "before": 230000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.monk_s_apparition.attack-5"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.monk_s_apparition"
+   ]
+  },
+  {
+   "after": 120,
+   "before": 95,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.naga_archer.attack-1-1"
+   ]
+  },
+  {
+   "after": 300,
+   "before": 390,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.naga_archer.attack-1-1"
+   ]
+  },
+  {
+   "after": 90,
+   "before": 85,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.naga_archer.attack-5-1"
+   ]
+  },
+  {
+   "after": 171,
+   "before": 190,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.naga_archer.attack-5-1"
+   ]
+  },
+  {
+   "after": 125,
+   "before": 360,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.naga_warrior.attack-4-1"
+   ]
+  },
+  {
+   "after": 330,
+   "before": 386,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.naga_warrior.attack-4-1"
+   ]
+  },
+  {
+   "after": 30,
+   "before": 1,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.chocolate_blob.attack-1-1"
+   ]
+  },
+  {
+   "after": 350,
+   "before": 450,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.gazer_spectre.attack-1-1"
+   ]
+  },
+  {
+   "after": 100,
+   "before": 150,
+   "path": [
+    "minimum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.gazer_spectre.defense-1-1"
+   ]
+  },
+  {
+   "after": 400,
+   "before": 250,
+   "path": [
+    "maximum"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Formula",
+    "oteryn:formula.creature.iks_yapunac.attack-1-1"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 200000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.king_zelos.attack-6"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.king_zelos"
+   ]
+  },
+  {
+   "after": 2000,
+   "before": 2700,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.sir_baeloc.attack-5"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sir_baeloc"
+   ]
+  },
+  {
+   "after": 150000,
+   "before": 300000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.sir_baeloc.attack-5"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.sir_baeloc"
+   ]
+  },
+  {
+   "after": 15000,
+   "before": 10000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.spell.extended_holy_chain"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.distorted_phantom"
+   ]
+  },
+  {
+   "after": 300000,
+   "before": 590000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.spell.extended_holy_chain"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.distorted_phantom"
+   ]
+  },
+  {
+   "after": 400000,
+   "before": 170000,
+   "path": [
+    "attacks",
+    {
+     "ability": "oteryn:ability.creature.the_horned_fox.attack-3"
+    },
+    "chance_ppm"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.the_horned_fox"
+   ]
+  },
+  {
+   "after": 2000,
+   "before": 1000,
+   "path": [
+    "defenses",
+    {
+     "ability": "oteryn:ability.creature.the_horned_fox.defense-2"
+    },
+    "interval_ms"
+   ],
+   "source": "Crystal HEAD data-global/monster; judged correct",
+   "target": [
+    "Behavior",
+    "oteryn:behavior.creature.the_horned_fox"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 5,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.chicken"
+   ]
+  },
+  {
+   "after": 64,
+   "before": 150,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.mitmah_vanguard"
+   ]
+  },
+  {
+   "after": 15,
+   "before": 65,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.sugar_daddy"
+   ]
+  },
+  {
+   "after": 25,
+   "before": 65,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.sugar_mommy"
+   ]
+  },
+  {
+   "after": 76,
+   "before": 85,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_rootkraken"
+   ]
+  },
+  {
+   "after": 80,
+   "before": 15,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.brinebrute_inferniarch"
+   ]
+  },
+  {
+   "after": [
+    "invisible",
+    "outfit",
+    "paralyze"
+   ],
+   "before": [
+    "invisible",
+    "paralyze"
+   ],
+   "path": [
+    "details",
+    "condition_immunities"
+   ],
+   "source": "judged: crystal adds outfit (wiki silent)",
+   "target": [
+    "Creature",
+    "oteryn:creature.brinebrute_inferniarch"
+   ]
+  },
+  {
+   "after": 70,
+   "before": 15,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.broodrider_inferniarch"
+   ]
+  },
+  {
+   "after": [
+    "invisible",
+    "outfit",
+    "paralyze"
+   ],
+   "before": [
+    "invisible",
+    "paralyze"
+   ],
+   "path": [
+    "details",
+    "condition_immunities"
+   ],
+   "source": "judged: crystal adds outfit (wiki silent)",
+   "target": [
+    "Creature",
+    "oteryn:creature.broodrider_inferniarch"
+   ]
+  },
+  {
+   "after": 74,
+   "before": 15,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.gorger_inferniarch"
+   ]
+  },
+  {
+   "after": [
+    "invisible",
+    "outfit",
+    "paralyze"
+   ],
+   "before": [
+    "invisible",
+    "paralyze"
+   ],
+   "path": [
+    "details",
+    "condition_immunities"
+   ],
+   "source": "judged: crystal adds outfit (wiki silent)",
+   "target": [
+    "Creature",
+    "oteryn:creature.gorger_inferniarch"
+   ]
+  },
+  {
+   "after": 73,
+   "before": 15,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.hellhunter_inferniarch"
+   ]
+  },
+  {
+   "after": [
+    "invisible",
+    "outfit",
+    "paralyze"
+   ],
+   "before": [
+    "invisible",
+    "paralyze"
+   ],
+   "path": [
+    "details",
+    "condition_immunities"
+   ],
+   "source": "judged: crystal adds outfit (wiki silent)",
+   "target": [
+    "Creature",
+    "oteryn:creature.hellhunter_inferniarch"
+   ]
+  },
+  {
+   "after": 68,
+   "before": 15,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.sineater_inferniarch"
+   ]
+  },
+  {
+   "after": [
+    "invisible",
+    "outfit",
+    "paralyze"
+   ],
+   "before": [
+    "invisible",
+    "paralyze"
+   ],
+   "path": [
+    "details",
+    "condition_immunities"
+   ],
+   "source": "judged: crystal adds outfit (wiki silent)",
+   "target": [
+    "Creature",
+    "oteryn:creature.sineater_inferniarch"
+   ]
+  },
+  {
+   "after": 74,
+   "before": 15,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.spellreaper_inferniarch"
+   ]
+  },
+  {
+   "after": [
+    "invisible",
+    "outfit",
+    "paralyze"
+   ],
+   "before": [
+    "invisible",
+    "paralyze"
+   ],
+   "path": [
+    "details",
+    "condition_immunities"
+   ],
+   "source": "judged: crystal adds outfit (wiki silent)",
+   "target": [
+    "Creature",
+    "oteryn:creature.spellreaper_inferniarch"
+   ]
+  },
+  {
+   "after": 11,
+   "before": 0,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.undead_jester"
+   ]
+  },
+  {
+   "after": 30,
+   "before": 67,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.bulltaur_alchemist"
+   ]
+  },
+  {
+   "after": 30,
+   "before": 100,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.bulltaur_brute"
+   ]
+  },
+  {
+   "after": 30,
+   "before": 73,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.bulltaur_forgepriest"
+   ]
+  },
+  {
+   "after": 43,
+   "before": 24,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.candy_horror"
+   ]
+  },
+  {
+   "after": 48,
+   "before": 30,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.nibblemaw"
+   ]
+  },
+  {
+   "after": [
+    {
+     "damage_type": "death",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "earth",
+     "percent": {
+      "denominator": 1,
+      "numerator": 20
+     }
+    },
+    {
+     "damage_type": "energy",
+     "percent": {
+      "denominator": 1,
+      "numerator": -10
+     }
+    },
+    {
+     "damage_type": "fire",
+     "percent": {
+      "denominator": 1,
+      "numerator": -10
+     }
+    },
+    {
+     "damage_type": "holy",
+     "percent": {
+      "denominator": 1,
+      "numerator": -10
+     }
+    },
+    {
+     "damage_type": "ice",
+     "percent": {
+      "denominator": 1,
+      "numerator": 20
+     }
+    },
+    {
+     "damage_type": "life_drain",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "physical",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    }
+   ],
+   "before": [
+    {
+     "damage_type": "death",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "earth",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "energy",
+     "percent": {
+      "denominator": 1,
+      "numerator": -10
+     }
+    },
+    {
+     "damage_type": "fire",
+     "percent": {
+      "denominator": 1,
+      "numerator": -10
+     }
+    },
+    {
+     "damage_type": "holy",
+     "percent": {
+      "denominator": 1,
+      "numerator": -10
+     }
+    },
+    {
+     "damage_type": "ice",
+     "percent": {
+      "denominator": 1,
+      "numerator": 20
+     }
+    },
+    {
+     "damage_type": "life_drain",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "physical",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    }
+   ],
+   "path": [
+    "resistances"
+   ],
+   "source": "judged: wiki:Phantasm",
+   "target": [
+    "Creature",
+    "oteryn:creature.phantasm_summon"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 5,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.cat"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 5,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.cave_rat"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 5,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.deer"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 5,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.pig"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 5,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.rabbit"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 5,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.rat"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 5,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.sheep"
+   ]
+  },
+  {
+   "after": [
+    {
+     "damage_type": "death",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "drowning",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "earth",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "fire",
+     "percent": {
+      "denominator": 1,
+      "numerator": -10
+     }
+    },
+    {
+     "damage_type": "holy",
+     "percent": {
+      "denominator": 1,
+      "numerator": -25
+     }
+    },
+    {
+     "damage_type": "life_drain",
+     "percent": {
+      "denominator": 1,
+      "numerator": 100
+     }
+    },
+    {
+     "damage_type": "physical",
+     "percent": {
+      "denominator": 1,
+      "numerator": 25
+     }
+    }
+   ],
+   "before": [
+    {
+     "damage_type": "holy",
+     "percent": {
+      "denominator": 1,
+      "numerator": -50
+     }
+    }
+   ],
+   "path": [
+    "resistances"
+   ],
+   "source": "judged: crystal (wiki all \"?\")",
+   "target": [
+    "Creature",
+    "oteryn:creature.armenius_creature"
+   ]
+  },
+  {
+   "after": 0,
+   "before": 160,
+   "path": [
+    "speed"
+   ],
+   "source": "judged: crystal+canary agree; wiki \"?\"",
+   "target": [
+    "Creature",
+    "oteryn:creature.regenerating_mass"
+   ]
+  },
+  {
+   "after": 100,
+   "before": 145,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.arbaziloth"
+   ]
+  },
+  {
+   "after": [
+    "bleed",
+    "invisible",
+    "outfit",
+    "paralyze"
+   ],
+   "before": [
+    "invisible",
+    "paralyze"
+   ],
+   "path": [
+    "details",
+    "condition_immunities"
+   ],
+   "source": "judged: crystal adds bleed,outfit (wiki silent)",
+   "target": [
+    "Creature",
+    "oteryn:creature.arbaziloth"
+   ]
+  },
+  {
+   "after": 85,
+   "before": 65,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.overcharged_demon"
+   ]
+  },
+  {
+   "after": 60,
+   "before": 65,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.mushroom"
+   ]
+  },
+  {
+   "after": 33,
+   "before": 16,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.the_horned_fox"
+   ]
+  },
+  {
+   "after": 15,
+   "before": 5,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.chocolate_blob"
+   ]
+  },
+  {
+   "after": 25,
+   "before": 45,
+   "path": [
+    "details",
+    "defense"
+   ],
+   "source": "judged: crystal (wiki has no defense; engine does not read it)",
+   "target": [
+    "Creature",
+    "oteryn:creature.iks_yapunac"
+   ]
+  },
+  {
+   "after": [
+    {
+     "damage_type": "earth",
+     "percent": {
+      "denominator": 1,
+      "numerator": -12
+     }
+    },
+    {
+     "damage_type": "energy",
+     "percent": {
+      "denominator": 1,
+      "numerator": 15
+     }
+    },
+    {
+     "damage_type": "fire",
+     "percent": {
+      "denominator": 1,
+      "numerator": -6
+     }
+    },
+    {
+     "damage_type": "ice",
+     "percent": {
+      "denominator": 1,
+      "numerator": 25
+     }
+    },
+    {
+     "damage_type": "physical",
+     "percent": {
+      "denominator": 1,
+      "numerator": -20
+     }
+    }
+   ],
+   "before": [
+    {
+     "damage_type": "earth",
+     "percent": {
+      "denominator": 1,
+      "numerator": -12
+     }
+    },
+    {
+     "damage_type": "energy",
+     "percent": {
+      "denominator": 1,
+      "numerator": 15
+     }
+    },
+    {
+     "damage_type": "fire",
+     "percent": {
+      "denominator": 1,
+      "numerator": -6
+     }
+    },
+    {
+     "damage_type": "ice",
+     "percent": {
+      "denominator": 1,
+      "numerator": 25
+     }
+    },
+    {
+     "damage_type": "physical",
+     "percent": {
+      "denominator": 1,
+      "numerator": -25
+     }
+    }
+   ],
+   "path": [
+    "resistances"
+   ],
+   "source": "judged: wiki:Clavius",
+   "target": [
+    "Creature",
+    "oteryn:creature.clavius"
+   ]
+  },
+  {
+   "after": [
+    {
+     "damage_type": "earth",
+     "percent": {
+      "denominator": 1,
+      "numerator": -6
+     }
+    },
+    {
+     "damage_type": "energy",
+     "percent": {
+      "denominator": 1,
+      "numerator": 15
+     }
+    },
+    {
+     "damage_type": "fire",
+     "percent": {
+      "denominator": 1,
+      "numerator": -6
+     }
+    },
+    {
+     "damage_type": "ice",
+     "percent": {
+      "denominator": 1,
+      "numerator": 25
+     }
+    },
+    {
+     "damage_type": "physical",
+     "percent": {
+      "denominator": 1,
+      "numerator": -12
+     }
+    }
+   ],
+   "before": [
+    {
+     "damage_type": "earth",
+     "percent": {
+      "denominator": 1,
+      "numerator": -6
+     }
+    },
+    {
+     "damage_type": "energy",
+     "percent": {
+      "denominator": 1,
+      "numerator": 15
+     }
+    },
+    {
+     "damage_type": "fire",
+     "percent": {
+      "denominator": 1,
+      "numerator": -6
+     }
+    },
+    {
+     "damage_type": "ice",
+     "percent": {
+      "denominator": 1,
+      "numerator": 25
+     }
+    }
+   ],
+   "path": [
+    "resistances"
+   ],
+   "source": "judged: wiki:Overseer Osverger",
+   "target": [
+    "Creature",
+    "oteryn:creature.overseer_osverger"
+   ]
+  }
+ ]
+}

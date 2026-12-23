@@ -1,0 +1,154 @@
+"""Install reviewed creature stat, attack and loot corrections into the staged world.
+
+The facts live in creature_reference_corrections.json. Every change names the value it
+replaces, so a changed upstream value stops the run instead of being overwritten.
+Re-running on an already corrected package changes nothing.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+FACTS = "tools/content-migration/creature_reference_corrections.json"
+
+
+def load_facts(repo_root: Path) -> dict | None:
+    path = repo_root / FACTS
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
+def correct_races(repo_root: Path, records: list) -> None:
+    """Override reviewed blood races in creature-races.json rows."""
+    races = (load_facts(repo_root) or {}).get("races", {})
+    for record in records:
+        race = races.get(record["creature"]["key"])
+        if race:
+            record["race"] = race
+
+
+def _step(value, part):
+    if isinstance(part, dict):
+        matches = [row for row in value if row["ability"]["key"] == part["ability"]]
+        if len(matches) != 1:
+            raise ValueError(f"expected one behaviour entry for {part['ability']}")
+        return matches[0]
+    return value.get(part)
+
+
+def _set(profile: dict, path: list, before, after, where: str) -> None:
+    if not path:
+        if profile == after:
+            return
+        if profile != before:
+            raise ValueError(f"{where}: unexpected current profile")
+        profile.clear()
+        profile.update(after)
+        return
+    parent = profile
+    for part in path[:-1]:
+        parent = _step(parent, part)
+    current = parent.get(path[-1])
+    if current == after:
+        return
+    if current != before:
+        raise ValueError(f"{where} {path}: expected {before!r}, found {current!r}")
+    parent[path[-1]] = after
+
+
+def _entry(item: str, row: list) -> dict:
+    low, high, ppm = row
+    return {
+        "item": {"family": "Item", "key": item, "revision": "definition-r1"},
+        "min_count": low,
+        "max_count": high,
+        "probability_ppm": ppm,
+    }
+
+
+def _values(entries: list) -> list:
+    return sorted(
+        [e["min_count"], e["max_count"], e["probability_ppm"]] for e in entries
+    )
+
+
+def _loot_record(records: dict, profiles: dict, creature: str) -> dict:
+    return records[("Loot", records[("Creature", creature)]["loot"]["key"])]
+
+
+def apply(reference: dict, declarations: dict, facts: dict) -> None:
+    records = {
+        (r["identity"]["family"], r["identity"]["key"]): r for r in reference["records"]
+    }
+    profiles = {
+        (p["target"]["family"], p["target"]["key"]): p["data"]["profile"]
+        for p in declarations["authoring_profiles"]
+    }
+    for added in facts["add"]:
+        for record in added["records"]:
+            key = (record["identity"]["family"], record["identity"]["key"])
+            if key not in records:
+                reference["records"].append(record)
+                records[key] = record
+        for declared in added["profiles"]:
+            key = (declared["target"]["family"], declared["target"]["key"])
+            if key not in profiles:
+                declarations["authoring_profiles"].append(declared)
+                profiles[key] = declared["data"]["profile"]
+    for change in facts["set"]:
+        key = tuple(change["target"])
+        _set(
+            profiles[key],
+            change["path"],
+            change["before"],
+            change["after"],
+            key[1],
+        )
+    for change in facts["append"]:
+        rows = profiles[tuple(change["target"])].setdefault(change["path"][0], [])
+        if change["value"] not in rows:
+            rows.append(change["value"])
+    for change in facts["loot"]:
+        record = _loot_record(records, profiles, change["creature"])
+        item = change["item"]
+        found = [e for e in record["entries"] if e["item"]["key"] == item]
+        current = _values(found)
+        if current == sorted(change["after"]):
+            continue
+        if current != sorted(change["before"]):
+            raise ValueError(f"{change['creature']} {item}: unexpected loot {current}")
+        position = (
+            record["entries"].index(found[0]) if found else len(record["entries"])
+        )
+        kept = [e for e in record["entries"] if e["item"]["key"] != item]
+        kept[position:position] = [_entry(item, row) for row in change["after"]]
+        record["entries"] = kept
+    for table in facts["loot_tables"]:
+        record = _loot_record(records, profiles, table["creature"])
+        current = [
+            [e["item"]["key"], e["min_count"], e["max_count"], e["probability_ppm"]]
+            for e in record["entries"]
+        ]
+        name = lambda row: [f"oteryn:item.tibia.i{row[0]}", *row[1:]]
+        after = [name(row) for row in table["after"]]
+        if current == after:
+            continue
+        if current != [name(row) for row in table["before"]]:
+            raise ValueError(f"{table['creature']}: unexpected loot table")
+        record["entries"] = [_entry(row[0], row[1:]) for row in after]
+
+
+def install(repo_root: Path, package: Path) -> None:
+    facts = load_facts(repo_root)
+    if facts is None:
+        return
+    paths = [
+        package / "definitions" / n for n in ("reference.json", "declarations.json")
+    ]
+    reference, declarations = (json.loads(p.read_bytes()) for p in paths)
+    apply(reference, declarations, facts)
+    for path, value in zip(paths, (reference, declarations)):
+        path.write_text(
+            json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )

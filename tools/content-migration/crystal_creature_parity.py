@@ -275,10 +275,13 @@ def apply_native(root, generated):
 
 
 def race_catalogue(root, parity_rows):
+    from creature_reference_corrections import correct_races
+
     races = json.loads((root / RACES).read_bytes())
     records = {identity(row["creature"]): row for row in races["records"]}
     records.update(reviewed_race_records(root, parity_rows))
     races["records"] = [records[key] for key in sorted(records)]
+    correct_races(root, races["records"])
     races["record_count"] = len(records)
     return races
 
