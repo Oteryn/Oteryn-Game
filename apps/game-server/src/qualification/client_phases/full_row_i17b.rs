@@ -66,7 +66,7 @@ async fn wait_quantity(
 
 async fn acquire(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     id: u32,
     amount: u32,
 ) -> TestResult<u64> {
@@ -93,25 +93,33 @@ async fn acquire(
         })
         .collect();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = metadata
-        .npcs
-        .npcs
-        .iter()
-        .filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            route(world, here, |at| {
-                npc.placements
-                    .iter()
-                    .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
-            })
-            .map(|path| (npc, path))
+    // A route search can outlast server liveness, so it runs off the session task.
+    let (npc, path) =
+        crate::qualification::client_world::walk_off_session(client, &bytes, move |bytes| {
+            let metadata = crate::qualification::client_world::served_walk(bytes)?;
+            let found = metadata
+                .npcs
+                .npcs
+                .iter()
+                .filter(|npc| sellers.contains(&npc.key))
+                .filter_map(|npc| {
+                    route(world, here, |at| {
+                        npc.placements.iter().any(|p| {
+                            p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+                        })
+                    })
+                    .map(|path| (npc.clone(), path))
+                })
+                .min_by_key(|(_, path)| path.len())
+                .ok_or_else(|| {
+                    format!("no walk route to seller for item {id}; sellers={sellers:?}")
+                })?;
+            Ok(found)
         })
-        .min_by_key(|(_, path)| path.len())
-        .ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
+        .await?;
     walk(client, world, &path).await?;
-    let actor = npc_lookup::live_npc(client, world, npc).await?;
+    let actor = npc_lookup::live_npc(client, world, &npc).await?;
     for text in ["hi", "trade"] {
         let reply = runtime::talk(
             client.session_mut(),
@@ -249,7 +257,7 @@ async fn expect(
 
 async fn buy(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     id: u32,
     amount: u32,
 ) -> TestResult<()> {
