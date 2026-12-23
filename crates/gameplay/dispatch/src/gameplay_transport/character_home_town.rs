@@ -9,6 +9,42 @@ const ADVENTURERS_GUILD_RETURN_ACTION: u16 = 4253;
 // Crystal src/utils/utils_definitions.hpp:66, CONST_ME_TELEPORT.
 pub(super) const TELEPORT_EFFECT: u16 = 11;
 
+/// A home town that was not committed. `busy` means the durability holder was not
+/// available, so nothing was decided and the caller may run the same commit again.
+struct HomeTownFailure {
+    cause: String,
+    busy: Option<super::HolderBusy>,
+}
+
+impl HomeTownFailure {
+    fn durable(
+        cause: &impl std::fmt::Debug,
+        error: Option<&crate::durability::DurabilityError>,
+    ) -> Self {
+        Self {
+            cause: format!("{cause:?}"),
+            busy: error.and_then(|error| {
+                super::checkout_outcome(error).or_else(|| {
+                    matches!(
+                        error,
+                        crate::durability::DurabilityError::RootPassDeadlineExceeded
+                    )
+                    .then(super::HolderBusy::deadline)
+                })
+            }),
+        }
+    }
+}
+
+impl From<&str> for HomeTownFailure {
+    fn from(cause: &str) -> Self {
+        Self {
+            cause: cause.into(),
+            busy: None,
+        }
+    }
+}
+
 /// Crystal/Canary citizen.lua: these are placement unique ids, not appearance ids.
 fn citizen_town(unique: u16) -> Option<u32> {
     Some(match unique {
@@ -181,7 +217,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(relocation),
                 self,
             )
-            .await?;
+            .await
+            .map_err(|failure| failure.cause)?;
         if town != FREE_ACCOUNT_DEFAULT_TOWN {
             return Err("premium_relocation_town_mismatch".into());
         }
@@ -330,6 +367,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.commit_home_town(session, None, None, None, self)
             .await
             .map(|_| ())
+            .map_err(|failure| failure.cause)
     }
 
     /// [`Self::home_town`]; a citizenship chosen by an actor's step also proves that actor's
@@ -341,7 +379,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         citizenship: Option<u32>,
         relocation: Option<crate::durability::character_home_town::HomeTownRelocation>,
         world: &Self,
-    ) -> Result<u32, String> {
+    ) -> Result<u32, HomeTownFailure> {
         let map = world.bundle_map().ok_or("home_town_map_missing")?;
         let table = &map.overlay.base().subareas;
         let default = table.default_town.ok_or("default_town_missing")?;
@@ -358,7 +396,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.current_quest_fence_durable(session).await
         };
         let mut fence = fence
-            .map_err(|error| format!("{error:?}"))?
+            .map_err(|error| HomeTownFailure::durable(&error, Some(&error)))?
             .ok_or("home_town_fence_missing")?;
         // A Channel must match this composed owner. An activity may read its
         // existing World citizenship, but cannot claim a private citizen tile.
@@ -395,7 +433,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence.expected_character_revision = slot
             .write_cursor(self.root, self.character)
             .await
-            .map_err(|error| format!("{error:?}"))?;
+            .map_err(|error| {
+                use crate::durability::character_authority::CharacterAuthorityError;
+                let durable = match &error {
+                    CharacterAuthorityError::Unavailable(durable) => Some(durable),
+                    _ => None,
+                };
+                HomeTownFailure::durable(&error, durable)
+            })?;
         let outcome = self
             .root
             .character_home_town(
@@ -408,10 +453,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         slot.observe_home_town();
-        outcome.map_err(|error| format!("{error:?}"))
+        outcome.map_err(|error| {
+            use crate::durability::character_progression::CharacterProgressionError;
+            let durable = match &error {
+                CharacterProgressionError::Unavailable(durable) => Some(durable),
+                _ => None,
+            };
+            HomeTownFailure::durable(&error, durable)
+        })
     }
 
     /// Inspect the stepped-on tile even if a map teleport has already moved the actor.
+    /// `Err` leaves the actor where it is: a busy holder refused nothing, so the step
+    /// callback runs again instead of returning the new citizen to the origin tile.
     pub(super) async fn citizen_step(
         &self,
         actor: ExactActorRef,
@@ -419,9 +473,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         direction: StepDirection,
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
-    ) -> MovementPositionSnapshot {
+    ) -> Result<MovementPositionSnapshot, super::HolderBusy> {
         let Some(map) = self.bundle_map() else {
-            return entered;
+            return Ok(entered);
         };
         let p = origin.position();
         let (dx, dy) = direction.delta();
@@ -430,10 +484,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             u16::try_from(p.y + dy),
             i8::try_from(-p.floor),
         ) else {
-            return entered;
+            return Ok(entered);
         };
         let Some(tile) = map.overlay.base().tile(x, y, floor) else {
-            return entered;
+            return Ok(entered);
         };
         let ordinals = (0..tile.depths().iter().filter(|d| **d == 0).count())
             .filter_map(|ordinal| u8::try_from(ordinal).ok());
@@ -446,19 +500,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && !map.facts.base_hidden(key)
             })
         {
-            return self
+            return Ok(self
                 .adventurers_guild_return(actor, session, entered, map, source)
                 .await
-                .unwrap_or(entered);
+                .unwrap_or(entered));
         }
         let mut citizens = ordinals
             .filter_map(|ordinal| tile.unique(ordinal))
             .filter_map(|entry| citizen_town(entry.unique));
         let Some(town) = citizens.next() else {
-            return entered;
+            return Ok(entered);
         };
         if citizens.next().is_some() {
-            return entered;
+            return Ok(entered);
         }
         let Some(temple) = map
             .overlay
@@ -467,7 +521,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .town(town)
             .and_then(|a| a.temple)
         else {
-            return entered;
+            return Ok(entered);
         };
         let current = {
             let runtime = self.runtime.lock().await;
@@ -475,9 +529,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && runtime.player_control_facts(actor, session).is_ok()
         };
         if !current {
-            return entered;
+            return Ok(entered);
         }
-        let committed = self.home_town(session, Some((actor, town))).await;
+        let committed = match self
+            .commit_home_town(session, Some(actor), Some(town), None, self)
+            .await
+        {
+            Ok(committed) => Some(committed),
+            Err(HomeTownFailure {
+                busy: Some(busy), ..
+            }) => return Err(busy),
+            Err(HomeTownFailure { busy: None, .. }) => None,
+        };
         if town == 16 && committed.is_some_and(|id| id != town) {
             self.states.chat.push_quest_feedback(
                 session,
@@ -495,7 +558,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut runtime = self.runtime.lock().await;
         if runtime.read_actor_position(actor) != Ok(entered) {
-            return entered;
+            return Ok(entered);
         }
         let states = self.states.spell_states.lock().await;
         let closed = crate::map::floor::BundleDoors(&map.facts);
@@ -523,7 +586,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
         }
-        runtime.read_actor_position(actor).unwrap_or(entered)
+        Ok(runtime.read_actor_position(actor).unwrap_or(entered))
     }
 
     /// The Guild exit consumes the Stone's attunement or uses the citizen temple.

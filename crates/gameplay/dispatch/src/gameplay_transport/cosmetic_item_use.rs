@@ -88,13 +88,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         };
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
         // The probe only reads a past receipt. Repeat an interrupted read before any
-        // consumption or unlock is prepared; a failure here has issued nothing.
-        let replay = super::AdmissionRetryBudget::for_command(self.root)
+        // consumption or unlock is prepared; a failure here has issued nothing. Each
+        // attempt takes the lane again, so nobody waits for it behind a busy holder.
+        let (permit, replay) = super::AdmissionRetryBudget::for_command(self.root)
             .retry_durability("cosmetic_use_receipt", || async {
-                self.root
+                let permit = self
+                    .optional_spell_lane_permit()
+                    .await
+                    .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                let replay = self
+                    .root
                     .consume_transform_detailed(
                         &permit,
                         self.character,
@@ -106,7 +111,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         true,
                     )
                     .await
-                    .map_err(super::command_write::repeat_cancelled_read)
+                    .map_err(super::command_write::repeat_cancelled_read)?;
+                Ok((permit, replay))
             })
             .await
             .map_err(|_| super::command_write::record_read_failed())?;

@@ -87,6 +87,38 @@ fn exercise_native_step(
     appearance: u16,
     guarded: bool,
 ) -> TestResult {
+    let mut callback = fixture_callback(source, appearance, guarded)?;
+    callback.selector.position = Some(source);
+    callback.effects.step_in_transition = Some(if guarded {
+        world_callbacks::StepInTransition::Teleport {
+            destination: expected_native,
+        }
+    } else {
+        world_callbacks::StepInTransition::FloorChange
+    });
+    let mut mismatch = callback.clone();
+    mismatch
+        .selector
+        .native
+        .as_mut()
+        .ok_or("native selector")?
+        .appearance += 1;
+    exercise_step(
+        origin,
+        direction,
+        &[
+            (&[][..], expected_native),
+            (std::slice::from_ref(&callback), source),
+            (std::slice::from_ref(&mismatch), expected_native),
+        ],
+    )
+}
+
+fn exercise_step(
+    origin: Position,
+    direction: CardinalStep,
+    cases: &[(&[Callback], Position)],
+) -> TestResult {
     let (bytes, load) = fixture::teleport_bundle();
     let world_id = WorldId::decode(&id(1))?;
     let channel = ChannelId::decode(&id(2))?;
@@ -106,27 +138,7 @@ fn exercise_native_step(
     };
     let map = index.map();
     let doors = BundleDoors(&map.facts);
-    let mut callback = fixture_callback(source, appearance, guarded)?;
-    callback.selector.position = Some(source);
-    callback.effects.step_in_transition = Some(if guarded {
-        world_callbacks::StepInTransition::Teleport {
-            destination: expected_native,
-        }
-    } else {
-        world_callbacks::StepInTransition::FloorChange
-    });
-    let mut mismatch = callback.clone();
-    mismatch
-        .selector
-        .native
-        .as_mut()
-        .ok_or("native selector")?
-        .appearance += 1;
-    for (callbacks, expected) in [
-        (&[][..], expected_native),
-        (std::slice::from_ref(&callback), source),
-        (std::slice::from_ref(&mismatch), expected_native),
-    ] {
+    for &(callbacks, expected) in cases {
         let (mut runtime, actor, session) = runtime_at(&world, world_id, channel, origin)?;
         let blockers = CallbackPortals {
             inner: &doors,
@@ -155,6 +167,43 @@ fn qstep_guarded_attributed_portal_keeps_source_for_step_in() -> TestResult {
         37001,
         true,
     )
+}
+
+/// The Brainstealer gate and the position-only gates carry no `step_in_transition`:
+/// the authored teleport on their tile must still wait for the guard.
+#[test]
+fn qstep_guard_on_an_authored_teleport_keeps_source_for_step_in() -> TestResult {
+    let source = position(0, 1, -8);
+    let destination = position(5, 1, -8);
+    let mut native_gate = fixture_callback(source, 37001, true)?;
+    native_gate.selector.position = Some(source);
+    native_gate.selector.appearance = Some(37001);
+    native_gate.teleport = Some(destination);
+    native_gate.failure_teleport = None;
+    native_gate.selector.ordinal = None;
+    native_gate.world_requirements.clear();
+    native_gate.effects = Default::default();
+    let mut position_gate = native_gate.clone();
+    position_gate.selector.native = None;
+    position_gate.selector.appearance = None;
+    let mut open_portal = position_gate.clone();
+    open_portal.storage.clear();
+    open_portal.return_on_failure = false;
+    let mut elsewhere = position_gate.clone();
+    elsewhere.selector.position = Some(destination);
+    for (callback, expected) in [
+        (&native_gate, source),
+        (&position_gate, source),
+        (&open_portal, destination),
+        (&elsewhere, destination),
+    ] {
+        exercise_step(
+            position(0, 0, -8),
+            CardinalStep::South,
+            &[(std::slice::from_ref(callback), expected)],
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

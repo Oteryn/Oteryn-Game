@@ -4474,20 +4474,37 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
                     .as_ref()
                     .is_some_and(|source| tile(source.position) == at)
         };
+        // A guard selected by position proves no native binding. The authored
+        // teleport on its tile would carry the player past it, so the guard owns
+        // the tile whenever it moves the admitted player itself.
+        let raw_teleport = map.floors.teleport(at).is_some();
+        let position_source = |c: &Callback| {
+            raw_teleport
+                && player_step(c)
+                && guarded(c)
+                && (c.teleport.is_some()
+                    || c.effects
+                        .encounter
+                        .as_ref()
+                        .is_some_and(|encounter| !encounter.players.is_empty()))
+                && c.selector.position.is_some_and(|source| tile(source) == at)
+        };
         if !self.callbacks.iter().any(|c| {
             native_source(c)
+                || position_source(c)
                 || oteryn_gameplay_quests::quest::carried_step::native_binding(&c.key)
                     .is_some_and(|b| tile(b.position) == at)
         }) {
             return false;
         }
         self.unique_step(at).is_some_and(|(c, key, ordinal, id)| {
-            (native_source(c)
-                && (c.effects.step_in_transition.is_some()
-                    || c.selector.native.as_ref().is_some_and(|source| {
-                        source.ordinal == ordinal
-                            && native_source_matches(map, c, key, id, source.appearance)
-                    })))
+            position_source(c)
+                || (native_source(c)
+                    && (c.effects.step_in_transition.is_some()
+                        || c.selector.native.as_ref().is_some_and(|source| {
+                            source.ordinal == ordinal
+                                && native_source_matches(map, c, key, id, source.appearance)
+                        })))
                 || oteryn_gameplay_quests::quest::carried_step::native_binding(&c.key).is_some_and(
                     |b| {
                         map.facts.quest_callback_native_teleport(

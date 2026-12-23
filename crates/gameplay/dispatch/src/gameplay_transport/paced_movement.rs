@@ -1780,7 +1780,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let mut parked = false;
             let mut retry_sql = false;
-            let mut source_world_busy = None;
+            let mut phase_busy = None;
             let callback = Box::pin(async {
                 #[cfg(test)]
                 if let Ok(Some(barrier)) = STEP_CALLBACK_BARRIER.try_with(|(phase, barrier)| {
@@ -1816,7 +1816,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if let Err(busy) =
                             super::soul_war_world::committed_step(self, &mut step).await
                         {
-                            source_world_busy = Some(busy);
+                            phase_busy = Some(busy);
                             return None;
                         }
                         StepCallback::Primal
@@ -1891,9 +1891,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if let (Some(origin), PublicationKind::Step(direction)) =
                             (step.origin, step.kind)
                         {
-                            step.at = self
+                            match self
                                 .citizen_step(actor, session, direction, origin, step.at)
-                                .await;
+                                .await
+                            {
+                                Ok(at) => step.at = at,
+                                Err(busy) => {
+                                    phase_busy = Some(busy);
+                                    return None;
+                                }
+                            }
                         }
                         StepCallback::Soulpit
                     }
@@ -1982,7 +1989,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 callback.await
             };
-            if let Some(busy) = source_world_busy {
+            if let Some(busy) = phase_busy {
                 return Some(StepDrainResult::HolderBusy(busy));
             }
             if parked {
