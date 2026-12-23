@@ -500,9 +500,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     LogoutReply::Unknown
                 }
                 ReleaseAttempt::Retry(stage) => match if acknowledgement.hold.held {
+                    #[cfg(test)]
+                    eprintln!("diag logout_release retry stage={stage} attempts={attempts}");
                     self.settle_unended(&store, actor, &mut acknowledgement.hold)
                         .await
                 } else {
+                    #[cfg(test)]
+                    eprintln!(
+                        "diag logout_release retry_unfenced stage={stage} attempts={attempts}"
+                    );
                     // The attempt stopped before installing its write fence. It
                     // submitted no terminal release, so there is nothing to settle.
                     operator_event("event=logout_busy stage=release_retry_unfenced");
@@ -1021,6 +1027,8 @@ impl AdmissionRetryBudget<'_> {
                     {
                         continue;
                     }
+                    #[cfg(test)]
+                    eprintln!("diag session_durability_failed stage={stage} error={error:?}");
                     operator_event(&format!(
                         "event=session_durability_failed stage={stage} kind={}",
                         durability_failure_kind(&error)
