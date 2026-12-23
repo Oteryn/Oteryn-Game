@@ -183,6 +183,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stations: Option<&annihilator::StationAdmission>,
         stage_refused: Option<&mut bool>,
     ) -> UseDisposition {
+        #[cfg(test)]
+        eprintln!("diag quest_callback execute key={}", callback.key);
         let Some((runtime, states)) = guards.as_mut() else {
             return UseDisposition::Rejected;
         };
