@@ -1704,7 +1704,11 @@ fn decode_receipt(
 }
 
 fn cooldown_ms(request: &RewardClaimMintRequest) -> Option<i64> {
-    request.cooldown_hours.map(|hours| i64::from(hours.get()) * 3_600_000)
+    cooldown_interval_ms(request.cooldown_hours)
+}
+
+fn cooldown_interval_ms(hours: Option<std::num::NonZeroU16>) -> Option<i64> {
+    hours.map(|hours| i64::from(hours.get()) * 3_600_000)
 }
 
 fn validate_request(request: &RewardClaimMintRequest) -> Result<()> {

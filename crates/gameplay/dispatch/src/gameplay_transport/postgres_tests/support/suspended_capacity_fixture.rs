@@ -61,8 +61,11 @@ pub(super) async fn prepare(
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
             .await?;
+        // Arrows take most of the rest after the armors: coins alone would need more
+        // stacks than the backpack has slots, and a full backpack hides the weight refusal.
         for (key, max_stack) in [
             ("oteryn:item.tibia.i3357", 1),
+            ("oteryn:item.tibia.i3447", 100),
             ("oteryn:item.tibia.i3031", 100),
         ] {
             let weight = u64::from(

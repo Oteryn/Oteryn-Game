@@ -188,7 +188,8 @@ pub(in super::super) async fn transfer(
     carried: i64,
     bank_before: i64,
 ) -> TestResult {
-    const TRANSFER_FEE: i64 = 8_000_000;
+    // Standard class-four transfer gold is the donor tier price (tier 2, migration 3890).
+    const TRANSFER_FEE: i64 = 20_000_000;
     fixture::seed_bank_with_balance(h, bank_before).await?;
     seed_items(
         h,

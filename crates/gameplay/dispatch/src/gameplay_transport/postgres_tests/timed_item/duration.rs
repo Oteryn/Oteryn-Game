@@ -80,6 +80,10 @@ pub(super) async fn exercise(
         Some(0),
         "timed boots preserve the real movement speed consumer"
     );
+    // The equip settles the worn time since its own commit: exactly one row. (The settlement
+    // reads the database first, so the commit is at least one millisecond old.)
+    let equip_writes = writes(h).await?;
+    assert_eq!(equip_writes, 1);
     owner.clock_origin -= std::time::Duration::from_millis(60_001);
     owner.tick_timed_items().await;
     let checkpoint = stored(h).await?;
@@ -89,7 +93,7 @@ pub(super) async fn exercise(
             .1
             .is_some_and(|remaining| (14_330_000..14_340_000).contains(&remaining))
     );
-    assert_eq!(checkpoint.2, "1");
+    assert_eq!(checkpoint.2, (equip_writes + 1).to_string());
     // Unequip drains accrued time; time in the backpack never consumes the budget.
     admitted = move_item(
         owner,

@@ -773,13 +773,15 @@ async fn replay_refusal(
             }
         }
         let payload = actor_spell::encode_spell_cast_intent(&intent);
-        let command = protocol::encode_client_command(
+        // `Session` binds every command to its GameSession (L2 activity barrier).
+        let command = protocol::encode_client_command_for_session(
             generation,
             &protocol::ClientCommandValue {
                 command_id,
                 command_type: actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
                 payload: &payload,
             },
+            admitted.game_session_id.as_bytes(),
         )?;
         write_frame(&mut peer, &command).await?;
         let mut refusal_received = false;

@@ -414,6 +414,9 @@ pub(super) async fn exercise(
         )
         .await?;
     }
+    // Shrine access itself is given, so the refusal below is about the Powerful Strike knowledge.
+    let character = a.item_fence.ok_or("item fence")?.character_id;
+    super::imbuement_fixtures::seed_shrine_knowledge(&h.pool, character.as_bytes()).await?;
     let before_money = money(h).await?;
     assert_eq!(
         imbue(owner, a).await?,

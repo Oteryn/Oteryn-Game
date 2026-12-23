@@ -120,9 +120,10 @@ fn scenario() -> TestResult {
                 }),
             };
             if index == 0 {
-                assert_eq!(craft(request.clone()).await?, Some(UseDisposition::StaleState));
+                // The desert-water gate answers first: no river is projected for a retired or dry day.
+                assert_eq!(craft(request.clone()).await?, Some(UseDisposition::NothingToUse));
                 request.gathering.as_mut().ok_or("cast")?.scope.reset_epoch = i64::try_from(dry)?;
-                assert_eq!(craft(request.clone()).await?, Some(UseDisposition::StaleState));
+                assert_eq!(craft(request.clone()).await?, Some(UseDisposition::NothingToUse));
                 request.gathering.as_mut().ok_or("cast")?.scope.reset_epoch = i64::try_from(wet)?;
                 let bait: i64 = sqlx::query_scalar(
                     "SELECT quantity FROM game_item_instances WHERE definition_production_key=$1",

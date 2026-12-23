@@ -679,6 +679,8 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         }
         crate::native_world_read::qualified_static_owner(self.room, runtime, self.objects)
             .map_err(|_| SpellItemError::Rejected("current Monster Map field scope"))?;
+        // An empty scope has no field cell to look up.
+        let scope_empty = self.ground_scope_empty().await?;
         // Both keys can enter the canonical item-policy lookup. A broad key match
         // leaves revision, provenance, and top-of-stack choice with the tile reader.
         let field_keys = self
@@ -712,7 +714,7 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
             .into_iter()
             .collect::<Vec<_>>();
         let mut positions = BTreeSet::new();
-        for batch in requested.chunks(256) {
+        for batch in requested.chunks(256).filter(|_| !scope_empty) {
             positions.extend(
                 read_creature_field_positions_in_transaction(
                     self.tx,

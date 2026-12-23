@@ -419,13 +419,25 @@ pub(super) fn physical_callbacks(
         .collect())
 }
 
-pub(super) fn physical_start(target: Position) -> Position {
-    // Approach each native egg from its cave opening. The other adjacent
-    // positions contain cave walls in the source crop.
+/// The source web that closes a native egg's cave opening. The other adjacent
+/// positions contain cave walls in the source crop.
+fn egg_web(target: Position) -> Position {
     let (x, y) = match (target.floor, target.x, target.y) {
         (-12, 33173, 31869) => (target.x + 1, target.y),
         (-12, 33178, 31862) => (target.x, target.y + 1),
         (-12, 33178, 31873) => (target.x, target.y - 1),
+        _ => (target.x - 1, target.y),
+    };
+    Position { x, y, ..target }
+}
+
+pub(super) fn physical_start(target: Position) -> Position {
+    // On floor -12, stand on the ground outside the solid web, two steps from the egg.
+    let (x, y) = match (target.floor, target.x, target.y) {
+        (-12, 33173, 31869) => (target.x + 2, target.y),
+        (-12, 33178, 31862) => (target.x, target.y + 2),
+        (-12, 33178, 31873) => (target.x, target.y - 2),
+        (-12, _, _) => (target.x - 2, target.y),
         _ => (target.x - 1, target.y),
     };
     Position { x, y, ..target }
@@ -543,6 +555,33 @@ async fn spider_cult(
         let at = egg.selector.position.ok_or("egg placement")?;
         super::l6_native_signs_fixtures::relocate(owner, actor, session, physical_start(at))
             .await?;
+        let web = egg_web(at);
+        let web_key =
+            oteryn_world_bundle::bundle::placement_key(web.floor, web.x, web.y, 1).ok_or("web")?;
+        for _ in 0..160 {
+            assert_eq!(
+                use_tool_at(owner, admitted, web, 1, WEAPON).await?,
+                UseDisposition::Committed
+            );
+            if owner
+                .bundle_map()
+                .ok_or("map")?
+                .facts
+                .object_revision(web_key)
+                > 0
+            {
+                break;
+            }
+        }
+        assert_eq!(
+            owner
+                .bundle_map()
+                .ok_or("map")?
+                .facts
+                .object_revision(web_key),
+            1
+        );
+        super::l6_native_signs_fixtures::relocate(owner, actor, session, web).await?;
         let ordinal = u8::try_from(egg.selector.ordinal.ok_or("egg ordinal")?)?;
         let before = i64::try_from(index)? + 1;
         for _ in 0..160 {

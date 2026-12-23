@@ -343,6 +343,16 @@ impl QualifiedNativeSpellWorld {
     pub(super) fn captured_regions(&self) -> &[[i32; 6]] {
         &self.captured_regions
     }
+    #[cfg(feature = "test-support")]
+    pub(super) fn set_no_logout_for_test(&mut self, cell: LogicalCell) -> Option<()> {
+        self.immutable_tiles
+            .get_mut(&cell)?
+            .set_no_logout_for_test()?;
+        if let Some(Some(tile)) = self.cells.get_mut(&cell) {
+            tile.set_no_logout_for_test()?;
+        }
+        Some(())
+    }
 }
 #[cfg_attr(test, track_caller)]
 fn invalid() -> ProjectError {

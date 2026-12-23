@@ -207,12 +207,26 @@ pub(super) async fn exchange(
 }
 
 /// Force a real checkout refusal, then require the wire command to park.
-pub(super) async fn with_busy_use_checkout<T: std::fmt::Debug>(
+pub(super) fn with_busy_use_checkout<T: std::fmt::Debug>(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     at_checkout: &'static tokio::task::LocalKey<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
     operation: impl Future<Output = T>,
+) -> impl Future<Output = TestResult<T>> {
+    let waits = crate::gameplay_transport::RopeHolderRegistration::Command;
+    with_refused_use_checkout(owner, at_checkout, waits, operation)
+}
+
+/// Force a real checkout refusal, then require the wait for the holder that `waits` names:
+/// a parked command, or a retry inside the command.
+pub(super) async fn with_refused_use_checkout<T: std::fmt::Debug>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    at_checkout: &'static tokio::task::LocalKey<
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+    >,
+    waits: crate::gameplay_transport::RopeHolderRegistration,
+    operation: impl Future<Output = T>,
 ) -> TestResult<T> {
-    use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration};
+    use crate::gameplay_transport::ROPE_HOLDER_REGISTRATIONS;
     use std::sync::Arc;
     use tokio::sync::{Notify, mpsc};
 
@@ -227,7 +241,7 @@ pub(super) async fn with_busy_use_checkout<T: std::fmt::Debug>(
         result = &mut operation => return Err(format!("USE_WITH ended before the checkout: {result:?}").into()),
     }
     let holder = owner.root.issue_ready_semantic_pass().await?;
-    // Only a park after this checkout proves the targeted retry.
+    // Only a wait after this checkout proves the targeted retry.
     while registrations.try_recv().is_ok() {}
     barrier.1.notify_one();
     let (finished, refused) = crate::durability::observe_checkout_refusal(poll_fn(|cx| {
@@ -242,20 +256,20 @@ pub(super) async fn with_busy_use_checkout<T: std::fmt::Debug>(
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     assert!(refused.is_some(), "USE_WITH did not reach the busy checkout");
     if let Some(result) = finished {
-        return Err(format!("USE_WITH ended before parking at the busy checkout: {result:?}").into());
+        return Err(format!("USE_WITH ended before waiting at the busy checkout: {result:?}").into());
     }
     loop {
         tokio::select! {
             biased;
-            result = &mut operation => return Err(format!("USE_WITH ended before parking at the busy checkout: {result:?}").into()),
+            result = &mut operation => return Err(format!("USE_WITH ended before waiting at the busy checkout: {result:?}").into()),
             registration = registrations.recv() => {
-                if registration == Some(RopeHolderRegistration::Command) {
+                if registration.as_ref() == Some(&waits) {
                     break;
                 }
             }
         }
     }
-    eprintln!("USE_WITH_PG_PARKED");
+    eprintln!("USE_WITH_PG_WAITED {waits:?}");
     barrier.1.notify_one();
     Ok(operation.await)
 }

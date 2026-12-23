@@ -190,11 +190,15 @@ fn addon_acquisition_keeps_session() -> TestResult {
             assert_eq!(read_use(&mut client, 1).await?, UseDisposition::Committed);
 
             let addon = oteryn_protocol_oteryn::world_object::encode_use_item_intent(handles[1].ok_or("addon piece handle")?);
-            let blocker = lock_command_read(
-                &harness, "LOCK TABLE game_item_consume_transform_records IN ACCESS EXCLUSIVE MODE",
-            ).await?;
+            // The router's common receipt read also uses the receipt table, so hold the lock
+            // that only this owner's receipt pass takes for command 2.
+            let mut blocker = harness.pool.begin().await?;
+            let blocker_pid = sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut *blocker).await?;
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':2',0))")
+                .bind(admitted.game_session_id.as_bytes().as_slice()).execute(&mut *blocker).await?;
             send_use(&mut client, 2, &addon).await?;
-            cancel_command_read(&harness, blocker, "%FROM game_item_consume_transform_records WHERE game_session_id=%", 2).await?;
+            cancel_command_read(&harness, (blocker, blocker_pid), "%oteryn:consume-transform:%", 2).await?;
             assert_eq!(read_use(&mut client, 2).await?, UseDisposition::Committed);
 
             send_use(&mut client, 3, &addon).await?;
@@ -805,7 +809,10 @@ async fn send_use_with_cancelled_receipt(
         harness, "LOCK TABLE game_quest_world_tool_reads IN ACCESS EXCLUSIVE MODE",
     ).await?;
     send_use(client, id, payload).await?;
-    cancel_command_read(harness, blocker, "%bound_tool_proofs%", id).await
+    // `pg_stat_activity` keeps the first 1024 bytes of a statement, so match its start.
+    cancel_command_read(
+        harness, blocker, "%SELECT proof,item_instance_id,ingress FROM (%", id,
+    ).await
 }
 
 async fn lock_command_read(

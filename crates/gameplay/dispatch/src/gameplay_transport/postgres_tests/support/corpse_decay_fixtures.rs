@@ -396,6 +396,19 @@ async fn retire_count(h: &Harness) -> TestResult<i64> {
     )
 }
 
+/// Advance the owner clock and Tokio's clock together. The Item deadline cadence
+/// follows Tokio's clock, not `test_owner_time`. Time runs again for the SQL work.
+async fn advance_owner(clock: &std::sync::atomic::AtomicU64, by: Duration) -> TestResult {
+    clock.fetch_add(
+        u64::try_from(by.as_micros())?,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+    Ok(())
+}
+
 /// A held holder at the due tick retries the Item deadline pass on the next
 /// short owner wake instead of the next one-second sweep.
 pub(super) async fn qualify_transform_timing(
@@ -425,13 +438,15 @@ pub(super) async fn qualify_transform_timing(
     assert_eq!(transform_count(h, item).await?, 0);
 
     let clock = &owner.states.test_owner_time;
-    let initial = 100_000_001;
-    clock.store(initial, Relaxed);
+    let sweep = Duration::from_secs(1);
+    clock.store(100_000_001, Relaxed);
+    // Any sweep of the kill itself is over, so the next pass is due.
+    advance_owner(clock, sweep).await?;
     if held_at_due {
         // First complete an ordinary sweep while the corpse is still fresh.
         DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
         assert_eq!(transform_count(h, item).await?, 0);
-        clock.store(initial + 1_000_000, Relaxed);
+        advance_owner(clock, sweep).await?;
         set_corpse_age(h, item, 10_000).await?;
     }
 
@@ -446,7 +461,7 @@ pub(super) async fn qualify_transform_timing(
     // The fixture controls the monotonic owner clock independently of PostgreSQL's
     // clock. Advance one owner tick and rebase only the SQL fixture if this tick
     // marks the authored deadline.
-    clock.fetch_add(u64::try_from(tick.as_micros())?, Relaxed);
+    advance_owner(clock, tick).await?;
     held.run(|_, _| Box::pin(async { Ok(()) }))
         .await
         .map_err(debug)?;
@@ -466,7 +481,7 @@ pub(super) async fn qualify_transform_timing(
     );
     assert_eq!(transform_count(h, item).await?, 1);
 
-    clock.fetch_add(1_000_000, Relaxed);
+    advance_owner(clock, sweep).await?;
     DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
     assert_eq!(current_definition(h, item).await?, target);
     assert_eq!(

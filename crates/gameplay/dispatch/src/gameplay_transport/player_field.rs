@@ -960,6 +960,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let (mut permit, pending) = receipt.resume().await.ok_or(DurabilityError::Unavailable)?;
         let window = permit.open_commit_window(pending, park);
         if committed {
+            #[cfg(test)]
+            if FIELD_RESTAGE_BUSY_LANE.try_with(|()| ()).is_ok() {
+                return Err(DurabilityError::Unavailable);
+            }
             let mut runtime = self
                 .runtime
                 .try_lock()

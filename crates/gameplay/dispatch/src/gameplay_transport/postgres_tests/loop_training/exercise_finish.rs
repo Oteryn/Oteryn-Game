@@ -17,6 +17,7 @@
             if matches!(case, ExerciseCase::SplitBoundary) {
                 use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
                 use std::future::{Future, poll_fn};
+                use std::sync::atomic::Ordering::Relaxed;
                 use std::task::Poll;
 
                 assert_eq!(owner.idle_training(admitted).await, Some(true));
@@ -38,17 +39,28 @@
                     &[8, 3],
                     Some(&items),
                 );
+                const STAGES: [&str; 5] = [
+                    "first readback",
+                    "second readback",
+                    "session table lock",
+                    "blocked session read",
+                    "released",
+                ];
+                let stage = std::sync::atomic::AtomicUsize::new(0);
                 let inspect = async {
                     // Let the first checkpoint finish. Stall only the second receipt's
                     // session read, after the checkpoint transaction has committed.
                     barrier.0.notified().await;
                     barrier.1.notify_one();
+                    stage.store(1, Relaxed);
                     barrier.0.notified().await;
+                    stage.store(2, Relaxed);
                     let mut blocker = h.pool.begin().await?;
                     let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
                         .fetch_one(&mut *blocker).await?;
                     sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE")
                         .execute(&mut *blocker).await?;
+                    stage.store(3, Relaxed);
                     barrier.1.notify_one();
                     loop {
                         let blocked: bool = sqlx::query_scalar(
@@ -66,12 +78,26 @@
                     }
                     let mut observe = std::pin::pin!(owner.observe_actor_position(observer));
                     let position = poll_fn(|cx| Poll::Ready(observe.as_mut().poll(cx))).await;
+                    stage.store(4, Relaxed);
                     blocker.rollback().await?;
                     Ok::<_, sqlx::Error>(position)
                 };
                 let (stopped, position) = tokio::time::timeout(Duration::from_secs(15), async {
-                    tokio::join!(EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), stop), inspect)
-                }).await?;
+                    let mut stop = std::pin::pin!(EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), stop));
+                    let mut inspect = std::pin::pin!(inspect);
+                    let position = tokio::select! {
+                        biased;
+                        position = inspect.as_mut() => position,
+                        stopped = stop.as_mut() => {
+                            // Once the lock is released, either side may finish first.
+                            if STAGES[stage.load(Relaxed)] == "released" {
+                                return Ok((stopped, inspect.await));
+                            }
+                            return Err(format!("Stop ended at the {}: {stopped:?}", STAGES[stage.load(Relaxed)]));
+                        }
+                    };
+                    Ok((stop.await, position))
+                }).await.map_err(|_| format!("Stop readback timed out at the {}", STAGES[stage.load(Relaxed)]))??;
                 assert!(matches!(position?, Poll::Ready(Some(_))), "position read must complete while checkpoint readback waits on SQL");
                 let stopped = stopped.ok_or("boundary stop")?;
                 assert_eq!((stopped.disposition, stopped.charges), (2, 498));
