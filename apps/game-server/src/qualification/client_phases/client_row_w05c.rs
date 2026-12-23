@@ -64,6 +64,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         },
     )
     .await?;
+    super::full_row_w05c::seed_rashid_access(clients, 1).await?;
     let mut client = connect_world(clients, 0x08).await?;
     let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
     let conversation_bytes = talk(
