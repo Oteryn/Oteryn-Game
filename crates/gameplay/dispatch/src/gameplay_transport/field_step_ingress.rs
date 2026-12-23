@@ -802,11 +802,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let lane = previous.permit.read_fence();
         let object_revision = previous.objects.as_ref().map(|objects| objects.revision());
-        drop(previous);
+        // The first read leaves the lane to others. A repeated one keeps it, so that a lane
+        // that changes hands faster than one read cannot overtake the step for ever.
+        let keep_lane = step_publication
+            .as_ref()
+            .is_some_and(|publication| publication.keeps_lane());
+        let held = if keep_lane {
+            let FieldStepTurn {
+                permit,
+                runtime,
+                states,
+                objects,
+            } = previous;
+            drop((runtime, states, objects));
+            Some(permit)
+        } else {
+            drop(previous);
+            None
+        };
         // A movement already committed locally stays committed even if
         // pool-return or an associated receipt's acknowledgement fails.
         let mut context = (self, blocking, None, None, step_publication);
-        let _ = pass.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
+        let result = pass.run_with_context(&mut context, move |holder, deadline, ctx| Box::pin(async move {
             use crate::durability::DurabilityError;
             let (owner, blocking, outcome, publication, step_publication) = ctx;
             let mut tx = crate::durability::spell_item_transaction::begin_field_owner_transaction(holder, deadline).await?;
@@ -822,7 +839,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             // The holder is already checked out. Resume the lane without waiting
             // before minting a standing read, then revalidate at publication.
-            let Some(permit) = owner.spell_lane.try_resume_read(&lane) else {
+            let Some(permit) = held.or_else(|| owner.spell_lane.try_resume_read(&lane)) else {
                 if let Some(publication) = step_publication.as_deref_mut() {
                     publication.recollect_from_origin();
                 }
@@ -849,7 +866,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let read = step.read_tile(&mut tx, &permit, owner.root, owner.character, owner.holder, &fence, &target)
                 .await.map_err(|_| DurabilityError::Unavailable)?;
             let lane = permit.read_fence();
-            drop(permit);
+            let held = keep_lane.then_some(permit);
             let player_fields_current = if read.items().iter().any(|item| item.field_origin.is_some() && source.item_policy(&item.definition.production_key, &item.definition.revision_ref).is_none_or(|policy| {
                 !matches!(crate::durability::native_world_items::source_magic_field(policy), Ok(false))
             })) {
@@ -910,7 +927,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await.map_err(|_| DurabilityError::Unavailable)?;
             // The holder and its transaction are ours. Never wait for a
             // Channel owner that may itself need that holder.
-            let current = match FieldStepTurn::try_resume(owner, &lane, object_revision) {
+            let resumed = match held {
+                Some(permit) => FieldStepTurn::bind(owner, permit, object_revision),
+                None => FieldStepTurn::try_resume(owner, &lane, object_revision),
+            };
+            let current = match resumed {
                 Ok(current) => current,
                 Err(error) => {
                     if let Some(publication) = step_publication.as_deref_mut() {
@@ -1202,7 +1223,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             tx.into_inner().rollback().await?;
             Ok(())
         })).await;
-        let (_, _, outcome, publication, _) = context;
+        let (_, _, outcome, publication, step_publication) = context;
+        if let Err(error) = &result
+            && outcome.is_none()
+            && !step_publication.is_some_and(|publication| publication.recollects())
+        {
+            crate::gameplay_transport::report_checkout_failure(error);
+        }
         if let Some(lane) = publication {
             #[cfg(test)]
             if let Ok(barrier) = FIELD_STEP_BEFORE_RESUME.try_with(std::sync::Arc::clone) {

@@ -1662,6 +1662,17 @@ enum RootRuntime {
 }
 
 impl RootRuntime {
+    fn spawn<F>(&self, future: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        match self.handle() {
+            Some(handle) => handle.spawn(future),
+            None => tokio::spawn(future),
+        }
+    }
+
     fn handle(&self) -> Option<&tokio::runtime::Handle> {
         match self {
             Self::Dedicated(handle) => Some(handle),
@@ -2097,13 +2108,7 @@ impl DurabilityRoot {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        match &self.runtime {
-            RootRuntime::Dedicated(handle) => handle.spawn(future),
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::OwnedTestFixture { runtime, .. } => runtime.handle().spawn(future),
-            #[cfg(any(test, feature = "test-support"))]
-            RootRuntime::AmbientTestFixture { .. } => tokio::spawn(future),
-        }
+        self.runtime.spawn(future)
     }
 
     /// Schedule the single root worker. It keeps empty-pool demand until
@@ -3054,6 +3059,54 @@ impl IssuedSemanticPass {
         .await
     }
 
+    /// Run a pass that only reads as its own task.
+    ///
+    /// A pass driven inside its caller's task sends each statement only when that task is polled
+    /// again. The Channel's task also computes creature turns, so the one holder stood idle
+    /// between two statements. As its own task the read keeps the holder for its statements only.
+    /// It goes on when the caller is cancelled and then keeps the holder until it ends, at most
+    /// until its pass deadline. A write, whose outcome the caller has to learn, must not use it.
+    pub(super) async fn run_read_as_task<T, F>(self, operation: F) -> Result<T, DurabilityError>
+    where
+        T: Send + 'static,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'static,
+    {
+        let runtime = self.runtime.clone();
+        let periodic = PERIODIC_LOCK_BUDGET.try_with(|()| ()).is_ok();
+        let read = HOLDER_USE.scope(std::cell::Cell::default(), async move {
+            let read = self.run(operation);
+            let result = if periodic {
+                PERIODIC_LOCK_BUDGET.scope((), read).await
+            } else {
+                read.await
+            };
+            Ok((result, HOLDER_USE.with(std::cell::Cell::get)))
+        });
+        #[cfg(any(test, feature = "test-support"))]
+        let (read, stall) = carry_commit_faults(read);
+        let read = match holder_trace() {
+            Some(trace) => runtime.spawn(HOLDER_TRACE.scope(trace, read)),
+            None => runtime.spawn(read),
+        };
+        let (result, used) = await_root_task(read).await?;
+        #[cfg(any(test, feature = "test-support"))]
+        if let Ok(Some(stall)) = stall.lock().map(|mut stall| stall.take()) {
+            let _ = STALL_COMMIT_RESPONSE.try_with(|caller| caller.set(stall));
+        }
+        // The caller counted the checkout; its attempt also needs how the pass ended.
+        update_holder_use(|attempt| {
+            attempt.commits = attempt.commits.saturating_add(used.commits);
+            attempt.read_commits = attempt.read_commits.saturating_add(used.read_commits);
+        });
+        result
+    }
+
     /// Keep borrowed real owner context scoped to this existing bounded pass.
     /// The context is an input borrow, not a captured 'static controller or a
     /// copied authority. Holder acquisition, deadline, unknown-COMMIT handling
@@ -3694,6 +3747,42 @@ pub async fn with_commit_transport_loss<F: Future>(
     operation: F,
 ) -> F::Output {
     LOSE_COMMIT_TRANSPORT.scope(armed, operation).await
+}
+
+/// Takes the caller's armed COMMIT faults into a read that runs as its own task. The slot holds
+/// the state of the stall when the read ended, for the caller's own report.
+#[cfg(any(test, feature = "test-support"))]
+fn carry_commit_faults<F: Future>(
+    read: F,
+) -> (
+    impl Future<Output = F::Output>,
+    Arc<std::sync::Mutex<Option<CommitStall>>>,
+) {
+    let lose = LOSE_COMMIT_TRANSPORT.try_with(Arc::clone).ok();
+    let stall = STALL_COMMIT_RESPONSE.try_with(std::cell::Cell::get).ok();
+    let ended = Arc::new(std::sync::Mutex::new(None));
+    let slot = Arc::clone(&ended);
+    let carried = async move {
+        let read = async move {
+            let Some(stall) = stall else {
+                return read.await;
+            };
+            STALL_COMMIT_RESPONSE
+                .scope(std::cell::Cell::new(stall), async move {
+                    let output = read.await;
+                    if let Ok(mut ended) = slot.lock() {
+                        *ended = Some(STALL_COMMIT_RESPONSE.with(std::cell::Cell::get));
+                    }
+                    output
+                })
+                .await
+        };
+        match lose {
+            Some(armed) => LOSE_COMMIT_TRANSPORT.scope(armed, read).await,
+            None => read.await,
+        }
+    };
+    (carried, ended)
 }
 
 async fn commit_transaction(transaction: Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
