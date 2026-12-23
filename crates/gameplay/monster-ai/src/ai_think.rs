@@ -319,13 +319,7 @@ impl CreatureAiTable {
         let Some(key) = self.key(actor) else {
             return false;
         };
-        if self
-            .keys
-            .get(&actor.actor_local_id())
-            .is_some_and(|(held, _)| *held == actor)
-        {
-            self.keys.remove(&actor.actor_local_id());
-        }
+        // The slot's row stays: an earlier incarnation may still have its entry.
         self.entries.remove(&key).is_some()
     }
 

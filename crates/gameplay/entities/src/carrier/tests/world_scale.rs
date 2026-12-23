@@ -89,14 +89,11 @@ fn questions_about_a_few_places_do_not_visit_the_world_creatures() {
         floor: 7,
     };
     let world = fastest(|| runtime.visible_entities());
-    let near = fastest(|| runtime.visible_entities_near(centre, 8));
     let talkers = fastest(|| runtime.visible_players_and_npcs());
     let plate = fastest(|| assert_eq!(runtime.live_creature_on(centre), Ok(true)));
     let waves = fastest(|| runtime.carrier.slots.linked_wave_indexes().count());
-    eprintln!(
-        "world {world:?}, near {near:?}, talkers {talkers:?}, plate {plate:?}, waves {waves:?}"
-    );
-    for few in [near, talkers, plate, waves] {
+    eprintln!("world {world:?}, talkers {talkers:?}, plate {plate:?}, waves {waves:?}");
+    for few in [talkers, plate, waves] {
         assert!(few * 5 < world, "{few:?} against {world:?}");
     }
 }
@@ -104,7 +101,18 @@ fn questions_about_a_few_places_do_not_visit_the_world_creatures() {
 /// The narrow questions name exactly what the full view holds there.
 #[test]
 fn narrow_views_agree_with_the_full_view() {
-    let runtime = world_runtime();
+    let mut runtime = world_runtime();
+    runtime
+        .place_dynamic_npc(
+            "oteryn:npc.scale",
+            npc_actor::NpcPlacement {
+                floor: 7,
+                y: 500,
+                x: 500,
+                direction: MovementFacing::South,
+            },
+        )
+        .expect("npc");
     let all = runtime.visible_entities();
     let centre = MovementLocalPosition {
         x: 3,
@@ -123,10 +131,26 @@ fn narrow_views_agree_with_the_full_view() {
         wanted
     };
     assert_eq!(near, expected(&all));
+    // One screen of creatures and no others were looked at.
+    let looked_at = runtime
+        .carrier
+        .slots
+        .indexes_near(
+            runtime.pinned_position_context(),
+            LocalPosition {
+                x: centre.x,
+                y: centre.y,
+                floor: centre.floor,
+            },
+            8,
+        )
+        .count();
+    assert_eq!(looked_at, near.creatures.len() + near.players.len());
     assert!(!near.creatures.is_empty());
     let few = runtime.visible_players_and_npcs();
     assert_eq!(few.players, all.players);
     assert_eq!(few.npcs, all.npcs);
+    assert_eq!(few.npcs.len(), 1);
     assert!(few.creatures.is_empty());
     let empty = MovementLocalPosition { x: 900, ..centre };
     assert_eq!(runtime.live_creature_on(empty), Ok(false));

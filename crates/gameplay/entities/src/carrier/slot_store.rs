@@ -382,11 +382,15 @@ impl Clone for SlotStore {
             answers: self
                 .answers
                 .iter()
-                .map(|answer| ChunkAnswer {
-                    roles: std::array::from_fn(|word| {
-                        AtomicU64::new(answer.roles[word].load(Ordering::Relaxed))
-                    }),
-                    context: AtomicU64::new(answer.context.load(Ordering::Relaxed)),
+                .map(|answer| {
+                    // First, so a copied answer is never known without its roles and cells.
+                    let context = answer.context.load(Ordering::Acquire);
+                    ChunkAnswer {
+                        roles: std::array::from_fn(|word| {
+                            AtomicU64::new(answer.roles[word].load(Ordering::Relaxed))
+                        }),
+                        context: AtomicU64::new(context),
+                    }
                 })
                 .collect(),
             cells: self
