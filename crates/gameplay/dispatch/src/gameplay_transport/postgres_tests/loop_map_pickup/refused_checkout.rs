@@ -32,12 +32,13 @@ pub(super) async fn assert_parked(
             &harness.pool, 8041
         ) => waiting?,
     }
-    let waiter = owner
-        .root
-        .holder_waiter()
-        .ok_or("competing holder waiter")?;
     gate.commit().await?;
-    let (outcome, write) = operation.await;
+    let (outcome, write) = crate::gameplay_transport::with_next_checkout_taken(
+        owner.root,
+        std::future::ready(()),
+        operation,
+    )
+    .await;
     assert!(
         matches!(outcome, ItemMoveStep::HolderBusy(_)),
         "{outcome:?}"
@@ -49,6 +50,5 @@ pub(super) async fn assert_parked(
     assert_eq!(reserved[1], before[1] + 1);
     assert_eq!(reserved[2..], before[2..]);
     assert_eq!(mint_and_move_counts(&harness.pool).await?, (0, 0, 0));
-    drop(waiter);
     super::super::maintain_ready(owner.root).await
 }

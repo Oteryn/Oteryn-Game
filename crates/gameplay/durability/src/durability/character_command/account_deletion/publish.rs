@@ -356,7 +356,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let p = p.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_publisher_pass().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    if !prove_current_incarnation(&mut tx,&p).await?{return Err(DurabilityError::Unavailable);}
    sqlx::query("UPDATE game_account_closure_audit_outbox SET publication_state=2 WHERE event_id=encode($1,'hex')::uuid").bind(event.as_slice()).execute(&mut *tx).await?;

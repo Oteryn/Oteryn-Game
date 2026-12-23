@@ -72,7 +72,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             // Source schedule ownership belongs to this Channel cadence, including quiet NPCs.
             // An occupied arrival cell retries on the next pass without moving any occupant.
             let rotated = runtime.rotate_rashid_at(schedule_now) == Ok(true);
-            let visible = runtime.visible_entities();
+            let visible = runtime.visible_players_and_npcs();
             if rotated
                 && let Some(npc) = visible.npcs.iter().find(|npc| {
                     runtime.npc_key(npc.actor)

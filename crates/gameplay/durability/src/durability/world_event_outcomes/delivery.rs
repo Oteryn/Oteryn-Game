@@ -108,7 +108,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(invalid)?;
         let event = event.to_owned();
         let hash = hash.to_vec();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_publisher_pass().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let Some(_c)=control(&mut tx,recovery.recovery_generation).await?else{return Ok(false)};
    let changed=sqlx::query("UPDATE game_t94_publications SET audit_acknowledged=true WHERE audit_event_id=$1::uuid AND sha256(audit)=$2 AND NOT audit_acknowledged").bind(event).bind(hash).execute(&mut *tx).await?.rows_affected()==1;

@@ -105,10 +105,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         names: &[&str],
     ) -> Result<PreparedSourceNames, ()> {
         let player_cohort = runtime
-            .positioned_melee_census()
+            .positioned_melee_player_census()
             .map_err(|_| ())?
             .into_iter()
-            .filter_map(|(actor, _, session)| session.map(|session| (actor, session)))
+            .map(|(actor, _, session)| (actor, session))
             .collect::<Vec<_>>();
         let players = crate::durability::source_creature_names::prepare_source_player_names(
             runtime,
@@ -159,10 +159,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Vec<SourceNamedActor>, ()> {
         let plan = read.plan;
         let players = runtime
-            .positioned_melee_census()
+            .positioned_melee_player_census()
             .map_err(|_| ())?
             .into_iter()
-            .filter_map(|(actor, _, session)| session.map(|session| (actor, session)))
+            .map(|(actor, _, session)| (actor, session))
             .collect::<Vec<_>>();
         if !plan.players.current_for(runtime)
             || players != plan.player_cohort
@@ -299,10 +299,10 @@ impl NativeHealthNamesData {
                 return Err(());
             }
             let cohort = runtime
-                .positioned_melee_census()
+                .positioned_melee_player_census()
                 .map_err(|_| ())?
                 .into_iter()
-                .filter_map(|(actor, _, session)| session.map(|session| (actor, session)))
+                .map(|(actor, _, session)| (actor, session))
                 .collect::<Vec<_>>();
             if cohort != self.player_cohort {
                 return Err(());

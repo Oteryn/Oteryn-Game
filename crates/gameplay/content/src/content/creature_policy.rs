@@ -1,7 +1,7 @@
 //! Qualified creature policy values shared by Content and the actor carrier.
 
 use oteryn_gameplay_domain::domain::{carrier_values::CarrierError, condition::ConditionType};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 mod library;
@@ -102,6 +102,8 @@ struct SpawnEligibility {
 pub struct CompiledCreaturePolicies {
     source_digest: [u8; 32],
     policies: Vec<Arc<CompiledCreaturePolicy>>,
+    /// The place of each policy in `policies` by its definition key.
+    by_key: HashMap<String, usize>,
     registration_names: BTreeMap<String, String>,
     spawn_eligibility: BTreeMap<String, SpawnEligibility>,
     soul_war_health: Vec<Arc<super::native_soul_war_callbacks::QualifiedSoulWarHealthPolicy>>,
@@ -114,6 +116,10 @@ impl CompiledCreaturePolicies {
     }
     pub fn policies(&self) -> &[Arc<CompiledCreaturePolicy>] {
         &self.policies
+    }
+
+    pub fn by_definition_key(&self, key: &str) -> Option<&Arc<CompiledCreaturePolicy>> {
+        self.policies.get(*self.by_key.get(key)?)
     }
 
     pub fn by_registration_name(&self, name: &str) -> Option<&Arc<CompiledCreaturePolicy>> {
@@ -275,6 +281,7 @@ impl CompiledCreaturePolicies {
             return Err(CarrierError::ContentPinWorldMismatch);
         }
         let mut policies = Vec::new();
+        let mut by_key = HashMap::new();
         for record in records {
             // PUBPROJ owner2026-11-07: ADMINAN reserves these aggregate
             // killer classes. No actual creature may collide with either class.
@@ -313,9 +320,9 @@ impl CompiledCreaturePolicies {
                 })
                 || record.damage_immunities.iter().any(String::is_empty)
                 || (record.summonable || record.convinceable) != record.mana_cost.is_some()
-                || policies.iter().any(|p: &Arc<CompiledCreaturePolicy>| {
-                    p.definition_key == record.definition_key
-                })
+                || by_key
+                    .insert(record.definition_key.clone(), policies.len())
+                    .is_some()
             {
                 return Err(CarrierError::InvalidCreatureTarget);
             }
@@ -324,6 +331,7 @@ impl CompiledCreaturePolicies {
         Ok(Self {
             source_digest,
             policies,
+            by_key,
             registration_names: BTreeMap::new(),
             spawn_eligibility: BTreeMap::new(),
             soul_war_health: Vec::new(),
