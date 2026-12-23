@@ -220,7 +220,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35",
-        "content/world/placements/region-z13-x129-y124.b3:1:sha256:c1b4d50352dd91a67d9e977cd128622847287a256b6c2b00e851a5c2a0618760"
+        "content/world/placements/region-z13-x129-y124.b3:1:sha256:cf41b513a435be2966582f5d3fc662ea6ec5128376fc6bc2f170bcfeeffd96e9"
       ],
       "requires_world_admission": true,
       "reversible": false,
@@ -271,7 +271,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35",
-        "content/world/placements/region-z13-x129-y124.b3:1:sha256:c1b4d50352dd91a67d9e977cd128622847287a256b6c2b00e851a5c2a0618760"
+        "content/world/placements/region-z13-x129-y124.b3:1:sha256:cf41b513a435be2966582f5d3fc662ea6ec5128376fc6bc2f170bcfeeffd96e9"
       ],
       "requires_world_admission": true,
       "reversible": false,
@@ -420,7 +420,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35",
-        "content/world/placements/region-z13-x129-y124.b3:1:sha256:c1b4d50352dd91a67d9e977cd128622847287a256b6c2b00e851a5c2a0618760"
+        "content/world/placements/region-z13-x129-y124.b3:1:sha256:cf41b513a435be2966582f5d3fc662ea6ec5128376fc6bc2f170bcfeeffd96e9"
       ],
       "requires_world_admission": true,
       "reversible": false,
@@ -480,7 +480,7 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hidden_threats/action-key_forge.lua:3-35",
-        "content/world/placements/region-z13-x129-y124.b3:1:sha256:c1b4d50352dd91a67d9e977cd128622847287a256b6c2b00e851a5c2a0618760"
+        "content/world/placements/region-z13-x129-y124.b3:1:sha256:cf41b513a435be2966582f5d3fc662ea6ec5128376fc6bc2f170bcfeeffd96e9"
       ],
       "requires_world_admission": true,
       "reversible": false,
@@ -1084,7 +1084,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
-        "content/world/placements/index.json:1:sha256:5738d5dea8394da5dd1d703d0ab10dc82d8d2455413b87c7d70ea823a1598ff7",
+        "content/world/placements/index.json:1:sha256:9632be7f47ca7ce20bcb00efa79a21c6edaf97fe93be1a320f1f7eb7bed0a9e1",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
       ]
     },
@@ -1160,7 +1160,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
-        "content/world/placements/index.json:1:sha256:5738d5dea8394da5dd1d703d0ab10dc82d8d2455413b87c7d70ea823a1598ff7",
+        "content/world/placements/index.json:1:sha256:9632be7f47ca7ce20bcb00efa79a21c6edaf97fe93be1a320f1f7eb7bed0a9e1",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
       ]
     },
@@ -1236,7 +1236,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
         "content/world/placements/region-z07-x129-y125.b3:1:sha256:d1d87901c566bf7fa28034bc3364f123da93f51241b2a08e63c960ca7529597f",
-        "content/world/placements/index.json:1:sha256:5738d5dea8394da5dd1d703d0ab10dc82d8d2455413b87c7d70ea823a1598ff7",
+        "content/world/placements/index.json:1:sha256:9632be7f47ca7ce20bcb00efa79a21c6edaf97fe93be1a320f1f7eb7bed0a9e1",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277:sha256:f3e823bef7d74e3ee33fa1fd0e40886cabc776b570a90e91770da3c0c494166a"
       ]
     },
@@ -8384,7 +8384,7 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/35/definition:sha256:42d952d40aebaf7e0c0e3e7396b729bbec2a4351285e2575b8839c6cbb74805e",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/ferumbras_ascension/actions_plagirath.lua:1:sha256:b26bbfee0013e159760774af9491f6912442d862bc84e666fad66ff42fd013c8",
-        "content/world/placements/region-z13-x129-y123.b3:1:sha256:d62f9bda79c2a39811b522e0c9fdc84bd5d166692734438df9b0ad2a15a57715"
+        "content/world/placements/region-z13-x129-y123.b3:1:sha256:e0920d9fb390fca63a5b3f5d16d0e046c88c50d99046ae68ebddee84e2d06c7a"
       ]
     },
     {
@@ -9524,7 +9524,7 @@
       "success_message": "You have visited the haunted grave in Darashia. The spectral trail continues.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:a5082a910d037643686a9a64152e1df1aea778c80b3764e48ba40393ae0b9e74",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
     },
@@ -10140,7 +10140,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/actions_king_zelos_lever.lua:1-66:sha256:8adc4c3443ab2d8048ebc38bc09f391ce7c77fe282cf003c3a08951d27745ad9"
       ],
@@ -10447,7 +10447,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10486,7 +10486,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10525,7 +10525,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10564,7 +10564,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10603,7 +10603,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10642,7 +10642,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10681,7 +10681,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10720,7 +10720,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10759,7 +10759,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10798,7 +10798,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10837,7 +10837,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10876,7 +10876,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10915,7 +10915,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10954,7 +10954,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -10993,7 +10993,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -11032,7 +11032,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -11071,7 +11071,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -11110,7 +11110,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -11149,7 +11149,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -11188,7 +11188,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
@@ -11251,7 +11251,7 @@
       "success_message": "King Zelos is defeated. Investigate the Cobra Bastion.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ],
       "state_ops": [
@@ -11968,7 +11968,7 @@
       "success_message": "The silvered trap is deployed. Confront Feroxa.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z11-x130-y123.b3:1:sha256:d2d37319a334a62251391ffdb9901a3ccdadfc4fed047ec06934a0c595436a18",
+        "content/world/placements/region-z11-x130-y123.b3:1:sha256:7d023549aba8b1a7129de1a4e0a9b509ec6b5ae517ec4d52c9d300e6d40af1ac",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ],
       "activation": {
@@ -12035,7 +12035,7 @@
       "success_message": "Feroxa is defeated. Trace the curse to Edron.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z11-x130-y123.b3:1:sha256:d2d37319a334a62251391ffdb9901a3ccdadfc4fed047ec06934a0c595436a18",
+        "content/world/placements/region-z11-x130-y123.b3:1:sha256:7d023549aba8b1a7129de1a4e0a9b509ec6b5ae517ec4d52c9d300e6d40af1ac",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
     },
@@ -13069,7 +13069,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:a5082a910d037643686a9a64152e1df1aea778c80b3764e48ba40393ae0b9e74",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
       ]
     },
@@ -13114,7 +13114,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z12-x129-y126.b3:1:sha256:27bab5829686ccb70240e49a1af4309c5c88112e7bba513a59fe6885ca0c7ed1",
+        "content/world/placements/region-z12-x129-y126.b3:1:sha256:f6406174c91ead43077d6089d0badbbe180c7133decf139a2c92f3cf25903622",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
       ]
     },
@@ -13434,7 +13434,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z12-x129-y126.b3:1:sha256:27bab5829686ccb70240e49a1af4309c5c88112e7bba513a59fe6885ca0c7ed1",
+        "content/world/placements/region-z12-x129-y126.b3:1:sha256:f6406174c91ead43077d6089d0badbbe180c7133decf139a2c92f3cf25903622",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ],
       "requires_world_admission": true,
@@ -13537,7 +13537,7 @@
       "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z12-x129-y126.b3:1:sha256:27bab5829686ccb70240e49a1af4309c5c88112e7bba513a59fe6885ca0c7ed1",
+        "content/world/placements/region-z12-x129-y126.b3:1:sha256:f6406174c91ead43077d6089d0badbbe180c7133decf139a2c92f3cf25903622",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
       ]
     },
