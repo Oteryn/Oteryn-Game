@@ -41,6 +41,8 @@ pub struct StorePanel {
     pub classic_open: bool,
     pub pending: bool,
     pub pending_action: u32,
+    /// The player did not ask for the pending request.
+    pub background: bool,
     pub page: StorePage,
     pub category: String,
     pub selected_offer: usize,

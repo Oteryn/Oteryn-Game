@@ -235,12 +235,13 @@ fn browse_page(
     let command = super::protocol::request(panel, browse_command(recent, payload))?;
     if reset {
         switch_view(panel, recent);
-        let browser = &mut panel.browser;
-        browser.recent = recent;
-        browser.category.clone_from(&query.category);
-        browser.search.clone_from(&query.search);
-        browser.sort = sort;
     }
+    // Paging also replaces the filter of a lookup that never got its reply.
+    let browser = &mut panel.browser;
+    browser.recent = recent;
+    browser.category.clone_from(&query.category);
+    browser.search.clone_from(&query.search);
+    browser.sort = sort;
     panel.balance_refresh = false;
     panel.browser.pending = Some(PendingBrowse {
         recent,
@@ -360,6 +361,10 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
     });
     true
 }
+fn quoted_offer(panel: &StorePanel) -> Option<String> {
+    let offers = &panel.catalogue.as_ref()?.offers;
+    Some(offers.get(panel.selected_offer)?.offer_key.clone())
+}
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
     let pending = panel.browser.pending.take();
@@ -394,6 +399,11 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     }
     match b::Page::decode(&result.payload) {
         Ok(page) => {
+            // A reload nobody asked for keeps the name entered for the quoted offer.
+            let entered = panel
+                .background
+                .then(|| Some((quoted_offer(panel)?, panel.name_input.clone()?)))
+                .flatten();
             if panel.confirmed_purchase.is_none() {
                 panel.catalogue = None;
             }
@@ -429,13 +439,16 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             .unwrap_or(usize::MAX);
             panel.browser.page = Some(page);
             panel.browser.selected = index;
-            if select_product(panel, index)
-                && tokens
-                && !super::protocol::choose_payment(panel, true)
-            {
-                // Tokens no longer pay for this offer: never fall back to coins unasked.
-                panel.catalogue = None;
-                panel.browser.selected = usize::MAX;
+            if select_product(panel, index) {
+                if tokens && !super::protocol::choose_payment(panel, true) {
+                    // Tokens no longer pay for this offer: never fall back to coins unasked.
+                    panel.catalogue = None;
+                    panel.browser.selected = usize::MAX;
+                } else if let Some((offer, name)) = entered
+                    && quoted_offer(panel) == Some(offer)
+                {
+                    panel.name_input = Some(name);
+                }
             }
             panel.feedback = None;
         }

@@ -1,6 +1,7 @@
+use crate::combat_input::PlayCommand;
 use crate::play::{
     Outbox, Stepper,
-    mailbox::{Mailbox, lock},
+    mailbox::{Mailbox, lock, logout::unsent::Fate},
 };
 use oteryn_session::{SessionEvent, npc_service};
 impl Outbox {
@@ -16,8 +17,13 @@ impl Outbox {
     ) -> Result<(), oteryn_session::SessionError> {
         if intent.text.eq_ignore_ascii_case("trade") {
             let greeting = self.npc_shop_greet(session, intent.npc_actor).await?;
-            if greeting != oteryn_session::NpcIntentDisposition::Ok || self.logout_pending() {
+            if greeting != oteryn_session::NpcIntentDisposition::Ok {
                 lock(&self.0).dialogue.result(greeting);
+                return Ok(());
+            }
+            if self.logout_pending() {
+                // Only the greeting was sent.
+                lock(&self.0).settle_unsent(PlayCommand::NpcTalk(intent.clone()), Fate::NotSent);
                 return Ok(());
             }
         }

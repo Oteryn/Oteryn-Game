@@ -624,3 +624,129 @@ fn a_chat_line_dropped_at_an_activity_change_is_returned_to_the_editor() -> Resu
         Ok(())
     })
 }
+
+/// The destination's gate is not the pending marker of the request that was left behind.
+#[test]
+fn a_context_action_left_in_the_old_scope_does_not_open_the_new_one() -> Result<(), String> {
+    with_driver(|| {
+        use oteryn_client_runtime::world_interaction::{Action, Command, Target};
+        let fixture = Fixture::new();
+        let _ = fixture
+            .link
+            .commands
+            .send(PlayCommand::WorldContext(Command {
+                target: Target::Item(oteryn_session::ItemHandle::MIN),
+                action: Action::Use,
+                selection: None,
+            }));
+        {
+            let mut mailbox = lock(&fixture.link.mailbox);
+            mailbox.scope_pending = true;
+            mailbox.world_context.pending = true;
+        }
+        assert!(fixture.next().is_err());
+        let mailbox = lock(&fixture.link.mailbox);
+        assert!(
+            mailbox.world_context.pending,
+            "the gate of the new scope opened"
+        );
+        assert_eq!(mailbox.world_context.feedback, None);
+        Ok(())
+    })
+}
+
+/// The shown message belongs to an earlier action, for example a purchase.
+#[cfg(bevy_shell)]
+#[test]
+fn a_dropped_background_store_read_keeps_the_message_and_is_due_again() -> Result<(), String> {
+    with_driver(|| {
+        let mut failures = Vec::new();
+        for tokens in [false, true] {
+            for window in WINDOWS {
+                let fixture = Fixture::new();
+                {
+                    let mut mailbox = lock(&fixture.link.mailbox);
+                    mailbox.store.selected = true;
+                    mailbox.store.token_supported = tokens;
+                    mailbox.store.feedback = Some("Purchased".into());
+                }
+                fixture.refuse_around(window, |f| {
+                    if tokens {
+                        f.link.store_refresh_tokens();
+                    } else {
+                        f.link.store_reload_page();
+                    }
+                    assert!(lock(&f.link.mailbox).store.pending, "read not issued");
+                })?;
+                let mailbox = lock(&fixture.link.mailbox);
+                let store = &mailbox.store;
+                let due = if tokens {
+                    store.token_balance_refresh
+                } else {
+                    store.balance_refresh
+                };
+                if store.pending || !due || store.feedback.as_deref() != Some("Purchased") {
+                    failures.push(format!(
+                        "tokens {tokens} {window:?}: pending {}, due {due}, {:?}",
+                        store.pending, store.feedback
+                    ));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        Ok(())
+    })
+}
+
+/// Combat modes and expert PvP wait for each other; a dropped request ends both.
+#[test]
+fn a_dropped_combat_request_ends_the_wait_of_the_other_panel() -> Result<(), String> {
+    with_driver(|| {
+        use oteryn_client_ui::{battle::Action, pvp_expert::Intent};
+        let waiting = tr!("Waiting for the server");
+        let mut failures = Vec::new();
+        for expert_first in [false, true] {
+            for window in WINDOWS {
+                let fixture = Fixture::new();
+                {
+                    let mut mailbox = lock(&fixture.link.mailbox);
+                    let expert = &mut mailbox.properties.pvp_expert;
+                    expert.selected = true;
+                    expert.fields = ["1", "1", "0", "0"].map(str::to_owned);
+                    mailbox.battle.combat = Some(oteryn_session::ActorCombatState {
+                        target: None,
+                        modes: oteryn_session::FightModes::DEFAULT,
+                        in_fight: false,
+                    });
+                }
+                fixture.refuse_around(window, |f| {
+                    let modes = Action::Fight(oteryn_client_runtime::attack::FightMode::Defensive);
+                    if expert_first {
+                        f.link.pvp_expert_request(Intent::Apply);
+                        f.link.battle_request(modes);
+                        assert_eq!(lock(&f.link.mailbox).battle.feedback, Some(waiting));
+                    } else {
+                        f.link.battle_request(modes);
+                        f.link.pvp_expert_request(Intent::Apply);
+                        assert_eq!(
+                            lock(&f.link.mailbox).properties.pvp_expert.feedback,
+                            waiting
+                        );
+                    }
+                })?;
+                let mailbox = lock(&fixture.link.mailbox);
+                if mailbox.battle.feedback == Some(waiting)
+                    || mailbox.properties.pvp_expert.feedback == waiting
+                {
+                    failures.push(format!("expert first {expert_first} {window:?}"));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "still waiting:\n{}",
+            failures.join("\n")
+        );
+        Ok(())
+    })
+}

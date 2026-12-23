@@ -763,3 +763,40 @@ fn an_account_reply_keeps_the_vip_list_revision() {
     outbox.vip_result(&reply(0, r#"{"account_friends":[]}"#));
     assert_eq!(link.vip_panel().revision, 4);
 }
+
+/// The filter reads the names of the other pages; the page itself was already answered.
+#[tokio::test]
+async fn an_answered_vip_page_is_shown_when_the_next_page_is_interrupted()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.vip_initialize(true);
+    crate::play::mailbox::lock(&outbox.0)
+        .chat
+        .console
+        .communication
+        .allow_vips = true;
+    let mut peer = Scripted(
+        [(
+            1,
+            r#"{"entries":[{"entry":1,"name":"Alice"}],"groups":[],"consents":[],"next_entry":1}"#,
+        )]
+        .into(),
+    );
+    let query = VipCommand::new(&vip::Request {
+        operation: vip::Operation::Query,
+        number: 0,
+        text: String::new(),
+        icon: 0,
+        notify: false,
+        groups: vec![],
+    })
+    .ok_or("query")?;
+    assert!(
+        crate::play::feature_0043_vip::protocol::send_vip(&mut peer, &outbox, &query)
+            .await
+            .is_err()
+    );
+    let text = panel_text(&link.vip_panel());
+    assert!(text.contains("Alice"), "{text}");
+    Ok(())
+}

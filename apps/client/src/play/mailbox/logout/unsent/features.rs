@@ -63,6 +63,10 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         FeatureRoute::TaskBoard => settle_task_board(mailbox, text),
         FeatureRoute::PvpExpert => {
             panel!(mailbox.properties.pvp_expert, text);
+            let battle = &mut mailbox.battle;
+            if !battle.pending && battle.feedback == Some(tr!("Waiting for the server")) {
+                battle.feedback = None;
+            }
         }
         FeatureRoute::Premium => mailbox.premium_game.pending = false,
         FeatureRoute::BossEncounter => {

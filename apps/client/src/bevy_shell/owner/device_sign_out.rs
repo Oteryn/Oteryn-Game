@@ -142,7 +142,7 @@ impl HostOwner {
                 self.settings.open = false;
             }
         }
-        let message = format!("Could not record device sign-out: {error}");
+        let message = lfmt!("Could not record device sign-out: {}", error);
         self.settings.feedback.clone_from(&message);
         self.login.form.feedback(message);
     }
@@ -201,7 +201,10 @@ impl HostOwner {
         if edited.miscellaneous != draft.baseline.miscellaneous {
             values.miscellaneous = edited.miscellaneous;
         }
-        if values.rebase_edits(&draft.baseline, &edited).is_ok() {
+        // Only the session options belong to every character's file.
+        if draft.scope.character != self.scope.character
+            || values.rebase_edits(&draft.baseline, &edited).is_ok()
+        {
             self.settings.accept(values);
         }
     }
@@ -227,9 +230,9 @@ impl HostOwner {
                 self.selection.cancel();
                 self.services.cancel();
                 self.login.form.feedback(if self.device_sign_out.is_some() {
-                    "Signing out this device…".into()
+                    tr!("Signing out this device…").into()
                 } else {
-                    "Remember-device is off. Correct the connection settings to also forget this device on the Platform.".into()
+                    tr!("Remember-device is off. Correct the connection settings to also forget this device on the Platform.").into()
                 });
             }
             ForgetAction::Options(mut draft, close) => {

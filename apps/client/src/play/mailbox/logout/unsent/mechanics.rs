@@ -1,6 +1,7 @@
 //! The panels behind server-mechanic commands, one arm for each route.
 use super::settle;
 use crate::play::{mailbox::Mailbox, session_loop::routes::MechanicRoute};
+use oteryn_client_runtime::cui3::store::cosmetic_tokens::BALANCE;
 use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
 use oteryn_client_ui::store::NameInputStatus;
 
@@ -89,7 +90,15 @@ pub(super) fn settle_mechanic(
 fn settle_store(mailbox: &mut Mailbox, text: &'static str) {
     mailbox.store_inbox_request_opening = None;
     let store = &mut mailbox.store;
-    if store.pending {
+    if store.pending && store.background {
+        // The shown message is not about this read, which is due again.
+        store.retained_feedback = None;
+        if store.pending_action == BALANCE {
+            store.token_balance_refresh = true;
+        } else {
+            store.balance_refresh = true;
+        }
+    } else if store.pending {
         store.feedback = Some(text.into());
     }
     store.abandon_browse();
