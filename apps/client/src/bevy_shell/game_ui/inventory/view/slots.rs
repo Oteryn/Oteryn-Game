@@ -76,7 +76,8 @@ pub(super) fn equipment_grid(
         })
         .id();
     commands.entity(area).add_child(row);
-    let columns: [(&[usize], Option<(&str, &str)>); 3] = [
+    type Column<'a> = (&'a [usize], Option<(&'a str, &'a str)>);
+    let columns: [Column; 3] = [
         (&[1, 4, 8], Some(("Soul", &soul))),
         (&[0, 3, 6, 7], None),
         (&[2, 5, 9], Some(("Cap", &cap))),
