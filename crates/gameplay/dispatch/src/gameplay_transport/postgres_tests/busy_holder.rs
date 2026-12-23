@@ -1,6 +1,7 @@
 //! NODEBOOT-1: admission entry steps and command gating reads wait for a busy durability
 //! holder instead of refusing at once.
 use super::fixture::{Harness, debug, run};
+use super::house_transfer_fixtures::hold_holder;
 use super::{
     Dependencies, TestResult, initialize_positioned_actor_with_lease, prepare_current_session, track,
 };
@@ -592,19 +593,6 @@ async fn priority_handoff(
         .run(|_, _| Box::pin(async { Ok(()) }))
         .await?;
     Ok(result)
-}
-
-pub(super) fn hold_holder(
-    root: &crate::durability::DurabilityRoot,
-    hold: Duration,
-) -> TestResult<tokio::task::JoinHandle<Result<(), crate::durability::DurabilityError>>> {
-    let pass = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass()).map_err(debug)?;
-    Ok(tokio::spawn(pass.run(move |_holder, _deadline| {
-        Box::pin(async move {
-            tokio::time::sleep(hold).await;
-            Ok(())
-        })
-    })))
 }
 
 /// Platform numbers its answers, so the accepted revision tells how often it was asked. The

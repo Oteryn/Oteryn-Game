@@ -199,7 +199,7 @@ async fn enter_with_a_busy_holder(
     source: AdmittedSession,
     body: &[u8],
 ) -> TestResult {
-    let held = super::busy_holder::hold_holder(&h.root, Duration::from_millis(600))?;
+    let held = super::house_transfer_fixtures::hold_holder(&h.root, Duration::from_millis(600))?;
     let started = tokio::time::Instant::now();
     let inside = owner
         .house_transfer(source, 1, body)

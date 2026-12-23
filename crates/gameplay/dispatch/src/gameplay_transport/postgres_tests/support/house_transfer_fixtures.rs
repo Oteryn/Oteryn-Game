@@ -10,6 +10,21 @@ use tokio::io::AsyncWriteExt;
 
 pub(super) const TRANSFER_TEST_HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 
+/// Keep the durability holder busy for `hold`, then give it back.
+pub(super) fn hold_holder(
+    root: &crate::durability::DurabilityRoot,
+    hold: std::time::Duration,
+) -> TestResult<tokio::task::JoinHandle<Result<(), crate::durability::DurabilityError>>> {
+    let pass = crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())
+        .map_err(super::fixture::debug)?;
+    Ok(tokio::spawn(pass.run(move |_holder, _deadline| {
+        Box::pin(async move {
+            tokio::time::sleep(hold).await;
+            Ok(())
+        })
+    })))
+}
+
 // Initial authority fixture: the composition owns these two guards before the
 // transfer. The runtime readiness still comes from the native assignment API.
 // Negative cases above never derive their current facts from the transfer record.

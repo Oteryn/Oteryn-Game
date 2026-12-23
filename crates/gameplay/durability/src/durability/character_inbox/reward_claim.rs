@@ -358,6 +358,8 @@ impl DurabilityRoot {
         .await
     }
 
+    // One private call carries the fence, the plan and the pass that a charged mint already paid.
+    #[allow(clippy::too_many_arguments)]
     async fn with_inbox_authority<T, C, F>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
