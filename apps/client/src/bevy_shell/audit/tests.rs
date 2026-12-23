@@ -387,6 +387,7 @@ fn step_receipt_requires_an_actual_reply_and_resets_with_the_play_view() -> Test
             },
         );
         app.world_mut().non_send_mut::<HostOwner>().poll([720, 528]);
+        let disposition = ["rejected", "blocked", "moved"][index];
         let snapshot = read(&mut app, &path)?;
         assert_eq!(
             snapshot["play_observation"]["last_step"],
@@ -396,7 +397,7 @@ fn step_receipt_requires_an_actual_reply_and_resets_with_the_play_view() -> Test
                 "result_server_sequence": 50 + index,
                 "accepted": accepted,
                 "moved": moved,
-                "disposition": ["rejected", "blocked", "moved"][index],
+                "disposition": disposition,
             })
         );
     }
