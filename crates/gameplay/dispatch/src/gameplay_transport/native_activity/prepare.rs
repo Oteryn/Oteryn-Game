@@ -310,8 +310,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 return refuse(ActivityRefusal::AuthorityRejected);
             };
             if admitted.item_fence != Some(participant.source)
-                || participant.selected_capabilities.as_slice()
-                    != admitted.continuity.selected_capabilities.as_slice()
+                || !admitted
+                    .continuity
+                    .selected_capabilities
+                    .is_exactly(&participant.selected_capabilities)
                 || admitted.continuity.connection_generation
                     != participant.source.connection_generation.get()
                 || participant
