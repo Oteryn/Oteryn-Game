@@ -21,7 +21,7 @@ const SINCLAIR: Position = Position {
     ..SPECTULUS
 };
 pub(super) const START: Position = Position {
-    y: SPECTULUS.y - 1,
+    x: SPECTULUS.x - 1,
     ..SPECTULUS
 };
 const TRACK: &str = "oteryn:quest-progress/quest/u8_7/spirit_hunters/";
@@ -174,8 +174,9 @@ pub(super) async fn exercise(
     );
 
     let grave = grave(callback)?;
+    // The grave stands on the west edge of its source floor.
     let approach = Position {
-        x: grave.x - 1,
+        x: grave.x + 1,
         y: grave.y - 1,
         ..grave
     };
@@ -251,7 +252,8 @@ pub(super) async fn exercise(
     relocate(owner, session, approach).await?;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, session).await?;
     let body_at = Position {
-        x: approach.x - 1,
+        x: approach.x + 1,
+        y: approach.y + 1,
         ..approach
     };
     let cage = "oteryn:item.tibia.i4050";

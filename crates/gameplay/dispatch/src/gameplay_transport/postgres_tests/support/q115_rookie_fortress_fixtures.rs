@@ -57,6 +57,17 @@ pub(super) async fn exercise(
         .item_fence
         .ok_or("admitted Item fence")?
         .character_id;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    // A quest track needs a Character past its initial revision.
+    sqlx::query(include_str!(
+        "../../../../../../../apps/game-server/tests/support/advanced_character_fixture.sql"
+    ))
+    .bind(character.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "INSERT INTO game_character_quest_tracks
          (character_id, track_key, quest_key, value, committed_character_revision)
@@ -67,8 +78,12 @@ pub(super) async fn exercise(
     .bind(&gate.track)
     .bind(&entry.quest)
     .bind(gate.minimum)
-    .execute(&h.pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, true)
+        .await;
 
     let actor = admitted.runtime_actor.ok_or("native actor")?;
     let session = admitted.game_session_id;

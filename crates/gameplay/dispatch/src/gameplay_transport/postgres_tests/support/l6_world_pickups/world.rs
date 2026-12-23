@@ -277,28 +277,7 @@ pub(crate) fn native_scene_with_tile_edit(
     let bytes = oteryn_world_bundle::writer::write(&manifest, &sectors, &Default::default())?;
     pins.digest = bundle::read(&bytes)?.digest;
     let base = crate::map::load(&bytes, &pins).map_err(debug)?;
-    let definitions = |key: &str| {
-        let profile = native
-            .item_policy(key, "definition-r1")
-            .map(|policy| policy.record());
-        Some(crate::map::facts::ItemDefinition {
-            reference: item_index.definition_ref("Item", key, "definition-r1")?,
-            solid: profile.and_then(|profile| profile.attributes.blocks_movement),
-            blocks_projectile: profile
-                .and_then(|profile| profile.attributes.blocks_projectile)
-                .unwrap_or(true),
-            pickupable: profile.is_some_and(|profile| {
-                matches!(&profile.semantics.physical,
-                crate::content::ReferenceItemField::Known(physical)
-                if physical.pickupable == crate::content::ReferenceItemField::Known(true))
-            }),
-            door: profile.is_some_and(|profile| {
-                matches!(&profile.semantics.classification,
-                    crate::content::ReferenceItemField::Known(classification)
-                    if classification.item_type == crate::content::ReferenceItemField::Known(crate::content::ReferenceItemType::Door))
-            }),
-        })
-    };
+    let definitions = |key: &str| crate::map::boot::native_item_definition(Some(native), key);
     crate::map::boot::boot(
         &bytes,
         &crate::map::boot::BootPins {
