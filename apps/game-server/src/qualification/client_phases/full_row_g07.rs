@@ -172,14 +172,26 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
         house: HOUSE.into(),
     })
     .map_err(|error| format!("G07 house entry encoding: {error:?}"))?;
-    let reply = client
-        .session_mut()
-        .gated_command(
-            transfer::CAPABILITY_HOUSE_TRANSFER_V1,
-            transfer::COMMAND_TYPE_HOUSE_TRANSFER,
-            &request,
-        )
-        .await?;
+    // A busy database refuses entry with `Busy`, which a client may resend.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = client
+            .session_mut()
+            .gated_command(
+                transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+                transfer::COMMAND_TYPE_HOUSE_TRANSFER,
+                &request,
+            )
+            .await?;
+        if reply.status == CommandStatus::Accepted
+            || transfer::decode_house_transfer_refusal(&reply.payload)
+                != Some(transfer::HouseTransferRefusal::Busy)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
             "step=house-entry status={:?} refusal={:?}",
