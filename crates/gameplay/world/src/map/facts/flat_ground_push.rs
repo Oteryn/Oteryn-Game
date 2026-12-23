@@ -1,5 +1,5 @@
 //! Qualification of empty, flat, unbound native map props for a Ground push.
-use super::{BundleFacts, Family, MapDefinition, MapFacts, TilePos, pickup, placement_key};
+use super::{Attrs, BundleFacts, Family, MapDefinition, MapFacts, TilePos, pickup, placement_key};
 use oteryn_gameplay_items::map_pickup::{PickupFacts, flat_ground_push_quantity};
 use std::num::NonZeroU32;
 
@@ -49,15 +49,19 @@ impl BundleFacts {
             return Err(pickup::Ineligible::Contents);
         }
         let placement_key = placement_key(pos, ordinal).ok_or(missing)?;
-        let found = self
+        // Assembly records no row for a plain entry of an unambiguous id.
+        let plain = Attrs::default();
+        let (index, attrs, dropped) = match self
             .placements
             .binary_search_by_key(&placement_key, |(key, _)| *key)
-            .map_err(|_| missing)?;
-        let placement = &self.placements[found].1;
-        let palette = self
-            .palette
-            .get(placement.palette as usize)
-            .ok_or(missing)?;
+        {
+            Ok(found) => {
+                let placement = &self.placements[found].1;
+                (placement.palette, &placement.attrs, placement.dropped)
+            }
+            Err(_) => (self.unique_index(id).ok_or(missing)?, &plain, false),
+        };
+        let palette = self.palette.get(index as usize).ok_or(missing)?;
         let appearance = match key {
             "oteryn:item.tibia.i2904" => 2904,
             "oteryn:item.tibia.i2523" => 2523,
@@ -69,7 +73,6 @@ impl BundleFacts {
         {
             return Err(pickup::Ineligible::NotPickupable);
         }
-        let attrs = &placement.attrs;
         let quantity = flat_ground_push_quantity(
             key,
             PickupFacts {
@@ -80,7 +83,7 @@ impl BundleFacts {
                 door: attrs.door.is_some(),
                 depot: attrs.depot.is_some(),
                 teleport: attrs.teleport.is_some(),
-                dropped_teleport: placement.dropped,
+                dropped_teleport: dropped,
                 contents: false,
                 text: attrs.text.is_some(),
                 description: attrs.description.is_some(),
@@ -92,7 +95,7 @@ impl BundleFacts {
             placement_key,
             origin: pos,
             ordinal,
-            palette: placement.palette,
+            palette: index,
             quantity,
         })
     }

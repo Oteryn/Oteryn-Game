@@ -127,7 +127,7 @@ async fn exercise(harness: &Harness) -> TestResult {
     runtime
         .begin_activation_spawn_sources(vec![(
             vec![(
-                (caster_x, start.y, -start.floor),
+                (caster_x, start.y, start.floor),
                 60_000,
                 creature_key.to_owned(),
                 health,

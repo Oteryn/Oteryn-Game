@@ -255,10 +255,15 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
         let experience = if reconnect {
             None
         } else {
-            assert_eq!(
-                owner.drain_kill_rewards(session).await,
-                DrainOutcome::Drained
-            );
+            // The served connection shares the holder. A drain that meets it defers and leaves
+            // the kill queued for the next turn, as the production callers do.
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .map_err(|_| "the kill reward drain stayed deferred for 30 s")?;
             let experience = open_and_take(
                 &mut client,
                 generation,

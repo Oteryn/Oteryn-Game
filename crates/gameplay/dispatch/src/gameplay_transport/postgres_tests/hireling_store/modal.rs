@@ -268,7 +268,7 @@ pub(super) async fn scenario(
             let Reply::Dialog(receipt) = Reply::decode(&result.1).map_err(debug)? else {
                 return Err("purchase result dialog".into());
             };
-            assert!(receipt.message.contains("Accepted"));
+            assert_eq!(receipt.message, "The purchase is complete.");
             let close = Answer {
                 dialog_id: receipt.id,
                 button_id: 1,

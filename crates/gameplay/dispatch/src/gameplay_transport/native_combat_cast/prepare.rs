@@ -292,7 +292,7 @@ pub async fn prepare_from_owners(
     let SpatialPhase {
         position,
         bindings,
-        tiles,
+        mut tiles,
         operational,
         facts,
         delayed,
@@ -322,6 +322,13 @@ pub async fn prepare_from_owners(
         before,
     )
     .await?;
+    let carnage = super::outgoing_charms::carnage_tiles(runtime, states, actor, &roster, |at| {
+        tiles.contains_key(at)
+    });
+    tiles.extend(
+        super::outgoing_charms::read_carnage_tiles(tx, authority, room, runtime, objects, carnage)
+            .await?,
+    );
     let equipment = equipment_facts
         .as_ref()
         .zip(equipment_plan.as_ref())

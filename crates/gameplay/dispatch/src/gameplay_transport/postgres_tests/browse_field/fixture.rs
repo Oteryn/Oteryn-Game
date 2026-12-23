@@ -185,14 +185,12 @@ pub(super) fn scenario(
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
-        let capabilities: &[u32] = if case == Case::RetryGroundRead {
-            &[4, 6, 12, 14, CAPABILITY_BROWSE_FIELD_V1]
-        } else {
-            &[4, 6, 12, 14, 18, CAPABILITY_BROWSE_FIELD_V1]
-        };
-        admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
-                .ok_or("browse capability selectable")?;
+        // Browse requires the map view (18): without it the selection drops browse too.
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6, 12, 14, 18, CAPABILITY_BROWSE_FIELD_V1],
+        )
+        .ok_or("browse capability selectable")?;
         if case == Case::Backpack {
             use crate::gameplay_transport::container_view::ContainerObservation;
             use crate::gameplay_transport::item_view::ItemKey;

@@ -375,9 +375,35 @@ async fn scenario(
         pin.clone(),
     )
     .map_err(debug)?;
-    native
-        .install_companion_policies(&mut runtime)
-        .map_err(debug)?;
+    if matches!(task_board_case, Case::CharmFatalHold) {
+        // Keep the rat ordinary: the hold outlasts a Forge population tick, and a Forge
+        // classification restores full health.
+        let policies = native
+            .policies()
+            .policies()
+            .iter()
+            .map(|policy| {
+                let mut policy = policy.as_ref().clone();
+                if policy.definition_key == "oteryn:creature.rat" {
+                    policy.forge_difficulty = None;
+                }
+                policy
+            })
+            .collect();
+        runtime
+            .install_companion_policies(
+                crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
+                    native.policies().source_digest(),
+                    policies,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+    } else {
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+    }
     if forge_boosted_exhausted {
         runtime.install_daily_boost(crate::content::daily_boost::DailyBoostSelection {
             reset_epoch: 1,

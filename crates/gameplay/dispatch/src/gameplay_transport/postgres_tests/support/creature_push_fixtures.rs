@@ -13,6 +13,7 @@ use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
     serve_admitted,
 };
+use crate::gameplay_transport::creature_push::{PUSH_DELAY, PUSH_DELAY_STARTED};
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
 
@@ -204,6 +205,27 @@ pub(super) async fn push(
     raw(client, id, &creature_push_payload(target, to)?).await
 }
 
+/// [`push`] under a paused clock, for a push that waits its delay. The virtual clock moves
+/// by exactly that delay.
+pub(super) async fn push_after_delay(
+    client: &mut DuplexStream,
+    id: u64,
+    target: EntityRef,
+    to: MovementLocalPosition,
+) -> TestResult<u8> {
+    send(client, id, 98, &creature_push_payload(target, to)?).await?;
+    end_push_delay().await?;
+    disposition(client, id).await
+}
+
+/// Ends the push delay that the server starts at the current instant of a paused clock.
+async fn end_push_delay() -> TestResult {
+    let started = PUSH_DELAY_STARTED.try_with(std::sync::Arc::clone)?;
+    tokio::time::timeout(Duration::from_secs(10), started.notified()).await?;
+    tokio::time::advance(PUSH_DELAY).await;
+    Ok(())
+}
+
 fn creature_push_payload(target: EntityRef, to: MovementLocalPosition) -> TestResult<Vec<u8>> {
     encode_creature_push_intent(&CreaturePushIntent {
         target,
@@ -218,6 +240,10 @@ fn creature_push_payload(target: EntityRef, to: MovementLocalPosition) -> TestRe
 
 pub(super) async fn raw(client: &mut DuplexStream, id: u64, payload: &[u8]) -> TestResult<u8> {
     send(client, id, 98, payload).await?;
+    disposition(client, id).await
+}
+
+async fn disposition(client: &mut DuplexStream, id: u64) -> TestResult<u8> {
     loop {
         let frame = read(client).await?;
         let envelope = decode_wire_envelope(&frame)?;
@@ -550,11 +576,15 @@ fn run_scenario(
             client.shutdown().await?;
             result
         };
-        let (end, result) = join_two(
-            serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
-            client_flow,
-        )
-        .await;
+        let (end, result) = PUSH_DELAY_STARTED
+            .scope(
+                Default::default(),
+                join_two(
+                    serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
+                    client_flow,
+                ),
+            )
+            .await;
         result?;
         assert!(
             matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
@@ -833,6 +863,9 @@ async fn shared_push_cooldown(
     let result = async {
         client.write_all(old_frame).await?;
         send(client, 3, COMMAND_TYPE_CREATURE_PUSH_INTENT, &modern_return).await?;
+        // Every accepted push waits its delay first; the cooldown starts when it commits.
+        end_push_delay().await?;
+        let moved_at = start + PUSH_DELAY;
         let legacy_move = read_push_result(client, 2).await?;
         assert_eq!(
             decode_push_result(&legacy_move.1).map_err(debug)?,
@@ -845,7 +878,7 @@ async fn shared_push_cooldown(
         );
         let destination = at(3, 3);
         assert_eq!(position(owner, troll).await?, destination);
-        assert_eq!(Instant::now(), start);
+        assert_eq!(Instant::now(), moved_at);
 
         // Requests late in the cooldown must be refused without moving its original deadline.
         advance(Duration::from_millis(750)).await;
@@ -861,9 +894,10 @@ async fn shared_push_cooldown(
         assert_eq!(position(owner, troll).await?, destination);
 
         advance(Duration::from_millis(250)).await;
-        assert_eq!(Instant::now(), start + Duration::from_secs(1));
+        assert_eq!(Instant::now(), moved_at + Duration::from_secs(1));
         send(client, 6, COMMAND_TYPE_CREATURE_PUSH_INTENT, &modern_return).await?;
         send(client, 7, COMMAND_TYPE_PUSH_INTENT, old_payload).await?;
+        end_push_delay().await?;
         let modern_move = read_push_result(client, 6).await?;
         assert_eq!(modern_move, (CommandStatus::Accepted, vec![8, MOVED]));
         assert_eq!(legacy_move, modern_move);

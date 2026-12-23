@@ -13,7 +13,6 @@ use crate::gameplay_transport::{
     connection::{FirstEntryOutcome, LivenessPolicy, fresh_capability_selection, serve_admitted},
     item_fence_of,
 };
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::{
     MessageType, ServerAcceptedValue, actor_spell, decode_state_delta, decode_wire_envelope,
     encode_server_accepted, presentation, world_map,
@@ -163,8 +162,28 @@ fn replay_attack(name: &'static str, attack: ReplayAttack) -> TestResult {
             runtime
                 .bind_attacker_lease(deps.actor, session, lease)
                 .map_err(debug)?;
-            native
-                .install_companion_policies(&mut runtime)
+            // Keep the attacker ordinary: a Forge population tick restores full health and
+            // raises its damage.
+            let policies = native.policies();
+            let ordinary = policies
+                .policies()
+                .iter()
+                .map(|policy| {
+                    let mut policy = policy.as_ref().clone();
+                    if policy.definition_key == key {
+                        policy.forge_difficulty = None;
+                    }
+                    policy
+                })
+                .collect();
+            runtime
+                .install_companion_policies(
+                    crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
+                        policies.source_digest(),
+                        ordinary,
+                    )
+                    .map_err(debug)?,
+                )
                 .map_err(debug)?;
             runtime
                 .initialize_first_entry_position(deps.actor)

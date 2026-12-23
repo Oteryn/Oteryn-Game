@@ -537,8 +537,10 @@ async fn makeshift(
         assert_eq!(quantity(h, item).await?, 0);
         assert_eq!(progress().await?, (item != 27655).then_some((2, false)));
         owner.quest_catalogue = catalogue;
+        // `true` is the admission refresh: only it (and the retry cadence) reads the
+        // Makeshift consume receipts.
         owner
-            .refresh_quest_session(admitted.game_session_id, false)
+            .refresh_quest_session(admitted.game_session_id, true)
             .await;
         mask(owner, admitted, OUTFIT, addons).await?;
         assert_eq!(achievement().await?, achievements);

@@ -449,6 +449,21 @@ async fn check_refusals<'a>(
     };
     for &(label, tracks, words, expected) in cases {
         seed(h, tracks).await?;
+        if label == "repeat cap" {
+            // Crocodiles is a required hunt of campaign phases 0 and 1, which ignore the
+            // repeat cap; the cap applies from phase 2 on.
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,2,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,committed_character_revision=EXCLUDED.committed_character_revision")
+                .bind(id(41).as_slice())
+                .bind(quest::campaign::PHASE)
+                .bind(quest::QUEST)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+        }
         owner
             .refresh_quest_session(admitted.game_session_id, false)
             .await;

@@ -415,6 +415,13 @@ mod listener_path {
                     .fetch_one(&h.pool)
                     .await?;
             if return_before_deadline {
+                // An error, unlike a panic, prints the captured refusal lines.
+                if reply.message_type() == MessageType::ProtocolError {
+                    let code = wire::decode_protocol_error(reply.payload())
+                        .map_err(debug)?
+                        .error_code;
+                    return Err(format!("refused after the holder returned: code={code}").into());
+                }
                 assert_eq!(reply.message_type(), MessageType::ServerAccepted);
                 assert_eq!(
                     wire::decode_server_accepted(reply.payload())

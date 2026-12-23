@@ -357,9 +357,14 @@ pub(super) async fn prepare_inner(
         cast_origin_tile,
     )
     .await?;
+    let carnage = outgoing_charms::carnage_tiles(runtime, states, actor, &roster, |at| {
+        spatial.tiles.contains_key(at)
+    });
+    let carnage =
+        outgoing_charms::read_carnage_tiles(tx, authority, room, runtime, objects, carnage).await?;
     let caster_position = spatial.caster_position;
     let TargetPhase {
-        world,
+        mut world,
         operational,
         pvp_targets,
         equipment,
@@ -409,6 +414,7 @@ pub(super) async fn prepare_inner(
         equipment,
         spends: output.charge_spends,
     };
+    world.tiles.extend(carnage);
     Ok(PreparedNativeCombatCast {
         shield_slam_debuff: None,
         outgoing_charms: None,

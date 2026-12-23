@@ -692,6 +692,9 @@ async fn every_offer(h: &Harness) -> TestResult {
         uuid(&id(HIRELING + 1))
     ))
     .await?;
+    // The sex change offer starts from the sex that its reservation names.
+    shop.force("UPDATE game_character_roots SET sex=2 WHERE character_id='{c}'")
+        .await?;
     let offers = offers()?;
     for (offer, first) in offers.iter().zip((1..).step_by(4)) {
         shop.sell(offer, first)

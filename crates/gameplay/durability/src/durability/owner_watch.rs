@@ -293,7 +293,8 @@ fn watched(row: &sqlx::postgres::PgRow) -> Result<Option<WatchedSession>, Durabi
     let session =
         GameSessionId::decode(asked.as_bytes()).map_err(|_| DurabilityError::InvalidStoredState)?;
     let state = row.try_get::<Option<i16>, _>("session_state")?;
-    let identity = if state == Some(1) && row.try_get::<Option<bool>, _>("here")? == Some(true) {
+    // Stored states: 1 reconnectable, 2 active, 3 terminal.
+    let identity = if state == Some(2) && row.try_get::<Option<bool>, _>("here")? == Some(true) {
         let missing = || DurabilityError::InvalidStoredState;
         Some(OwnerIdentity {
             character: *row

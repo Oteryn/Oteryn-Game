@@ -857,11 +857,26 @@ async fn exchange(
                     return Err("this exchange expects no terminal reply".into());
                 }
             };
-            let (status, disposition) = read_reply(&mut client, &mut output).await?;
-            assert_eq!(
-                disposition, expected,
-                "keep the specific definitive disposition"
-            );
+            // A stale targeted USE is answered by the map resync control, not by a result
+            // (serve/command.rs), and its replay repeats that control.
+            let resync = target_definition.is_some()
+                && expected == oteryn_protocol_oteryn::world_object::UseDisposition::StaleState;
+            let status = if resync {
+                read_map_resync(
+                    &mut client,
+                    &mut output,
+                    admitted.continuity.next_command_id,
+                )
+                .await?;
+                oteryn_protocol_oteryn::CommandStatus::Rejected
+            } else {
+                let (status, disposition) = read_reply(&mut client, &mut output).await?;
+                assert_eq!(
+                    disposition, expected,
+                    "keep the specific definitive disposition"
+                );
+                status
+            };
             assert_ne!(
                 status,
                 oteryn_protocol_oteryn::CommandStatus::DuplicateReplay
@@ -883,15 +898,24 @@ async fn exchange(
                     .write_all(&u32::try_from(frame.len())?.to_be_bytes())
                     .await?;
                 client.write_all(&frame).await?;
-                let replay = read_reply(&mut client, &mut output).await?;
-                assert_eq!(
-                    replay,
-                    (
-                        oteryn_protocol_oteryn::CommandStatus::DuplicateReplay,
-                        expected
-                    ),
-                    "the cached definitive refusal keeps its specific reason"
-                );
+                if resync {
+                    read_map_resync(
+                        &mut client,
+                        &mut output,
+                        admitted.continuity.next_command_id,
+                    )
+                    .await?;
+                } else {
+                    let replay = read_reply(&mut client, &mut output).await?;
+                    assert_eq!(
+                        replay,
+                        (
+                            oteryn_protocol_oteryn::CommandStatus::DuplicateReplay,
+                            expected
+                        ),
+                        "the cached definitive refusal keeps its specific reason"
+                    );
+                }
             }
             // The next command uses the same socket and ordinal stream.
             let next_payload = encode_item_use_intent(&UseIntent {
@@ -1105,6 +1129,41 @@ async fn read_reply(
                     oteryn_protocol_oteryn::world_object::decode_use_result(reply.payload)
                         .map_err(debug)?,
                 ));
+            }
+        }
+    })
+    .await?
+}
+
+async fn read_map_resync(
+    client: &mut tokio::io::DuplexStream,
+    output: &mut Vec<u8>,
+    command_id: u64,
+) -> TestResult {
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            let raw = super::item_look_fixtures::read_frame(client).await?;
+            let envelope = crate::foundation::decode_wire_envelope(&raw).map_err(debug)?;
+            output.extend_from_slice(&u32::try_from(raw.len())?.to_be_bytes());
+            output.extend_from_slice(&raw);
+            assert_ne!(
+                envelope.message_type(),
+                oteryn_protocol_oteryn::MessageType::CommandResult,
+                "a stale targeted USE has no result"
+            );
+            if envelope.message_type() == oteryn_protocol_oteryn::MessageType::ProtocolError {
+                let error = oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+                    .map_err(debug)?;
+                assert_eq!(error.related_command_id, command_id);
+                assert_eq!(
+                    error.error_code,
+                    crate::foundation::FoundationProtocolError::StateRevisionMismatch.code()
+                );
+                assert_eq!(
+                    error.disposition,
+                    oteryn_protocol_oteryn::ProtocolDisposition::ResyncRequired
+                );
+                return Ok(());
             }
         }
     })
