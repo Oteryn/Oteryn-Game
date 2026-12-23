@@ -37,6 +37,20 @@ tokio::task_local! {
     pub(super) static NOVELTY_PROBE_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
+/// Test builds name the exit behind a bare `Err(())`; production builds are unchanged.
+macro_rules! diag_unit {
+    ($reason:literal, $error:expr) => {{
+        let _error = &$error;
+        #[cfg(test)]
+        eprintln!(
+            "diag novelty_item_use reason={} error={:?} line={}",
+            $reason,
+            _error,
+            line!()
+        );
+    }};
+}
+
 pub(super) fn is_watch(key: &str) -> bool {
     key.strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse().ok())
@@ -177,10 +191,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let command_ref = CommandRef::new(
             command.game_session_id,
-            CommandId::new(command.command_id).map_err(|_| ())?,
+            CommandId::new(command.command_id).map_err(|error| diag_unit!("error", error))?,
         );
         let encoded = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)
-            .map_err(|_| ())?;
+            .map_err(|error| diag_unit!("error", error))?;
         let pending_source = {
             let states = self.states.spell_states.lock().await;
             states
@@ -205,7 +219,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: encoded,
         };
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let permit = self
+            .optional_spell_lane_permit()
+            .await
+            .ok_or_else(|| diag_unit!("missing", ()))?;
         let content = NativeItemWeights(native).for_admission(self);
         // The original bounded USE bytes identify history even when both item and view handle
         // have retired. No current inventory or target read may precede this probe.
@@ -230,7 +247,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let replay = replay.await;
         let replay = match replay {
             Ok(replay) => replay,
-            Err(_) if pending_source.is_some() => return Err(()),
+            Err(_) if pending_source.is_some() => {
+                return Err(diag_unit!("pending_source_replay_failed", ()));
+            }
             Err(_) => {
                 self.mark_use_receipt(command, None);
                 super::command_write::record_read_failed();
@@ -241,7 +260,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if receipt.disposition == UseDisposition::Committed {
                 if serde_json::from_value::<NoveltyEffects>(receipt.effects.clone()).is_ok() {
                     return self
-                        .finish_novelty_item(actor, &request, replay.ok_or(())?)
+                        .finish_novelty_item(
+                            actor,
+                            &request,
+                            replay.ok_or_else(|| diag_unit!("missing", ()))?,
+                        )
                         .await
                         .map(Some);
                 }
@@ -273,10 +296,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             })
             .await
-            .map_err(|_| {
+            .map_err(|error| {
+                diag_unit!("use_inventory_read_failed", error);
                 super::command_write::record_read_failed();
             })?;
-        let permit = lane.ok_or(())?;
+        let permit = lane.ok_or_else(|| diag_unit!("missing", ()))?;
         if let Some(definition) = definition {
             let states = self.states.spell_states.lock().await;
             let reserved = states
@@ -337,7 +361,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &content,
                 false,
             );
-            let receipt = self.crystal_write_result(command, write).await?.ok_or(())?;
+            let receipt = self
+                .crystal_write_result(command, write)
+                .await?
+                .ok_or_else(|| diag_unit!("missing", ()))?;
             self.record_crystal_outcome(command, receipt.disposition);
             return Ok(Some(outcome(receipt.disposition)));
         }
@@ -377,7 +404,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(plan) = plan else {
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
-        let effects: NoveltyEffects = serde_json::from_value(plan.effects).map_err(|_| ())?;
+        let effects: NoveltyEffects =
+            serde_json::from_value(plan.effects).map_err(|error| diag_unit!("error", error))?;
         if effects.kind == NoveltyKind::CarriedTransform
             && (intent.use_with.is_some()
                 || intent.use_with_map_item.is_some()
@@ -412,7 +440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let at = runtime
                     .read_actor_position(actor)
-                    .map_err(|_| ())?
+                    .map_err(|error| diag_unit!("error", error))?
                     .position();
                 // Crystal actions.cpp default Action reach.
                 if !oteryn_gameplay_items::reach::within_reach(
@@ -459,8 +487,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false,
             )
             .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+            .map_err(|error| diag_unit!("error", error))?
+            .ok_or_else(|| diag_unit!("missing", ()))?;
         self.finish_novelty_item(actor, &request, receipt)
             .await
             .map(Some)
