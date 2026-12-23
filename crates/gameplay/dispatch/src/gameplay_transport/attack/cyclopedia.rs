@@ -54,7 +54,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         expected_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
     ) -> Result<CombatSnapshotReceipt, ()> {
-        if self.root.holder_contended() {
+        // The refresh after a swing is skipped rather than queued. A player command (with its
+        // fence) asks the holder, so the command owner sees the refusal and parks it.
+        if expected_fence.is_none() && self.root.holder_contended() {
             return Err(());
         }
         let content = self
