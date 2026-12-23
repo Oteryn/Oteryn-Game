@@ -10,8 +10,10 @@ use crate::foundation::WorldId;
 
 mod deadlines;
 mod disband;
+mod failure;
 pub use deadlines::{GuildDeadlinePass, run_guild_deadline_pass};
 pub use disband::{GuildDisbandPass, run_guild_disband_pass};
+pub use failure::GuildPassFailure;
 
 /// One scheduler tick with bounded discovery and a fair pending cursor. Jobs do not acquire
 /// Character session authority or infer it from retained operation receipts.
@@ -23,13 +25,16 @@ pub async fn run_guild_world_pass(
     cursor: &mut Option<GuildId>,
 ) -> Result<(), GuildError> {
     root.finish_due_guild_wars(authority, node, world).await?;
-    run_guild_deadline_pass(root, authority, node, world).await?;
+    let mut failure = GuildPassFailure::default();
+    if let Err(error) = run_guild_deadline_pass(root, authority, node, world).await {
+        failure.keep(error)?;
+    }
     let pending = root
         .pending_guild_disbands_after(authority, node, world, *cursor)
         .await?;
     if pending.is_empty() {
         *cursor = None;
-        return Ok(());
+        return failure.finish(());
     }
     let last = pending.last().copied();
     let requests = pending
@@ -39,9 +44,11 @@ pub async fn run_guild_world_pass(
             guild_id,
         })
         .collect();
-    run_guild_disband_pass(root, authority, node, world, requests).await?;
+    if let Err(error) = run_guild_disband_pass(root, authority, node, world, requests).await {
+        failure.keep(error)?;
+    }
     *cursor = last;
-    Ok(())
+    failure.finish(())
 }
 
 #[cfg(test)]

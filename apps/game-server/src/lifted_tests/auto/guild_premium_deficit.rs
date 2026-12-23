@@ -1,8 +1,11 @@
 use crate::domain::CharacterId;
 use crate::domain::guild::{GuildId, GuildName};
-use crate::durability::guild::{GuildCommand, GuildFoundRequest, GuildOutcome, GuildResult};
+use crate::durability::guild::{
+    GuildCommand, GuildError, GuildFoundRequest, GuildOutcome, GuildResult,
+};
 use crate::durability::guild_audit::GuildJobAuditProposal;
 use crate::durability::guild_chat_fixture;
+use crate::durability::{DurabilityError, SqlxFailureClass};
 use crate::gameplay_transport::spell_premium_coordinator::{
     PremiumActivation, RegisteredPremiumClock, SpellPremiumCoordinator, clock_registration,
 };
@@ -186,19 +189,7 @@ async fn check_world_job(admin: String) -> TestResult {
         assert!(producer.requests().is_empty());
         assert_eq!(deficit(&h).await?, (None, None));
 
-        struct Clock(TrustedNow);
-        impl clock_registration::Registered for Clock {}
-        impl RegisteredPremiumClock for Clock {
-            fn read_current_window(&self) -> Option<TrustedNow> { Some(self.0) }
-        }
-        let now = crate::premium::snapshot::rfc3339_utc_micros("2026-09-30T12:05:00Z")
-            .ok_or("Premium fixture time")?;
-        job.gate = SpellPremiumCoordinator::new(
-            Default::default(),
-            Some(std::sync::Arc::new(Clock(TrustedNow::new(now, 1_000_000).ok_or("Premium clock")?))),
-            Some(PremiumActivation { activation_id: "guild-deficit".into(), switch_over_us: now - 60_000_000 }),
-            Some(h.root.clone()),
-        );
+        job.gate = activated_gate(&h)?;
         run_premium_pass(&h.root, &authority, &h.node, world, &job).await.map_err(debug)?;
         assert!(deficit(&h).await?.0.is_some());
         assert_eq!(deficit(&h).await?.1, None);
@@ -251,6 +242,116 @@ async fn check_world_job(admin: String) -> TestResult {
         assert_eq!(h.count("game_guild_job_event_outbox").await?, 1);
         Ok(())
     }.await;
+    h.cleanup().await?;
+    result
+}
+
+struct Clock(TrustedNow);
+impl clock_registration::Registered for Clock {}
+impl RegisteredPremiumClock for Clock {
+    fn read_current_window(&self) -> Option<TrustedNow> {
+        Some(self.0)
+    }
+}
+
+fn activated_gate(h: &Harness) -> TestResult<SpellPremiumCoordinator> {
+    let now = crate::premium::snapshot::rfc3339_utc_micros("2026-09-30T12:05:00Z")
+        .ok_or("Premium fixture time")?;
+    Ok(SpellPremiumCoordinator::new(
+        Default::default(),
+        Some(std::sync::Arc::new(Clock(
+            TrustedNow::new(now, 1_000_000).ok_or("Premium clock")?,
+        ))),
+        Some(PremiumActivation {
+            activation_id: "guild-deficit".into(),
+            switch_over_us: now - 60_000_000,
+        }),
+        Some(h.root.clone()),
+    ))
+}
+
+#[test]
+fn guild_premium_pass_continues_past_a_failing_guild() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            runtime()
+                .and_then(|rt| rt.block_on(check_failing_guild(admin)))
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "failing Guild Premium test panicked")??;
+    Ok(())
+}
+
+async fn check_failing_guild(admin: String) -> TestResult {
+    let h = Harness::create(admin, "guild_premium_failing").await?;
+    let result = async {
+        guild_chat_fixture::prepare(&h.pool).await?;
+        for (n, name) in [(91, "Failing Leader"), (92, "Second Leader")] {
+            let leader = CharacterId::from_bytes(guild_chat_fixture::sid(n, 1))?;
+            let account = guild_chat_fixture::sid(n, 2);
+            let guild = GuildId::from_bytes(guild_chat_fixture::sid(n, 3))?;
+            guild_chat_fixture::historical_character(&h.pool, n, leader, account, id(WORLD), name)
+                .await?;
+            guild_chat_fixture::initial_guild(&h.pool, guild, id(WORLD), name, leader, account)
+                .await?;
+        }
+        guild_chat_fixture::guard(&h.pool).await?;
+        // Candidates come in Guild order, so the first one is the one that fails.
+        sqlx::raw_sql(
+            "CREATE FUNCTION guild_test_refuse_observation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+               IF OLD.guild_id=(SELECT guild_id FROM game_guilds ORDER BY guild_id LIMIT 1) THEN
+                 RAISE EXCEPTION 'fixture failure' USING ERRCODE='23514'; END IF;
+               RETURN NEW; END $$;
+             CREATE TRIGGER aaa_guild_test_refuse_observation BEFORE UPDATE ON game_guilds
+               FOR EACH ROW EXECUTE FUNCTION guild_test_refuse_observation()",
+        )
+        .execute(&h.pool)
+        .await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let world = fence()?.runtime_scope.world_id();
+        let job = GuildPremiumJob {
+            gate: activated_gate(&h)?,
+            client: None,
+        };
+        // Both leaders lack Premium, so an observation also starts the deficit.
+        let observed = "SELECT premium_checked_on IS NOT NULL AND premium_deficit_since IS NOT NULL
+            FROM game_guilds ORDER BY guild_id";
+
+        let failed = run_premium_pass(&h.root, &authority, &h.node, world, &job).await;
+        assert!(
+            matches!(
+                failed,
+                Err(GuildError::Unavailable(DurabilityError::Database(
+                    SqlxFailureClass::Database(_)
+                )))
+            ),
+            "the pass reports the failing Guild: {failed:?}"
+        );
+        let after: Vec<bool> = sqlx::query_scalar(observed).fetch_all(&h.pool).await?;
+        assert_eq!(after, [false, true], "the Guild behind the failing one is observed");
+
+        // The failed Guild kept no observation, so the next pass retries it.
+        sqlx::raw_sql("DROP TRIGGER aaa_guild_test_refuse_observation ON game_guilds")
+            .execute(&h.pool)
+            .await?;
+        run_premium_pass(&h.root, &authority, &h.node, world, &job)
+            .await
+            .map_err(debug)?;
+        let after: Vec<bool> = sqlx::query_scalar(observed).fetch_all(&h.pool).await?;
+        assert_eq!(after, [true, true]);
+        Ok(())
+    }
+    .await;
     h.cleanup().await?;
     result
 }
