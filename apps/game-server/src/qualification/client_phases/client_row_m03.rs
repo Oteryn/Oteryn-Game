@@ -77,8 +77,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &catalog,
     )?;
     let book = catalog.into_spell_book_with_selections(&selections)?;
+    // Scorch is the level 1 sorcerer wave, as in M03.full. A level 1 Character is refused the
+    // level 18 flame wave before the floor exhaust is read.
     let spell = book
-        .spoken("exevo flam hur")
+        .spoken("exevo infir flam hur")
         .ok_or("M03 flame wave is absent")?
         .spell;
     let index = (1..=book.source_len())
