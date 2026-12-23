@@ -1,14 +1,20 @@
 use super::fixture::{Harness, debug, id, run};
-use super::{Dependencies, TestResult, prepare_current_session};
+use super::{ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::consume_transform::{
     ConsumeTransformRequest,
     carried_demand::{DEMONS_LULLABY, DemandAction},
 };
 use crate::durability::reward_claim_mint::QuestRewardAdmission;
-use crate::foundation::{CommandId, CommandRef, WorldId};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId, WorldId};
+use crate::gameplay_transport::connection::UseCommand;
+use crate::gameplay_transport::detect_parked_command;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_quests::quest::carried_demand::SeasonalItem;
-use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
+use std::future::poll_fn;
+use std::task::Poll;
 
 #[test]
 fn carried_demand_seasonal_issue_care_and_return_postgres() -> TestResult {
@@ -21,6 +27,48 @@ fn carried_demand_seasonal_issue_care_and_return_postgres() -> TestResult {
         .join()
         .map_err(|_| "carried demand test thread")?
         .map_err(Into::into)
+}
+
+/// Neither carried owner has written yet when its first read meets a busy holder: the receipt
+/// read waits for it, and the read under the spell lane hands the command back for a repeat.
+async fn carried_reads_meet_a_busy_holder(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    item_fence: CurrentCharacterItemFence,
+) -> TestResult {
+    let intent = UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    };
+    let command = |command_id| UseCommand {
+        game_session_id: session,
+        command_id,
+        item_fence: Some(item_fence),
+    };
+    let source = Some(ItemKey::Instance(id(90)));
+
+    let held = h.root.issue_ready_semantic_pass().await?;
+    let mut used = Box::pin(owner.use_carried_item_disguise(actor, command(398), &intent, source));
+    assert!(
+        poll_fn(|cx| Poll::Ready(used.as_mut().poll(cx)))
+            .await
+            .is_pending(),
+        "a busy receipt read waits for the holder"
+    );
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert!(used.await.is_ok(), "the released holder answers the read");
+
+    let held = h.root.issue_ready_semantic_pass().await?;
+    let parked =
+        detect_parked_command(owner.use_carried_demand(actor, command(399), &intent, source, None))
+            .await;
+    assert!(parked.is_err(), "a busy inventory read repeats the command");
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    Ok(())
 }
 
 fn scenario() -> TestResult {
@@ -240,6 +288,8 @@ fn scenario() -> TestResult {
             .bind(infant.as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(lifecycle, 2);
         drop(permit);
+        carried_reads_meet_a_busy_holder(&h, &owner, deps.actor, session, fence.item_fence())
+            .await?;
         drop(owner);
         drop(authority);
         drop(seal);

@@ -646,6 +646,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         // Probe the quest receipt before fresh handle/custody admission. A
         // committed sample remains replayable after either handle disappears.
         // An opaque failure can follow a sent quest-tool commit.
+        let before = transport::current_write();
         if transport::cosmetic_item_use::quest_targets::probes(intent)
             && let Some(outcome) = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
@@ -663,8 +664,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 ),
             )
             .await
+            .inspect_err(|_| log_unresolved("quest_tool", "deadline", command.command_id))
             .map_err(|_| issued_unknown)?
-            .map_err(|()| issued_unknown)?
+            .inspect_err(|_| log_unresolved("quest_tool", "owner_error", command.command_id))
+            // The owner records a receipt it could not read before its first write.
+            .map_err(|()| match transport::current_write() {
+                failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                _ => issued_unknown,
+            })?
         {
             return Ok(Dispatch::Use(outcome));
         }
