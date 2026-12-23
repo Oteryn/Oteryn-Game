@@ -551,7 +551,7 @@ enum Scenario {
     PendingSoulReward,
     EntryRecovery { change_victim: bool },
     StepCommit,
-    StepContention { tile: bool },
+    StepContention(step_contention::Contention),
     LevelDuringRecovery { committed: bool },
     RetainedStep(bool),
     DestroyField,
@@ -4089,9 +4089,9 @@ async fn drive_player_field(
         assert_eq!(receipts, 1, "recovery installed one occurrence");
         return Ok(());
     }
-    if let Scenario::StepContention { tile } = scenario {
+    if let Scenario::StepContention(contention) = scenario {
         return step_contention::assert_peer_position_available(
-            owner, harness, target, session, creator_session, equipped_hit(scenario, output, 0), tile,
+            owner, harness, target, session, creator_session, equipped_hit(scenario, output, 0), contention,
         ).await;
     }
     if scenario == Scenario::StepCommit {
