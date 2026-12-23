@@ -215,9 +215,8 @@ fn capture(
     }
     if capture.requested
         || viewport.size.x == 0
-        // The repository ships no Verdana; the built-in font then replaces it.
-        || !(assets.is_loaded_with_dependencies(skins.font.id())
-            || assets.load_state(skins.font.id()).is_failed())
+        // The laid out glyphs below prove the font, also the built-in one that the asset
+        // server does not know.
         || !assets.is_loaded_with_dependencies(skins.frame.id())
         || !assets.is_loaded_with_dependencies(skins.inset.id())
         || !text
