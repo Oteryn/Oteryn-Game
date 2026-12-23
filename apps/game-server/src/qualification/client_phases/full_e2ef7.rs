@@ -2031,7 +2031,7 @@ const LIGHT_SUPPORTED_CAPABILITIES: &[u32] = &[4, 6, 11, 13, 15, 18, 19, 21, 30,
 const PVP_SUPPORTED_CAPABILITIES: &[u32] =
     &[4, 6, 9, 11, 13, 15, 17, 18, 21, 30, 42, 64, 87, 134, 199];
 const FORGE_SUPPORTED_CAPABILITIES: &[u32] = &[
-    4, 6, 9, 11, 12, 13, 14, 15, 17, 18, 21, 25, 30, 64, 104, 152, 199,
+    4, 6, 9, 11, 12, 13, 14, 15, 17, 18, 21, 25, 30, 64, 66, 104, 152, 199,
 ];
 
 type LightStream = tokio_rustls::client::TlsStream<TcpStream>;
@@ -6480,6 +6480,8 @@ struct ForgeClient {
     container: native::item_view::OpenContainer,
     released: bool,
     tree: native::container_tree::ContainerViews,
+    database_url: String,
+    character: [u8; 16],
 }
 #[derive(Debug)]
 struct ForgeReply {
@@ -6656,6 +6658,8 @@ impl ForgeClient {
             container,
             released: false,
             tree,
+            database_url: clients.url.to_owned(),
+            character: clients.characters[index],
         })
     }
 
@@ -6892,7 +6896,10 @@ impl ForgeClient {
         let reply = self
             .gated_command(6, 1, &encode_step_intent(direction))
             .await?;
-        let disposition = native::world_spatial::decode_step_result_paced(&reply.payload, true)
+        // Capability 66 appends a refusal detail that the strict step decoder refuses.
+        let (payload, _) = native::refusal_detail::split_refusal_detail(&reply.payload)
+            .map_err(|e| format!("Forge step detail:{e:?}"))?;
+        let disposition = native::world_spatial::decode_step_result_paced(payload, true)
             .map_err(|e| format!("Forge step:{e:?}"))?;
         Ok(ForgeStep { disposition })
     }
@@ -7089,13 +7096,62 @@ impl ForgeClient {
         // Every occurrence has a retained terminal result, including COOLDOWN.
         // Service the connection through the ordinary 490ms action interval before
         // issuing it; a retained refusal must never be retried as a new outcome.
-        self.service_liveness(Duration::from_millis(550)).await?;
-        let reply = self.gated_command(152, 181, &payload).await?;
-        if reply.status != CommandStatus::Accepted || reply.payload.is_empty() {
-            return Err(format!("native Forge route refused:{reply:?}").into());
-        }
-        let value: serde_json::Value = serde_json::from_slice(&reply.payload)?;
+        // Busy is not such a result: the same occurrence is sent again.
+        use native::item_forge::RefusalReason;
+        let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
+        let value: serde_json::Value = loop {
+            self.service_liveness(Duration::from_millis(550)).await?;
+            let reply = self.gated_command(152, 181, &payload).await?;
+            if reply.status == CommandStatus::Accepted && !reply.payload.is_empty() {
+                break serde_json::from_slice(&reply.payload)?;
+            }
+            match RefusalReason::decode(&reply.payload) {
+                Some(RefusalReason::Busy) if tokio::time::Instant::now() < busy_until => {
+                    evidence("FIXTURE_RETRY step=forge reason=busy");
+                }
+                Some(reason) if reason != RefusalReason::Busy => {
+                    break self.retained_refusal(occurrence, reason).await?;
+                }
+                reason => {
+                    return Err(format!(
+                        "native Forge route refused:reason={reason:?};reply={reply:?}"
+                    )
+                    .into());
+                }
+            }
+        };
         self.barrier().await?;
+        Ok(value)
+    }
+
+    /// A refused result carries only its reason on the wire; the retained
+    /// receipt of the occurrence holds the result body that the row checks.
+    async fn retained_refusal(
+        &self,
+        occurrence: [u8; 16],
+        reason: native::item_forge::RefusalReason,
+    ) -> TestResult<serde_json::Value> {
+        use native::item_forge::RefusalReason;
+        use sqlx::Connection;
+        let mut database = sqlx::PgConnection::connect(&self.database_url).await?;
+        let (value, stored): (serde_json::Value, Option<i16>) = sqlx::query_as(
+            "SELECT reply,refusal_reason FROM game_forge_operations
+              WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid",
+        )
+        .bind(self.character.as_slice())
+        .bind(occurrence.as_slice())
+        .fetch_optional(&mut database)
+        .await?
+        .ok_or_else(|| format!("native Forge route refused without a receipt:reason={reason:?}"))?;
+        // Earlier servers stored a cooldown receipt as Busy.
+        if stored != Some(reason as i16)
+            && !(reason == RefusalReason::Cooldown && stored == Some(RefusalReason::Busy as i16))
+        {
+            return Err(format!(
+                "native Forge refusal differs from its receipt:reason={reason:?};stored={stored:?}"
+            )
+            .into());
+        }
         Ok(value)
     }
 }
