@@ -125,6 +125,16 @@ pub fn claim_closed(claimed: u8, category: u8) -> bool {
     claimed & closes != 0
 }
 
+pub fn claim_key(rank: u8, category: u8) -> String {
+    format!("oteryn:reward.svargrond-arena.{rank}.{category}")
+}
+
+pub const ACHIEVEMENTS: [&str; 3] = [
+    "oteryn:achievement/greenhorn",
+    "oteryn:achievement/scrapper",
+    "oteryn:achievement/warlord_of_svargrond",
+];
+
 #[cfg(test)]
 mod tests {
     use super::claim_closed;
@@ -147,13 +157,3 @@ mod tests {
         }
     }
 }
-
-pub fn claim_key(rank: u8, category: u8) -> String {
-    format!("oteryn:reward.svargrond-arena.{rank}.{category}")
-}
-
-pub const ACHIEVEMENTS: [&str; 3] = [
-    "oteryn:achievement/greenhorn",
-    "oteryn:achievement/scrapper",
-    "oteryn:achievement/warlord_of_svargrond",
-];
