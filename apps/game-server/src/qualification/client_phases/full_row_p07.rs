@@ -101,13 +101,20 @@ async fn prepare_atelier_character(clients: &SeamClients<'_>) -> TestResult {
     full_row_p06::prepare_wheel_character(
         clients,
         "P07.full",
-        "level-300-premium-sorcerer,two-crystal-coins,three-hundred-crystal-coins",
+        "level-300-premium-sorcerer,two-crystal-coins,three-hundred-crystal-coins,ten-lesser-sage-gems",
     )
     .await?;
-    // One grant per session and at most one hundred coins per grant.
-    for _ in 0..3 {
+    // One grant per session and at most one hundred coins per grant. A reveal burns one carried
+    // unrevealed gem of the vocation's family (Sorcerer: Sage, lesser i44608), so the first grant
+    // also holds the gems of every reveal step.
+    for grant in 0..3 {
         let mut seed = connect_world(clients, 0xa6).await?;
-        character_prep::grant_items(&seed, &[(3043, 100)]).await?;
+        let items: &[(u32, u32)] = if grant == 0 {
+            &[(3043, 100), (44608, 10)]
+        } else {
+            &[(3043, 100)]
+        };
+        character_prep::grant_items(&seed, items).await?;
         logout(&mut seed).await?;
     }
     Ok(())
