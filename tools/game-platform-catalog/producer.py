@@ -20,7 +20,8 @@ CONTRACT_ID = "oteryn.game-platform-catalog"
 SCHEMA_VERSION = "1.0.0"
 CONTENT_AUTHORITY_ID = "oteryn-native"
 PUBLIC_VIEW_PROFILE = "oteryn:profile.public-content-view-v1"
-PUBLIC_VIEW_EPOCH = "preproduction-unallocated"
+TESTING_EPOCH = "testing-1"
+PUBLIC_VIEW_EPOCHS = ("preproduction-unallocated", TESTING_EPOCH)
 KNOWN_CAPABILITIES = frozenset(
     {
         "item",
@@ -631,10 +632,16 @@ def _normalize_source(source: Any) -> tuple[dict, str]:
         source["tombstones"], support, completeness, entity_keys
     )
     if content_profile_id == PUBLIC_VIEW_PROFILE:
-        if authority_epoch != PUBLIC_VIEW_EPOCH:
+        if authority_epoch not in PUBLIC_VIEW_EPOCHS:
             raise CatalogValidationError(
-                f"public view authority_epoch must be {PUBLIC_VIEW_EPOCH}"
+                "public view authority_epoch must be one of "
+                + ", ".join(PUBLIC_VIEW_EPOCHS)
             )
+    elif authority_epoch == TESTING_EPOCH:
+        raise CatalogValidationError(
+            "the testing authority_epoch belongs to the public view profile"
+        )
+    if content_profile_id == PUBLIC_VIEW_PROFILE:
         _validate_public_view_payloads(
             entities, relations, tombstones, support, completeness
         )

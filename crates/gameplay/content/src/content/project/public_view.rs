@@ -173,6 +173,14 @@ impl PublicContentView {
         self.catalog_input(source_revision, generated_at, true)
     }
 
+    /// Emit the opt-in profile's records under the epoch which consumers may activate
+    /// outside production.
+    pub fn testing_input(&self, source_revision: &str, generated_at: &str) -> Value {
+        let mut input = self.preproduction_input(source_revision, generated_at);
+        input["authority_epoch"] = json!("testing-1");
+        input
+    }
+
     fn catalog_input(
         &self,
         source_revision: &str,
@@ -977,6 +985,13 @@ mod tests {
             "0123456789abcdef0123456789abcdef01234567",
             "2026-01-01T00:00:00Z",
         );
+        let mut testing = view.testing_input(
+            "0123456789abcdef0123456789abcdef01234567",
+            "2026-01-01T00:00:00Z",
+        );
+        assert_eq!(testing["authority_epoch"], "testing-1");
+        testing["authority_epoch"] = json!("preproduction-unallocated");
+        assert_eq!(testing, input, "only the epoch differs");
         let bytes = serde_json::to_vec(&input)?.len();
         assert!(
             bytes < 256 * 1024 * 1024,
