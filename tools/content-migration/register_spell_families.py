@@ -2401,6 +2401,11 @@ def _outputs(
     import guild_bank_receipt_profiles
 
     guild_bank_receipt_profiles.apply(generated, item_path, spell_import.canonical_bytes)
+    import storm_arrow_profiles
+
+    storm_arrow_profiles.apply(
+        generated, item_path, provider_order, spell_import.canonical_bytes
+    )
     weapon_equip_requirements.apply_native(
         root, generated, spell_import.canonical_bytes, weapon_equip_requirements.SLOT_FACTS
     )
