@@ -270,7 +270,6 @@ async fn apply<G: DailyRewardPremiumGate>(
 mod returner;
 pub use returner::ReturnerOutcome;
 
-// Read the same pending monthly grants that the claim owner will commit, without spending them.
 /// The streak a login shows. It reads without locks and decides no claim.
 pub(super) async fn observe_streak(
     tx: &mut Transaction<'_, Postgres>,
@@ -290,6 +289,7 @@ pub(super) async fn observe_streak(
     effective_streak(state, epoch, jokers)
 }
 
+// Read the same pending monthly grants that the claim owner will commit, without spending them.
 async fn available_jokers(
     tx: &mut Transaction<'_, Postgres>,
     character: &[u8; 16],
