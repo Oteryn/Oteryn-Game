@@ -143,13 +143,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or("step=select;needed=hanna-placement")?;
     let mut client = connect_world(clients, 0xe4).await?;
     let here = tile(client.world_spatial().actor_position)?;
-    let path = route(world, here, |at| {
-        npc.placements.iter().any(|p| {
-            p.floor == at.floor
-                && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= wire::TALK_RANGE_TILES
+    // Stop as close to the placement as the map allows: a stop at the edge of talk range,
+    // outside the shop's wall, leaves no short way to a wandered Hanna.
+    let path = (1..=wire::TALK_RANGE_TILES)
+        .find_map(|range| {
+            route(world, here, |at| {
+                npc.placements.iter().any(|p| {
+                    p.floor == at.floor
+                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= range
+                })
+            })
         })
-    })
-    .ok_or("step=select;needed=walkable-hanna-approach")?;
+        .ok_or("step=select;needed=walkable-hanna-approach")?;
     let mut before = Vec::new();
     for (track, set) in &offer.tracks {
         let value = track_value(clients, track).await?;
