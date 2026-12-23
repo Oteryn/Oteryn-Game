@@ -875,7 +875,10 @@ fn return_weaker_anomalies() -> Result<(), String> {
     }
 
     // The fight is left here; the next Anomaly starts again at stage zero.
-    let next = admit(&mut runtime, 33_001, ANOMALY, whole * 3 / 4)?;
+    let next = admit(&mut runtime, 33_001, ANOMALY, whole)?;
+    runtime
+        .set_test_creature_health(next, whole * 3 / 4)
+        .map_err(debug)?;
     let next = transform_and_kill(&mut runtime, &mut scripts, next, tiles)?;
     assert_eq!(born_health(&runtime, next, ANOMALY)?, whole - 72_500);
     Ok(())
@@ -945,7 +948,10 @@ fn move_ragiaz_to_the_broken_capsule() -> Result<(), String> {
     let mut scripts = DeathScripts::default();
     let health = maximum(&runtime, CAPSULE)?;
     let whole = maximum(&runtime, RAGIAZ)?;
-    let ragiaz = admit(&mut runtime, 33_002, RAGIAZ, whole - 50_000)?;
+    let ragiaz = admit(&mut runtime, 33_002, RAGIAZ, whole)?;
+    runtime
+        .set_test_creature_health(ragiaz, whole - 50_000)
+        .map_err(debug)?;
     let capsule = admit(&mut runtime, 33_000, CAPSULE, health)?;
     kill(&mut runtime, capsule, CAPSULE, health)?;
     let born = run_script(
