@@ -20,6 +20,8 @@ enum Kind {
     Filter(&'static str),
     Group(usize),
 }
+#[derive(Component)]
+struct Timers;
 #[derive(Component, Clone, Copy)]
 struct Control {
     generation: u64,
@@ -41,6 +43,7 @@ fn project(
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
+    mut timers: Query<&mut Text, With<Timers>>,
 ) {
     let play = owner
         .play
@@ -60,6 +63,17 @@ fn project(
         )
     });
     if state.generation == owner.generation() && state.snapshot == snapshot {
+        return;
+    }
+    // A timer tick only rewrites the text, so the body keeps its scroll position.
+    if state.generation == owner.generation()
+        && let (Some((_, filter, hidden)), Some(new)) = (&state.snapshot, &snapshot)
+        && *filter == new.1
+        && *hidden == new.2
+        && let Ok(mut text) = timers.single_mut()
+    {
+        text.0.clone_from(&new.0);
+        state.snapshot = snapshot;
         return;
     }
     if let Some(root) = state.root.take() {
@@ -154,6 +168,7 @@ fn build(
     let body = commands
         .spawn((
             ScrollArea,
+            super::install::RememberScroll("imbuement_tracker", 0),
             Node {
                 min_height: px(0.),
                 overflow: Overflow::scroll_y(),
@@ -163,6 +178,7 @@ fn build(
         .id();
     let text = commands
         .spawn((
+            Timers,
             source::text(text, source::font(skins.font.clone(), false)),
             Node {
                 width: percent(100.),

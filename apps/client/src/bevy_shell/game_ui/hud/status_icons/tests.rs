@@ -510,3 +510,58 @@ fn server_in_fight_flag_projects_and_clears_crossed_swords() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn taint_icons_carry_their_level_as_a_badge() -> TestResult {
+    let (mut app, _commands, _outbox) = super::super::tests::app()?;
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .bevy_taints_fixture(oteryn_client_runtime::boss_encounter::Taints {
+            soul_war: 3,
+            rotten_blood: 2,
+            rotten_blood_flags: 0,
+            rotten_blood_final: false,
+        });
+    app.update();
+    let row = row(&mut app)?;
+    let mut badges = Vec::new();
+    for icon in app.world().get::<Children>(row).into_iter().flatten() {
+        for child in app.world().get::<Children>(*icon).into_iter().flatten() {
+            if let Some(text) = app.world().get::<Text>(*child) {
+                badges.push(text.0.clone());
+            }
+        }
+    }
+    badges.sort();
+    assert_eq!(badges, ["2", "3"]);
+    Ok(())
+}
+
+#[test]
+fn rest_icons_follow_the_rest_option() -> TestResult {
+    let (mut app, _commands, _outbox) = super::super::tests::app()?;
+    let rest = RestStatusPanel {
+        selected: true,
+        snapshot: Some(RestStatus {
+            inside_resting_area: true,
+            food_remaining_ms: 0,
+            ..default()
+        }),
+        ..default()
+    };
+    publish(&app, default(), rest, default(), default())?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let view = &mut owner.play.as_mut().ok_or("play")?.view;
+        let mut preferences = view.preferences().clone();
+        preferences.resource_hud.rest = false;
+        view.set_preferences(preferences)?;
+    }
+    app.update();
+    assert!(keys(&mut app)?.is_empty());
+    Ok(())
+}

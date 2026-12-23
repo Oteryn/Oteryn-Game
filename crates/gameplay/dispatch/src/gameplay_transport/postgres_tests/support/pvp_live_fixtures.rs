@@ -1099,7 +1099,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 .bind(id(101).as_slice()).execute(&mut *seed).await?;
             seed.commit().await?;
         }
-        if retro || matches!(mode, 14 | 15 | 19 | 26 | 27 | 28 | 60 | 122..=134) || splash.is_some() {
+        if retro || matches!(mode, 14 | 15 | 19 | 26 | 27 | 28 | 60 | 122..=135) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if mode == 60 {
@@ -1134,7 +1134,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
             h.cleanup().await?;
             return Ok(());
         }
-        if (122..=134).contains(&mode) {
+        if (122..=135).contains(&mode) {
             seed_protective_charges(&h, native).await?;
             let result =
                 amulet_io::exercise(mode - 100, &h, &deps, &owner, (actor, session), target, entity)

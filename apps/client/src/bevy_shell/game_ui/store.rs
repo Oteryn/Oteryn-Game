@@ -13,7 +13,7 @@ use bevy::{
     input_focus::InputFocus, prelude::*, text::EditableText, ui::InteractionDisabled,
     ui_widgets::Activate,
 };
-use oteryn_client_runtime::cui3::store::{self as wire, StoreCataloguePage};
+use oteryn_client_runtime::cui3::store::StoreCataloguePage;
 use oteryn_client_ui::{
     purchase_history,
     store::{self, StorePanel},
@@ -97,6 +97,12 @@ struct State {
     page: Page,
     confirmation: Option<Confirmation>,
     fields: [String; 5],
+    /// The offer the typed purchase details belong to.
+    offer: Option<String>,
+    /// The products' category, search and sort from before the Name Change lookup.
+    products: Option<(String, String, u8)>,
+    /// The player moved on from the shown purchase result.
+    notice_ended: bool,
     dirty: bool,
     pending: Option<(Action, Entity)>,
 }
@@ -171,6 +177,7 @@ fn project(
         state.page = Page::History;
     }
     if snapshot.store.page == store::StorePage::Catalogue
+        && state.page == Page::History
         && state
             .seen
             .as_ref()
@@ -215,9 +222,31 @@ fn project(
         .is_some_and(|seen| seen.store.product_navigation != snapshot.store.product_navigation)
     {
         state.page = Page::Products;
+        state.products = None;
         // A gift amount typed before must not read as a chosen hireling sex.
         state.fields[1].clear();
         state.fields[3] = snapshot.store.browser.search.clone();
+    }
+    state.notice_ended &= snapshot.store.purchase.is_some();
+    let offer = snapshot
+        .store
+        .catalogue
+        .as_ref()
+        .and_then(|quote| quote.offers.first())
+        .map(|offer| &offer.offer_key);
+    if let Some(offer) = offer
+        && state.offer.as_ref() != Some(offer)
+    {
+        // Details typed for one product must not buy another. Gifts use the same fields.
+        if state.offer.is_some() && !matches!(state.page, Page::Gift | Page::Transfer) {
+            for index in 0..3 {
+                state.fields[index].clear();
+            }
+            if state.page != Page::NameChange {
+                state.fields[4].clear();
+            }
+        }
+        state.offer = Some(offer.clone());
     }
     if focus.get().is_some_and(|id| fields.contains(id)) {
         focus.clear();
@@ -251,17 +280,13 @@ fn project(
         && !snapshot.store.pending
         && let Some(play) = &owner.play
     {
-        play.link.store_request(6187, Vec::new());
-    } else if !snapshot.store.pending
-        && snapshot.store.pending_action == wire::COMMAND_TYPE_STORE_PURCHASE
-        && snapshot
-            .store
-            .purchase
-            .as_ref()
-            .is_some_and(|receipt| receipt.code == wire::StorePurchaseCode::Accepted)
+        play.link.store_refresh_tokens();
+    } else if snapshot.store.balance_refresh
+        && !snapshot.store.pending
+        && snapshot.store.gift.pending.is_none()
         && let Some(play) = &owner.play
     {
-        play.link.store_browse_page(&snapshot.store, 0);
+        play.link.store_reload_page();
     }
     state.seen = Some(snapshot);
 }
@@ -324,8 +349,12 @@ fn hiring(quote: &StoreCataloguePage) -> bool {
         .first()
         .is_some_and(|offer| offer.offer_key == HIRE_OFFER)
 }
+/// No Store request can start while another one, or a gift, is on its way.
+fn idle(panel: &StorePanel) -> bool {
+    panel.selected && !panel.pending && panel.gift.pending.is_none()
+}
 fn buy_enabled(panel: &StorePanel, fields: &[String; 5]) -> bool {
-    if !panel.selected || panel.pending || panel.gift.pending.is_some() {
+    if !idle(panel) {
         return false;
     }
     let Some(quote) = store::confirmation_quote(panel) else {

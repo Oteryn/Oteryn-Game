@@ -21,6 +21,11 @@ fn pvp_amulet_fresh_impact_retries_changed_equipment() -> TestResult {
 }
 
 #[test]
+fn pvp_amulet_selection_reads_the_target_without_the_channel() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("pvp-amulet-io", || scenario(100 + 35))
+}
+
+#[test]
 fn pvp_amulet_queued_impact_retries_changed_equipment() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("pvp-amulet-io", || scenario(100 + 25))
 }

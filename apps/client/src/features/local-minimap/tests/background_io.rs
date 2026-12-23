@@ -94,3 +94,71 @@ fn background_import_keeps_the_old_map_when_the_new_cache_cannot_be_written()
     assert_eq!(std::fs::read(&active)?, previous);
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+#[test]
+fn background_import_keeps_ground_seen_while_it_ran() -> Result<(), Box<dyn std::error::Error>> {
+    bevy_tasks::IoTaskPool::get_or_init(|| {
+        bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+    });
+    let root = tempfile::tempdir()?;
+    let mut map = Minimap::default();
+    map.root = Some(root.path().into());
+    map.bind_world("11111111-1111-4111-8111-111111111111");
+    map.observe(&joined_window(100, 200));
+    map.cells.extend([
+        ((7, 300, 300), 30),
+        ((7, 101, 200), 77),
+        ((7, 103, 200), 90),
+        ((7, 400, 400), 91),
+    ]);
+    let source = root.path().join("source.json");
+    map.export_to(&source)?;
+    // Forgotten before the import starts, so only the file still has them.
+    for position in [(7, 300, 300), (7, 103, 200), (7, 400, 400)] {
+        map.cells.remove(&position);
+    }
+    map.cells.insert((7, 310, 310), 40);
+    map.cells.insert((7, 101, 200), 180);
+    map.enable_background_save();
+    assert!(map.start_background_import(&source)?);
+    map.observe(&joined_window(400, 400));
+    map.observe_colours(
+        &joined_window(101, 200),
+        &BTreeMap::from([((7, 101, 200), 180)]),
+    );
+    // Seen once more without a known colour: the colour seen during the import stays.
+    map.observe(&joined_window(101, 200));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(result) = map.poll_background_import() {
+            result?;
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err("import did not finish".into());
+        }
+        std::thread::yield_now();
+    }
+    assert_eq!(map.cells.get(&(7, 300, 300)), Some(&30));
+    assert_eq!(
+        map.cells.get(&(7, 101, 200)),
+        Some(&180),
+        "seen again with the colour it had before the import"
+    );
+    for position in [(7, 100, 200), (7, 103, 200)] {
+        assert_eq!(map.cells.get(&position), None, "seen without ground");
+    }
+    assert_eq!(
+        map.cells.get(&(7, 400, 400)),
+        Some(&91),
+        "ground without a known colour keeps the colour of the file"
+    );
+    assert_eq!(
+        map.cells.get(&(7, 310, 310)),
+        None,
+        "the import replaces the map it started from"
+    );
+    assert!(map.cells_dirty, "the new ground is not in the imported file");
+    Ok(())
+}

@@ -398,3 +398,20 @@ fn step_into_the_light_shows_the_completed_guardian_trial_in_the_native_quest_pa
         && mission.text.contains("Fate Forge")));
     Ok(())
 }
+
+#[test]
+fn a_reply_clears_the_busy_notice() {
+    let (_link, _commands, outbox) = play_channel();
+    {
+        let mut mailbox = mailbox::lock(&outbox.0);
+        mailbox.quest_pending = true;
+        mailbox.quest.request_busy = true;
+    }
+    outbox.quest_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_client_runtime::CommandStatus::Accepted,
+        payload: vec![],
+    });
+    assert!(!mailbox::lock(&outbox.0).quest.request_busy);
+}

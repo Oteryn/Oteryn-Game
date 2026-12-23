@@ -11,7 +11,7 @@ impl<S: SessionStream> Session<S> {
             .send_and_read_result_if(command_type, payload, None::<fn() -> Option<()>>, None)
             .await?
             .ok_or(SessionError::SessionUnusable)?;
-        self.legacy_result_gate(command_type)?;
+        self.legacy_result_gate()?;
         Ok(result)
     }
 

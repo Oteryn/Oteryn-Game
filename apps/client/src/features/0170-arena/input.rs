@@ -26,6 +26,17 @@ impl PlayLink {
     pub(in crate::play) fn arena_refresh(&self, now: std::time::Instant) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.arena;
+        if panel.pending.is_none()
+            && let Some(intent) = panel.queued.take()
+        {
+            if let Some(command) = request(panel, intent)
+                && self.commands.send(PlayCommand::Feature(command)).is_err()
+            {
+                panel.pending = None;
+                panel.feedback = Some(tr!("The session has ended"));
+            }
+            return;
+        }
         if !panel.selected
             || panel.pending.is_some()
             || !panel
@@ -38,14 +49,18 @@ impl PlayLink {
             return;
         }
         panel.refreshed_at = Some(now);
-        if let Some(command) = request(
+        let command = request(
             panel,
             Intent::Action(oteryn_client_runtime::arena::ArenaAction::Drome(
                 oteryn_client_runtime::arena::DromeAction::Status,
             )),
-        ) && self.commands.send(PlayCommand::Feature(command)).is_err()
+        );
+        panel.polling = command.is_some();
+        if let Some(command) = command
+            && self.commands.send(PlayCommand::Feature(command)).is_err()
         {
-            mailbox.arena.pending = None;
+            panel.pending = None;
+            panel.polling = false;
         }
     }
 }

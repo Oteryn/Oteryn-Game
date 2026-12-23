@@ -25,6 +25,8 @@ struct Selection {
     logout_generation: u64,
     source: ContainerView,
     destinations: Vec<ContainerView>,
+    /// One button caption per destination: its window title.
+    captions: Vec<String>,
     move_nested: bool,
     managed_available: bool,
     managed: bool,
@@ -128,7 +130,7 @@ fn open(
     {
         return;
     }
-    let Some(views) = panel.views else {
+    let Some(views) = &panel.views else {
         return;
     };
     if !views.views.iter().any(|view| view == &button.source) {
@@ -138,18 +140,40 @@ fn open(
         .windows
         .get(&button.source.view_id)
         .is_none_or(|window| window.move_nested);
+    // A container cannot move into itself, so what lies below a moved container is no target.
+    let moved_below = |view: &ContainerView| {
+        let mut handle = view.container_handle;
+        let mut parent = view.parent_handle;
+        for _ in 0..=views.views.len() {
+            if button.source.entries.iter().any(|item| {
+                item.handle == handle
+                    && (move_nested
+                        || play.view.scene().container_flag(item.appearance_id) == Some(false))
+            }) || (move_nested && parent == Some(button.source.container_handle))
+            {
+                return true;
+            }
+            let Some(next) = parent else {
+                return false;
+            };
+            handle = next;
+            parent = views
+                .views
+                .iter()
+                .find(|view| view.container_handle == next)
+                .and_then(|view| view.parent_handle);
+        }
+        false
+    };
     let destinations = views
         .views
-        .into_iter()
+        .iter()
         .filter(|view| {
             view.browse.is_none()
                 && view.container_handle != button.source.container_handle
-                && !button.source.entries.iter().any(|item| {
-                    item.handle == view.container_handle
-                        && (move_nested
-                            || play.view.scene().container_flag(item.appearance_id) == Some(false))
-                })
+                && !moved_below(view)
         })
+        .cloned()
         .collect::<Vec<_>>();
     let managed_available = play.link.managed_move_available();
     if destinations.is_empty() && !managed_available {
@@ -164,11 +188,43 @@ fn open(
         generation: owner.generation(),
         logout_generation: play.link.logout_generation(),
         source: button.source.clone(),
+        captions: captions(&destinations, &panel, &ui),
         destinations,
         move_nested,
         managed_available,
         managed: false,
     });
+}
+/// Window titles with the fill count; a repeated title also carries its window number.
+fn captions(
+    destinations: &[ContainerView],
+    panel: &oteryn_client_ui::container_tree::ContainerPanel,
+    ui: &InventoryUi,
+) -> Vec<String> {
+    let names: Vec<_> = destinations
+        .iter()
+        .map(|view| {
+            ui.windows
+                .get(&view.view_id)
+                .and_then(|window| window.name.clone())
+                .unwrap_or_else(|| format!("Container #{}", view.view_id + 1))
+        })
+        .collect();
+    destinations
+        .iter()
+        .zip(&names)
+        .map(|(view, name)| {
+            let total = panel
+                .page(view)
+                .map_or(view.entries.len(), |page| usize::from(page.total));
+            let number = if names.iter().filter(|other| *other == name).count() > 1 {
+                format!(" #{}", view.view_id + 1)
+            } else {
+                String::new()
+            };
+            format!("{name}{number} ({total}/{})", view.capacity)
+        })
+        .collect()
 }
 fn choose(
     event: On<Activate>,
@@ -482,20 +538,14 @@ fn project(
             "Managed destinations",
         );
     }
-    for (index, destination) in selection.destinations.iter().enumerate() {
-        // Same truthful fallback as the existing open-container panels.
-        let caption = format!(
-            "Backpack ({}/{})",
-            destination.entries.len(),
-            destination.capacity
-        );
+    for (index, caption) in selection.captions.iter().enumerate() {
         button(
             &mut commands,
             &skins,
             panel,
             selection.id,
             Destination::Open(index),
-            &caption,
+            caption,
         );
     }
     button(

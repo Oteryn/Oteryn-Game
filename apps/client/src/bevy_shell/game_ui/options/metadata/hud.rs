@@ -109,7 +109,11 @@ pub(super) const HUD: [Row; 47] = [
         "Show Status Panel",
         status_panel_visible
     ),
-    check!("hud.status_compact", "Compact Status Panel", compact_status),
+    check!(
+        "hud.status_compact",
+        "Compact Status Panel (not available yet)",
+        compact_status
+    ),
     check!("hud.health_arc", "Show Health Arc", arcs.health),
     check!(
         "hud.health_circle",
@@ -191,8 +195,16 @@ pub(super) const HUD: [Row; 47] = [
         "Show Hit Point and Mana Values",
         resource_hud.values
     ),
-    check!("hud.resource_soul", "Show Soul Points", resource_hud.soul),
-    check!("hud.resource_stamina", "Show Stamina", resource_hud.stamina),
+    check!(
+        "hud.resource_soul",
+        "Show Soul Points (not available yet)",
+        resource_hud.soul
+    ),
+    check!(
+        "hud.resource_stamina",
+        "Show Stamina (not available yet)",
+        resource_hud.stamina
+    ),
     check!(
         "hud.resource_conditions",
         "Show Condition Icons",
@@ -201,7 +213,7 @@ pub(super) const HUD: [Row; 47] = [
     check!("hud.resource_rest", "Show Rest Icons", resource_hud.rest),
     check!(
         "hud.resource_combo",
-        "Show Harmony Combo",
+        "Show Harmony Combo (not available yet)",
         resource_hud.combo
     ),
 ];

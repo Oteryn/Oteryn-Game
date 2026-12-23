@@ -125,6 +125,22 @@ impl Row {
             | "ui_sound.private_without_tab"
             | "ui_sound.raid"
             | "ui_sound.system" => p.audio.ui_sounds[3],
+            // The arcs are drawn only with the health and mana circles on.
+            "hud.health_arc" | "hud.mana_arc" | "hud.experience_arc" | "hud.skill_arc" => {
+                p.health_circle
+            }
+            // Three rows leave no place for the second and third side bars.
+            "action_bars.bottom_2"
+            | "action_bars.bottom_3"
+            | "action_bars.left_2"
+            | "action_bars.left_3"
+            | "action_bars.right_2"
+            | "action_bars.right_3" => !p.action_bar.three_rows,
+            // Nothing on screen reads these yet; the saved value is kept.
+            "hud.status_compact"
+            | "hud.resource_soul"
+            | "hud.resource_stamina"
+            | "hud.resource_combo" => false,
             _ => true,
         }
     }
@@ -152,7 +168,12 @@ impl Row {
         true
     }
     pub fn reset(self, p: &mut Preferences, defaults: &Preferences) {
-        self.set(p, self.value(defaults));
+        // A greyed out box reads as unchecked; reset restores the default itself.
+        let value = match self.editor {
+            Editor::Check { read, .. } => Value::Check(read(defaults)),
+            _ => self.value(defaults),
+        };
+        self.set(p, value);
     }
 }
 macro_rules! check {

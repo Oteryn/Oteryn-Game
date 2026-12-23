@@ -1359,3 +1359,67 @@ fn global_spell_leech_real_charm_owner_adds_only_the_assigned_race_bonus() {
         "Void's Call grants no HP leech"
     );
 }
+
+/// The committed check of a batch whose transaction ran without the Channel guards.
+fn check_committed(
+    f: &Fixture,
+    staged: &StagedSpellBatch,
+    proof: &PlayerBatchPreflight,
+) -> Result<CheckedOwnerBatch, Error> {
+    check_committed_owner_batch(&f.runtime, &f.states, staged, Some(proof))
+}
+
+#[test]
+fn committed_batch_installs_after_another_login_moved_the_player_entry() {
+    let mut f = fixture();
+    let mut staged = f.runtime.stage_spell_batch(&f.batch).expect("stage");
+    let proof = stage_player_batch(&f.runtime, &f.states, &f.batch, Some(f.next.clone()))
+        .expect("player stage");
+    f.runtime.reserve_spell_batch(&mut staged).expect("reserve");
+    let (_, session, neighbour) = f.states.actors[0].clone();
+    f.states
+        .actors
+        .insert(0, (f.target, session, neighbour.clone()));
+
+    let checked = check_committed(&f, &staged, &proof).expect("committed batch is current");
+    let receipt = install_owner_batch(&mut f.runtime, &mut f.states, staged, Some(proof), checked);
+
+    assert!(receipt.applied);
+    assert_eq!(f.states.actors[0].2, neighbour);
+    assert_ne!(f.states.actors[1].2, neighbour);
+    assert_eq!(target_health(&f), 17);
+}
+
+#[test]
+fn committed_batch_keeps_the_shielding_it_was_resolved_with() {
+    let mut f = fixture();
+    let mut staged = f.runtime.stage_spell_batch(&f.batch).expect("stage");
+    let mut proof = stage_player_batch(&f.runtime, &f.states, &f.batch, Some(f.next.clone()))
+        .expect("player stage");
+    f.runtime.reserve_spell_batch(&mut staged).expect("reserve");
+    proof.wheel_shielding.push((f.caster, u32::MAX));
+
+    assert!(matches!(
+        check_owner_batch(&f.runtime, &f.states, &staged, Some(&proof)),
+        Err(Error::SnapshotChanged)
+    ));
+    assert!(check_committed(&f, &staged, &proof).is_ok());
+}
+
+#[test]
+fn player_state_of_an_unresolved_batch_is_not_replaced() {
+    let mut f = fixture();
+    let mut staged = f.runtime.stage_spell_batch(&f.batch).expect("stage");
+    let before = f
+        .states
+        .get(&f.runtime, f.caster, f.session)
+        .expect("before")
+        .clone();
+    f.runtime.reserve_spell_batch(&mut staged).expect("reserve");
+
+    assert!(
+        !f.states
+            .commit(&f.runtime, f.caster, f.session, f.next.clone())
+    );
+    assert_eq!(f.states.get(&f.runtime, f.caster, f.session), Some(&before));
+}

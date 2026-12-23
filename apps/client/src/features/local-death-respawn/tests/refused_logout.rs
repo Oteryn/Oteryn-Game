@@ -2,10 +2,13 @@
 use super::audit_cases::{push_respawn, receipt_id};
 use super::*;
 use crate::combat_input::PlayCommand;
-use oteryn_session::death_protection::{DeathProtection, DeathReport, DeathReportReply, DeathType};
-use oteryn_session::LogoutResult;
+use crate::play::tests::tests_audit::logout::refused_requests::driver::{
+    Fixture, Window, with_driver,
+};
+use oteryn_session::death_protection::{
+    DeathProtection, DeathProtectionReply, DeathReport, DeathReportReply, DeathType,
+};
 use oteryn_session::{CommandStatus, GatedCommandResult};
-use std::sync::{Arc, Mutex};
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
@@ -50,37 +53,62 @@ fn a_new_death_is_reported_while_an_older_query_has_no_answer() -> Result {
     Ok(())
 }
 
-#[test]
-fn a_death_after_a_refused_logout_can_be_acknowledged() -> Result {
-    let (link, commands, outbox) = play_channel();
-    let receiver = Arc::new(Mutex::new(commands));
-    outbox.scope_receiver(&receiver);
-    outbox.death_protection_initialize(true);
-    outbox.death_report_extensions(true, false, false);
-    assert_eq!(outbox.scope_command(&receiver), Ok(protection_query()));
-    // The logout takes the place of the reply, and combat keeps the player in the world.
-    link.request_logout();
-    assert_eq!(outbox.scope_command(&receiver), Ok(PlayCommand::Logout));
-    outbox.logout_refused(Some(LogoutResult::InFight {
-        retry_after_ms: 3000,
-    }));
-    assert_eq!(
-        outbox.scope_command(&receiver),
-        Ok(protection_query()),
-        "the dropped query was not asked again"
-    );
+/// The worker took the query, and the logout fence stopped its first write.
+fn stopped_query(prepare: impl FnOnce(&Fixture) -> Result) -> std::result::Result<Fixture, String> {
+    let fixture = Fixture::new();
+    fixture.outbox.death_protection_initialize(true);
+    fixture.outbox.death_report_extensions(true, false, false);
+    prepare(&fixture).map_err(|error| error.to_string())?;
+    fixture.refuse_around(Window::NotWritten, |_| {})?;
+    Ok(fixture)
+}
 
-    link.request_logout();
-    assert_eq!(outbox.scope_command(&receiver), Ok(PlayCommand::Logout));
-    outbox.logout_refused(Some(LogoutResult::InFight {
-        retry_after_ms: 3000,
-    }));
-    let death = receipt_id(4);
-    push_respawn(&outbox, Some(death));
-    assert_eq!(outbox.scope_command(&receiver), Ok(report_query()));
-    outbox.death_report_result(&report(death)?);
-    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[])?;
-    view.tick(&link).map_err(|end| format!("{end:?}"))?;
-    assert!(view.acknowledge_death(&link), "the death window stays open");
-    Ok(())
+#[test]
+fn a_death_query_the_logout_stopped_is_asked_again() -> std::result::Result<(), String> {
+    with_driver(|| {
+        let fixture = stopped_query(|_| Ok(()))?;
+        assert_eq!(fixture.next(), Ok(protection_query()));
+
+        let fixture = stopped_query(|fixture| {
+            let payload = DeathProtectionReply(Some(DeathProtection {
+                occurrence: receipt_id(5),
+                consumed: vec![],
+            }))
+            .encode()
+            .ok_or("death protection")?;
+            fixture.outbox.death_protection_result(&GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload,
+            });
+            Ok(())
+        })?;
+        assert_eq!(
+            fixture.next(),
+            Ok(report_query()),
+            "the report of the retained death"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_death_after_a_refused_logout_can_be_acknowledged() -> std::result::Result<(), String> {
+    with_driver(|| {
+        let fixture = stopped_query(|_| Ok(()))?;
+        let death = receipt_id(4);
+        push_respawn(&fixture.outbox, Some(death));
+        assert_eq!(fixture.next(), Ok(report_query()));
+        fixture.outbox.death_report_result(&report(death)?);
+        let mut view =
+            PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|error| format!("{error:?}"))?;
+        view.tick(&fixture.link)
+            .map_err(|end| format!("{end:?}"))?;
+        assert!(
+            view.acknowledge_death(&fixture.link),
+            "the death window stays open"
+        );
+        Ok(())
+    })
 }

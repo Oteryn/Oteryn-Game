@@ -58,6 +58,17 @@ pub(super) fn apply(
         }
         return panel.situation_attacker;
     }
+    // A request made during this poll was not sent; the window's own poll asks again.
+    // The notice may have been written before a language change.
+    if oteryn_client_ui::localization::Language::ALL
+        .into_iter()
+        .any(|language| {
+            panel.feedback
+                == oteryn_client_ui::localization::translate(language, "Waiting for the server")
+        })
+    {
+        panel.feedback.clear();
+    }
     if busy {
         set_icon_query_error(panel, tr!("The server is busy. Party icons will retry shortly."));
         return false;
@@ -76,7 +87,13 @@ pub(super) fn apply(
 }
 fn set_icon_query_error(panel: &mut Panel, message: &'static str) {
     panel.icon_query_error = Some(message);
-    panel.feedback = message.into();
+    set_icon_feedback(panel, message);
+}
+/// The open window shows the player's PvP status; the periodic icon query leaves it alone.
+fn set_icon_feedback(panel: &mut Panel, message: &str) {
+    if !panel.open {
+        panel.feedback = message.into();
+    }
 }
 
 fn show_icons(panel: &mut Panel, icons: &[wire::PartyIcon]) {
@@ -98,7 +115,7 @@ fn show_icons(panel: &mut Panel, icons: &[wire::PartyIcon]) {
             .collect::<Vec<_>>()
             .join("\r\n")
     };
-    panel.feedback = tr!("Party icons updated").into();
+    set_icon_feedback(panel, tr!("Party icons updated"));
 }
 fn shield(value: u8) -> &'static str {
     [
@@ -157,3 +174,6 @@ mod e2e_s02;
 #[cfg(test)]
 #[path = "tests/e2e_s08.rs"]
 mod e2e_s08;
+#[cfg(test)]
+#[path = "tests/feedback.rs"]
+mod feedback;

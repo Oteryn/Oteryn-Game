@@ -4,6 +4,9 @@ use crate::{
     play::{PlayView, play_channel},
 };
 use bevy::{asset::AssetPlugin, ui_widgets::Activate};
+#[path = "tests/layer_knob.rs"]
+mod layer_knob;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn fixture() -> Result<App, Box<dyn std::error::Error>> {
     fixture_with_link(play_channel().0)

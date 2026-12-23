@@ -59,7 +59,12 @@ impl Completed {
                 }
                 owner.status = format!("Screenshot failed: {error}");
             }
-            AutomaticResult::Buffered(Err(error)) | AutomaticResult::Situation(_, Err(error)) => {
+            AutomaticResult::Situation(id, Err(error)) => {
+                // A failed save is reported once, not retried every frame.
+                owner.settings.complete_pvp_situation(id);
+                owner.status = format!("Screenshot failed: {error}");
+            }
+            AutomaticResult::Buffered(Err(error)) => {
                 owner.status = format!("Screenshot failed: {error}");
             }
         }

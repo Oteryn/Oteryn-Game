@@ -416,3 +416,23 @@ fn chat_drag_lock_removes_and_restores_the_drag_target() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_closed_floating_module_leaves_window_layouts_unchanged_on_idle_frames() -> TestResult {
+    use crate::bevy_shell::ui::window_layout::WindowLayouts;
+    let mut app = floating_app("float-idle")?;
+    let float = entity_with::<TitleButton>(&mut app, |button| {
+        *button == TitleButton::Float(Widget::Skills)
+    })?;
+    activate(&mut app, float);
+    settle(&mut app);
+    press_escape(&mut app);
+    let before = app.world().resource_ref::<WindowLayouts>().last_changed();
+    settle(&mut app);
+    assert_eq!(
+        app.world().resource_ref::<WindowLayouts>().last_changed(),
+        before,
+        "nothing moved on the idle frames"
+    );
+    Ok(())
+}

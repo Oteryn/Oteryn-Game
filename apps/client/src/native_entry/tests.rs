@@ -704,3 +704,144 @@ fn native_login_admits_before_stalled_world_information() -> TestResult {
         .map_err(|_| "native World information test thread panicked")?
         .map_err(Into::into)
 }
+
+#[cfg(not(windows))]
+/// Enters with `change` applied to the stack's settings; returns the Channel entered.
+fn entered_channel(
+    change: fn(&mut NativeLoginConfig),
+    stack: fn() -> Result<Stack, Box<dyn std::error::Error>>,
+) -> TestResult {
+    use std::time::{Duration, Instant};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            let run = || -> TestResult {
+                let stack = stack()?;
+                let mut config = stack.config();
+                change(&mut config);
+                let expected = config.channel_switch.as_ref().map_or_else(
+                    || stack.config().channel_ref,
+                    |(_, channel)| channel.clone(),
+                );
+                let client = crate::ClientBootstrap::new()?.with_native_login(config);
+                let mut entry = crate::reentry::Reentry::new(client);
+                assert!(entry.request());
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let result = loop {
+                    if let Some(result) =
+                        entry.poll_with_admission(|admitted| admitted.channel_id().to_owned())
+                    {
+                        break result;
+                    }
+                    if Instant::now() >= deadline {
+                        return Err("entry timed out".into());
+                    }
+                    std::thread::yield_now();
+                };
+                let (_, _link, channel) = result?;
+                assert_eq!(channel, expected);
+                entry.shutdown();
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "entry panicked")?
+        .map_err(Into::into)
+}
+
+#[cfg(not(windows))]
+#[test]
+fn headless_entry_takes_the_only_channel_of_the_world() -> TestResult {
+    entered_channel(
+        |config| config.channel_ref = String::new(),
+        || Stack::start_with_frames(Vec::new(), super::test_support::admitted_frames()),
+    )
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_channel_switch_keeps_its_character_over_the_preselected_one() -> TestResult {
+    entered_channel(
+        |config| {
+            config.channel_switch = Some((
+                config.character_id.clone(),
+                super::test_support::channel_node::CHANNEL_B.into(),
+            ));
+            config.character_id = "01890a5d-ac96-774b-bcce-b302099a8000".into();
+        },
+        Stack::start_two_channels,
+    )
+}
+
+/// Quick login needs a device attempt; without one the choosers come before the browser.
+#[cfg(not(windows))]
+#[test]
+fn a_saved_channel_without_a_device_attempt_is_chosen_before_the_sign_in() -> TestResult {
+    use crate::character_selection::TopologySelection;
+    use std::sync::{Arc, Mutex};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let run = || -> TestResult {
+                let stack = Stack::start_two_channels()?;
+                let folder = tempfile::tempdir()?;
+                let mut config = stack.config();
+                let device = Arc::new(crate::device_login::DeviceLogin::test_fixture(
+                    folder.path().into(),
+                ));
+                device.remember_entry(
+                    &config.character_id,
+                    &TopologySelection {
+                        world_id: config.world_ref.clone(),
+                        channel_id: super::test_support::channel_node::CHANNEL_B.into(),
+                    },
+                );
+                // Another entry holds the credential, so this one gets no device attempt.
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?;
+                let held = runtime.block_on(device.hold_session_for_reentry_test());
+                config.device_sessions = Arc::clone(&device);
+                config.session_options = Some(crate::play::MiscellaneousPreferences {
+                    stay_logged_in: true,
+                    remember_device: true,
+                    quick_login: true,
+                    ..Default::default()
+                });
+                config.character_id = String::new();
+                let pick = TopologySelection {
+                    world_id: config.world_ref.clone(),
+                    channel_id: config.channel_ref.clone(),
+                };
+                let order = Arc::new(Mutex::new(Vec::new()));
+                let log = Arc::clone(&order);
+                config.select_topology = Some(Arc::new(move |_, _, _, _| {
+                    if let Ok(mut order) = log.lock() {
+                        order.push("chooser");
+                    }
+                    Some(pick.clone())
+                }));
+                let log = Arc::clone(&order);
+                config.open_browser = Arc::new(move |_| {
+                    if let Ok(mut order) = log.lock() {
+                        order.push("browser");
+                    }
+                    false
+                });
+                stack.entry(config)?;
+                let shown = order.lock().map_err(|_| "order lock poisoned")?.clone();
+                assert_eq!(shown, ["chooser", "browser"]);
+                drop(held);
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "entry panicked")?
+        .map_err(Into::into)
+}

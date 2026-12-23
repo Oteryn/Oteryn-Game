@@ -13,6 +13,7 @@ pub(super) fn build(
         commands,
         skins,
         state,
+        areas: 0,
     }
     .build(panel)
 }
@@ -20,6 +21,7 @@ struct Widgets<'a, 'w, 's> {
     commands: &'a mut Commands<'w, 's>,
     skins: &'a Skins,
     state: &'a State,
+    areas: usize,
 }
 impl Widgets<'_, '_, '_> {
     fn build(&mut self, panel: &DepotPanel) -> Entity {
@@ -92,7 +94,10 @@ impl Widgets<'_, '_, '_> {
                 town.map_or_else(|| "Town ID".into(), |id| format!("Town ID · Viewing {id}")),
             );
             let routing = self.line(root);
-            let mut text = EditableText::new(town.map_or_else(String::new, |id| id.to_string()));
+            let typed = self.state.draft.clone();
+            let mut text = EditableText::new(
+                typed.unwrap_or_else(|| town.map_or_else(String::new, |id| id.to_string())),
+            );
             text.max_characters = Some(5);
             let field = self
                 .commands
@@ -282,9 +287,14 @@ impl Widgets<'_, '_, '_> {
         entity
     }
     fn scroll(&mut self, parent: Entity) -> Entity {
+        let area = self.areas;
+        self.areas += 1;
+        let offset = self.state.scrolls.get(area).copied().unwrap_or(Vec2::ZERO);
         let entity = self
             .commands
             .spawn((
+                Scroll(area),
+                ScrollPosition(offset),
                 ScrollArea,
                 Node {
                     height: px(150.),

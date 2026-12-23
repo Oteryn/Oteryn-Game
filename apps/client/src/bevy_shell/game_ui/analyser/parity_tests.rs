@@ -344,12 +344,12 @@ fn impact_retains_highs_across_a_reset_and_switches_rate_modes() -> TestResult {
         ))],
     })]);
     select(&mut app, Tool::Impact)?;
-    assert!(report(&mut app)?.contains("All-time high HPS: 700"));
+    assert!(report(&mut app)?.contains("Highest heal: 700"));
     click_caption(&mut app, "Reset session")?;
-    assert!(report(&mut app)?.contains("All-time high HPS: 700"));
+    assert!(report(&mut app)?.contains("Highest heal: 700"));
     click_caption(&mut app, "Reset all-time high")?;
     app.update();
-    assert!(report(&mut app)?.contains("All-time high HPS: 0"));
+    assert!(report(&mut app)?.contains("Highest heal: 0"));
     for tool in [Tool::Impact, Tool::Input] {
         if tool == Tool::Input {
             click_caption(&mut app, "Close")?;
@@ -485,11 +485,11 @@ fn impact_high_survives_reopening_the_character_profile() -> TestResult {
     let (mut app, _) = app_at(Some(path))?;
     select(&mut app, Tool::Impact)?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !report(&mut app)?.contains("All-time high HPS: 90") {
+    while !report(&mut app)?.contains("Highest heal: 90") {
         assert!(std::time::Instant::now() < deadline);
         app.update();
     }
-    assert!(report(&mut app)?.contains("All-time high HPS: 90"));
+    assert!(report(&mut app)?.contains("Highest heal: 90"));
     Ok(())
 }
 

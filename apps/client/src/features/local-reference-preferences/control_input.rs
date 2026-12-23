@@ -168,6 +168,10 @@ impl ControlInput {
                     self.mouse.clear();
                     routed.push(event.clone());
                 }
+                NormalizedInputEvent::CaptureChanged { captured: false } => {
+                    self.mouse.clear();
+                    routed.push(event.clone());
+                }
                 _ => routed.push(event.clone()),
             }
         }

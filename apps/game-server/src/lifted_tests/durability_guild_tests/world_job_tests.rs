@@ -174,6 +174,7 @@ fn guild_world_job_cleanup_is_bounded_and_event_failure_rolls_back() -> TestResu
             world_id: fence()?.runtime_scope.world_id(),
             guild_id: gid(1),
         };
+        pay_out_bank(h, &authority, job.clone()).await?;
         event_failure::install(h, true).await?;
         assert!(
             h.root
@@ -213,6 +214,132 @@ fn guild_world_job_cleanup_is_bounded_and_event_failure_rolls_back() -> TestResu
             GuildDisbandOutcome::Disbanded { .. }
         ));
         assert_eq!(h.count("game_guild_ranks").await?, 0);
+        Ok(())
+    })
+}
+
+/// Refuse one kind of row for the first Guild only; candidates come in Guild order.
+async fn refuse_first_guild(h: &Harness, table: &str) -> TestResult {
+    h.pool.execute(sqlx::AssertSqlSafe(format!("CREATE FUNCTION guild_test_refuse_first() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.guild_id=(SELECT guild_id FROM game_guilds ORDER BY guild_id LIMIT 1) THEN RAISE EXCEPTION 'fixture failure' USING ERRCODE='23514';END IF;RETURN NEW;END$$;CREATE TRIGGER aaa_guild_test_refuse_first BEFORE INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION guild_test_refuse_first()"))).await?;
+    Ok(())
+}
+async fn states(h: &Harness) -> TestResult<Vec<i16>> {
+    Ok(
+        sqlx::query_scalar("SELECT state FROM game_guilds ORDER BY guild_id")
+            .fetch_all(&h.pool)
+            .await?,
+    )
+}
+async fn payouts(h: &Harness) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT guild_id::text FROM game_guild_bank_operations WHERE kind='GUILD_DISBAND_PAYOUT' ORDER BY guild_id",
+    )
+    .fetch_all(&h.pool)
+    .await?)
+}
+
+#[test]
+fn guild_world_job_start_continues_past_a_failing_guild() -> TestResult {
+    text_run("guild_world_start_failing", async |h| {
+        initial_guild(h, 1, 0).await?;
+        historical_character(h, 91, id(WORLD)).await?;
+        initial_guild(h, 2, 91).await?;
+        guard(h).await?;
+        refuse_first_guild(h, "game_guild_job_checkpoints").await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let world = fence()?.runtime_scope.world_id();
+        let failed = oteryn_gameplay_social::guild::run_guild_deadline_pass(
+            &h.root, &authority, &h.node, world,
+        )
+        .await;
+        assert!(
+            matches!(failed, Err(GuildError::Unavailable(_))),
+            "{failed:?}"
+        );
+        assert_eq!(states(h).await?, [2, 3]);
+        // The start that keeps failing does not hold back the cleanup of pending Guilds.
+        assert!(
+            run_guild_world_pass(&h.root, &authority, &h.node, world, &mut None)
+                .await
+                .is_err()
+        );
+        assert_eq!(states(h).await?, [2, 3]);
+        assert_eq!(payouts(h).await?, [uuid(*gid(2).as_bytes())]);
+        Ok(())
+    })
+}
+
+#[test]
+fn guild_world_job_disband_continues_past_a_failing_guild() -> TestResult {
+    text_run("guild_world_disband_failing", async |h| {
+        initial_guild(h, 1, 0).await?;
+        historical_character(h, 91, id(WORLD)).await?;
+        initial_guild(h, 2, 91).await?;
+        guard(h).await?;
+        assert_eq!(guild_job_start(h, 1).await?, GuildDeadlineOutcome::Started);
+        assert_eq!(guild_job_start(h, 2).await?, GuildDeadlineOutcome::Started);
+        refuse_first_guild(h, "game_guild_bank_operations").await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let world = fence()?.runtime_scope.world_id();
+        let mut cursor = None;
+        assert!(
+            run_guild_world_pass(&h.root, &authority, &h.node, world, &mut cursor)
+                .await
+                .is_err()
+        );
+        assert_eq!(payouts(h).await?, [uuid(*gid(2).as_bytes())]);
+        assert_eq!(
+            cursor,
+            Some(gid(2)),
+            "the fair cursor moves on past the page"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn guild_world_job_failing_war_does_not_hold_back_other_guild_jobs() -> TestResult {
+    text_run("guild_world_war_failing", async |h| {
+        initial_guild(h, 1, 0).await?;
+        historical_character(h, 91, id(WORLD)).await?;
+        initial_guild(h, 2, 91).await?;
+        guard(h).await?;
+        sqlx::query("INSERT INTO game_guild_wars(war_id,world_id,declaring_guild,opposing_guild,state,frag_limit,duration_days,declared_at,started_at,ends_at) SELECT $1::uuid,world_id,$1::uuid,$2::uuid,2,10,7,1,1,1 FROM game_guilds WHERE guild_id=$1::uuid")
+            .bind(uuid(*gid(1).as_bytes()))
+            .bind(uuid(*gid(2).as_bytes()))
+            .execute(&h.pool)
+            .await?;
+        h.pool.execute("CREATE FUNCTION guild_test_refuse_war() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'fixture failure' USING ERRCODE='23514';END$$;CREATE TRIGGER aaa_guild_test_refuse_war BEFORE UPDATE ON game_guild_wars FOR EACH ROW EXECUTE FUNCTION guild_test_refuse_war()").await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let world = fence()?.runtime_scope.world_id();
+        assert!(
+            run_guild_world_pass(&h.root, &authority, &h.node, world, &mut None)
+                .await
+                .is_err()
+        );
+        let war: i16 = sqlx::query_scalar("SELECT state FROM game_guild_wars")
+            .fetch_one(&h.pool)
+            .await?;
+        assert_eq!(war, 2);
+        assert_eq!(
+            payouts(h).await?,
+            [uuid(*gid(1).as_bytes()), uuid(*gid(2).as_bytes())]
+        );
         Ok(())
     })
 }

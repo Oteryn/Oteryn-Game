@@ -87,3 +87,76 @@ fn store_home_shows_banner_failure_alongside_recent_offers_failure() {
         assert!(panel.home_banners.is_none());
     }
 }
+
+fn page_reply(offer_key: &str, next: &str) -> Result<ServerMechanicResponse, String> {
+    let page = b::Page {
+        categories: vec![b::Category {
+            key: "featured".into(),
+            parent: String::new(),
+            title: "Home".into(),
+        }],
+        products: vec![b::Product {
+            category: "featured".into(),
+            revision: "r1".into(),
+            offer: store::StoreOffer {
+                offer_key: offer_key.into(),
+                title: offer_key.into(),
+                price: 10,
+                currency: "coins".into(),
+            },
+            artwork: b::Artwork::default(),
+        }],
+        next: next.into(),
+        total: 100,
+        transferable: 0,
+        transferable_known: false,
+    };
+    Ok(ServerMechanicResponse {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: page.encode().map_err(|error| format!("{error:?}"))?,
+    })
+}
+
+#[test]
+fn paging_after_an_abandoned_search_shows_the_next_page() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut panel = StorePanel {
+        selected: true,
+        ..Default::default()
+    };
+    assert!(browse(&mut panel, "featured", "", 0, 0).is_some());
+    super::super::apply_result(&mut panel, &page_reply("first", "next")?);
+    assert!(browse(&mut panel, "featured", "sword", 0, 0).is_some());
+    panel.abandon_browse();
+
+    assert!(browse(&mut panel, "featured", "", 0, 1).is_some());
+    super::super::apply_result(&mut panel, &page_reply("second", "")?);
+    assert_eq!(panel.browser.search, "");
+    assert_eq!(quoted_offer(&panel).as_deref(), Some("second"));
+    assert!(!panel.balance_refresh);
+    Ok(())
+}
+
+#[test]
+fn a_background_reload_keeps_the_entered_name_of_the_same_offer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let entered = Some(("Alice".to_owned(), super::super::NameInputStatus::Valid));
+    let mut panel = StorePanel {
+        selected: true,
+        ..Default::default()
+    };
+    assert!(browse(&mut panel, "featured", "", 0, 0).is_some());
+    super::super::apply_result(&mut panel, &page_reply("rename", "")?);
+    panel.name_input.clone_from(&entered);
+    assert!(reload_page(&mut panel).is_some());
+    super::super::apply_result(&mut panel, &page_reply("rename", "")?);
+    assert_eq!(panel.name_input, entered);
+
+    // The player's own browsing still starts with an empty name.
+    assert!(browse(&mut panel, "featured", "", 0, 0).is_some());
+    super::super::apply_result(&mut panel, &page_reply("rename", "")?);
+    assert_eq!(panel.name_input, None);
+    Ok(())
+}

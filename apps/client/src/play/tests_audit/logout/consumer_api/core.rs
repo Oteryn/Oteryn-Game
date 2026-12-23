@@ -60,11 +60,13 @@ fn f_read_preserves_registry_owned_cleanup_slots() -> Result<(), WireError> {
         link.register_exchange(request).ok_or("read")?;
         {
             let mut mailbox = lock(&outbox.0);
-            mailbox.achievements.pending = Some(3);
-            mailbox.highscores.pending = true;
-            mailbox.cyclopedia_character.achievement_pending = true;
-            mailbox.weapon_proficiency.pending = true;
-            mailbox.stash.pending = true;
+            // Only a registered read marks its panel, so one marker belongs to the slot.
+            mailbox.achievements.pending = (slot == ExchangeSlot::AccountAchievements).then_some(3);
+            mailbox.highscores.pending = slot == ExchangeSlot::Highscores;
+            mailbox.cyclopedia_character.achievement_pending =
+                slot == ExchangeSlot::CharacterAchievements;
+            mailbox.weapon_proficiency.pending = slot == ExchangeSlot::Proficiency;
+            mailbox.stash.pending = slot == ExchangeSlot::Stash;
             let mailbox = &mut *mailbox;
             mailbox.party.selected = true;
             oteryn_client_ui::party_membership_notices::observed(
@@ -72,11 +74,13 @@ fn f_read_preserves_registry_owned_cleanup_slots() -> Result<(), WireError> {
                 &mut mailbox.party_notice_refresh,
                 1,
             );
-            assert!(oteryn_client_ui::party_membership_notices::take_refresh(
-                &mailbox.party,
-                &mut mailbox.party_notice_refresh,
-                std::time::Instant::now()
-            ));
+            if slot == ExchangeSlot::Party {
+                assert!(oteryn_client_ui::party_membership_notices::take_refresh(
+                    &mailbox.party,
+                    &mut mailbox.party_notice_refresh,
+                    std::time::Instant::now()
+                ));
+            }
         }
         link.request_logout();
         outbox.logout_refused(None);

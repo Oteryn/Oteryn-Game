@@ -8,6 +8,9 @@ use bevy::asset::AssetPlugin;
 mod layout;
 mod tooltips;
 
+#[path = "tests/focus.rs"]
+mod focus;
+
 pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) fn fixture() -> Result<

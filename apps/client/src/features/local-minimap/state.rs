@@ -351,6 +351,8 @@ impl Minimap {
             })
             .map(|tile| (tile.position.floor, tile.position.x, tile.position.y))
             .collect();
+        #[cfg(bevy_shell)]
+        let mut seen = Vec::new();
         if let Some(floors) = floors_in_view(origin.floor) {
             for floor in floors.filter(|f| *f >= map.header.first_visible_floor) {
                 let shift = i64::from(origin.floor) - i64::from(floor);
@@ -367,9 +369,12 @@ impl Minimap {
                             continue;
                         };
                         let key = (floor, x, y);
-                        if !observed.contains(&key) && self.cells.remove(&key).is_some() {
-                            self.cells_dirty = true;
+                        if observed.contains(&key) {
+                            continue;
                         }
+                        self.cells_dirty |= self.cells.remove(&key).is_some();
+                        #[cfg(bevy_shell)]
+                        seen.push((key, background_io::Seen::Cleared));
                     }
                 }
             }
@@ -382,11 +387,21 @@ impl Minimap {
             }
             if let Some(&colour) = colours.get(&key) {
                 self.set_cell_colour(key, colour);
-            } else if let Entry::Vacant(entry) = self.cells.entry(key) {
+                #[cfg(bevy_shell)]
+                seen.push((key, background_io::Seen::Colour(colour)));
+                continue;
+            }
+            if let Entry::Vacant(entry) = self.cells.entry(key) {
                 entry.insert(55);
                 self.cells_dirty = true;
             }
+            #[cfg(bevy_shell)]
+            if let Some(&colour) = self.cells.get(&key) {
+                seen.push((key, background_io::Seen::Ground(colour)));
+            }
         }
+        #[cfg(bevy_shell)]
+        self.record_seen(seen);
         self.save_if_due();
     }
 

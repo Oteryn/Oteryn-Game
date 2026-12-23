@@ -11,7 +11,7 @@ use oteryn_renderer::{AtlasImage, QuadInstance, lighting::QuadLayer};
 
 #[cfg(test)]
 mod palette_tests;
-mod smooth;
+pub(super) mod smooth;
 #[cfg(test)]
 mod tests;
 pub(super) mod typing;
@@ -143,7 +143,13 @@ pub(super) fn project(
                 .enumerate()
                 .filter(|(i, _)| !shared_frontend || !hud_quads.contains(i))
                 .map(|(i, q)| {
-                    let mut tint = lighting.quad_tint(q, i, QuadLayer::Overlay);
+                    let minimap = minimap_range.contains(&i);
+                    // The minimap is a panel, not a part of the lit world.
+                    let mut tint = if minimap {
+                        [1.; 4]
+                    } else {
+                        lighting.quad_tint(q, i, QuadLayer::Overlay)
+                    };
                     if let Some((_, floor)) = scene
                         .floor_quad_ranges()
                         .iter()
@@ -151,14 +157,7 @@ pub(super) fn project(
                     {
                         tint[3] *= floor_alpha.get(floor).copied().unwrap_or(1.0);
                     }
-                    (
-                        tile_count + i,
-                        q,
-                        tint,
-                        minimap_range.contains(&i),
-                        i,
-                        QuadLayer::Overlay,
-                    )
+                    (tile_count + i, q, tint, minimap, i, QuadLayer::Overlay)
                 }),
         );
     let smooth_enabled = !lighting.sources.is_empty();
@@ -191,8 +190,9 @@ pub(super) fn project(
             size,
             offset,
             clip_size,
-            // The camera follows the player's step: the map slides, the player stays.
-            scroll: if minimap || follows_player {
+            // The camera follows the player's step: the map slides, the player stays. The black
+            // backdrop stays too, so it covers the edge that the map slides away from.
+            scroll: if minimap || follows_player || index < tile_count {
                 Vec2::ZERO
             } else {
                 camera
@@ -210,6 +210,7 @@ pub(super) fn project(
                 source_index,
                 source_layer,
                 (&sprite, transform, viewport),
+                (!minimap).then_some(camera),
             );
             continue;
         }

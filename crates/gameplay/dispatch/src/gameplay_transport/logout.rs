@@ -47,6 +47,28 @@ use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 tokio::task_local! {
     static LOGOUT_COMMAND: (u64, u64);
+    /// The step the running logout is in, for the line of a logout its deadline ended.
+    static LOGOUT_STAGE: std::cell::Cell<&'static str>;
+}
+
+/// Name the step the running logout enters. Releases outside a logout have no stage to name.
+pub(super) fn enter_logout_stage(stage: &'static str) {
+    let _ = LOGOUT_STAGE.try_with(|current| current.set(stage));
+}
+
+/// Run `logout` until `deadline`. An expired logout names the step it was waiting in: its
+/// outcome is unknown and the connection closes, so nothing else would say what held it.
+async fn staged_logout<T>(
+    deadline: tokio::time::Instant,
+    logout: impl std::future::Future<Output = T>,
+) -> Result<T, &'static str> {
+    let logout = Box::pin(logout);
+    LOGOUT_STAGE
+        .scope(std::cell::Cell::new("preflight"), async move {
+            let result = super::within_operation(deadline, logout).await;
+            result.map_err(|_| LOGOUT_STAGE.with(std::cell::Cell::get))
+        })
+        .await
 }
 
 pub(super) fn with_logout_command<F: std::future::Future>(
@@ -135,6 +157,17 @@ impl Drop for LogoutAcknowledgement<'_> {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_expired_logout_names_the_step_it_waited_in() {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+    let expired = staged_logout(deadline, async {
+        enter_logout_stage("release_monk_save");
+        std::future::pending::<()>().await;
+    })
+    .await;
+    assert_eq!(expired, Err("release_monk_save"));
+}
+
 #[cfg(test)]
 pub(super) async fn cancelled_logout_hands_its_fence_to_control_loss()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -221,12 +254,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         channel_switch: bool,
     ) -> Result<LogoutReply, oteryn_protocol_oteryn::channel_switch::SwitchLock> {
         let deadline = super::operation_deadline(crate::durability::ROOT_RECOVERY_WINDOW);
-        super::within_operation(
+        staged_logout(
             deadline,
             self.logout_session_until(admitted, channel_switch),
         )
         .await
-        .unwrap_or(Ok(LogoutReply::Unknown))
+        .unwrap_or_else(|stage| {
+            operator_event(&format!("event=logout_unknown stage={stage} kind=deadline"));
+            Ok(LogoutReply::Unknown)
+        })
     }
 
     async fn logout_session_until(
@@ -448,6 +484,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
+        enter_logout_stage("paid_quest_callbacks");
         if !self.settle_paid_quest_callbacks(session).await {
             return Ok(LogoutReply::Result(LogoutResult::Busy));
         }
@@ -458,6 +495,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut retry_stage = None;
         loop {
             // Nothing is fenced yet when no transition id can be minted.
+            enter_logout_stage("release_token");
             let token = {
                 let mut runtime = self.runtime.lock().await;
                 if attempts > 0 && budget.check_deadline().is_err() {
@@ -515,6 +553,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     LogoutReply::Unknown
                 }
                 ReleaseAttempt::Retry(stage) => match if acknowledgement.hold.held {
+                    enter_logout_stage("logout_settle");
                     self.settle_unended(&store, actor, &mut acknowledgement.hold)
                         .await
                 } else {
@@ -526,6 +565,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // Retry only with this attempt's write fence lifted.
                     UnendedSettle::Lifted => {
                         retry_stage = Some((stage, refusal));
+                        enter_logout_stage("release_retry_wait");
                         acknowledgement.finished = true;
                         drop(acknowledgement);
                         let remaining = budget

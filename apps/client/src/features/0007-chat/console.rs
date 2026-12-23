@@ -495,6 +495,9 @@ impl Mailbox {
                             text,
                             received,
                         );
+                        // The retained log keeps the line, so its receipt is counted too.
+                        self.chat.pending_lines = self.chat.pending_lines.wrapping_add(1);
+                        self.chat.console.metadata.received(&delta.value, received);
                         continue;
                     }
                     #[cfg(bevy_shell)]

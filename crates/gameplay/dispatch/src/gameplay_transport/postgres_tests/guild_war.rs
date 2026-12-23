@@ -115,6 +115,95 @@ fn finisher_paging_scenario() -> TestResult {
 }
 
 #[test]
+fn guild_war_finisher_continues_past_a_failing_war() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| finisher_failing_war_scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "guild war finisher failure panicked")??;
+    Ok(())
+}
+
+fn finisher_failing_war_scenario() -> TestResult {
+    run(|admin| async move {
+        use oteryn_gameplay_social_rules::guild::{GUILD_WAR_MIN_DAYS, GUILD_WAR_MIN_FRAGS};
+
+        let h = Harness::create(admin, "guild_war_finisher_failing", true).await?;
+        let world = fence(1)?.runtime_scope.world_id();
+        let mut seed = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *seed)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at)
+             SELECT ('00000000-0000-7000-8000-00000000000'||n)::uuid, encode($1,'hex')::uuid,
+                    'Failing Guild '||translate(n::text,'012','abc'), 2,1,1,1
+             FROM generate_series(0,2) AS series(n)",
+        )
+        .bind(world.as_bytes().as_slice())
+        .execute(&mut *seed)
+        .await?;
+        seed.commit().await?;
+        // Two due wars of one Guild; each war id is the id of its opposing Guild.
+        sqlx::query(
+            "INSERT INTO game_guild_wars(war_id,world_id,declaring_guild,opposing_guild,
+                                         state,frag_limit,duration_days,declared_at,started_at,ends_at)
+             SELECT guild_id,world_id,'00000000-0000-7000-8000-000000000000',guild_id,2,$2,$3,1,1,1
+             FROM game_guilds
+             WHERE world_id=encode($1,'hex')::uuid AND guild_id<>'00000000-0000-7000-8000-000000000000'",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(i32::from(GUILD_WAR_MIN_FRAGS))
+        .bind(i32::from(GUILD_WAR_MIN_DAYS))
+        .execute(&h.pool)
+        .await?;
+        sqlx::raw_sql(
+            "CREATE FUNCTION guild_test_refuse_war() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN
+               IF NEW.war_id='00000000-0000-7000-8000-000000000001' THEN
+                 RAISE EXCEPTION 'fixture failure' USING ERRCODE='23514';
+               END IF;
+               RETURN NEW;
+             END$$;
+             CREATE TRIGGER aaa_guild_test_refuse_war BEFORE UPDATE ON game_guild_wars
+               FOR EACH ROW EXECUTE FUNCTION guild_test_refuse_war()",
+        )
+        .execute(&h.pool)
+        .await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let failed = h
+            .root
+            .finish_due_guild_wars(&authority, &h.node, world)
+            .await;
+        assert!(failed.is_err(), "the pass must report the failed war");
+        let states = "SELECT state FROM game_guild_wars ORDER BY war_id";
+        let after_failure: Vec<i16> = sqlx::query_scalar(states).fetch_all(&h.pool).await?;
+        assert_eq!(after_failure, [2, 3]);
+        sqlx::raw_sql("DROP TRIGGER aaa_guild_test_refuse_war ON game_guild_wars")
+            .execute(&h.pool)
+            .await?;
+        let ended = h
+            .root
+            .finish_due_guild_wars(&authority, &h.node, world)
+            .await
+            .map_err(debug)?;
+        assert_eq!(ended, 1, "only the war that failed before is still due");
+        let after_retry: Vec<i16> = sqlx::query_scalar(states).fetch_all(&h.pool).await?;
+        assert_eq!(after_retry, [3, 3]);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}
+
+#[test]
 fn guild_war_postgres_real_dispatch_declare_accept_replay_and_frag_limit() -> TestResult {
     threaded_scenario(true, false)
 }
