@@ -125,7 +125,7 @@ class ProtectedMainCache(unittest.TestCase):
             value = re.search(rf"^          {variable}: (.+)$", mold, re.M).group(1)
             self.assertIn(f"          {variable}: {value}\n", producer)
         build_steps = [step for step in self.steps if step.startswith((
-            "Build workspace\n", "Produce public Game catalogue\n", "Strict Clippy\n",
+            "Build workspace\n", "Produce public Game catalogue\n", "Check dependencies for pull-request Clippy\n",
             "Compile workspace tests without executing them\n",
             "Build synthetic harness and native game-server\n",
         ))]

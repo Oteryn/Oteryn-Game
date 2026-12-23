@@ -114,7 +114,8 @@ def shared_cache_completion_regressions() -> None:
     trim = names.index("Bound the Cargo cache and record its source snapshot")
     save = names.index("Save trimmed cache from protected main after compilation")
     for name in (
-        "Build workspace", "Strict Clippy", "Compile workspace tests without executing them",
+        "Build workspace", "Check dependencies for pull-request Clippy",
+        "Compile workspace tests without executing them",
         "Build synthetic harness and native game-server",
     ):
         assert names.index(name) < trim < save, name
@@ -125,6 +126,12 @@ def shared_cache_completion_regressions() -> None:
     assert "cargo +1.100.1 build --locked -p oteryn-game-server --bin oteryn-game-server\n" in package_build
     assert "cargo +1.100.1 run" not in linux
     assert save == len(steps) - 1
+    # Strict Clippy has its own job, so losing its runner cannot lose the finished cache.
+    clippy = core.indented_yaml_mapping_block(source, "clippy", 2)
+    assert clippy is not None
+    assert "cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings\n" in clippy
+    assert "actions/cache/save@" not in clippy and "continue-on-error" not in clippy
+    assert "Strict Clippy\n" not in linux and "clippy" not in re.search(r"(?m)^    needs: .*$", linux).group()
     assert "timeout-minutes: 90\n" in linux
     # Main can stand still for longer than the shared cache store keeps an entry.
     assert "  schedule:\n    - cron: '17 2 */3 * *'\n" in source
@@ -140,7 +147,7 @@ def shared_cache_completion_regressions() -> None:
     prefix = key.rsplit("-", 1)[0] + "-"
     # The producer must remain readable by every existing canonical consumer.
     consumers = (
-        ("rust.yml", ("linux",)),
+        ("rust.yml", ("clippy", "linux")),
         ("merge-gate.yml", ("rust_fast",)),
         ("merge-group-gate.yml", ("rust_linux", "durability_postgres_build")),
         ("g4-canonical-worldproject-package-seed.yml", ("qualify",)),
