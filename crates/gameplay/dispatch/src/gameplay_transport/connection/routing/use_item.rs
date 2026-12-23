@@ -17,6 +17,17 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 use crate::gameplay_transport::{PendingCommand, ReceiptReadFailure, WriteState};
 
 #[track_caller]
+/// Test builds print which line refused the USE.
+#[cfg_attr(test, track_caller)]
+fn refused_use() -> UseOutcome {
+    #[cfg(test)]
+    eprintln!(
+        "diag use_route rejected at {}",
+        std::panic::Location::caller()
+    );
+    UseOutcome::rejected()
+}
+
 fn log_unresolved(stage: &str, reason: &str, command_id: u64) {
     transport::operator_event(&unresolved_event(
         stage,
@@ -211,7 +222,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .await
             != Some(true)
         {
-            return Ok(Dispatch::Use(UseOutcome::rejected()));
+            return Ok(Dispatch::Use(refused_use()));
         }
         // Sessions that previously reached the map owner still give its direct
         // encounter action precedence over opening the ordinary container view.
@@ -364,7 +375,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 Some(true) => {}
                 // This policy gate runs before any USE writer and owns the
                 // existing rejected USE response for unavailable eligibility.
-                Some(false) | None => return Ok(Dispatch::Use(UseOutcome::rejected())),
+                Some(false) | None => return Ok(Dispatch::Use(refused_use())),
             }
         }
     }
@@ -700,7 +711,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 {
                     // Base-object USE cannot reach the taming write or the two-carried-item
                     // quest write. The base-object callback reports its pending write separately.
-                    return Ok(Dispatch::Use(UseOutcome::rejected()));
+                    return Ok(Dispatch::Use(refused_use()));
                 }
                 // Other target arms can lose a taming or quest commit acknowledgement,
                 // and a timeout can interrupt the base-object callback while it commits.
@@ -937,7 +948,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             | Ok(UseIntent {
                 use_with_position: Some(_),
                 ..
-            }) => Dispatch::Use(UseOutcome::rejected()),
+            }) => Dispatch::Use(refused_use()),
             Ok(UseIntent {
                 target: UseTarget::ItemByDefinition(definition),
                 use_with: None,
@@ -979,7 +990,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }) => {
                 return carried::use_world_object(authority, actor, admitted, command.command_id, target).await;
             }
-            Err(_) => Dispatch::Use(UseOutcome::rejected()),
+            Err(_) => Dispatch::Use(refused_use()),
         }
     })
 }

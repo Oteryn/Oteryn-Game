@@ -34,6 +34,17 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+/// Test builds print which line refused the Cube USE.
+#[cfg_attr(test, track_caller)]
+fn refused_cube() -> UseOutcome {
+    #[cfg(test)]
+    eprintln!(
+        "diag drome_cube rejected at {}",
+        std::panic::Location::caller()
+    );
+    outcome(UseDisposition::Rejected)
+}
+
 fn refusal(error: &DromeCubeError) -> UseDisposition {
     match error {
         DromeCubeError::Capacity => UseDisposition::Full,
@@ -173,7 +184,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(ItemUseError::Unavailable(_)) => {
                 return self.drome_preflight_unavailable(actor, command).await;
             }
-            Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
+            Err(_) => return Ok(Some(refused_cube())),
         };
         if let Some(receipt) = receipt {
             if self
@@ -203,7 +214,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && pending.request.command_id == command.command_id
         {
             if pending.binding() != Some(binding) {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
+                return Ok(Some(refused_cube()));
             }
             // Retry the original UUIDs/quantities/output, never re-PREPARE the next unit.
             // The writer still receives the independently current command fence and content.
@@ -245,7 +256,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(ItemUseError::Unavailable(_)) => {
                 return self.drome_preflight_unavailable(actor, command).await;
             }
-            Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
+            Err(_) => return Ok(Some(refused_cube())),
         };
         let Some(bag) = inventory.backpack.as_ref() else {
             return Ok(None);
@@ -267,7 +278,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome(UseDisposition::Exhausted)));
         }
         if !self.cube_actor_live(actor, command.game_session_id).await {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return Ok(Some(refused_cube()));
         }
         let reserved = {
             let runtime = self.runtime.lock().await;
@@ -300,7 +311,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .player_trades
                 .physical(command.game_session_id, Some(source_id))
         {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return Ok(Some(refused_cube()));
         }
         let draw = reward_index(source_id, entry.item.quantity).ok_or(())?;
         let selected = reward(draw).ok_or(())?;
@@ -339,7 +350,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .player_trades
                 .physical(command.game_session_id, Some(item_instance_id))
         {
-            return Ok(Some(outcome(UseDisposition::Rejected)));
+            return Ok(Some(refused_cube()));
         }
         let request = ItemUseRequest {
             kind: ItemUseKind::DromeCube {
