@@ -65,9 +65,14 @@ pub(super) async fn wear_energy_ring(
             destination: items::ItemMoveDestination::Equipment(items::EquipmentSlot::Ring),
         })
         .await?;
-    if moved.outcome != items::ItemMoveOutcome::Moved || !worn(&client) {
+    if moved.outcome != items::ItemMoveOutcome::Moved {
         return Err(format!("Energy Ring equip refused:{moved:?}").into());
     }
+    // The move reply may arrive before the inventory delta that shows the ring.
+    super::character_prep::await_state(&mut client, "Energy Ring 3088 worn", |client, _| {
+        worn(client).then_some(())
+    })
+    .await?;
     client.take_events();
     Ok(client)
 }
