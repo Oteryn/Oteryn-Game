@@ -462,7 +462,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if item.definition.production_key == crate::durability::consume_transform::CRYSTAL_PACKAGE {
             return Ok(None);
         }
-        let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
+        let callbacks = reward_callbacks::resolved_callbacks(catalogue).map_err(|_| ())?;
         let bound = callbacks
             .iter()
             .filter(|c| c.carried_item.as_deref() == Some(&item.definition.production_key))

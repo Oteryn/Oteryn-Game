@@ -11,8 +11,7 @@ use crate::durability::spell_item_transaction::{
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
-use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Trigger};
-use std::sync::OnceLock;
+use oteryn_gameplay_quests::quest::world_callbacks::{self, Trigger};
 
 struct PreparedStep {
     step: NpcStepCandidate,
@@ -20,10 +19,7 @@ struct PreparedStep {
 }
 
 fn static_clear(map: &BundleMap, at: MovementLocalPosition) -> bool {
-    static CALLBACKS: OnceLock<Option<Vec<Callback>>> = OnceLock::new();
-    let Some(callbacks) =
-        CALLBACKS.get_or_init(|| oteryn_gameplay_quests::quest::world_callbacks::load().ok())
-    else {
+    let Ok(callbacks) = world_callbacks::embedded_callbacks() else {
         return false;
     };
     let (Ok(x), Ok(y), Ok(floor)) = (

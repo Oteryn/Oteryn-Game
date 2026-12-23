@@ -84,7 +84,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(used), Some(target_item)) = (find(source), find(target)) else {
             return Ok(None);
         };
-        let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
+        let callbacks = reward_callbacks::resolved_callbacks(catalogue).map_err(|_| ())?;
         let bound = callbacks
             .iter()
             .filter(|c| {
