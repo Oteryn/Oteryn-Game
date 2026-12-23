@@ -562,6 +562,18 @@ pub(super) async fn prepare_transfer_scene(
     crate::content::NativeEntryMovementCells,
     Dependencies,
 )> {
+    prepare_transfer_scene_starting_at(h, (32309, 32805, 7)).await
+}
+
+/// [`prepare_transfer_scene`] with another Channel entry start than the House entrance.
+pub(super) async fn prepare_transfer_scene_starting_at(
+    h: &Harness,
+    entry_start: (i32, i32, i16),
+) -> TestResult<(
+    crate::content::ContentActivationController,
+    crate::content::NativeEntryMovementCells,
+    Dependencies,
+)> {
     let base = Dependencies::new()?;
     let (controller, native_pin) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -578,7 +590,7 @@ pub(super) async fn prepare_transfer_scene(
         native_pin.identity().client_artifact_digest(),
         native_pin.frame_binding().digest(),
         [4; 32],
-        (32309, 32805, 7),
+        entry_start,
     );
     // House recovery reads equipment under the same current Content activation
     // as the runtime; publishing only an in-memory pin cannot satisfy that read.

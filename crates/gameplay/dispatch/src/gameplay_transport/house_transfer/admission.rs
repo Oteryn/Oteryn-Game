@@ -3,8 +3,10 @@
 //! its separate current-position projection continues through native movement.
 use super::movement::PlacementCheck;
 use super::*;
+use crate::durability::DurabilityError;
 use crate::durability::character_last_position::ScopedLastPosition;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::fresh_admission::CurrentCapabilityCheck;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::{ExactActorRef, GameSessionState};
@@ -14,6 +16,7 @@ use crate::gameplay_transport::connection::join_recovery::{
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, ControllerBinding, FreshAdmissionAttempt,
 };
+use crate::gameplay_transport::world_required_capabilities::AuthenticatedSessionCapabilities;
 use oteryn_gameplay_entities::carrier::house_custody::HouseActorState;
 #[path = "admission/source.rs"]
 mod source;
@@ -56,9 +59,131 @@ async fn pause_saved_house_join(stage: SavedHouseJoinPause) {
 struct RestoreCheck<'a, 'r, 'c, 's> {
     owner: &'a ComposedFreshAdmission<'r, 'c, 's>,
     candidate: HouseActorState,
-    saved: &'a ScopedLastPosition,
-    contended: bool,
+    record: LastPositionRecord,
     actor: ExactActorRef,
+    /// Only answer whether the place is clear; nothing is committed.
+    probe: bool,
+    /// The tiles still in question, the one `record` names first.
+    tiles: Vec<LastPositionRecord>,
+    /// The first of `tiles` the last probe found clear.
+    free: Option<usize>,
+    contended: bool,
+    /// The placement answer of the last attempt, once every authority check held.
+    clear: Option<bool>,
+}
+
+impl RestoreCheck<'_, '_, '_, '_> {
+    /// One pass of the native handoff under this placement check. A probe rolls it back.
+    async fn attempt(
+        &mut self,
+        request: &HouseTransferRequest,
+        saved: &ScopedLastPosition,
+        capabilities: CurrentCapabilityCheck,
+    ) -> Result<Result<HouseTransferAck, HouseEntryRefusal>, DurabilityError> {
+        let owner = self.owner;
+        let fence = request.fence;
+        self.contended = false;
+        self.clear = None;
+        self.free = None;
+        let outcome = owner
+            .root
+            .commit_saved_house_admission(
+                owner.character,
+                owner.holder,
+                request.clone(),
+                saved.clone(),
+                owner.bundle_map().map(|map| map.overlay.base().digest()),
+                capabilities,
+                self,
+                move |read, check| {
+                    let Ok(generation) =
+                        ScopeOwnershipGeneration::new(read.interior.ownership_generation)
+                    else {
+                        return false;
+                    };
+                    check.candidate.generation = generation;
+                    let Some(_lane) = check.owner.spell_lane.try_acquire() else {
+                        check.contended = true;
+                        return false;
+                    };
+                    let (Ok(runtime), Ok(states), Ok(doors)) = (
+                        check.owner.runtime.try_lock(),
+                        check.owner.states.spell_states.try_lock(),
+                        check.owner.door.try_lock(),
+                    ) else {
+                        check.contended = true;
+                        return false;
+                    };
+                    let session = fence.game_session_id;
+                    if runtime.binding().runtime_scope() != fence.runtime_scope
+                        || runtime.binding().scope_generation() != fence.scope_ownership_generation
+                        || !states.current_cooldown_transport(
+                            check.actor,
+                            session,
+                            fence.connection_generation.get(),
+                        )
+                        || runtime.read_actor_position(check.actor).is_ok()
+                        || !runtime
+                            .player_control_facts(check.actor, session)
+                            .is_ok_and(|facts| facts.control_loss.is_none())
+                        || !runtime
+                            .unfenced_player_lease(check.actor, session)
+                            .is_ok_and(|lease| {
+                                lease.is_none_or(|lease| {
+                                    lease.generation() == fence.character_lease_generation
+                                        && lease.character_id().as_bytes()
+                                            == fence.character_id.as_bytes()
+                                })
+                            })
+                    {
+                        return false;
+                    }
+                    let clear_at = |candidate: &HouseActorState, record: &LastPositionRecord| {
+                        PlacementCheck {
+                            owner: check.owner,
+                            runtime: &runtime,
+                            candidate,
+                            record,
+                            doors: doors.blocking_cells(),
+                            except: Some(check.actor),
+                            retain_hireling_overlap: false,
+                            allow_entry_threshold: false,
+                        }
+                        .validates(&read)
+                    };
+                    let clear = clear_at(&check.candidate, &check.record);
+                    // This read holds the whole House, so one probe answers for every tile.
+                    if check.probe && !clear {
+                        let mut candidate = check.candidate.clone();
+                        check.free = check.tiles.iter().position(|record| {
+                            candidate.position = local(record.cell);
+                            clear_at(&candidate, record)
+                        });
+                    }
+                    check.clear = Some(clear);
+                    clear && !check.probe
+                },
+            )
+            .await?;
+        match outcome {
+            HouseTransferOutcome::Committed(ack, _) => Ok(Ok(ack)),
+            HouseTransferOutcome::Refused(refusal) => Ok(Err(refusal)),
+            HouseTransferOutcome::Failed(error) => Err(error),
+        }
+    }
+}
+
+/// The rolled-back transactions one login spends on choosing its tile. The first one answers
+/// for every tile from memory and the second reserves the free one it named; the rest cover a
+/// tile that was reserved or taken in between.
+const SAVED_HOUSE_PROBES: usize = 4;
+
+const fn local(cell: LastPositionCell) -> LocalPosition {
+    LocalPosition {
+        x: cell.x,
+        y: cell.y,
+        floor: cell.floor,
+    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -66,7 +191,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
-        use crate::durability::{DurabilityError, SqlxFailureClass};
+        use crate::durability::SqlxFailureClass;
         if let (Some(actor), Some(fence), Some(controller)) = (
             admitted.runtime_actor,
             admitted.item_fence,
@@ -122,6 +247,85 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
             })
             .await
+    }
+    /// HOUSE-RUNTIME-0 §6.3: the saved tile, then the tiles of the same House around it in the
+    /// order of the first-entry fallback, each under the current content pin.
+    fn saved_house_tiles(
+        &self,
+        runtime: &crate::foundation::ChannelRuntimeV1,
+        house: &str,
+        saved: &LastPositionRecord,
+    ) -> Vec<LastPositionRecord> {
+        let cell = saved.cell;
+        crate::foundation::ChannelRuntimeV1::placement_fallback_cells(
+            crate::foundation::MovementLocalPosition {
+                x: cell.x,
+                y: cell.y,
+                floor: cell.floor,
+            },
+        )
+        .filter_map(|at| {
+            let cell = LastPositionCell {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            };
+            let record = self.repinned_house_record(runtime, house, local(cell), *saved)?;
+            Some(LastPositionRecord { cell, ..record })
+        })
+        .collect()
+    }
+    /// The first tile of `check.tiles` that is free. Every probe rolls back; `true` leaves the
+    /// chosen tile in `request` and `check`. `false` is the House's own answer (no access or no
+    /// free tile), so the Character enters the Channel at the House entrance.
+    async fn choose_saved_house_tile(
+        &self,
+        retry: &crate::gameplay_transport::AdmissionRetryBudget<'_>,
+        capabilities: &AuthenticatedSessionCapabilities,
+        saved: &ScopedLastPosition,
+        request: &mut HouseTransferRequest,
+        check: &mut RestoreCheck<'_, '_, '_, '_>,
+    ) -> Result<bool, AdmissionRefusal> {
+        use AdmissionRefusal::Unavailable;
+        for _ in 0..SAVED_HOUSE_PROBES {
+            let Some(&record) = check.tiles.first() else {
+                return Ok(false);
+            };
+            let position = local(record.cell);
+            request.ack.position = [position.x, position.y, i32::from(position.floor)];
+            check.candidate.position = position;
+            check.record = record;
+            loop {
+                retry
+                    .retry_unavailable(async || self.reserve_precondition().await)
+                    .await?;
+                let result = check
+                    .attempt(request, saved, capabilities.current_check())
+                    .await;
+                match (check.clear, result) {
+                    (Some(true), Err(_)) => return Ok(true),
+                    (Some(false), Err(_)) => {
+                        let Some(free) = check.free else {
+                            return Ok(false);
+                        };
+                        check.tiles.drain(..free);
+                        break;
+                    }
+                    (_, Ok(Err(HouseEntryRefusal::NoAccess))) => return Ok(false),
+                    (_, Ok(Err(HouseEntryRefusal::NoRoom))) => {
+                        check.tiles.remove(0);
+                        break;
+                    }
+                    (_, Err(error)) if check.contended || error.is_holder_unavailable() => {
+                        if !retry.retries_unavailable(Unavailable).await {
+                            return Err(Unavailable);
+                        }
+                    }
+                    _ => return Err(Unavailable),
+                }
+            }
+        }
+        Ok(false)
     }
     /// Called after genuine fresh COMMIT and before its Channel first-entry
     /// participants can publish or overwrite a recorded House position.
@@ -229,10 +433,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             pending_source,
         ))
         .await;
-        let Some((saved, prepared)) = self.prepare_house_source(pending_source, request).await?
-        else {
-            // The existing source owner selected respawn/arrival/tutorial or a
-            // newer non-House record. Continue through ordinary first entry.
+        let Some(saved) = self.select_house_source(pending_source, request).await? else {
+            // The existing source owner selected respawn/arrival/tutorial or a newer
+            // non-House record. Continue through ordinary first entry.
             return Ok(None);
         };
         let history = saved.house.as_ref().ok_or(Unavailable)?;
@@ -242,6 +445,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.ensure_source_map_initialized().await {
             return Err(Unavailable);
         }
+        let stood = saved.position;
+        let mut tiles = self.saved_house_tiles(
+            &*self.runtime.lock().await,
+            history.house.house_key(),
+            &stood.record,
+        );
+        if stood.key.character_lease_generation >= fence.character_lease_generation {
+            // Bed regeneration wrote this row under the login's own lease: it cannot move.
+            tiles.retain(|tile| tile.cell == stood.record.cell);
+        }
+        let Some(&record) = tiles.first() else {
+            return Ok(None);
+        };
         let destination = SecureIdentifiers.game_session_id().ok_or(Unavailable)?;
         let transfer = *SecureIdentifiers
             .game_session_id()
@@ -255,19 +471,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(Unavailable)?,
         )
         .map_err(|_| Unavailable)?;
-        let position = LocalPosition {
-            x: saved.position.record.cell.x,
-            y: saved.position.record.cell.y,
-            floor: saved.position.record.cell.floor,
-        };
-        let origin = LocalPosition {
-            x: history.origin.x,
-            y: history.origin.y,
-            floor: history.origin.floor,
-        };
-        let mut original = saved.position.record;
+        let position = local(record.cell);
+        let origin = local(history.origin);
+        let mut original = record;
         original.cell = history.origin;
-        let request = HouseTransferRequest {
+        let mut request = HouseTransferRequest {
             fence,
             transport: attempt.transport,
             command: 0,
@@ -295,91 +503,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             lease,
             origin_position: origin,
         };
-        retain_house_join(pending_source, &request, &candidate);
+        let mut check = RestoreCheck {
+            owner: self,
+            candidate,
+            record,
+            actor,
+            probe: true,
+            tiles,
+            free: None,
+            contended: false,
+            clear: None,
+        };
+        // A place another object took, or a House that no longer admits the Character, would
+        // refuse every later login too. Decide it before any source participant runs.
+        if !Box::pin(self.choose_saved_house_tile(
+            &retry,
+            &capabilities,
+            &saved,
+            &mut request,
+            &mut check,
+        ))
+        .await?
+        {
+            return Ok(None);
+        }
+        check.probe = false;
+        let record = check.record;
+        let prepared = self.prepare_house_source(pending_source).await?;
+        retain_house_join(pending_source, &request, &check.candidate);
         #[cfg(test)]
         pause_saved_house_join(SavedHouseJoinPause::BeforeIssue).await;
         let (ack, mut house) = loop {
             retry
                 .retry_unavailable(async || self.reserve_precondition().await)
                 .await?;
-            let mut check = RestoreCheck {
-                owner: self,
-                candidate: candidate.clone(),
-                saved: &saved,
-                contended: false,
-                actor,
-            };
             retain_house_stage(HouseJoinStage::Issuing);
-            let result = self
-                .root
-                .commit_saved_house_admission(
-                    self.character,
-                    self.holder,
-                    request.clone(),
-                    saved.clone(),
-                    self.bundle_map().map(|map| map.overlay.base().digest()),
-                    capabilities.current_check(),
-                    &mut check,
-                    move |read, check| {
-                        let Ok(generation) =
-                            ScopeOwnershipGeneration::new(read.interior.ownership_generation)
-                        else {
-                            return false;
-                        };
-                        check.candidate.generation = generation;
-                        let Some(_lane) = check.owner.spell_lane.try_acquire() else {
-                            check.contended = true;
-                            return false;
-                        };
-                        let (Ok(runtime), Ok(states), Ok(doors)) = (
-                            check.owner.runtime.try_lock(),
-                            check.owner.states.spell_states.try_lock(),
-                            check.owner.door.try_lock(),
-                        ) else {
-                            check.contended = true;
-                            return false;
-                        };
-                        let session = fence.game_session_id;
-                        if runtime.binding().runtime_scope() != fence.runtime_scope
-                            || runtime.binding().scope_generation()
-                                != fence.scope_ownership_generation
-                            || !states.current_cooldown_transport(
-                                check.actor,
-                                session,
-                                fence.connection_generation.get(),
-                            )
-                            || runtime.read_actor_position(check.actor).is_ok()
-                            || !runtime
-                                .player_control_facts(check.actor, session)
-                                .is_ok_and(|facts| facts.control_loss.is_none())
-                            || !runtime
-                                .unfenced_player_lease(check.actor, session)
-                                .is_ok_and(|lease| {
-                                    lease.is_none_or(|lease| {
-                                        lease.generation() == fence.character_lease_generation
-                                            && lease.character_id().as_bytes()
-                                                == fence.character_id.as_bytes()
-                                    })
-                                })
-                        {
-                            return false;
-                        }
-                        PlacementCheck {
-                            owner: check.owner,
-                            runtime: &runtime,
-                            candidate: &check.candidate,
-                            record: &check.saved.position.record,
-                            doors: doors.blocking_cells(),
-                            except: Some(check.actor),
-                            retain_hireling_overlap: false,
-                            allow_entry_threshold: false,
-                        }
-                        .validates(read)
-                    },
-                )
+            let result = check
+                .attempt(&request, &saved, capabilities.current_check())
                 .await;
             match result {
-                Ok((ack, _)) => {
+                Ok(Ok(ack)) => {
                     #[cfg(test)]
                     pause_saved_house_join(SavedHouseJoinPause::AfterCommit).await;
                     let house = check.candidate;
@@ -393,7 +556,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 // The exact operation already belongs to recovery. Only a
                 // checkout failure is eligible to repeat this native writer.
-                Err(_) => return Err(Unavailable),
+                Ok(Err(_)) | Err(_) => return Err(Unavailable),
             }
         };
         house.generation =
@@ -431,7 +594,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             source_lease: source.current_character_lease(),
             actor,
             house,
-            record: saved.position.record,
+            record,
         };
         let installed = retry
             .retry_unavailable(async || {
@@ -458,11 +621,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await?;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         crate::gameplay_transport::item_use::gourmet::restore_house(
-            self,
-            &retry,
-            &admitted,
-            &saved.position.record,
-            true,
+            self, &retry, &admitted, &record, true,
         )
         .await
         .ok_or(Unavailable)?;
@@ -471,7 +630,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             attempt.game_session_id,
             destination,
             actor,
-            &saved.position.record,
+            &record,
             fence.character_id,
         )
         .await
