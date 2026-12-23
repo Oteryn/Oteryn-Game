@@ -22,6 +22,7 @@ pub struct Config {
     #[serde(default)]
     pub(crate) negotiate_wire_versions: bool,
     pub worlds: Vec<String>,
+    /// The fixed Nodes this agent serves. Empty: the Nodes that hold its Worlds now.
     pub nodes: Vec<String>,
     pub(crate) backup_inventory: Option<crate::read::backup::BackupInventoryConfig>,
     pub build_revision: String,
@@ -73,10 +74,10 @@ impl Config {
             && (!node.socket_path.is_absolute()
                 || node.node_uid == 0
                 || !config.worlds.contains(&node.world_id)
-                || !config.nodes.contains(&node.node_id)
-                || [&node.world_id, &node.node_id]
-                    .into_iter()
-                    .any(|id| uuid::Uuid::parse_str(id).is_err()))
+                || config.nodes.is_empty() != node.node_id.is_empty()
+                || (!config.nodes.is_empty() && !config.nodes.contains(&node.node_id))
+                || uuid::Uuid::parse_str(&node.world_id).is_err()
+                || (!config.nodes.is_empty() && uuid::Uuid::parse_str(&node.node_id).is_err()))
         {
             return Err("invalid node_admin route".into());
         }

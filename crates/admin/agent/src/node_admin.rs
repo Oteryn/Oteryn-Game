@@ -16,6 +16,8 @@ use tokio::{
 pub struct NodeAdminConfig {
     pub socket_path: PathBuf,
     pub world_id: String,
+    /// Left out when the agent's `nodes` list is empty.
+    #[serde(default)]
     pub node_id: String,
     pub node_uid: u32,
 }

@@ -325,29 +325,59 @@ fn number(value: &impl Serialize) -> Result<u64, E> {
         .as_u64()
         .ok_or(E::AdmInternal)
 }
-fn scoped<'a>(node: &Option<String>, config: &'a Config) -> Result<&'a str, E> {
+fn scoped<'a>(
+    node: &'a Option<String>,
+    config: &Config,
+    live: Option<&[(Uuid, Uuid)]>,
+) -> Result<&'a str, E> {
     let id = required(node)?;
-    config
-        .nodes
-        .iter()
-        .find(|n| *n == id)
-        .map(String::as_str)
-        .ok_or(E::AdmTargetNotFound)
+    let known = match live {
+        Some(live) => live.iter().any(|(_, node)| node.to_string() == id),
+        None => config.nodes.iter().any(|node| node == id),
+    };
+    if known {
+        Ok(id)
+    } else {
+        Err(E::AdmTargetNotFound)
+    }
+}
+
+/// Whether the source labelled `label` for `world` reports on `node`. A source
+/// names its Node by a fixed ID. With `live` holders that ID is only a label, so
+/// the source counts for the World's one current Node and never for one of several.
+pub(crate) fn reports_on(
+    live: Option<&[(Uuid, Uuid)]>,
+    label: &str,
+    world: &str,
+    node: &str,
+) -> bool {
+    let Some(live) = live else {
+        return label == node;
+    };
+    let mut holders = live.iter().filter(|(id, _)| id.to_string() == world);
+    holders.next().is_some_and(|(_, id)| id.to_string() == node) && holders.next().is_none()
+}
+
+fn single<T>(mut sources: impl Iterator<Item = T>) -> Result<T, E> {
+    match (sources.next(), sources.next()) {
+        (Some(source), None) => Ok(source),
+        _ => Err(E::AdmTargetUnavailable),
+    }
 }
 
 pub(super) fn metrics(
     config: &Config,
     worlds: &[String],
     target: &Target,
+    live: Option<&[(Uuid, Uuid)]>,
     params: MetricsParams,
 ) -> Result<MetricsResult, E> {
-    let node = scoped(&target.node_id, config)?;
-    let source = config
-        .diagnostics
-        .metrics
-        .iter()
-        .find(|s| s.node_id == node && s.world_id.as_ref().is_some_and(|w| worlds.contains(w)))
-        .ok_or(E::AdmTargetUnavailable)?;
+    let node = scoped(&target.node_id, config, live)?;
+    let source = single(config.diagnostics.metrics.iter().filter(|s| {
+        s.world_id
+            .as_ref()
+            .is_some_and(|w| worlds.contains(w) && reports_on(live, &s.node_id, w, node))
+    }))?;
     let name = serde_json::to_value(params.metric).map_err(|_| E::AdmInternal)?;
     let name = name.as_str().ok_or(E::AdmInternal)?;
     if !source.series.iter().any(|s| s == name) {
@@ -360,7 +390,7 @@ pub(super) fn metrics(
     }
     let samples = start(&config.diagnostics)?;
     let samples = samples.lock().map_err(|_| E::AdmInternal)?;
-    let ring = samples.get(&(node.to_string(), name.to_string()));
+    let ring = samples.get(&(source.node_id.clone(), name.to_string()));
     let mut points = Vec::new();
     let mut at = from;
     while at < to {
@@ -375,15 +405,13 @@ pub(super) async fn logs(
     config: &Config,
     worlds: &[String],
     target: &Target,
+    live: Option<&[(Uuid, Uuid)]>,
     params: LogsParams,
 ) -> Result<LogsResult, E> {
-    let node = scoped(&target.node_id, config)?;
-    let source = config
-        .diagnostics
-        .logs
-        .iter()
-        .find(|s| s.node_id == node && worlds.contains(&s.world_id))
-        .ok_or(E::AdmTargetUnavailable)?;
+    let node = scoped(&target.node_id, config, live)?;
+    let source = single(config.diagnostics.logs.iter().filter(|s| {
+        worlds.contains(&s.world_id) && reports_on(live, &s.node_id, &s.world_id, node)
+    }))?;
     let from = OffsetDateTime::parse(&params.from, &Rfc3339)
         .map_err(|_| E::AdmInvalidParams)?
         .unix_timestamp_nanos();
