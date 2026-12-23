@@ -65,10 +65,13 @@ target path.
 
 The client does not carry its own sequence and needs none. A refusal therefore always contains the
 update pointer (channel, download address, minimum sequence), also for a client that sends no
-`offer.release`.
+`offer.release`. If the release id cannot be parsed, the pointer names `stable`. The download address
+is fixed in the client, so that a server cannot send players to another page. The check stays off
+until a client that handles this refusal without `offer.release` has been released; earlier builds
+show a generic connection error.
 
-The coordinator picks the sequence together with the version and records it in the release record: per channel, the next number above the highest one published or already picked. Gaps
-are allowed. Releases of a channel are published in number order; an unpublished lower number can
+The coordinator picks the sequence together with the version and records it in the release record: per
+channel, the next number above the highest one published or already picked. Gaps are allowed. Releases of a channel are published in number order; an unpublished lower number can
 never be published later and gets a new one. A published release id keeps its
 sequence, display text and files, except files that are later revoked.
 
@@ -99,7 +102,8 @@ the earlier server accepts the database at its current migration.
 1. Server lane: own server version, release id in the server, full build id in the audit rows.
 2. Client lane: own client version; Downloads id and channel derived from the release id; the
    updater compares Downloads ids in its own channel; the launcher's package
-   check accepts the Downloads directory name.
+   check accepts the Downloads directory name; update and maintenance refusals are shown without a
+   sent release.
 3. Platform lane: Platform release id, minimum client sequence per channel, manifest on the admin page.
 4. Content lane: read-only list of content changes between two commits, for release notes.
 5. Coordinator: image labels and client number in `full-stack-e2e.yml` and `merge-group-gate.yml`
