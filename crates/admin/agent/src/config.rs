@@ -111,7 +111,11 @@ impl Config {
         &self,
         url: &str,
     ) -> Result<sqlx::postgres::PgConnectOptions, WireError> {
-        let options = url.parse().map_err(|_| "invalid admin DB configuration")?;
+        // Every admin statement is short; compiling one costs more than it saves.
+        let options = url
+            .parse::<sqlx::postgres::PgConnectOptions>()
+            .map_err(|_| "invalid admin DB configuration")?
+            .options([("jit", "off")]);
         if self.adm_g18_migrations.is_some() {
             crate::store::MigrationRoute::check_database(&options)
                 .map_err(|_| "ADM-G18 requires an explicit database name")?;

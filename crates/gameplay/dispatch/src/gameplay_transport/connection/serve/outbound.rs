@@ -299,9 +299,54 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    Box::pin(finish_inner(
+    let game_session_id = session.admitted.game_session_id;
+    let settles = commits_cast(&dispatch, || authority.take_rune_cast(game_session_id))
+        .then_some(game_session_id);
+    let publication = Box::pin(finish_inner(
         stream, authority, session, command, dispatch, batch, outcome,
-    ))
+    ));
+    Box::pin(async move {
+        let published = publication.await;
+        // The kills of a committed cast settle behind its result, also when the client is gone.
+        if let Some(game_session_id) = settles {
+            authority.settle_cast_rewards(game_session_id).await;
+        }
+        published
+    })
+}
+
+/// A committed rune answers as a committed item use; `rune` tells it from a potion or a door.
+fn commits_cast(dispatch: &Dispatch, rune: impl FnOnce() -> bool) -> bool {
+    use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+    match dispatch {
+        Dispatch::Spell(cast)
+        | Dispatch::ParameterSpell(cast, _)
+        | Dispatch::Chat(_, Some(cast)) => cast.disposition == SpellCastDisposition::Cast,
+        Dispatch::Use(used) => {
+            used.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+                && rune()
+        }
+        _ => false,
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod commits_cast_tests {
+    use super::*;
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+    #[test]
+    fn only_a_committed_rune_settles_kills_after_an_item_use() {
+        let used = |disposition| {
+            Dispatch::Use(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            })
+        };
+        assert!(commits_cast(&used(UseDisposition::Committed), || true));
+        assert!(!commits_cast(&used(UseDisposition::Committed), || false));
+        assert!(!commits_cast(&used(UseDisposition::Exhausted), || true));
+    }
 }
 
 async fn finish_inner<S, A>(

@@ -205,7 +205,7 @@ impl DurabilityRoot {
                  WHERE finalized_at IS NULL
                    AND effective_at <= game_character_service_now() - $1
                    AND (effective_at, character_id) > ($2, $3::uuid)
-                 ORDER BY effective_at, character_id LIMIT $4",
+                 ORDER BY effective_at, game_character_service_deletions.character_id LIMIT $4",
             )
             .bind(MAX_INTENT_TTL_SECONDS as i64)
             .bind(after_time)

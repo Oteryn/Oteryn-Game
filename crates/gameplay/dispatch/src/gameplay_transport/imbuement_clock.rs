@@ -1,6 +1,7 @@
 //! Server-owned eligible-time sampling. The spell lane serializes equipment moves,
 //! checkpoints and release; no client command or capability advances these clocks.
 use super::ComposedFreshAdmission;
+use super::owner_copy::{Part, Whose};
 use super::timed_item_clock::ClockCheckpointError;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::{
@@ -989,6 +990,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Further use during either write belongs to the next owner pass.
             let mut attempts = 0;
             while let Some(request) = pending {
+                let writing = self
+                    .states
+                    .owner_copies
+                    .writing(Whose::Session(session), Part::Worn);
                 let write = self
                     .root
                     .checkpoint_imbuements_in_scope(
@@ -1019,7 +1024,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let now = self.owner_now().get();
                 match write {
-                    Ok(ImbuementCheckpointOutcome::Committed) => clock.confirm(now, &request),
+                    Ok(ImbuementCheckpointOutcome::Committed) => {
+                        writing.imbuements_debited(&request.changes);
+                        clock.confirm(now, &request);
+                    }
                     Ok(ImbuementCheckpointOutcome::StaleWorn(worn)) => {
                         clock.discard_stale_receipt(now, worn);
                     }

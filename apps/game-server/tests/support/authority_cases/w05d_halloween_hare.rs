@@ -96,6 +96,9 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let client = room.compiled().client_digest();
     let frame = room.frame_binding().digest();
     assert_ne!(server, bundle_digest);
+    // A Channel that served has a readiness guard, and the reset waits for it.
+    // The harness seeds none without a session.
+    fixture::publish_readiness_for_scope(&h.pool, &h.root, &h.node, 1, fixture::scope()?).await?;
     sqlx::query("INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation) VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
         .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
         .execute(&h.pool).await?;

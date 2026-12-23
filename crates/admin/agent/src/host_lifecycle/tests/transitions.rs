@@ -270,7 +270,23 @@ impl Bench {
     }
 
     pub fn open(&self) -> Result<ExecutorState, WireError> {
-        let mut state = state(&self.directory.0, HostEnvironment::Test)?;
+        // Another test may be starting a process. Between fork and exec that child still holds a
+        // copy of the journal lock which this bench has just dropped.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut state = loop {
+            match state(&self.directory.0, HostEnvironment::Test) {
+                Err(error)
+                    if std::time::Instant::now() < deadline
+                        && matches!(
+                            error.downcast_ref(),
+                            Some(std::fs::TryLockError::WouldBlock)
+                        ) =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                opened => break opened?,
+            }
+        };
         state.world_id = self.world.clone();
         state.recover()?;
         Ok(state)

@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  # Refill an evicted cache even when main does not move.
+  schedule:
+    - cron: '17 2 */3 * *'
   workflow_dispatch:
 
 permissions:
@@ -166,7 +169,9 @@ jobs:
     runs-on: ubuntu-24.04
     # Full test execution, the synthetic harness and the smoke belong to Merge Queue on the same
     # SHA. Build the shared Cargo artifacts and lint the protected merged tree here.
-    timeout-minutes: 60
+    # A build on a stored cache takes about 50 minutes; a cold one was cancelled at 60 with about
+    # 10 minutes of work left, so nothing was saved and every later run stayed cold.
+    timeout-minutes: 90
     # Two attempts on 719b33ac lost the hosted runner mid-build ("runner lost communication",
     # resource starvation). Cap parallel rustc/link jobs so the 4-core runner keeps headroom.
     env:

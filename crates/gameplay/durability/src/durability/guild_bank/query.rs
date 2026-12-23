@@ -139,7 +139,7 @@ async fn claims(
     account: [u8; 16],
     after: Option<[u8; 16]>,
 ) -> Result<GuildBankReply> {
-    let rows = sqlx::query("SELECT guild_id::text,amount FROM game_guild_disband_claims WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND amount>0 AND ($3::bytea IS NULL OR guild_id>encode($3,'hex')::uuid) ORDER BY guild_id LIMIT 101")
+    let rows = sqlx::query("SELECT guild_id::text,amount FROM game_guild_disband_claims WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND amount>0 AND ($3::bytea IS NULL OR guild_id>encode($3,'hex')::uuid) ORDER BY game_guild_disband_claims.guild_id LIMIT 101")
         .bind(account.as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(after.map(|id| id.to_vec())).fetch_all(&mut **tx).await?;
     let more = rows.len() > wire::MAX_LEDGER_ENTRIES;
     let mut reply = refused(1);

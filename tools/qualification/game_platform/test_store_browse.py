@@ -54,7 +54,7 @@ class StoreBrowseTests(unittest.TestCase):
                 self.assertEqual(runtime["client_certificate_file"], str(work / "node/secrets/runtime-status.crt"))
                 if enabled == "1":
                     self.assertIn("export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED=true", launcher)
-                    self.assertIn("""export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS='["ITEM","COSMETIC"]'""", launcher)
+                    self.assertIn("""export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS='["ITEM","COSMETIC","SERVICE"]'""", launcher)
                     self.assertEqual(platform["store"], {
                         "client_certificate_file": str(work / "node/secrets/store.crt"),
                         "client_key_file": str(work / "node/secrets/store.key"),

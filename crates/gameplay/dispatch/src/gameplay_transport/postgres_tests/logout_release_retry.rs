@@ -42,6 +42,7 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
             .await
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
+        deps.bind_current_lease(&owner).await?;
         track(&owner, &deps)?;
 
         // The actor has no Monk state. Waiting on its revision slot stops the real

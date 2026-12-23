@@ -144,7 +144,7 @@ mod depot_move;
 pub use depot_move::DepotMove;
 #[path = "depot_search_retrieve.rs"]
 pub(super) mod depot_search_retrieve;
-pub use depot_search_retrieve::DepotSearchRetrieval;
+pub use depot_search_retrieve::{DepotSearchReceipt, DepotSearchRetrieval};
 const KIND_UNCHANGED: i16 = 9;
 
 const OPERATION_MOVE: i16 = 1;

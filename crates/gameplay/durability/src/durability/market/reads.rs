@@ -13,7 +13,7 @@ pub async fn open_character_offers(
     // One statement gives one snapshot. Read one sentinel beyond MARKET0's 100-open-offer
     // ceiling so corrupt storage is rejected rather than silently hiding an owner's offer.
     let rows = sqlx::query(
-        "SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND state=1 ORDER BY created_at_us DESC,offer_id DESC LIMIT 101",
+        "SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid AND state=1 ORDER BY created_at_us DESC,game_market_offers.offer_id DESC LIMIT 101",
     )
     .bind(world.as_bytes().as_slice())
     .bind(character.as_bytes().as_slice())
@@ -113,10 +113,10 @@ pub async fn book_page(
     // only a continuation sentinel. No OFFSET scan or caller-controlled page size.
     let query = match side {
         Side::Sell => {
-            "SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND side=2 AND state=1 AND created_at_us<=public.game_market_statement_us() AND expires_at_us>public.game_market_statement_us() AND ($3::text IS NULL OR (piece_price,created_at_us,offer_id)>($3::text::numeric,$4,encode($5,'hex')::uuid)) ORDER BY game_market_offers.piece_price ASC,created_at_us,offer_id LIMIT 33"
+            "SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND side=2 AND state=1 AND created_at_us<=public.game_market_statement_us() AND expires_at_us>public.game_market_statement_us() AND ($3::text IS NULL OR (piece_price,created_at_us,offer_id)>($3::text::numeric,$4,encode($5,'hex')::uuid)) ORDER BY game_market_offers.piece_price ASC,created_at_us,game_market_offers.offer_id LIMIT 33"
         }
         Side::Buy => {
-            "SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND side=1 AND state=1 AND created_at_us<=public.game_market_statement_us() AND expires_at_us>public.game_market_statement_us() AND ($3::text IS NULL OR piece_price<$3::text::numeric OR (piece_price=$3::text::numeric AND (created_at_us,offer_id)>($4,encode($5,'hex')::uuid))) ORDER BY game_market_offers.piece_price DESC,created_at_us,offer_id LIMIT 33"
+            "SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending FROM game_market_offers WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 AND side=1 AND state=1 AND created_at_us<=public.game_market_statement_us() AND expires_at_us>public.game_market_statement_us() AND ($3::text IS NULL OR piece_price<$3::text::numeric OR (piece_price=$3::text::numeric AND (created_at_us,offer_id)>($4,encode($5,'hex')::uuid))) ORDER BY game_market_offers.piece_price DESC,created_at_us,game_market_offers.offer_id LIMIT 33"
         }
     };
     let rows = sqlx::query(query)

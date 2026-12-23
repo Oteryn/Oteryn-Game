@@ -1,4 +1,5 @@
 //! Discovery runs on the accepted movement path, including clients with no map window open.
+use super::super::owner_copy::{Part, Whose};
 use super::*;
 use crate::durability::DurabilityError;
 use crate::foundation::{ExactActorRef, GameSessionId, MovementPositionSnapshot};
@@ -34,6 +35,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         entered: MovementPositionSnapshot,
     ) -> Result<(), DurabilityError> {
+        if self
+            .landing_changes_no_discovery(actor, session, &entered)
+            .await
+        {
+            return Ok(());
+        }
         let Some(current) =
             super::super::character_gameplay_fence::current_once(self, session, false).await?
         else {
@@ -114,7 +121,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return Ok(()),
         };
-        match slot
+        let writing = self
+            .states
+            .owner_copies
+            .writing(Whose::Session(session), Part::Discovery);
+        let committed = slot
             .cyclopedia(
                 self.root,
                 self.character,
@@ -123,9 +134,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request,
                 &Premium(None),
             )
-            .await
-        {
+            .await;
+        drop(writing);
+        match committed {
             Ok(commit) => {
+                // Only result code 0 has reconciled the account's milestones.
+                if commit.bytes.first() == Some(&0) {
+                    self.states.owner_copies.settle_discovery(session);
+                }
                 if commit.discovered_now {
                     self.states.tutorial_sessions.notice(
                         session,
@@ -139,6 +155,52 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => super::super::operator_event("cyclopedia_step_unavailable"),
         }
         Ok(())
+    }
+
+    /// True when the channel's copy proves that this landing would store the same row again.
+    /// The first landing of a session is always written: it also settles the milestones of the
+    /// account and the World's rows of the day.
+    async fn landing_changes_no_discovery(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        entered: &MovementPositionSnapshot,
+    ) -> bool {
+        let copies = &self.states.owner_copies;
+        let settled = copies.discovery_settled(session);
+        let Some(copy) = copies.discovery(session) else {
+            return false;
+        };
+        let mut runtime = self.runtime.lock().await;
+        let binding = runtime.binding();
+        if copy.fence.runtime_scope != binding.runtime_scope()
+            || copy.fence.scope_ownership_generation != binding.scope_generation()
+            || runtime.owner_fence().is_err()
+            || !runtime
+                .read_actor_position(actor)
+                .is_ok_and(|position| position == *entered)
+        {
+            return false;
+        }
+        let Some(position) =
+            super::super::bundle_map_position(&mut runtime, self.movement_cells(), actor)
+        else {
+            return false;
+        };
+        let at = Point {
+            x: position.at.x,
+            y: position.at.y,
+            floor: position.at.floor,
+        };
+        // Outside an admitted subarea there is nothing to find.
+        content::admit_at(self, at).is_none_or(|area| {
+            area.subarea.is_none_or(|subarea| {
+                settled
+                    && copy
+                        .row
+                        .landing_changes_nothing(&area.digest, &area.subareas, subarea, at)
+            })
+        })
     }
 }
 

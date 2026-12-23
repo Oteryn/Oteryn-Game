@@ -420,6 +420,131 @@ fn channel_bootstrap_waits_for_refused_house_recovery() -> Result<(), Box<dyn Er
     Ok(())
 }
 
+/// Commits every cast and keeps its kill settlement open until `release`.
+struct SettlingCastAuthority {
+    settlements: Cell<usize>,
+    release: tokio::sync::Notify,
+    /// Dropped by the cast, so the write of its result fails.
+    client: RefCell<Option<tokio::io::DuplexStream>>,
+}
+
+impl FreshAdmissionAuthority for SettlingCastAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+        Some(at(0))
+    }
+
+    async fn observe_vitals(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<(u64, ActorVitals)> {
+        Some((1, SERENE_VITALS))
+    }
+
+    async fn cast_spell_completion(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: u64,
+        _: SpellCastIntent,
+    ) -> Option<SpellCastOutcome> {
+        drop(self.client.take());
+        Some(SpellCastOutcome {
+            refusal_detail: None,
+            disposition: oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::Cast,
+            vitals: Some((1, SERENE_VITALS)),
+        })
+    }
+
+    async fn settle_cast_rewards(&self, _: GameSessionId) {
+        self.settlements.set(self.settlements.get() + 1);
+        self.release.notified().await;
+    }
+}
+
+#[test]
+fn cast_result_leaves_before_its_kill_settlement() -> Result<(), Box<dyn Error>> {
+    assert_cast_settlement(false)
+}
+
+#[test]
+fn cast_kills_settle_when_the_result_cannot_be_written() -> Result<(), Box<dyn Error>> {
+    assert_cast_settlement(true)
+}
+
+fn assert_cast_settlement(hang_up: bool) -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope};
+    run(async move {
+        let (_, actor, game_session_id) =
+            super::super::actor_spell::tests::runtime_with_player(0x73);
+        let admitted = AdmittedSession {
+            game_session_id,
+            world_id: WorldId::decode(&uuid_v7(0x60))?,
+            channel_id: ChannelId::decode(&uuid_v7(0x61))?,
+            runtime_actor: Some(actor),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            continuity: SessionContinuity::FRESH,
+            item_fence: None,
+        };
+        let payload = super::super::actor_spell::encode_spell_cast_intent(&SpellCastIntent {
+            spell: std::num::NonZeroU32::MIN,
+            target: oteryn_protocol_oteryn::actor_spell::SpellTarget::None,
+            aim_at_target: false,
+        });
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        write_frame(&mut client, &cast_command(1, &payload)).await?;
+        let authority = SettlingCastAuthority {
+            settlements: Cell::new(0),
+            release: tokio::sync::Notify::new(),
+            client: RefCell::new(None),
+        };
+        let mut client = Some(client);
+        if hang_up {
+            *authority.client.borrow_mut() = client.take();
+        }
+        let serving = serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS);
+        let driving = async {
+            if let Some(client) = client.as_mut() {
+                // The settlement is still open, so a result behind it never arrives.
+                loop {
+                    let frame = super::super::tcp_tls::read_frame(client).await?;
+                    if decode_wire_envelope(&frame)?.message_type() == MessageType::CommandResult {
+                        break;
+                    }
+                }
+            }
+            while authority.settlements.get() == 0 {
+                tokio::task::yield_now().await;
+            }
+            authority.release.notify_one();
+            if let Some(client) = client.as_mut() {
+                client.shutdown().await?;
+            }
+            Ok::<_, Box<dyn Error>>(())
+        };
+        let (end, driven) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(serving, driving)
+        })
+        .await
+        .map_err(|_| "the cast result waited for its kill settlement")?;
+        driven?;
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+            "unexpected end: {end:?}"
+        );
+        assert_eq!(authority.settlements.get(), 1);
+        Ok(())
+    })
+}
+
 struct HandoffBootstrap {
     destination: AdmittedSession,
     reached: tokio::sync::Notify,

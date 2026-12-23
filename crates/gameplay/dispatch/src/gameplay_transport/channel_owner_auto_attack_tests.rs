@@ -425,6 +425,30 @@ impl Owner {
 }
 
 #[test]
+fn a_shot_claim_admits_one_shot_per_actor_and_ends_with_its_attempt() {
+    let mut owner = owner();
+    let (player, rat) = (owner.player, {
+        let visible = owner.runtime.visible_entities();
+        visible.creatures.first().expect("the rat is visible").actor
+    });
+    assert!(!owner.attack.shot_in_flight(player));
+    let claim = owner.attack.claim_shot(player).expect("the first shot");
+    // The lane resolves a parked attempt through a clone of it.
+    let parked = Arc::clone(&claim);
+    assert!(owner.attack.claim_shot(player).is_none());
+    assert!(
+        owner.attack.claim_shot(rat).is_some(),
+        "another actor is free"
+    );
+    drop(claim);
+    assert!(owner.attack.shot_in_flight(player));
+    assert!(owner.attack.claim_shot(player).is_none());
+    drop(parked);
+    assert!(!owner.attack.shot_in_flight(player));
+    assert!(owner.attack.claim_shot(player).is_some());
+}
+
+#[test]
 fn quiver_selection_expires_on_level_change_before_the_next_swing() {
     use crate::durability::character_equipment::EquipmentSnapshot;
     use crate::durability::item_mint::TypedDefinitionRef;

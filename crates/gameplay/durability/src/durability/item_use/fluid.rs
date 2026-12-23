@@ -274,7 +274,7 @@ async fn replay(
           WHERE (game_session_id = encode($1,'hex')::uuid \
                  AND command_id = $2::text::numeric(20,0)) \
              OR transaction_id = encode($3,'hex')::uuid \
-          ORDER BY item_instance_id",
+          ORDER BY game_item_fluid_transitions.item_instance_id",
     )
     .bind(fence.game_session_id.as_bytes().as_slice())
     .bind(request.command_id.to_string())

@@ -2,8 +2,11 @@
 use std::sync::Arc;
 
 use super::{
-    ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession,
+    ComposedFreshAdmission,
+    capabilities::OfferedCapability,
+    connection::AdmittedSession,
     operator_event,
+    owner_copy::{Part, Whose},
 };
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceRewardOccurrence,
@@ -435,6 +438,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None => return Err(CharacterProgressionError::InvalidInput),
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        let writing = self
+            .states
+            .owner_copies
+            .writing(Whose::Session(fence.game_session_id), Part::Talisman);
         let result = slot
             .commit_task_board(
                 self.root,
@@ -446,6 +453,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 permit,
             )
             .await;
+        drop(writing);
         drop(slot);
         // Only a changed title source needs enrichment. Keep its database work on the
         // existing actor cadence, away from board queries, refusals and receipt replays.

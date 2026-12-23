@@ -722,9 +722,11 @@ use crate::durability::spell_item_transaction as items;
 use crate::durability::spell_items_abi::{
     SourceCasterOrigin, SpellFieldOrigin, SpellItemOperation, SpellItemTransactionRequest,
 };
-use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::gameplay_transport::actor_spell::{ChannelSpellStates, native_combat_cast};
+use crate::gameplay_transport::pvp_live::PreparedPvpTarget;
 use crate::spell::cast::PlayerSpellState;
+use oteryn_gameplay_combat_rules::attack::target::{MELEE_RANGE, TargetValidity};
 
 #[derive(Debug, Clone)]
 pub(in crate::gameplay_transport) struct PendingShot {
@@ -735,6 +737,24 @@ pub(in crate::gameplay_transport) struct PendingShot {
     paid: PlayerSpellState,
     request: SpellItemTransactionRequest,
     impact: ShotImpact,
+    /// The shooter's claim of [`ChannelAttackStates::claim_shot`] while the shot is being paid.
+    in_flight: Option<Arc<()>>,
+}
+
+impl PendingShot {
+    /// A shot that consumes no item has no durable payment.
+    pub(super) fn is_free(&self) -> bool {
+        self.request.operations.is_empty()
+    }
+}
+
+/// The answer of one shot payment.
+pub(super) enum ShotPayment {
+    Paid,
+    /// Proven uncommitted: nothing was paid.
+    Refused,
+    /// The payment may be durable. The lane resolves it.
+    Unknown,
 }
 
 #[cfg(test)]
@@ -747,6 +767,7 @@ struct ShotReadPause {
 #[cfg(test)]
 thread_local! {
     static PAUSE_SHOT_READ: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
+    static PAUSE_SHOT_PAYMENT: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
     static LOSE_SHOT_ACK: std::cell::Cell<Option<GameSessionId>> = const { std::cell::Cell::new(None) };
 }
 
@@ -770,6 +791,22 @@ pub(in crate::gameplay_transport) fn pause_shot_read_for(
     });
 }
 
+/// Holds the payment of the session's next shot before its transaction starts.
+#[cfg(test)]
+pub(in crate::gameplay_transport) fn pause_shot_payment_for(
+    session: GameSessionId,
+    entered: tokio::sync::oneshot::Sender<()>,
+    resume: tokio::sync::oneshot::Receiver<()>,
+) {
+    PAUSE_SHOT_PAYMENT.with(|pause| {
+        *pause.borrow_mut() = Some(ShotReadPause {
+            session,
+            entered,
+            resume,
+        });
+    });
+}
+
 fn park(attempt: PendingShot) -> Box<dyn std::any::Any + Send> {
     Box::new(native_combat_cast::UnresolvedSpellCommit::Ranged(Box::new(
         attempt,
@@ -780,6 +817,108 @@ use crate::foundation::MovementPositionSnapshot;
 use oteryn_gameplay_durability::durability::native_world_read::{
     NativeWorldReadError, PreparedProjectileMap,
 };
+
+/// Whether `actor` still controls its Character in the session, connection, lease and Channel
+/// ownership of `fence`. A pending write fence on the actor refuses it as well.
+fn shooter_holds(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    fence: CurrentCharacterItemFence,
+) -> bool {
+    fence.game_session_id == session
+        && states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+        && runtime.binding().runtime_scope() == fence.runtime_scope
+        && runtime.binding().scope_generation() == fence.scope_ownership_generation
+        && runtime
+            .bound_attacker_lease(actor, session)
+            .is_ok_and(|lease| {
+                lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && lease.generation() == fence.character_lease_generation
+            })
+}
+
+/// The players one staged shot may hit. They are captured with the shot under the runtime and
+/// spell-state guards; their PvP legality is read without a guard.
+pub(super) struct ShotPlayers {
+    /// The player the shot aims at. Its refusal costs nothing; another one leaves the blast.
+    aimed: Option<ExactActorRef>,
+    prepared: Vec<(ExactActorRef, PreparedPvpTarget)>,
+}
+
+impl ShotPlayers {
+    /// `None` when the aimed player may not be attacked now.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn capture(
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &crate::world_runtime::LocalObjectRuntime,
+        room: &QualifiedNativeEntryRoom,
+        entry: &ActorAttack,
+        selected: &SelectedSwing,
+        staged: &StagedShot,
+        now: SemanticTimeMicros,
+    ) -> Option<Self> {
+        let aimed = (!runtime.contains_live_creature(selected.target)).then_some(selected.target);
+        let mut prepared = Vec::new();
+        let others = staged
+            .candidates
+            .iter()
+            .map(|(actor, _)| *actor)
+            .filter(|actor| Some(*actor) != aimed && !runtime.contains_live_creature(*actor));
+        for actor in aimed.into_iter().chain(others) {
+            let player = (!states.player_hidden_from(runtime, entry.actor, actor, now))
+                .then(|| {
+                    PreparedPvpTarget::capture(
+                        runtime,
+                        states,
+                        room,
+                        objects,
+                        (entry.actor, entry.session),
+                        actor,
+                    )
+                })
+                .flatten();
+            match player {
+                Some(player) => prepared.push((actor, player)),
+                None if aimed == Some(actor) => return None,
+                None => {}
+            }
+        }
+        Some(Self { aimed, prepared })
+    }
+
+    /// Rechecks the read players under the guards. `false` when the aimed player changed; any
+    /// other changed or refused player leaves the blast.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn recheck(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &crate::world_runtime::LocalObjectRuntime,
+        room: &QualifiedNativeEntryRoom,
+        equipment: &super::drain::PvpEquipment,
+        now: SemanticTimeMicros,
+        attempt: &mut PendingShot,
+    ) -> bool {
+        let shooter = attempt.actor;
+        let current = |target: ExactActorRef| {
+            self.prepared.iter().any(|(actor, player)| {
+                *actor == target
+                    && player.current_for(runtime, states, room, objects)
+                    && !states.player_hidden_from(runtime, shooter, target, now)
+                    && equipment
+                        .get(&target.placement_identity())
+                        .is_none_or(|read| read.matches_runtime(runtime, target))
+            })
+        };
+        if let ShotImpact::Area(targets) = &mut attempt.impact {
+            targets.retain(|target| runtime.contains_live_creature(*target) || current(*target));
+        }
+        self.aimed.is_none_or(current)
+    }
+}
 
 pub(super) struct StagedShot {
     map: PreparedProjectileMap,
@@ -811,20 +950,8 @@ impl StagedShot {
             && entry.weapon.as_ref().is_some_and(|weapon| {
                 weapon.matches_level(Some(self.before.character_facts().level))
             })
-            && fence.game_session_id == entry.session
-            && states.current_cooldown_transport(
-                entry.actor,
-                entry.session,
-                fence.connection_generation.get(),
-            )
-            && runtime.binding().runtime_scope() == fence.runtime_scope
-            && runtime.binding().scope_generation() == fence.scope_ownership_generation
-            && runtime
-                .bound_attacker_lease(entry.actor, selected.swing.lineage.game_session_id())
-                .is_ok_and(|lease| {
-                    lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                        && lease.generation() == fence.character_lease_generation
-                })
+            && selected.swing.lineage.game_session_id() == entry.session
+            && shooter_holds(runtime, states, entry.actor, entry.session, fence)
             && states
                 .get(runtime, entry.actor, entry.session)
                 .is_some_and(|state| {
