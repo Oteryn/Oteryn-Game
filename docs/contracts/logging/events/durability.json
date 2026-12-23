@@ -173,6 +173,18 @@
       "note": "Each checkout of the Premium snapshot fence, with the current holder site and elapsed wait. No account identifiers or response contents."
     },
     {
+      "event": "publisher_store_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "publisher",
+        "operation",
+        "reason"
+      ],
+      "codes": [],
+      "note": "One store step of a Platform feed failed and is tried again with the next publication; reason is the failure class. No identities, payloads or raw database text."
+    },
+    {
       "event": "quest_experience_refused",
       "level": "warn",
       "span": false,

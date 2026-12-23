@@ -27,6 +27,7 @@ pub fn report_holder_tag_summary() {
 mod holder_queue;
 mod holder_recovery;
 mod metrics;
+pub(super) mod publisher_pass;
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
 mod read_pool;
