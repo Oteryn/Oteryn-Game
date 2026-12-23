@@ -82,7 +82,13 @@ fn run_cohort(cohort: Cohort) -> TestResult {
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run(cohort.name(), move || {
         run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, cohort.name(), false, false).await?;
+            // Paradox joins observe the durable appearance, which needs a creation sex.
+            let h = match cohort {
+                Cohort::Paradox => Harness::create_quest_reward(admin, cohort.name(), true).await?,
+                Cohort::Pilgrimage => {
+                    Harness::create_with_admission_seed(admin, cohort.name(), false, false).await?
+                }
+            };
             eprintln!("POSTGRES_DATABASE_READY {}", cohort.name());
             let result =
                 tokio::time::timeout(Duration::from_secs(180), Box::pin(journey(&h, cohort))).await;

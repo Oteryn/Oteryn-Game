@@ -2798,6 +2798,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None
             };
             let rookie_pile = callback.key.starts_with("oteryn:quest-callback/rookie-stone-pile-");
+            let mut fence_retry = None;
+            let selected_lane = selection_permit.is_some();
             let (permit, optional_pvp, fence, mut slot) = loop {
                 let (permit, optional_pvp) = match selection_permit.take() {
                     Some(permit) if source_lever => (permit, None),
@@ -2821,23 +2823,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let fence = if source_lever {
                     source_fence
                 } else if character_fence_required(callback) {
-                    // A busy holder can leave a valid fence unread. Retry before
-                    // reserving or starting any write.
-                    let retry = super::AdmissionRetryBudget::for_command(self.root);
-                    retry
-                        .retry_command_guard(async || {
-                            #[cfg(test)]
-                            if self.states.quest_callbacks.use_fence_read_busy.swap(
-                                false,
-                                std::sync::atomic::Ordering::Relaxed,
-                            ) {
-                                return Err(crate::durability::DurabilityError::RootNotReady);
+                    // A busy holder can leave a valid fence unread. The lane permit forbids
+                    // waiting for the holder, so release it before the retry.
+                    #[cfg(test)]
+                    let injected = self.states.quest_callbacks.use_fence_read_busy.swap(
+                        false,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                    #[cfg(not(test))]
+                    let injected = false;
+                    let read = if injected {
+                        Err(crate::durability::DurabilityError::RootNotReady)
+                    } else {
+                        self.current_quest_fence_durable(command.game_session_id).await
+                    };
+                    match read {
+                        Ok(fence) => fence,
+                        Err(error) if error.is_holder_unavailable() => {
+                            drop(permit);
+                            // A lane the item selection took cannot be taken again here.
+                            if !selected_lane
+                                && fence_retry
+                                    .get_or_insert_with(|| super::AdmissionRetryBudget::for_command(self.root))
+                                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                                    .await
+                            {
+                                continue;
                             }
-                            self.current_quest_fence_durable(command.game_session_id).await
-                        })
-                        .await
-                        .ok()
-                        .flatten()
+                            super::flag_checkout(error);
+                            return UseDisposition::StaleState;
+                        }
+                        Err(_) => None,
+                    }
                 } else { None };
                 if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
                     return UseDisposition::Rejected;
@@ -2859,6 +2876,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 break (permit, optional_pvp, fence, slot);
             };
+            drop(fence_retry);
             if callback.item_reward().is_some()
                 && let Ok(Some(claim)) = world_callbacks::legacy_world_claim(callback)
             {

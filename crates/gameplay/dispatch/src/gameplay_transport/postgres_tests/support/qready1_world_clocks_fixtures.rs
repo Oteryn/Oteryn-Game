@@ -502,7 +502,7 @@ pub(super) async fn bewitched_exercise(
 ) -> TestResult {
     use super::fixture::debug;
     use super::m39_bone_journey_fixtures::stage;
-    use super::quest_world_callbacks_fixtures::{input_item, native_journal_description};
+    use super::quest_world_callbacks_fixtures::native_journal_description;
     use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
     use super::questpc8_mystery_geometry_fixtures::arrive;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
@@ -563,33 +563,47 @@ pub(super) async fn bewitched_exercise(
     );
     let site = contribution.selector.position.ok_or("cauldron position")?;
     arrive(owner, admitted, tile(BREW_STAIRS)).await?;
-    let brew = object_target(owner, tile(site), 1)?;
-    let before = admitted.continuity.next_command_id;
+    // The World event takes ingredients during its days only; firewood fits every round.
+    let rule = oteryn_gameplay_world_change::rounds::bewitched()?;
+    let starts_at: i64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint",
+    )
+    .bind(rule.start_month)
+    .bind(rule.start_day)
+    .fetch_one(&h.pool)
+    .await?;
+    let mut capabilities = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    capabilities.extend([3, 4, 6, 11, 15, 18]);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &capabilities,
+        )
+        .ok_or("Bewitched item use capabilities")?;
+    let wood: u16 = oteryn_gameplay_quests::quest::bewitched::FIREWOOD
+        .rsplit_once(".i")
+        .ok_or("firewood identity")?
+        .1
+        .parse()?;
+    super::qengine_voucher_stories_fixtures::mint(owner, admitted, wood, 1, &mut 811).await?;
+    let use_tool = super::tibia_tales_fixtures::use_tool_at;
+    h.root.set_test_quest_clock(starts_at - 1)?;
     assert_eq!(
-        use_target(owner, admitted, before, &brew).await?,
+        use_tool(owner, admitted, site, 1, u32::from(wood)).await?,
         UseDisposition::Rejected
     );
-    let fence = owner
-        .current_quest_fence(session)
-        .await
-        .map_err(|()| "quest fence")?
-        .ok_or("quest fence")?;
-    for (ordinal, offering) in contribution.offerings.iter().enumerate() {
-        input_item(
-            owner,
-            fence.item_fence(),
-            offering,
-            100 + u64::try_from(ordinal)?,
-            false,
-        )
-        .await?;
-    }
-    let command = admitted.continuity.next_command_id;
+    h.root.advance_test_quest_clock(1)?;
     assert_eq!(
-        use_target(owner, admitted, command, &brew).await?,
+        use_tool(owner, admitted, site, 1, u32::from(wood)).await?,
         UseDisposition::Committed
     );
-    assert_eq!(snapshot(h, contribution).await?, (1_700_000_000, 1, 0, 6));
+    assert_eq!(
+        stage(h, &contribution.state_ops[0].track).await?,
+        Some(starts_at),
+        "the offering opens the ward for a day"
+    );
 
     arrive(owner, admitted, tile(DEFENSE_APPROACH)).await?;
     super::l6_paradox_native_fixtures::step(owner, admitted, 0, 1).await?;

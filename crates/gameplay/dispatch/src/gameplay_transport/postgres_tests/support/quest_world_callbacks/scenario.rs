@@ -1303,7 +1303,7 @@ fn scenario_case(
         super::world_with_objects(&terrain, trigger, &[], &[25783])?
 
     } else if name == "authored-braindeath" {
-        super::super::quest_callbacks_fixtures::source_world((32546, 31522, -11), 0, 1983, 0)?
+        super::super::quest_callbacks_fixtures::source_world((32546, 31522, -11), 6283, 1983, 0)?
     } else if name == "authored-kormarak" {
         super::super::quest_callbacks_fixtures::source_world_rectangle_with_prefix(
             (32342, 32125, -10),

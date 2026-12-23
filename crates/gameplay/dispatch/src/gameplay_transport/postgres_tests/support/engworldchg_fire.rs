@@ -278,8 +278,9 @@ pub(super) async fn spell_batch_notices(
                     break;
                 }
             }
-            // Let the join finish its own work before the connection is parked.
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            // The notice compares two copies, and a join whose first read was unavailable
+            // has none yet: let one periodic refresh set the baseline before parking.
+            tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
             TestResult::Ok(())
         }) => joined??,
     }
@@ -331,6 +332,23 @@ pub(super) async fn spell_batch_notices(
         (batch, receipt)
     };
     super::grizzly_npc_fixtures::questpc8_campaign::drain_lethal(owner, admitted).await?;
+    assert_eq!(
+        super::engworldchg_journals_fixtures::value(h, KILLS).await?,
+        2,
+        "both deaths are credited before the notice is awaited"
+    );
+    {
+        let sessions = owner.states.quest_sessions.lock().map_err(|_| "sessions")?;
+        let copy = sessions
+            .get(&session)
+            .and_then(|entry| entry.copy.as_ref())
+            .ok_or("the session keeps its quest copy after the deaths")?;
+        assert_eq!(
+            copy.tracks().get(KILLS),
+            Some(&2),
+            "the credited deaths reach the session copy"
+        );
+    }
     // More than two quest-log refresh periods.
     tokio::select! {
         end = &mut connection => return Err(format!("serving ended after batch: {end:?}").into()),
