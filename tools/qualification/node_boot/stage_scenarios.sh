@@ -251,7 +251,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     index=$((index + 1))
     requested_vocation="$vocation"
     [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G23_ACCOUNT" && "$account" != "$G02_ACCOUNT" ]] || requested_vocation=Sorcerer
-    [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
+    [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" && "$account" != "$W11_CLIENT_ACCOUNT" ]] || requested_vocation=Knight
     [[ "$account" != "$W02_ACCOUNT" && "$account" != "$W03_ACCOUNT" && "$account" != "$W13_ACCOUNT" && "$account" != "$W21_ACCOUNT" && "$account" != "$C17D_ACCOUNT" && "$account" != "$I19_ACCOUNT" ]] || requested_vocation=Knight
     [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" && "$account" != "$G13_MONK_ACCOUNT" && "$account" != "$W15D_ACCOUNT" ]] || requested_vocation=Monk
     [[ "$account" != "$I17_ACCOUNT" ]] || requested_vocation=Paladin
@@ -416,7 +416,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_P07_ACCOUNT=$P07_ACCOUNT" "NODE_BOOT_P02_ACCOUNT=$P02_ACCOUNT" "NODE_BOOT_P18_ACCOUNT=$P18_ACCOUNT"
       "NODE_BOOT_P01_ACCOUNT=$P01_ACCOUNT" "NODE_BOOT_P22D_ACCOUNT=$P22D_ACCOUNT"
       "NODE_BOOT_S13_CASTER_ACCOUNT=$S13_CASTER_ACCOUNT"
-      "NODE_BOOT_S13C_ACCOUNT=$S13C_ACCOUNT" "NODE_BOOT_M11A_ACCOUNT=$M11A_ACCOUNT" "NODE_BOOT_M11A_CLIENT_ACCOUNT=$M11A_CLIENT_ACCOUNT" "NODE_BOOT_M11B_ACCOUNT=$M11B_ACCOUNT" "NODE_BOOT_M11B_CLIENT_ACCOUNT=$M11B_CLIENT_ACCOUNT"
+      "NODE_BOOT_S13C_ACCOUNT=$S13C_ACCOUNT" "NODE_BOOT_W11_CLIENT_ACCOUNT=$W11_CLIENT_ACCOUNT" "NODE_BOOT_M11A_ACCOUNT=$M11A_ACCOUNT" "NODE_BOOT_M11A_CLIENT_ACCOUNT=$M11A_CLIENT_ACCOUNT" "NODE_BOOT_M11B_ACCOUNT=$M11B_ACCOUNT" "NODE_BOOT_M11B_CLIENT_ACCOUNT=$M11B_CLIENT_ACCOUNT"
       "NODE_BOOT_I19_ACCOUNT=$I19_ACCOUNT" "NODE_BOOT_S04C_ACCOUNT=$S04C_ACCOUNT" "NODE_BOOT_S04C_CLIENT_ACCOUNT=$S04C_CLIENT_ACCOUNT"
       "NODE_BOOT_S16B_CLIENT_ACCOUNT=$S16B_CLIENT_ACCOUNT" "NODE_BOOT_S04B_FIRST_ACCOUNT=$S04B_FIRST_ACCOUNT"
       "NODE_BOOT_S04B_SECOND_ACCOUNT=$S04B_SECOND_ACCOUNT"

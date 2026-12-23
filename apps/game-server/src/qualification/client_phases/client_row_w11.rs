@@ -17,7 +17,23 @@ fn capture(name: &str, bytes: &[u8]) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0x02).await?;
+    // The lever needs the boss level; the row's own account gets the W11 boss build.
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_W11_CLIENT_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let client = connect_world(clients, 0x02).await?;
+    let mut client = provisioning::provision_profile(
+        client,
+        clients,
+        1,
+        crate::node::serve::W11_BOSS_LEVEL,
+        crate::node::serve::W11_BOSS_PROFILE,
+    )
+    .await?;
     let query = wire::query_taints("").ok_or("taint query encoder")?;
     let taints = client
         .session_mut()
