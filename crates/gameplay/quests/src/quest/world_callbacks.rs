@@ -108,6 +108,8 @@ mod paid_step_tests;
 mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
+mod puzzle;
+pub use puzzle::{EjectPlayers, MAX_SWAP_ITEMS, MAX_SWAP_TILES, SwapTile, TimedSwap};
 #[cfg(test)]
 mod quarry_survey_tests;
 mod questpc7_compat;
@@ -139,14 +141,14 @@ mod treasure_source;
 mod treasure_source_tests;
 pub use effects::{
     ActorRelativeSpawn, AnnualWindow, CallbackEffectSet, CallbackEffects, CarriedTargetTransform,
-    ClearedEncounterWave, Encounter, EncounterCreatureMorph, EncounterDeployment,
+    ClearedEncounterWave, CracklerVortex, Encounter, EncounterCreatureMorph, EncounterDeployment,
     EncounterGroupLease, EncounterMonster, EncounterPhase, EncounterPlayer, EncounterRecovery,
     EncounterSequence, EncounterSex, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing,
-    ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform,
-    PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion, RebirthPhase, RewardDoor,
-    SharedLatch, Skirmish, StartupTransform, StepInTransition, TBI_TECHNOMANCER_LEVER, TargetDecay,
-    TargetTransform, TimedEncounterWave, TimedInteraction, TimedItemPlacement, TimedMechanic,
-    TimedObstruction, TransientSpawn, WardWaves,
+    GraveDanger, GraveFight, ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect,
+    MountReward, PairedTransform, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
+    RebirthPhase, RewardDoor, SharedLatch, Skirmish, StartupTransform, StepInTransition,
+    TBI_TECHNOMANCER_LEVER, TargetDecay, TargetTransform, TimedEncounterWave, TimedInteraction,
+    TimedItemPlacement, TimedMechanic, TimedObstruction, TransientSpawn, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -2240,6 +2242,7 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !puzzle::valid(callback)
             || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
             || !state_operations::valid(callback)
             || callback.step_requirements.as_ref().is_some_and(|guard| !guard.valid(callback))
@@ -2353,6 +2356,7 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !puzzle::valid(callback)
             || callback
                 .facing
                 .is_some_and(|facing| facing > 3 || callback.teleport.is_none())

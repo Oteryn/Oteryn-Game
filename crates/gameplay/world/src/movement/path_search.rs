@@ -18,7 +18,7 @@ mod path_kernel;
 mod path_labels;
 mod path_occupancy;
 mod path_tiles;
-pub use path_occupancy::{PathOccupancy, standing_positions};
+pub use path_occupancy::{PathOccupancy, standing_around};
 
 use path_labels::SearchLabels;
 use std::cmp::Reverse;

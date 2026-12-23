@@ -75,7 +75,7 @@ pub(super) fn plan(
     currency: &ItemDefinitionFacts,
     priced: Option<(u64, u32)>,
     capacity: usize,
-    entries: &[Entry],
+    (entries, stock): (&[Entry], &[Entry]),
 ) -> Result<(Plan, u64, u32)> {
     let input = plan_input(request);
     let (plan, units) = if request.cause.side == NpcTradeSide::Buy {
@@ -92,19 +92,19 @@ pub(super) fn plan(
     } else {
         let (mut sale, units, payout) = match priced {
             Some((total, units)) => (
-                rules::plan_sell_for(&input, 0, units, capacity, entries)?,
+                rules::plan_sell_for(&input, 0, units, capacity, entries, stock)?,
                 units,
                 price_units(total)?,
             ),
             None => {
-                let (plan, units) = rules::plan_sell_all(&input, 0, capacity, entries)?;
+                let (plan, units) = rules::plan_sell_all(&input, 0, capacity, entries, stock)?;
                 (plan, units, price_units(request.unit_price * u64::from(units))?)
             }
         };
         if sale.lines.len() > STACKS_MAX {
             return Err(NpcTradeError::CapacityExceeded);
         }
-        let freed = sale.lines.iter().filter(|line| line.quantity_after == 0).count();
+        let freed = rules::freed_entries(&sale.lines, entries);
         let payout_input = rules::PlanInput { item: currency, ..input };
         let mut mint = rules::plan_buy(&payout_input, 0, payout, capacity + freed, entries, false)?;
         if mint.lines.len() > STACKS_MAX

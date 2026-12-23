@@ -1687,23 +1687,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .unwrap_or_default();
                 modifiers.perfect_shot = perfect != 0;
-                let magic = selected
+                let elemental_primary = selected
                     .weapon
                     .ranged
                     .as_ref()
-                    .is_some_and(|r| matches!(r.damage, ranged::RangedDamage::Magic { .. }));
+                    .is_some_and(|r| r.elemental_primary());
                 let finish = |prey| {
                     let mut parts = boost_attack_components(damage_parts, prey, talisman_damage)
                         .map(proficiency_damage);
                     let ranged = selected.weapon.ranged.as_ref();
                     if let Some(ranged) = ranged {
                         parts = ranged::native_health_primary_components(
-                            ranged.damage,
+                            elemental_primary,
                             parts,
                             health_change.as_ref(),
                         )?;
                     }
-                    if magic {
+                    if elemental_primary {
                         parts.swap(0, 1);
                     }
                     let received_parts = parts;
@@ -1737,7 +1737,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         },
                     )?;
                     parts[0] = parts[0].saturating_add(perfect).max(0);
-                    if magic {
+                    if elemental_primary {
                         parts.swap(0, 1);
                     }
                     Some((
@@ -3609,8 +3609,28 @@ fn ranged_player_damage(
         Element::Ice => crate::player_lethal::PlayerHitKind::Ice,
     };
     let physical = u32::try_from(physical).ok()?;
+    // A storm arrow's elemental primary meets armor too (Crystal BLOCKARMOR).
+    let elemental = if ranged.elemental_primary()
+        && !matches!(ranged.damage, ranged::RangedDamage::Magic { .. })
+    {
+        swing_mitigated(
+            root,
+            constants,
+            hit.actor.placement_identity(),
+            (
+                *hit.lineage.game_session_id().as_bytes(),
+                hit.lineage.command_id().get(),
+            ),
+            hit.ordinal,
+            elemental,
+            None,
+            armor,
+        )?
+    } else {
+        elemental
+    };
     let elemental = u32::try_from(elemental).ok()?;
-    let components = if matches!(ranged.damage, ranged::RangedDamage::Magic { .. }) {
+    let components = if ranged.elemental_primary() {
         crate::spell::cast::WheelAttackComponents {
             primary: (elemental, element),
             secondary: (0, element),

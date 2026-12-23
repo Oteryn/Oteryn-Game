@@ -233,7 +233,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let to = runtime.read_actor_position(selected.target).ok()?;
         let root = GameplayDecisionRoot::from_bytes(content.source_digest());
         let area = match ranged.scripted_arrow() {
-            Some(arrow @ (ScriptedArrow::Burst | ScriptedArrow::Diamond)) => {
+            Some(arrow) if arrow.is_area() => {
                 let offence = super::equipped_offence::attacker_offence(
                     states,
                     runtime,
