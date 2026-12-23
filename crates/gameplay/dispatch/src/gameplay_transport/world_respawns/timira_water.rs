@@ -82,15 +82,14 @@ pub(in crate::gameplay_transport) fn sync(
         .base()
         .tile(existing.x, existing.y, existing.floor)?;
     let offset = now % PERIOD_MS;
-    let with_player = runtime.positioned_melee_census().is_ok_and(|census| {
-        census.into_iter().any(|(_, cell, session)| {
-            let at = cell.position();
-            session.is_some()
-                && at.floor == 10
-                && (33777..=33801).contains(&at.x)
-                && (32673..=32700).contains(&at.y)
-        })
-    });
+    let with_player = runtime
+        .positioned_melee_player_census()
+        .is_ok_and(|census| {
+            census.into_iter().any(|(_, cell, _)| {
+                let at = cell.position();
+                at.floor == 10 && (33777..=33801).contains(&at.x) && (32673..=32700).contains(&at.y)
+            })
+        });
     let sparkling = with_player && offset < VISIBLE_MS;
     for (x, y) in WATER {
         let at = crate::map::overlay::TilePos { x, y, floor: -10 };

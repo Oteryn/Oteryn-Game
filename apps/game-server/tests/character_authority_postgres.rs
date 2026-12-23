@@ -756,9 +756,45 @@ async fn bootstrap_audit_flow(database: &Database) -> TestResult {
             .oldest_undelivered_ms
             .is_some_and(|oldest| oldest <= facts.now_ms)
     );
-    root.clear_account_characters(&authority, &snapshot.account_id, 1, 1)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
+    {
+        use durability::CheckoutOutcome;
+        use durability::account_characters_projection::AccountCharactersStore;
+        use native_admission_source::account_characters::ProjectionStore;
+        use std::{future::Future, task::Poll};
+
+        let hold = || match root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => Ok(pass),
+            CheckoutOutcome::Busy(_) => Err("fixture holder was already busy".to_owned()),
+            CheckoutOutcome::Failed(error) => Err(format!("fixture holder checkout: {error:?}")),
+        };
+        let mut store = AccountCharactersStore {
+            root: &root,
+            authority: &authority,
+        };
+        // The writer is busy at the moment the publisher reads its next snapshot, and again
+        // when it clears the accepted one. Both wait for it: a refused clear leaves the row,
+        // which holds the watermark back.
+        let held = hold()?;
+        let mut next = Box::pin(store.next_snapshot());
+        std::future::poll_fn(|cx| {
+            assert!(next.as_mut().poll(cx).is_pending(), "the read must wait");
+            Poll::Ready(())
+        })
+        .await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let queued = next.await.map_err(|()| "the read lost its turn")?;
+        assert!(queued.is_some_and(|queued| queued.account_id == snapshot.account_id));
+
+        let held = hold()?;
+        let mut clear = Box::pin(store.clear(&snapshot.account_id, 1, 1));
+        std::future::poll_fn(|cx| {
+            assert!(clear.as_mut().poll(cx).is_pending(), "the clear must wait");
+            Poll::Ready(())
+        })
+        .await;
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        clear.await.map_err(|()| "the clear lost its turn")?;
+    }
     assert!(
         root.next_account_characters_snapshot(&authority)
             .await

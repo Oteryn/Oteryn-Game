@@ -1311,31 +1311,28 @@ async fn rollback_ground_drop_at_commit(
 
     super::maintain_ready(owner.root).await?;
     let armed = Arc::new(AtomicBool::new(false));
-    let mut competitor = None;
+    let staged = tokio::sync::Notify::new();
     let operation = DurabilityRoot::with_holder_owner(with_commit_transport_loss(
         Arc::clone(&armed),
         item_move(owner, actor, command, payload, SELECTION, false, items),
     ));
-    let result =
+    // A different caller takes the next holder, so the disconnected command
+    // cannot reconcile inline.
+    let result = crate::gameplay_transport::with_next_checkout_taken(
+        owner.root,
+        staged.notified(),
         super::ground_move_interleaving::while_receipt_staged(&harness.pool, operation, async {
-            // Reserve the next holder turn for a different caller so the
-            // disconnected command cannot reconcile inline.
-            competitor = Some(
-                owner
-                    .root
-                    .holder_waiter()
-                    .ok_or("competing holder waiter")?,
-            );
             armed.store(true, Ordering::Release);
+            staged.notify_one();
             Ok(())
-        })
-        .await?;
+        }),
+    )
+    .await?;
     assert_eq!(result, ItemMoveStep::IssuedUnknown);
     assert!(
         !armed.load(Ordering::Acquire),
         "the drop reached the COMMIT transport fault"
     );
-    drop(competitor);
     super::maintain_ready(owner.root).await
 }
 
@@ -1350,9 +1347,8 @@ async fn refuse_ground_drop_checkout(
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{WriteState, with_command_write};
 
-    // Park the reservation while the root holder is checked out. Queue another owner
-    // before returning it, so the subsequent work charge checkout is refused. The charge
-    // itself keeps the holder for the mint-and-move it pays for.
+    // Park the work charge while the root holder is checked out. Another owner
+    // takes it at its return, so the subsequent mint-and-move checkout is refused.
     sqlx::raw_sql(
         "CREATE FUNCTION wait_for_drop_checkout() RETURNS trigger LANGUAGE plpgsql AS $$
          BEGIN PERFORM pg_advisory_xact_lock(8040); RETURN NEW; END $$;
@@ -1379,19 +1375,19 @@ async fn refuse_ground_drop_checkout(
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()),
         Err(crate::durability::DurabilityError::RootNotReady)
     ));
-    let waiter = owner
-        .root
-        .holder_waiter()
-        .ok_or("competing holder waiter")?;
     gate.commit().await?;
-    let (outcome, write) = operation.await;
+    let (outcome, write) = crate::gameplay_transport::with_next_checkout_taken(
+        owner.root,
+        std::future::ready(()),
+        operation,
+    )
+    .await;
     assert!(matches!(outcome, ItemMoveStep::HolderBusy(_)));
     assert_eq!(
         write,
         WriteState::not_issued(),
         "refused checkout issued no MINT"
     );
-    drop(waiter);
     super::maintain_ready(owner.root).await
 }
 
