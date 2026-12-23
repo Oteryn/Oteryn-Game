@@ -212,16 +212,7 @@ fn scenario(case: Case) -> TestResult {
                 .await?;
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
-            // A claim set can bind a mint transition to its claim (kv/minotaurleatherquest
-            // in content/quests/claim-sets.json); the live owner always has the catalogue.
-            owner.quest_catalogue = Some(std::sync::Arc::new(
-                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                    .map_err(debug)?
-                    .catalogue()
-                    .clone(),
-            ));
             owner.admit_progression_session(&mut admitted).await;
-            owner.admit_quest_session(&admitted).await;
             deps.initialize(&owner).await;
             let commands = if cold {
                 vec![(1, &target)]
