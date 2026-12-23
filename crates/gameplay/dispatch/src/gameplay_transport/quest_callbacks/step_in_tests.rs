@@ -352,8 +352,15 @@ fn check_embedded_guards() -> Result<(), Box<dyn std::error::Error + Send + Sync
         callback.trigger == Trigger::StepIn
             && callback.actor_kind == world_callbacks::ActorKind::Player
             && callback.return_on_failure
-            && callback.has_state()
-            && callback.teleport.is_some()
+            && (callback.has_state()
+                || !callback.world_requirements.is_empty()
+                || callback.step_any().is_some())
+            && (callback.teleport.is_some()
+                || callback
+                    .effects
+                    .encounter
+                    .as_ref()
+                    .is_some_and(|encounter| !encounter.players.is_empty()))
     }) {
         let native = callback
             .selector

@@ -1,5 +1,6 @@
 use super::fixture::{Harness, debug, id, run};
 use super::guild_bank_fixtures::transport::exchange;
+use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session, resume_same_session};
 use super::store_fixtures::{
     FakePlatform, Ledger, purchase_request, recover_store_result, serve_connection, uuid,
 };
@@ -8,11 +9,13 @@ use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionSto
 use crate::durability::{DurabilityRoot, IssuedSemanticPass};
 use crate::foundation::{CommandId, CommandRef, CommandStatus};
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
+    AdmittedSession, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
+    SessionContinuity,
 };
 use crate::gameplay_transport::listener::{RECONNECT_PAUSES, ReconnectCheckpoint, ReconnectPause};
+use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use crate::native_admission_source::descriptor::Operation;
 use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
 use oteryn_protocol_oteryn::store as wire;
@@ -90,7 +93,15 @@ impl StoreTransport for HoldOnIntent {
 
 async fn scenario(admin: String, contention: Contention) -> TestResult {
     let h = Harness::create_with_admission_seed(admin, "store_holder_busy", true, false).await?;
-    prepare_current_session(&h).await?;
+    // The after-debit case loses its connection and resumes through the production path.
+    let recovery = if matches!(contention, Contention::AfterDebit) {
+        let recovery = RecoverySource::start(&h).await?;
+        prepare_owned_session(&h).await?;
+        Some(recovery)
+    } else {
+        prepare_current_session(&h).await?;
+        None
+    };
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -119,6 +130,32 @@ async fn scenario(admin: String, contention: Contention) -> TestResult {
         .await?
         .0;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+    if let Some(recovery) = &recovery {
+        const OFFERS: &[OfferedCapability] = &[OfferedCapability {
+            id: wire::CAPABILITY_STORE_V1,
+            requires: &[],
+        }];
+        let fence = admitted.item_fence.ok_or("Store item fence")?;
+        owner.evidence = &recovery.evidence;
+        owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+            &[],
+            fence.runtime_scope,
+            fence.scope_ownership_generation.get(),
+            "policy-1",
+            OFFERS,
+        )
+        .map_err(debug)?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
+    }
     let account: sqlx::types::Uuid =
         sqlx::query_scalar("SELECT account_id FROM game_character_roots")
             .fetch_one(&h.pool)
@@ -257,7 +294,40 @@ async fn scenario(admin: String, contention: Contention) -> TestResult {
         };
         // Resume drives the original receipt owner. It delivers without another debit.
         let command_id = reference.command_id().get();
-        let delivered = recover_store_result(&owner, &mut admitted, reference).await?;
+        let delivered = if recovery.is_some() {
+            // Nothing here calls the recovery itself: only the real loss and resume may.
+            assert_eq!(
+                owner
+                    .lose_control(admitted, std::time::Duration::ZERO, None)
+                    .await,
+                ControlLossResult::Recorded
+            );
+            let resumed = resume_same_session(
+                &owner,
+                admitted.game_session_id,
+                &RecoverySource::token(92)?,
+                92,
+                &[wire::CAPABILITY_STORE_V1],
+            )
+            .await?;
+            assert_eq!(
+                resumed.continuity.connection_generation,
+                admitted.continuity.connection_generation + 1
+            );
+            admitted = resumed;
+            assert!(
+                !owner
+                    .states
+                    .command_ingress
+                    .pending_reconciliation(reference)
+            );
+            assert_eq!(counts(&h).await?, (1, 1), "the resume delivers the item");
+            let replay = exchange(&owner, &mut admitted, command_id, kind, &payload).await?;
+            assert_eq!(replay.0, CommandStatus::DuplicateReplay, "{replay:?}");
+            replay.1
+        } else {
+            recover_store_result(&owner, &mut admitted, reference).await?
+        };
         let delivered = wire::decode_purchase_result(&delivered).map_err(debug)?;
         assert_eq!(delivered.code, wire::StorePurchaseCode::Accepted);
         assert_eq!(delivered.order_id, Some(id(121)));

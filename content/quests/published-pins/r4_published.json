@@ -2369,8 +2369,9 @@
     {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
-      "current": "aa8ad9380878e4289377109a567f5f4216fbd937feffe77189217724f09772b7",
+      "current": "a75f9753f94b1c670875ea86ca3b61858b0ebdebc3b19cf5f85ea696a0dbb779",
       "previous": [
+        "aa8ad9380878e4289377109a567f5f4216fbd937feffe77189217724f09772b7",
         "a3afb008a2249c7ddf2e2241cc399103f3733e17a71931d0dab07524006f30bb",
         "017c824cbd2082d9c6e569b838d7fd95e3e1110bca61807de40c6ed3421f941f",
         "174480a6427e71eb80bf8078f1ff4bc900c65e10068cc5a5ba5938f6be072acf",

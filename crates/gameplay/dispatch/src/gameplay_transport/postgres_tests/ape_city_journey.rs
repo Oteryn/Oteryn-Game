@@ -825,7 +825,7 @@ impl Journey<'_, '_, '_, '_> {
             ..*self.admitted
         };
         owner.admit_progression_session(&mut peer_admitted).await;
-        super::item_look_fixtures::seed_character_backpack_id(self.h, *peer.character_id.as_bytes(), 77, &[]).await?;
+        super::item_look_fixtures::seed_character_backpack_id(&self.h.pool, *peer.character_id.as_bytes(), 77, &[]).await?;
         let permit = owner.optional_spell_lane_permit().await.ok_or("item permit")?;
         owner.root.commit_item_loop_move(
             &permit, owner.character, owner.holder, &peer,
