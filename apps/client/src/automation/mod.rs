@@ -15,6 +15,8 @@ pub(super) enum StepKind {
     AwaitAdmitted,
     AwaitSnapshot,
     MoveOneTile,
+    /// Stays in the world for `timeout_seconds`. Only a session failure ends it early.
+    Wait,
     Logout,
 }
 
@@ -39,26 +41,29 @@ impl Scenario {
             _ => return Err("scenario must have a .toml or .json extension"),
         };
         // A scenario may stop at any milestone. An empty scenario opens the login dialog.
-        // The one-tile move is optional between the snapshot and logout.
-        let order = [
+        // One-tile moves and waits may repeat, in any mix, between the snapshot and logout.
+        let entry = [
             StepKind::Login,
             StepKind::SelectCharacter,
             StepKind::AwaitAdmitted,
             StepKind::AwaitSnapshot,
-            StepKind::MoveOneTile,
-            StepKind::Logout,
         ];
         let kinds = scenario
             .steps
             .iter()
             .map(|step| step.kind)
             .collect::<Vec<_>>();
-        let without_move = order
-            .iter()
-            .copied()
-            .filter(|&kind| kind != StepKind::MoveOneTile)
-            .collect::<Vec<_>>();
-        if !order.starts_with(&kinds) && !without_move.starts_with(&kinds) {
+        let ordered = kinds.strip_prefix(&entry).map_or_else(
+            || entry.starts_with(&kinds),
+            |world| {
+                world
+                    .strip_suffix(&[StepKind::Logout])
+                    .unwrap_or(world)
+                    .iter()
+                    .all(|kind| matches!(kind, StepKind::MoveOneTile | StepKind::Wait))
+            },
+        );
+        if !ordered {
             return Err("scenario steps must follow the login-to-logout order");
         }
         if scenario.steps.iter().any(|step| step.timeout_seconds == 0) {
@@ -147,7 +152,8 @@ impl Input {
     ];
 }
 
-/// Directions tried in turn (north, east, south, west) until the server accepts one move.
+/// Directions tried in turn (north, east, south, west) until the server accepts one move. Each
+/// later move step starts one direction further, so four of them walk a small loop.
 pub(super) const MOVE_DIRECTIONS: u8 = 4;
 
 /// The server's step replies seen by the play view: how many, and whether the latest one was an
@@ -195,6 +201,7 @@ pub(super) struct Driver {
     sent: [bool; Input::ALL.len()],
     move_baseline: Option<u64>,
     moves_sent: u8,
+    first_direction: u8,
 }
 
 impl Driver {
@@ -206,6 +213,7 @@ impl Driver {
             sent: [false; Input::ALL.len()],
             move_baseline: None,
             moves_sent: 0,
+            first_direction: 0,
         }
     }
 
@@ -217,9 +225,10 @@ impl Driver {
             return Transition::Finished;
         }
         let budget = Duration::from_secs(step.map_or(30, |step| u64::from(step.timeout_seconds)));
+        let elapsed = now.saturating_duration_since(self.start) >= budget;
         let failure = observation
             .failure
-            .or_else(|| (now.saturating_duration_since(self.start) >= budget).then_some("timeout"));
+            .or_else(|| (elapsed && kind != Some(StepKind::Wait)).then_some("timeout"));
         if let Some(reason) = failure {
             return Transition::Failed {
                 index,
@@ -240,12 +249,18 @@ impl Driver {
                     .get_or_insert(observation.move_replies.count);
                 observation.move_replies.count > baseline && observation.move_replies.accepted_move
             }
+            Some(StepKind::Wait) => elapsed,
             Some(StepKind::Logout) => observation.logged_out,
         };
         if complete {
             let Some(kind) = kind else {
                 return Transition::Finished;
             };
+            if kind == StepKind::MoveOneTile {
+                self.move_baseline = None;
+                self.moves_sent = 0;
+                self.first_direction = (self.first_direction + 1) % MOVE_DIRECTIONS;
+            }
             self.next += 1;
             self.start = now;
             return Transition::StepOk { index, kind };
@@ -255,7 +270,9 @@ impl Driver {
             Some(StepKind::Login) => &[Input::ChooseRoute, Input::SubmitLogin, Input::OpenLogin],
             Some(StepKind::SelectCharacter) => &[Input::PlayCharacter],
             Some(StepKind::Logout) => &[Input::ConfirmLogout, Input::RequestLogout],
-            Some(StepKind::AwaitAdmitted | StepKind::AwaitSnapshot) => return Transition::Wait,
+            Some(StepKind::AwaitAdmitted | StepKind::AwaitSnapshot | StepKind::Wait) => {
+                return Transition::Wait;
+            }
             Some(StepKind::MoveOneTile) => {
                 // One step at a time: the next direction goes only after the server answered.
                 let replied = observation
@@ -272,8 +289,9 @@ impl Driver {
                         reason: "move_not_accepted",
                     };
                 }
+                let direction = (self.first_direction + self.moves_sent) % MOVE_DIRECTIONS;
                 self.moves_sent += 1;
-                return Transition::Move(self.moves_sent - 1);
+                return Transition::Move(direction);
             }
         };
         for &input in inputs {
