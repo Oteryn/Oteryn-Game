@@ -92,7 +92,7 @@ def check_callback_inventory(root=ROOT):
     }
     if not boss_levers <= main:
         raise ValueError('QUESTPC7_CALLBACK_BOSS_LEVERS')
-    # The Grave Danger ways back on the city graves are one exact cohort.
+    # The Grave Danger ways back (city graves and the Zelos door) are one exact cohort.
     ways_back = {f'oteryn:quest-callback/questpc7-grave-{name}' for name in (
         *(f'return-{stage}' for stage in (0, 1, 2, 3, '4a', '4b', 5)),
         *(f'onward-{stage}' for stage in range(6)))}

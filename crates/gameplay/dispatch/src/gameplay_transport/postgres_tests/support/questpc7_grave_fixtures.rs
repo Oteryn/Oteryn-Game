@@ -396,7 +396,7 @@ pub(super) async fn exercise(
         .count();
     // Entry, twelve surveys, five knight passages, four source boss levers, the Zelos
     // passage, Cobra, the Scarlett wall and passage, the reward, and thirteen ways
-    // back on the city graves (seven returns, six onward).
+    // back on the city graves and the Zelos door (seven returns, six onward).
     assert_eq!((rows.len() - ritual, ritual), (40, 21));
     let native = owner
         .active_generation

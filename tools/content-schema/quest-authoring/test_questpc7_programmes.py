@@ -318,7 +318,7 @@ class QuestPc7QuestRewards(unittest.TestCase):
         left = [f"knight-passage-{n}" for n in range(5)] + ["zelos-passage"]
         bosses = [(0,), (1,), (2,), (3,), (4, 5), (6,)]
         for stage, members in enumerate(bosses):
-            grave = programme.GRAVES[programme.RETURN_GRAVES[stage]][1]
+            site = programme.return_sites()[stage][0]
             for dead in itertools.product((0, 1), repeat=len(members)):
                 with self.subTest(stage=stage, dead=dead):
                     tracks = {
@@ -327,7 +327,7 @@ class QuestPc7QuestRewards(unittest.TestCase):
                         programme.PASSAGES: stage,
                         **{programme.counter(i): d for i, d in zip(members, dead)},
                     }
-                    found = matching(grave, tracks)
+                    found = matching(site, tracks)
                     self.assertEqual(len(found), 1, found)
                     row = rows[found[0]]
                     if all(dead):

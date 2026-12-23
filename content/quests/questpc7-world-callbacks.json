@@ -12979,11 +12979,11 @@
       "trigger": "use",
       "selector": {
         "position": {
-          "x": 33244,
-          "y": 32471,
-          "floor": -11
+          "x": 32173,
+          "y": 31922,
+          "floor": -8
         },
-        "appearance": 1982,
+        "appearance": 6260,
         "unique": null,
         "action": null
       },
@@ -13036,7 +13036,7 @@
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "content/world/placements/region-z08-x125-y124.b3:1:sha256:b37687ad30db1d15d0ce2af67348a70d979a9b61e002123e7b6547ecaf9cfc3a",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
     },
@@ -13046,11 +13046,11 @@
       "trigger": "use",
       "selector": {
         "position": {
-          "x": 33244,
-          "y": 32471,
-          "floor": -11
+          "x": 32173,
+          "y": 31922,
+          "floor": -8
         },
-        "appearance": 1982,
+        "appearance": 6260,
         "unique": null,
         "action": null
       },
@@ -13068,13 +13068,6 @@
           "minimum": 1,
           "maximum": 1,
           "set": 2
-        },
-        {
-          "track": "oteryn:quest-progress/questpc7/grave/visits",
-          "minimum": 12,
-          "maximum": 12,
-          "set": 12,
-          "preserve": true
         },
         {
           "track": "oteryn:quest-progress/questpc7/grave/passages",
@@ -13105,7 +13098,7 @@
       "success_message": "King Zelos is defeated. Investigate the Cobra Bastion.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "content/world/placements/region-z08-x125-y124.b3:1:sha256:b37687ad30db1d15d0ce2af67348a70d979a9b61e002123e7b6547ecaf9cfc3a",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ],
       "state_ops": [
