@@ -1450,6 +1450,13 @@ async fn return_to_guild(
     .await?;
     // The road can start a fight, and the Stone refuses while it lasts.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(75);
+    if client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| state.in_fight)
+    {
+        verdict::Harness::global().bounded_wait(deadline, "c12-stone-combat-lock");
+    }
     while client
         .session_mut()
         .combat_state()
