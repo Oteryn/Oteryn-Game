@@ -51,7 +51,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let peer = character_prep::dedicated_character(&scope, "NODE_BOOT_C06_PEER_ACCOUNT").await?;
     let (accounts, characters) = peer.replace_slot(&scope, 0)?;
     let clients = &SeamClients { accounts: &accounts, characters: &characters, ..scope };
-    if clients.accounts.iter().any(|account| !requires_platform_grant(account)) {
+    // Only slots 0 and 1 hold C06 accounts; the other packet accounts are not used here.
+    if clients.accounts[..2].iter().any(|account| !requires_platform_grant(account)) {
         return Err(full_row_c02::PLATFORM_ADMISSION_GAP.into());
     }
     // Both rune legs need level 15 and the healing rune needs magic level.
