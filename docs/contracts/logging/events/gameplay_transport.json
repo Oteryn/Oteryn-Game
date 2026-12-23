@@ -1271,6 +1271,19 @@
       "note": "Soulpit pass failed before owner retirement. Actual fields describe the observed assignment or are unknown. Error is a bounded typed classification."
     },
     {
+      "event": "source_callback_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "callback",
+        "outcome",
+        "error",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A detached source callback did not commit. Outcome ended gives the occurrence up; retained runs it again. Reason is the static refusal or SQLSTATE."
+    },
+    {
       "event": "source_death_held",
       "level": "warn",
       "span": false,

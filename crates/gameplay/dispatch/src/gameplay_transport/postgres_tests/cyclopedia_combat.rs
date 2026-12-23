@@ -1068,7 +1068,10 @@ fn expected_creature_damage(
         .and_then(|blocked| resolution::creature_physical_response(&policy, blocked))
         .ok_or("mitigated swing")
     };
-    for level in state.facts.level..state.facts.level + 300 {
+    // The rolls follow the content digest. On a low damage roll the physical part (8 of 52
+    // attack points) passes defence and armour only from about level 1000, so 300 levels are
+    // too few: between the reference bounds every roll separates the orderings within 2000.
+    for level in state.facts.level..state.facts.level + 2_000 {
         let draw = |attack_value| -> Result<i64, Box<dyn std::error::Error>> {
             let (low, high) = crate::combat_attack::player_melee_formula(constants)
                 .bounds(&crate::spell::formula::FormulaInputs {

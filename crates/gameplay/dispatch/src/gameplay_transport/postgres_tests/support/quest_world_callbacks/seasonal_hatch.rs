@@ -177,7 +177,7 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Rejected
     );
     let completed: bool =
-        sqlx::query_scalar("SELECT completed FROM game_character_quest_states WHERE quest_key=$1")
+        sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1")
             .bind(&callback.quest)
             .fetch_one(&h.pool)
             .await?;

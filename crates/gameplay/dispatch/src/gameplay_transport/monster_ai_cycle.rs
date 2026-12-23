@@ -44,12 +44,15 @@ impl Drop for NativeAiLastPhase<'_> {
     }
 }
 
-#[track_caller]
 fn spite_step_allows_cycle(result: Result<bool, KillDrainError>) -> bool {
     match result {
         Ok(drained) => drained,
         Err(error) => {
-            error.report();
+            let error = error.into_durability();
+            // The driver already named the reason of an occurrence it ended.
+            if !matches!(error, crate::durability::DurabilityError::CommitRejected) {
+                super::report_source_callback_retained("spite_global", &error);
+            }
             true
         }
     }

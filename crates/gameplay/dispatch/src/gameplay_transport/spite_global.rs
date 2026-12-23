@@ -5,7 +5,6 @@ use crate::content::native_soul_war_global_events::QualifiedSpiteGlobalEvent;
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::durability::DurabilityError;
 use crate::durability::creature_source_items::{PreparedSpiteGlobalWrite, SpiteGlobalFireCallback};
-use crate::durability::spell_item_transaction::SpellItemError;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, RuntimeScopeRefV1};
 use oteryn_gameplay_entities::{CompanionSnapshot, SourceActorReservation};
@@ -356,10 +355,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Err(error) if spite_commit_definitely_rejected(&error) => {
+            Err(error) => {
+                if !super::source_callback_ended("spite_global", &error) {
+                    return Err(error.into());
+                }
                 Err(DurabilityError::CommitRejected)
             }
-            Err(error) => return Err(error.into()),
             Ok(receipt) => Ok(receipt),
         };
         if outcome.is_ok() {
@@ -474,30 +475,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-fn spite_commit_definitely_rejected(error: &SpellItemError) -> bool {
-    match error {
-        SpellItemError::Durability(DurabilityError::CommitRejected) => true,
-        SpellItemError::Database(sqlx::Error::Database(error)) => {
-            error.code().as_deref() == Some("23514")
-        }
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::durability::spell_item_transaction::SpellItemError;
+    use crate::gameplay_transport::{OWNER_FENCE_REFUSALS, source_commit_definitely_rejected};
 
     #[test]
     fn spite_commit_rejection_discards_the_pending_fire() {
-        assert!(spite_commit_definitely_rejected(
-            &DurabilityError::CommitRejected.into()
-        ));
+        for error in [
+            SpellItemError::Durability(DurabilityError::CommitRejected),
+            SpellItemError::Rejected("Ground custody belongs to an unreconciled scope generation"),
+            SpellItemError::Rejected("not enough room"),
+        ] {
+            assert!(source_commit_definitely_rejected(&error), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn spite_owner_fence_refusal_retains_the_pending_fire() {
+        for reason in OWNER_FENCE_REFUSALS {
+            assert!(!source_commit_definitely_rejected(
+                &SpellItemError::Rejected(reason)
+            ));
+        }
     }
 
     #[test]
     fn spite_commit_unknown_outcome_retains_the_pending_fire() {
-        assert!(!spite_commit_definitely_rejected(
+        assert!(!source_commit_definitely_rejected(
             &DurabilityError::CommitOutcomeUnknown.into()
         ));
     }

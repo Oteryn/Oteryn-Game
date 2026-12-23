@@ -161,7 +161,8 @@ pub(super) async fn exercise(
         use_axe(owner, admitted, binding, &tool.item).await?,
         UseDisposition::Committed
     );
-    assert_eq!(value(h, &done.track).await?, None);
+    // The final cut's preserve guard on `done` writes the absent value back.
+    assert_eq!(value(h, &done.track).await?, Some(0));
     assert!(
         owner
             .runtime

@@ -108,15 +108,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             let input = pending.input().ok_or(())?;
-            let outcome = self
+            let removed = match self
                 .root
                 .commit_source_ground_step(permit, self.character, self.holder, input)
-                .await?;
+                .await
+            {
+                Ok(outcome) => outcome.removed,
+                Err(error) => {
+                    if !crate::gameplay_transport::source_callback_ended("creature_step", &error) {
+                        return Err(error.into());
+                    }
+                    // The refused removal changed no Item: publish it as the source's miss.
+                    false
+                }
+            };
             let mut runtime = self.runtime.lock().await;
             queue
-                .publish_known_item_outcome(&mut runtime, &pending, outcome.removed)
+                .publish_known_item_outcome(&mut runtime, &pending, removed)
                 .map_err(|_| ())?;
-            if outcome.removed {
+            if removed {
                 self.states.loop_ground.invalidate();
             }
         }

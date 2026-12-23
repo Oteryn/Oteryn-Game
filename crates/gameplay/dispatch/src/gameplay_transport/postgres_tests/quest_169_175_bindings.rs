@@ -195,6 +195,8 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
             owner.active_generation = controller.active();
             owner.quest_catalogue = Some(std::sync::Arc::new(loaded.catalogue().clone()));
             let mut admitted = deps.admitted;
+            // The NPC wire connections join a session that has already entered the world.
+            admitted.first_entry = super::FirstEntryOutcome::Positioned;
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(), &[3, 4, 6, 11, 15, 18])
                 .map(|capabilities| admitted.continuity.selected_capabilities = capabilities)
                 .ok_or("NPC capabilities")?;

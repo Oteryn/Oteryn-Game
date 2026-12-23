@@ -242,7 +242,69 @@ pub(super) async fn exercise(
     let actors = owner
         .quest_guardians_for_test("oteryn:quest-death/authored-secret-library-oberon")
         .await;
-    assert_eq!(actors.len(), 1);
+    // Name the branch that skipped the guardian, only when the assert below fails.
+    let mut skip = String::new();
+    if actors.len() != 1 {
+        use crate::content::{CollisionClass, LogicalCell};
+        use crate::map::view::MapFacts;
+        let objectives = oteryn_gameplay_quests::quest::death_objectives::load()?;
+        let map = owner.bundle_map().ok_or("map")?;
+        let mut runtime = owner.runtime.lock().await;
+        for objective in objectives
+            .iter()
+            .filter(|row| row.key == "oteryn:quest-death/authored-secret-library-oberon")
+        {
+            for position in objective.guardian.iter().flat_map(|g| g.positions()) {
+                let tile = TilePos {
+                    x: position.x,
+                    y: position.y,
+                    floor: position.floor,
+                };
+                let at = crate::foundation::MovementLocalPosition {
+                    x: i32::from(position.x),
+                    y: i32::from(position.y),
+                    floor: -i16::from(position.floor),
+                };
+                let walkable = owner.movement_cells.index().lookup(
+                    owner.movement_cells.scope(),
+                    LogicalCell {
+                        x: at.x,
+                        y: at.y,
+                        z: i32::from(at.floor),
+                    },
+                ) == Ok(CollisionClass::Walkable);
+                let house = map.facts.house_tile(tile);
+                let blocked = map
+                    .facts
+                    .quest_callback_blocked(map.overlay.base(), tile, false);
+                let occupied = runtime.positioned_melee_census().map(|actors| {
+                    actors
+                        .iter()
+                        .any(|(_, position, _)| position.position() == at)
+                });
+                let health = runtime
+                    .companion_policy(&objective.creature)
+                    .map(|policy| policy.maximum_health);
+                skip.push_str(&format!(
+                    "walkable={walkable} house={house} blocked={blocked} occupied={occupied:?} policy={health:?}"
+                ));
+                if let Ok(health) = health {
+                    let admitted_actor =
+                        runtime.admit_encounter_actor(&objective.creature, health, at);
+                    let installed = admitted_actor
+                        .as_ref()
+                        .ok()
+                        .map(|actor| runtime.install_creature_policy(*actor, &objective.creature));
+                    skip.push_str(&format!(
+                        " admit_error={:?} install={installed:?}",
+                        admitted_actor.as_ref().err()
+                    ));
+                }
+                skip.push(';');
+            }
+        }
+    }
+    assert_eq!(actors.len(), 1, "guardian skip: {skip}");
     let target = actors[0];
     use crate::gameplay_transport::kill_reward::DrainOutcome;
     if past_oberon_objective {
