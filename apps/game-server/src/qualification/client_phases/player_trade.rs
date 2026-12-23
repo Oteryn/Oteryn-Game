@@ -177,7 +177,19 @@ async fn exchange(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while client.inventory() == Some(&before) || partner.inventory() == Some(&counter_before) {
         if tokio::time::Instant::now() >= deadline {
-            return Err("completed trade did not change both inventories".into());
+            let unchanged = [
+                ("own", client.inventory(), &before),
+                ("partner", partner.inventory(), &counter_before),
+            ]
+            .into_iter()
+            .filter(|(_, now, was)| *now == Some(*was))
+            .map(|(side, _, was)| format!("{side}={was:?}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+            return Err(format!(
+                "completed trade did not change both inventories; unchanged: {unchanged}"
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
         partner.service_liveness(Duration::from_millis(20)).await?;
