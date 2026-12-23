@@ -261,7 +261,12 @@ pub(super) async fn use_town_action(
         placement.extend_from_slice(&key.to_be_bytes());
         let result = client.use_object(&placement, revision).await?;
         if result.disposition != UseDisposition::Committed {
-            return Err(format!("town route {action:?} USE refused: {result:?}").into());
+            return Err(format!(
+                "town route {action:?} USE refused: actor={:?} object={object:?} disposition={:?} result={result:?}",
+                client.world_spatial().actor_position,
+                result.disposition,
+            )
+            .into());
         }
     }
     match after {
