@@ -685,9 +685,12 @@ async fn claim_demona_ring(
         })
         .map_err(|error| format!("Demona ring chest USE encoding: {error:?}"))?;
         let reply = client.session_mut().world_context_use(&payload).await?;
+        // A granted chest reply also carries the reward occurrence.
         if reply.status != CommandStatus::Accepted
-            || world_object::decode_use_result(&reply.payload)
-                != Ok(world_object::UseDisposition::Committed)
+            || !matches!(
+                world_object::decode_use_reward_result(&reply.payload),
+                Ok((world_object::UseDisposition::Committed, None, _))
+            )
         {
             return Err(format!("Demona ring chest USE refused: {reply:?}").into());
         }
