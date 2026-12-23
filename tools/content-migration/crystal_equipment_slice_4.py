@@ -38,6 +38,8 @@ DONOR_TEST_ITEMS = {28464, 28465, 28466, 28478, 28479}
 HELD = {
     50192
 }  # Worn protection and the cross-vocation decay target need a lifecycle owner.
+# Area shots: this slice authors no ranged policy for them. storm_arrow_profiles.py
+# admits them, now that the native shot owner settles the area attack.
 AREA_ARROWS = {53168, 53169, 53170, 53172}
 SLOTS = {
     "head": "HEAD",
@@ -550,8 +552,8 @@ def apply(root, document, order):
         key = item_key(identifier)
         prior = by_key.get(key)
         if identifier in AREA_ARROWS:
-            # The native shot owner cannot settle the donor area attack. Keep
-            # the captured policy and trade rows, but refuse materialization.
+            # storm_arrow_profiles.py owns this admission and runs after this
+            # slice. Keep the captured receipt row, but materialize nothing here.
             if prior is not None or record["authoring"].get("ranged") is not None:
                 raise ValueError(f"Unexpected area ammunition policy: {identifier}")
             continue

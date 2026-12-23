@@ -7543,10 +7543,12 @@ mod equipment_projection_tests {
                 .held_ranged
                 .contains(&expected.production_binding.external_id.parse()?)
             {
-                assert!(
-                    content.item_policy(key, revision).is_none(),
-                    "{key} requires area shots"
-                );
+                // Not admitted from this slice: storm_arrow_profiles.py admits the area
+                // arrows, whose area and element the shot owner settles (train T15).
+                let details = content
+                    .item_policy(key, revision)
+                    .ok_or_else(|| format!("missing storm arrow policy {key}"))?;
+                assert!(details.record().authoring.ranged.is_some(), "{key}");
                 continue;
             }
             let details = content
