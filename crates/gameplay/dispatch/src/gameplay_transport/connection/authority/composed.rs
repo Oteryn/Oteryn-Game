@@ -2824,7 +2824,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         query: oteryn_protocol_oteryn::highscores::HighscoresQuery,
     ) -> highscores::HighscoresReply {
-        highscores::answer_session_highscores(self.root, self.world_id, world, session, query).await
+        repeat_refused_checkout(self.root, highscores::may_be_busy, async || {
+            highscores::answer_session_highscores(self.root, self.world_id, world, session, query)
+                .await
+        })
+        .await
     }
 
     async fn loyalty_highscores_v2(
@@ -2834,14 +2838,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         query: oteryn_protocol_oteryn::highscores::HighscoresQuery,
         kind: Option<oteryn_protocol_oteryn::highscores_catalogue::WorldType>,
     ) -> highscores::HighscoresReply {
-        crate::durability::highscores_catalogue::answer_session_loyalty_v2(
-            self.root,
-            self.world_id,
-            world,
-            session,
-            query,
-            kind,
-        )
+        repeat_refused_checkout(self.root, highscores::may_be_busy, async || {
+            crate::durability::highscores_catalogue::answer_session_loyalty_v2(
+                self.root,
+                self.world_id,
+                world,
+                session,
+                query,
+                kind,
+            )
+            .await
+        })
         .await
     }
 
@@ -2855,14 +2862,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         )>,
         include_battleye: bool,
     ) -> highscores::HighscoresReply {
-        crate::durability::highscores_catalogue::answer_session(
-            self.root,
-            self.world_id,
-            world,
-            session,
-            query,
-            include_battleye,
-        )
+        repeat_refused_checkout(self.root, highscores::may_be_busy, async || {
+            crate::durability::highscores_catalogue::answer_session(
+                self.root,
+                self.world_id,
+                world,
+                session,
+                query,
+                include_battleye,
+            )
+            .await
+        })
         .await
     }
 
