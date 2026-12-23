@@ -544,6 +544,7 @@ async fn inventory_journey(
 async fn inspect_instance(
     client: &mut DevClientSession,
     item: ItemEntry,
+    which: &str,
 ) -> TestResult<inspect::InspectedItem> {
     let payload = inspect::encode_request(inspect::Request::Item(item.handle))
         .map_err(|error| format!("inspection request: {error:?}"))?;
@@ -558,17 +559,24 @@ async fn inspect_instance(
     let reply = inspect::decode_reply(&response.payload)
         .map_err(|error| format!("inspection reply: {error:?}"))?;
     if response.status != CommandStatus::Accepted || reply.status != 1 || reply.items.len() != 1 {
-        return Err(format!("instance inspection observed={reply:?}").into());
+        return Err(format!(
+            "{which} instance inspection status={:?} reply-status={} observed={reply:?}",
+            response.status, reply.status
+        )
+        .into());
     }
     let observed = reply
         .items
         .into_iter()
         .next()
-        .ok_or("missing inspection item")?;
+        .ok_or_else(|| format!("{which} instance inspection item missing"))?;
     if observed.definition_ref != item.item_definition_ref.get()
         || observed.count != item.count.get()
     {
-        return Err(format!("expected inspected identity={item:?}; observed={observed:?}").into());
+        return Err(format!(
+            "{which} instance inspection expected identity={item:?}; observed={observed:?}"
+        )
+        .into());
     }
     Ok(observed)
 }
@@ -612,9 +620,9 @@ async fn imbuement_journey(
     full_e2ef7::shrine(client, world).await?;
     assert_counts(entries(client)?, sword, &[1])?;
     let target = matching(entries(client)?, sword)?;
-    let before = inspect_instance(client, target).await?;
+    let before = inspect_instance(client, target, "before").await?;
     full_e2ef7::apply_imbue(client, sword, 1, 1).await?;
-    let applied = inspect_instance(client, target).await?;
+    let applied = inspect_instance(client, target, "applied").await?;
 
     *step = "assert-family-tier-time-and-weight";
     let weight = ("Weight".to_owned(), "35.00 oz".to_owned());
@@ -630,7 +638,7 @@ async fn imbuement_journey(
     relogin_starter(client, clients).await?;
     assert_counts(entries(client)?, sword, &[1])?;
     let target = matching(entries(client)?, sword)?;
-    let reloaded = inspect_instance(client, target).await?;
+    let reloaded = inspect_instance(client, target, "reloaded").await?;
     if reloaded != applied {
         return Err(
             format!("imbuement inspection expected={applied:?}; observed={reloaded:?}").into(),
