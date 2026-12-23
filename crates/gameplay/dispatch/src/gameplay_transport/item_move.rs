@@ -700,10 +700,14 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy),
         LoopMoveResult::Unknown => ItemMoveStep::IssuedUnknown,
         LoopMoveResult::Retry => retry_sql_step(),
-        LoopMoveResult::Refused(refusal) => refused(
-            admitted(loop_outcome(refusal), selection),
-            loop_detail(refusal),
-        ),
+        LoopMoveResult::Refused(refusal) => {
+            let (outcome, detail) = (loop_outcome(refusal), loop_detail(refusal));
+            // The client gets no cause here, so the log keeps it.
+            if outcome == ItemMoveOutcome::Rejected && detail.is_none() {
+                super::operator_event(&format!("event=item_move_refused cause={refusal:?}"));
+            }
+            refused(admitted(outcome, selection), detail)
+        }
     }
 }
 
