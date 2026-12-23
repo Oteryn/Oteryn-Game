@@ -2612,7 +2612,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_none_or(|group| group.boss_forms.is_empty())
                 || states
                     .encounter_phases
-                    .boss_forms_run(runtime, lease.source)
+                    .boss_forms_run(runtime, states, lease.source)
         });
         self.tick_moonsnow(runtime, states, &mut visits, map);
         let now = self.owner_now().get();

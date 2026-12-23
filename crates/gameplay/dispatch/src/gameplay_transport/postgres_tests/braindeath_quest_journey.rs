@@ -1,4 +1,4 @@
-//! Qualify the Beregar coffin and its once-only, nested item reward.
+//! Qualify the Braindeath quest at the Beregar coffin, whose bag stays a once-only chest reward.
 use std::{sync::Arc, time::Duration};
 
 use super::fixture::{Harness, debug, id};
@@ -41,7 +41,17 @@ const QUEST: &str = "oteryn:quest.authored.braindeath_quest";
 const STAGE: &str = "oteryn:quest-progress/chosen/braindeath/stage";
 const KILLS: &str = "oteryn:quest-progress/chosen/braindeath/kills";
 const GUARDIAN: &str = "oteryn:quest-death/braindeath";
-const CLAIM: &str = "oteryn:quest-callback/authored-braindeath-coffin";
+const COFFIN: &str = oteryn_gameplay_quests::quest::world_callbacks::BRAINDEATH_COFFIN;
+const CLAIM: &str = "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare";
+/// Crystal startup/tables/chest.lua:2709-2716, sorted as `assert_rewards` reads them.
+const BAG: [(&str, &str, i64); 6] = [
+    ("", "oteryn:item.tibia.i2867", 1),
+    ("oteryn:item.tibia.i2867", "oteryn:item.tibia.i239", 2),
+    ("oteryn:item.tibia.i2867", "oteryn:item.tibia.i268", 1),
+    ("oteryn:item.tibia.i2867", "oteryn:item.tibia.i3003", 1),
+    ("oteryn:item.tibia.i2867", "oteryn:item.tibia.i3035", 13),
+    ("oteryn:item.tibia.i2867", "oteryn:item.tibia.i3457", 1),
+];
 
 #[test]
 fn braindeath_quest_full_journey() -> TestResult {
@@ -98,7 +108,7 @@ async fn play(h: &Harness) -> TestResult {
         .ok_or("passage position")?;
     let coffin = callbacks
         .iter()
-        .find(|callback| callback.key == CLAIM)
+        .find(|callback| callback.key == COFFIN)
         .ok_or("Beregar coffin callback")?;
     let at = coffin.selector.position.ok_or("coffin position")?;
     let start = TilePos {
@@ -256,16 +266,22 @@ async fn play(h: &Harness) -> TestResult {
     step(&mut owner, &mut admitted, East).await?;
     assert_progress(&owner, &admitted, h, (Some(1), Some(0)), false).await?;
     assert_journal(&owner, &mut admitted, journal_index, [false, false]).await?;
+    assert_rewards(h, &[]).await?;
+    // Before the kill the coffin is only the chest, which does not touch the quest.
     assert_eq!(
         use_coffin(&mut owner, &mut admitted, key).await?,
-        UseDisposition::Rejected
+        UseDisposition::Committed
     );
-    assert_rewards(h, &[]).await?;
+    assert_rewards(h, &BAG).await?;
+    assert_progress(&owner, &admitted, h, (Some(1), Some(0)), false).await?;
+    assert_eq!(
+        use_coffin(&mut owner, &mut admitted, key).await?,
+        UseDisposition::NothingToUse
+    );
 
     defeat_braindeath(&mut owner, &mut admitted).await?;
     assert_progress(&owner, &admitted, h, (Some(1), Some(1)), false).await?;
     assert_journal(&owner, &mut admitted, journal_index, [true, false]).await?;
-    assert_rewards(h, &[]).await?;
 
     assert_eq!(
         use_coffin(&mut owner, &mut admitted, key).await?,
@@ -273,41 +289,7 @@ async fn play(h: &Harness) -> TestResult {
     );
     assert_progress(&owner, &admitted, h, (Some(3), Some(1)), true).await?;
     assert_journal(&owner, &mut admitted, journal_index, [true, true]).await?;
-    let definitions = std::fs::File::open(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../content/quests/definitions/quests-00200-00299.json"
-    ))?;
-    let definitions: serde_json::Value =
-        serde_json::from_reader(std::io::BufReader::new(definitions))?;
-    let definition = &definitions["records"][90]["definition"];
-    assert_eq!(definition["identity"]["key"].as_str(), Some(QUEST));
-    let intents = definition["recipe"]["reward_intents"]
-        .as_array()
-        .ok_or("Braindeath reward intents")?;
-    let backpack = "oteryn:item.tibia.i2867";
-    let mut expected = Vec::new();
-    for reward in intents {
-        let item = reward["item"]["key"]
-            .as_str()
-            .ok_or("reward item identity")?;
-        let count = reward["count"].as_i64().ok_or("reward count")?;
-        let parent = if item == backpack { "" } else { backpack };
-        expected.push((parent, item, count));
-    }
-    // The native coffin also contains the tools and mana potion absent from the recipe.
-    let reward = coffin
-        .effects
-        .item_reward
-        .as_ref()
-        .ok_or("coffin contents")?;
-    assert_eq!(reward.item, backpack);
-    for child in &reward.contents {
-        if !expected.iter().any(|(_, item, _)| *item == child.item) {
-            expected.push((backpack, child.item.as_str(), i64::from(child.count)));
-        }
-    }
-    expected.sort_unstable();
-    assert_rewards(h, &expected).await?;
+    assert_rewards(h, &BAG).await?;
 
     owner.clock_origin -= Duration::from_secs(120);
     assert_eq!(
@@ -364,12 +346,12 @@ async fn play(h: &Harness) -> TestResult {
     deps.initialize_player(&owner, actor, successor).await;
     assert_progress(&owner, &admitted, h, (Some(3), Some(1)), true).await?;
     assert_journal(&owner, &mut admitted, journal_index, [true, true]).await?;
-    assert_rewards(h, &expected).await?;
+    assert_rewards(h, &BAG).await?;
     assert_eq!(
         use_coffin(&mut owner, &mut admitted, key).await?,
-        UseDisposition::Rejected
+        UseDisposition::NothingToUse
     );
-    assert_rewards(h, &expected).await
+    assert_rewards(h, &BAG).await
 }
 
 async fn defeat_braindeath(

@@ -26,6 +26,8 @@ pub(super) const INQUISITION_WARDS: &str =
 pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-callbacks.json");
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
+/// Completes the authored Braindeath quest at the coffin whose bag the Beregar chest owns.
+pub const BRAINDEATH_COFFIN: &str = "oteryn:quest-callback/authored-braindeath-coffin";
 // The published world, native, and restored Twenty Miles cohorts share a boot bound.
 // Standalone source documents retain the 512-callback bound above.
 // Five 512-callback documents: the merged q115 train outgrew the four-document bound.

@@ -108,11 +108,13 @@ async fn observe_during_holder_checkout(
     let mut view = SessionMapView::default();
     let mut items = SessionItemView::resume(Default::default()).with_map_view();
     let registered = Arc::new(Notify::new());
-    let update = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
-        Arc::clone(&registered),
-        owner.observe_world_map(deps.actor, &mut view, &mut items),
+    // Boxed, so that the completed observation gives `view` back for the live poll below.
+    let mut update = Box::pin(DurabilityRoot::with_holder_owner(
+        HOLDER_TICKET_REGISTERED.scope(
+            Arc::clone(&registered),
+            owner.observe_world_map(deps.actor, &mut view, &mut items),
+        ),
     ));
-    tokio::pin!(update);
     let first = std::future::poll_fn(|cx| Poll::Ready(update.as_mut().poll(cx))).await;
     assert!(
         first.is_pending(),

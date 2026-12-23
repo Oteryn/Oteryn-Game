@@ -100,6 +100,16 @@ impl Fight {
         }
     }
 
+    /// Whether a reflected hit killed the current boss form and a later pass still has to
+    /// record that kill, which spawns the next form.
+    fn awaits_kill_record(&self, states: &ChannelSpellStates) -> bool {
+        matches!(self, Self::BossForms { actor: Some(form), .. }
+            if states
+                .equipment_reflection_kills
+                .iter()
+                .any(|(target, _, _)| target == form))
+    }
+
     fn contains(&self, actor: ExactActorRef) -> bool {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
@@ -364,13 +374,18 @@ impl Registry {
         })
     }
 
-    /// Whether the boss forms of the lever `key` still have a live form.
-    pub(super) fn boss_forms_run(&self, runtime: &ChannelRuntimeV1, key: u64) -> bool {
+    /// Whether the boss forms of the lever `key` still have a live or a due form.
+    pub(super) fn boss_forms_run(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        key: u64,
+    ) -> bool {
         self.active.lock().is_ok_and(|active| {
             active.iter().any(|phase| {
                 phase.key == key
                     && matches!(phase.fight, Fight::BossForms { .. })
-                    && phase.fight.is_current(runtime)
+                    && (phase.fight.is_current(runtime) || phase.fight.awaits_kill_record(states))
             })
         })
     }
@@ -1549,6 +1564,9 @@ fn tick_phases(
                 return true;
             }
             Ok(false) => {}
+        }
+        if phase.fight.awaits_kill_record(states) {
+            return true;
         }
         if !phase.fight.is_current(runtime) {
             return !phase.clear_terrain();

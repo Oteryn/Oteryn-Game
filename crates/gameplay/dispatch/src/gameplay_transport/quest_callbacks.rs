@@ -2300,6 +2300,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let shared_timira = |callback: &Callback| {
             timira_group_member && matches!(timira_group::route(callback), Some(Route::Shared(_)))
         };
+        let session_tracks = || {
+            self.states
+                .quest_sessions
+                .lock()
+                .ok()?
+                .get(&command.game_session_id)?
+                .copy
+                .as_ref()?
+                .read_tracks(self.quest_catalogue.as_deref()?)
+        };
         let mut candidates = callbacks
             .iter()
             .filter(|c| {
@@ -2334,23 +2344,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && matches(map, c, resolved.placement_key)
                     && (shared_timira(c)
                         || c.activation.as_ref().is_none_or(|activation| {
-                            self.states
-                                .quest_sessions
-                                .lock()
-                                .ok()
-                                .and_then(|sessions| {
-                                    sessions
-                                        .get(&command.game_session_id)
-                                        .and_then(|s| s.copy.as_ref())
-                                        .and_then(|copy| {
-                                            copy.read_tracks(self.quest_catalogue.as_deref()?)?
-                                                .get(&activation.track)
-                                                .copied()
-                                        })
-                                })
+                            session_tracks()
+                                .and_then(|tracks| tracks.get(&activation.track).copied())
                                 .is_some_and(|value| {
                                     (activation.minimum..=activation.maximum).contains(&value)
                                 })
+                        }))
+                    // Outside its one quest step the coffin is the Beregar chest of any player.
+                    && (c.key != world_callbacks::BRAINDEATH_COFFIN
+                        || session_tracks().is_some_and(|tracks| {
+                            c.storage.iter().all(|guard| {
+                                tracks.get(&guard.track).is_some_and(|value| {
+                                    (guard.minimum..=guard.maximum).contains(value)
+                                })
+                            })
                         }))
                     && conditional_cells::matches(map, c)
                     && super::world_respawns::timira_water::shore_available(map, c)
