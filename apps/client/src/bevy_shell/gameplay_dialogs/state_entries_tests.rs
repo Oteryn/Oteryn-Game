@@ -159,6 +159,13 @@ fn shown(app: &mut App) -> Vec<&'static str> {
         .collect()
 }
 
+fn has_row(app: &mut App, caption: &str) -> bool {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .any(|text| text.0 == caption)
+}
+
 fn choose(app: &mut App, caption: &str) -> Result {
     let entity = app
         .world_mut()
@@ -262,23 +269,46 @@ fn leader_menus_revoke_pass_leave_and_share() -> Result {
 
 #[test]
 fn player_menu_offers_private_chat_only_to_an_own_channel() -> Result {
-    let (mut app, mut commands, events) = app()?;
-    events.bevy_private_channels_listed(7, 8);
+    use oteryn_client_runtime::chat_private_channel::PrivateChannelIntent;
+    let (mut app, _commands, events) = app()?;
+    // No own channel: nothing to invite to.
     open(&mut app, OTHER);
-    // Capability 80 is not selected yet.
     assert!(shown(&mut app).is_empty());
-    events.bevy_chat_private_selected();
-    for caption in ["Invite to private chat", "Exclude from private chat"] {
-        events.bevy_private_channels_answered();
+    for (caption, expected) in [
+        (
+            "Invite to private chat",
+            PrivateChannelIntent::Invite {
+                name: "Friend".into(),
+            },
+        ),
+        (
+            "Exclude from private chat",
+            PrivateChannelIntent::Exclude {
+                name: "Friend".into(),
+            },
+        ),
+    ] {
+        let (mut app, mut commands, _events) = app_with_private_channel()?;
         open(&mut app, OTHER);
         assert_eq!(
             shown(&mut app),
             ["Invite to private chat", "Exclude from private chat"]
         );
         choose(&mut app, caption)?;
-        assert!(commands.try_recv().is_ok(), "{caption}");
+        let PlayCommand::ChatPublic(oteryn_session::ChatIntent::PrivateChannel(intent)) =
+            commands.try_recv()?
+        else {
+            return Err("private chat command".into());
+        };
+        assert_eq!(intent, expected);
     }
     Ok(())
+}
+
+fn app_with_private_channel() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
+    let (app, commands, events) = app()?;
+    events.bevy_vip_owned_channel();
+    Ok((app, commands, events))
 }
 
 #[test]
@@ -320,13 +350,12 @@ fn followed_creature_offers_stop_follow_in_place_of_follow() -> Result {
     events.bevy_follow_target(actor(3, 0, 0).entity);
     open(&mut app, OTHER);
     assert!(shown(&mut app).is_empty(), "another creature is followed");
-    assert!(choose(&mut app, "Follow").is_ok());
-    while commands.try_recv().is_ok() {}
+    assert!(has_row(&mut app, "Follow"));
 
     events.bevy_follow_target(actor(2, OTHER.x, 0).entity);
     open(&mut app, OTHER);
     assert_eq!(shown(&mut app), ["Stop Follow"]);
-    assert!(choose(&mut app, "Follow").is_err());
+    assert!(!has_row(&mut app, "Follow"));
     choose(&mut app, "Stop Follow")?;
     let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
         return Err("target move command".into());
