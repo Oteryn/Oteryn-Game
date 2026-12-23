@@ -40,6 +40,16 @@ digest and catalogue schema.
 
 A too old client is refused by its Downloads **release sequence** for its channel, never by the
 version text, and it must show the existing "Update required" message with the download address.
+The portal finds the sequence itself: it looks up the release id from `client_build` in its verified
+Downloads history for the channel. The client's own claim of a sequence decides nothing. A release
+id that is not in the history (`dev`, `local`, `ci`) is admitted on the test environment and refused
+in production. `client_build` is reported by the client, so this is a compatibility check and not a
+security control.
+
+The minimum sequence never goes down and is never above the current sequence. A client rollback
+below the minimum is refused even with explicit rollback authorization, so the minimum is raised
+only when no such rollback is wanted.
+
 Downloads channels map to release channels: `stable` to `stable`, `beta` to `preproduction`. `dev`
 builds have no Downloads release and no sequence. A client build checks this mapping at compile time.
 
@@ -49,12 +59,13 @@ schema, since existing clients reject unknown fields: `current_version_display` 
 release id. The client never compares the two ids with each other.
 
 Platform reserves the sequence for a release before the client is built, because the number is
-compiled in. A reserved sequence that is never published stays unused. (Platform to confirm both
-paragraphs.)
+compiled into the updater. A reserved sequence that is never published stays unused. (Platform to confirm this
+paragraph.)
 
 ## 5. Release manifest
 
-Each environment has one manifest that states what runs there:
+Each environment has one manifest that states what runs there, with its schema version and the time
+it was written:
 
 - Game: release id, full commit, image digest, highest migration, World digest;
 - public catalogue: digest and schema version;
@@ -62,7 +73,8 @@ Each environment has one manifest that states what runs there:
 - client: release id, Downloads channel and sequence, minimum accepted sequence.
 
 The installer writes it from what it verified and started; the portal never declares a Game
-version itself. A rollback selects an earlier manifest and never rebuilds. It is allowed only when
+version itself and shows "no data" when the manifest is missing or invalid. A server or Platform
+rollback selects an earlier manifest and never rebuilds. It is allowed only when
 the earlier server accepts the database at its current migration.
 
 ## 6. Where it is visible
