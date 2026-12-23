@@ -5,6 +5,9 @@ use super::super::{
     FreshAdmissionAuthority, ItemKey, SessionItemView, decode_container_view_intent,
 };
 use super::Dispatch;
+use crate::gameplay_transport::{
+    WriteState, browse_field::PARK_ON_FENCE_CONTENTION, pending_holder_busy,
+};
 use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, container_tree as wire};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -19,6 +22,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         // BAGS-WIRE-1: non-durable view command. Over BAGS0-RL-04 (10 per second, sliding
         // window) it is REJECTED with an empty payload before decoding, as is a malformed one.
         // The window is per GameSession and travels in the continuity.
+        let unspent = item_view
+            .as_ref()
+            .map(|view| view.continuity().view_commands)
+            .unwrap_or_default();
         let admitted_rate = match (&*container_views, item_view.as_mut()) {
             (Some(_), Some(view)) => {
                 let admitted_rate = view.admit_view_command(tokio::time::Instant::now());
@@ -35,7 +42,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ) else {
                 return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
             };
-            return seek_page(authority, actor, admitted, views, items, seek).await;
+            let dispatch = seek_page(authority, actor, admitted, views, items, seek).await;
+            if matches!(dispatch, Some(Dispatch::Interrupted(_))) {
+                items.restore_view_commands(unspent);
+                admitted.continuity.item_view = items.continuity();
+            }
+            return dispatch;
         }
         match (
             container_views.as_mut().filter(|_| admitted_rate),
@@ -47,8 +59,18 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let decided = match views.plan(view, intent) {
                     Ok(ContainerPlan::Decided(outcome, delta)) => Ok((outcome, delta)),
                     Ok(ContainerPlan::Observe(pending)) => {
-                        let observation =
-                            observe_for_command(authority, actor, admitted, pending.key()).await;
+                        let observation = PARK_ON_FENCE_CONTENTION
+                            .scope(
+                                (),
+                                observe_for_command(authority, actor, admitted, pending.key()),
+                            )
+                            .await;
+                        if pending_holder_busy() {
+                            // The command loop retries this read after the holder turns.
+                            view.restore_view_commands(unspent);
+                            admitted.continuity.item_view = view.continuity();
+                            return Some(Dispatch::Interrupted(WriteState::not_issued()));
+                        }
                         views.apply(view, pending, observation)
                     }
                     Err(error) => Err(error),
@@ -81,7 +103,13 @@ async fn seek_page<A: FreshAdmissionAuthority>(
     let Some(key) = views.ordinary_page_container(seek.view_id) else {
         return rejected();
     };
-    let Some(observation) = observe_for_command(authority, actor, admitted, key).await else {
+    let observation = PARK_ON_FENCE_CONTENTION
+        .scope((), observe_for_command(authority, actor, admitted, key))
+        .await;
+    if pending_holder_busy() {
+        return Some(Dispatch::Interrupted(WriteState::not_issued()));
+    }
+    let Some(observation) = observation else {
         return rejected();
     };
     let result = views.apply_page(item_view, seek, observation).ok()?;

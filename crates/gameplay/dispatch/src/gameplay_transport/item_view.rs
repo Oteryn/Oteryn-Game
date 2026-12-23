@@ -314,6 +314,11 @@ impl SessionItemView {
         self.view_commands.admit(now)
     }
 
+    /// Give back the slot of a view command that parks and is admitted again.
+    pub(super) fn restore_view_commands(&mut self, unspent: ViewCommandWindow) {
+        self.view_commands = unspent;
+    }
+
     /// Capability 14 is selected: the handle bound becomes `ITEMV0-RL-03-CONTAINER-TREE`.
     pub fn with_container_tree(mut self) -> Self {
         self.table = self.table.with_container_tree();
