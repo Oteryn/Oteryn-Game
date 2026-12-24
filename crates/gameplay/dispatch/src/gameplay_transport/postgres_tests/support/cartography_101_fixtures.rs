@@ -19,6 +19,12 @@ pub(super) fn landmarks() -> TestResult<
     )
 }
 
+/// These two anchors carry a solid item, so the player stands one tile east,
+/// inside the landmark's direct-use area.
+fn solid_anchor(key: &str) -> bool {
+    key.ends_with("/desert-scarab-lair") || key.ends_with("/hive-outpost")
+}
+
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
@@ -59,7 +65,9 @@ pub(super) fn world(
             bounds: if crops.is_empty() {
                 (at.x - 1, at.y - 1, at.x + 2, at.y + 2)
             } else {
-                (at.x, at.y, at.x + 1, at.y + 1)
+                // Upper bounds are exclusive; a solid anchor also needs its east tile.
+                let width = if solid_anchor(&callback.key) { 2 } else { 1 };
+                (at.x, at.y, at.x + width, at.y + 1)
             },
             start: (at.x, at.y),
             expected: Vec::new(),
@@ -137,7 +145,10 @@ pub(super) async fn exercise(
     let landmarks = landmarks()?;
     let mut surveyed = 0;
     for landmark in landmarks {
-        let at = landmark.selector.position.ok_or("Cartography anchor")?;
+        let mut at = landmark.selector.position.ok_or("Cartography anchor")?;
+        if solid_anchor(&landmark.key) {
+            at.x += 1;
+        }
         super::l6_native_signs_fixtures::relocate(owner, actor, session, at).await?;
         for replay in [false, true] {
             owner.clock_origin = owner

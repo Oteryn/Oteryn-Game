@@ -140,14 +140,14 @@ pub(super) async fn exercise(
         })
         .map_err(debug)?;
         let command = admitted.continuity.next_command_id;
-        let (next, result, _) =
+        let (next, result, sent) =
             super::item_craft_fixtures::exchange(owner, *admitted, command, &payload, Some(handle))
                 .await?;
         *admitted = next;
         assert_eq!(result, UseDisposition::Committed);
+        // The first use spent the tear, so the replay repeats the exact bytes it sent.
         let (next, result, _) =
-            super::item_craft_fixtures::exchange(owner, *admitted, command, &payload, Some(handle))
-                .await?;
+            super::item_craft_fixtures::exchange(owner, *admitted, command, &sent, None).await?;
         *admitted = next;
         assert_eq!(result, UseDisposition::Committed);
         let runtime = owner.runtime.lock().await;

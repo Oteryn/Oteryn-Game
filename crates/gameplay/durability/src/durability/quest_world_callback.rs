@@ -584,7 +584,12 @@ pub(super) async fn consume_reward_inputs(
             return Ok(false);
         }
     }
-    if callback.temporary_creature.is_some() && callback.carried_item.is_some() {
+    // A summoning or sampling tool that is not taken stays in custody and proves its presence.
+    let retained_sample = callback.corpse_target.is_some()
+        && callback.corpse_transform().is_none()
+        && callback.take.is_empty();
+    if callback.carried_item.is_some() && (callback.temporary_creature.is_some() || retained_sample)
+    {
         let Some((row, use_)) = selected_source else {
             return Ok(false);
         };

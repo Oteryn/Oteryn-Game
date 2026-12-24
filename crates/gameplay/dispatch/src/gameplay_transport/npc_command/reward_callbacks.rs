@@ -1167,6 +1167,12 @@ pub(super) fn prepare(
             {
                 return None;
             }
+            // Jack greets normally outside the statue stage, as the source does.
+            if callback.key == "oteryn:quest-reward/tibia-tales/jack-statue-talk"
+                && !eligible(&callback.storage)
+            {
+                return None;
+            }
             let other = matching.next();
             if !callback.accepts_npc_match(other.is_some()) {
                 // Eroth uses "mission" both before accepting and for the terminal

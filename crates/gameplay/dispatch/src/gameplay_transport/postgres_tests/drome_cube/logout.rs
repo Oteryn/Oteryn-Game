@@ -72,7 +72,9 @@ pub(super) async fn run(
 
         let logout = draw + 1;
         send(&mut client, logout, COMMAND_TYPE_LOGOUT_INTENT, &[]).await?;
-        probe.contend(&harness.root).await?;
+        // The condition save waits for the busy holder inside the logout's own budget, so give
+        // the holder back once the save is waiting: it never reports a failed read.
+        probe.contend_until_waiting(&harness.root).await?;
         let (payload, _) = result(&mut client, logout).await?;
         assert_eq!(
             decode_logout_result(&payload).map_err(debug)?,

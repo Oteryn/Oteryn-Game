@@ -87,10 +87,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 attack.death_charm(&runtime, session, *death.occurrence.as_bytes())
             },
         };
-        match self
+        // The death may put the tutorial back on the islet, also when its answer is lost or this
+        // command is cancelled, so a step reads the progress again.
+        self.states.tutorial_sessions.progress_changed(session);
+        let settled = self
             .settle_source_player_death(fence, request, formula, Some(&premium))
-            .await
-        {
+            .await;
+        self.states.tutorial_sessions.progress_changed(session);
+        match settled {
             Ok(committed) => {
                 self.states
                     .attack

@@ -224,10 +224,11 @@ pub(super) async fn exercise_reward(
         expected_revision: 0,
     };
     let payload = encode_use_intent(&target).map_err(debug)?;
-    // A connection accepts only the next command id of its session. The talks
-    // below take 30_001 and 30_002 outside the wire, so both uses name theirs.
-    admitted.continuity.next_command_id = 30_000;
-    let before = wire(owner, admitted, 30_000, 2, payload.clone()).await?;
+    // A connection accepts only the next command id of its session, and a session
+    // with no wire command yet may only start at 1. The talks below do not use
+    // the wire, so the two uses are wire commands 1 and 2.
+    admitted.continuity.next_command_id = 1;
+    let before = wire(owner, admitted, 1, 2, payload.clone()).await?;
     assert_ne!(
         decode_use_result(&before).map_err(debug)?,
         UseDisposition::Committed
@@ -236,8 +237,8 @@ pub(super) async fn exercise_reward(
     talk(owner, admitted, npc, 30_002, "addon").await?;
     assert_eq!(progress(owner, admitted, authority, &questline).await?, 24);
     assert_eq!(progress(owner, admitted, authority, &mission).await?, 4);
-    admitted.continuity.next_command_id = 30_003;
-    let after = wire(owner, admitted, 30_003, 2, payload).await?;
+    admitted.continuity.next_command_id = 2;
+    let after = wire(owner, admitted, 2, 2, payload).await?;
     assert_eq!(
         decode_use_result(&after).map_err(debug)?,
         UseDisposition::Committed

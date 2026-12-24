@@ -461,18 +461,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Some(None);
             }
-            match self
-                .root
-                .read_help_channel_receipt(
-                    self.character,
-                    self.holder,
-                    fence,
-                    command_id,
-                    *action,
-                    target.clone(),
-                )
-                .await
-            {
+            // A chat command is never parked, so a busy holder is waited for here. Only a
+            // refused checkout is repeated, before any SQL of this command.
+            let receipt = super::super::AdmissionRetryBudget::for_command(self.root)
+                .retry_durability("help_channel_receipt", || {
+                    self.root.read_help_channel_receipt(
+                        self.character,
+                        self.holder,
+                        fence,
+                        command_id,
+                        *action,
+                        target.clone(),
+                    )
+                })
+                .await;
+            match receipt {
                 Ok(HelpReceipt::Retained(result)) => return Some(Some(result)),
                 Ok(HelpReceipt::Unrecorded) => {}
                 Ok(HelpReceipt::StaleFence) | Err(_) => return Some(None),
@@ -494,15 +497,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((action, target)) = request else {
             return Some(refusal);
         };
-        self.root
-            .refuse_help_channel(
-                self.character,
-                self.holder,
-                fence,
-                command_id,
-                (*action, target.clone()),
-                refusal,
-            )
+        super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("help_channel_refusal", || {
+                self.root.refuse_help_channel(
+                    self.character,
+                    self.holder,
+                    fence,
+                    command_id,
+                    (*action, target.clone()),
+                    refusal,
+                )
+            })
             .await
             .ok()
             .flatten()
@@ -659,19 +664,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await;
             };
-            return Some(
-                match self
-                    .root
-                    .mutate_help_channel(
+            let changed = super::super::AdmissionRetryBudget::for_command(self.root)
+                .retry_durability("help_channel_change", || {
+                    self.root.mutate_help_channel(
                         self.character,
                         self.holder,
                         fence,
                         command_id,
                         *action,
-                        target,
+                        target.clone(),
                     )
-                    .await
-                {
+                })
+                .await;
+            return Some(
+                // The mutation is over here: its holder wait never spans the relay send.
+                match changed {
                     Ok(Some(done)) => {
                         if done.applied
                             && let Some(target) = done.target_name

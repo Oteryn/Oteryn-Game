@@ -38,6 +38,16 @@ pub(super) struct PendingHouseClue {
     recovered: Option<NoveltyEffects>,
 }
 
+/// An item without a known sight fact shows like the same item in the bundle world. A missing
+/// fact never hides the House map.
+pub(super) fn house_item_blocks_projectile(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    key: &str,
+) -> bool {
+    crate::map::boot::native_item_definition(Some(native), key)
+        .is_none_or(|item| item.blocks_projectile)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_house_event_item(
         &self,
@@ -650,12 +660,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 floor: i8::try_from(floor).ok()?.checked_neg()?,
             };
             let reference = super::item_ref_admission::definition_ref(index, &item.definition)?;
-            let policy = native
-                .item_policy(
-                    &item.definition.production_key,
-                    &item.definition.revision_ref,
-                )?
-                .record();
             entries.push(HouseMapEntry {
                 position,
                 item: item.item_instance_id,
@@ -667,7 +671,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &item.definition.production_key,
                         None,
                     ),
-                    blocks_projectile: policy.attributes.blocks_projectile?,
+                    blocks_projectile: house_item_blocks_projectile(
+                        native,
+                        &item.definition.production_key,
+                    ),
                     pickupable: false,
                     bound: false,
                     count: item.quantity,

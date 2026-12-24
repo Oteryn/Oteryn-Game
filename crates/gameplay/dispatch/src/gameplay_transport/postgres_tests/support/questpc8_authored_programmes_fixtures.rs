@@ -255,7 +255,7 @@ in_season:bool,
     step(owner, admitted, 3, StepDirection::West).await?;
     step(owner, admitted, 4, StepDirection::East).await?;
     if !in_season {
-        assert_eq!(use_target(owner, admitted, 4, &target).await?, UseDisposition::Rejected);
+        assert_eq!(use_target(owner, admitted, 5, &target).await?, UseDisposition::Rejected);
         let progress: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_tracks WHERE track_key='oteryn:quest-progress/chosen/tinder-box/stage'")
             .fetch_one(&h.pool).await?;
         assert_eq!(progress, 0);
@@ -263,7 +263,7 @@ in_season:bool,
     }
 
     if repeat {
-        assert_eq!(use_target(owner, admitted, 4, &target).await?, UseDisposition::Rejected);
+        assert_eq!(use_target(owner, admitted, 5, &target).await?, UseDisposition::Rejected);
         h.root.advance_test_quest_clock(1)?;
     }
     let first_claim = if repeat { 6 } else { 5 };

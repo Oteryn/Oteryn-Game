@@ -1340,7 +1340,8 @@ fn scenario_with_creature_observed(
             for _ in 0..30 {
                 assert!(owner.tick_combat(actor, session).await.is_some());
                 let health = owner.runtime.lock().await.live_creature_health(target_actor);
-                damaged |= health.is_some_and(|hp| Some(hp) < initial_health);
+                // The swing draws follow the content digest: one hit can take the whole health.
+                damaged |= health.is_none_or(|hp| Some(hp) < initial_health);
                 dead = health.is_none();
                 if dead {
                     break;

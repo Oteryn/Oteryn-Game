@@ -204,28 +204,14 @@ async fn vip_online_with_titles_blocked(
     owner.states.chat.install_relay(relay);
 
     let mut blocker = h.pool.begin().await?;
-    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
     sqlx::query("LOCK TABLE game_character_titles IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *blocker).await?;
     let mut probe = h.pool.acquire().await?;
     let (mut server, _client) = tokio::io::duplex(1 << 20);
     let deadline = tokio::time::Instant::now() + ROOT_RECOVERY_WINDOW;
-    let mut join = std::pin::pin!(admit_frame_by(&mut server, frame, owner, &Identifiers, deadline));
-    let waiting = async {
-        loop {
-            let blocked: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND relation='game_character_titles'::regclass AND $1=ANY(pg_blocking_pids(pid)))",
-            ).bind(pid).fetch_one(&mut *probe).await?;
-            if blocked {
-                return Ok::<_, sqlx::Error>(());
-            }
-            tokio::task::yield_now().await;
-        }
-    };
-    tokio::select! {
-        result = join.as_mut() => return Err(format!("admission ended before title lock contention: {result:?}").into()),
-        result = tokio::time::timeout_at(deadline, waiting) => result??,
-    }
+    // The login title refresh waits for this lock for one millisecond (`with_periodic_lock_budget`),
+    // too short to observe in pg_locks. Its result is checked below while the lock is still held.
+    let join = admit_frame_by(&mut server, frame, owner, &Identifiers, deadline);
     let mut replay = ReplayWindow::starting_at(0);
     let online = tokio::time::timeout(DB_PASS_DEADLINE, async {
         loop {
@@ -239,13 +225,29 @@ async fn vip_online_with_titles_blocked(
             }
         }
     });
-    eprintln!("VIP admission title refresh is waiting on game_character_titles");
     // The lock remains held through both the real admission and relay observation.
     let (admitted, online) = tokio::join!(join, online);
     online??;
-    let character = admitted.map_err(debug)?.item_fence.ok_or("admission fence")?.character_id;
+    let fence = admitted.map_err(debug)?.item_fence.ok_or("admission fence")?;
+    let character = fence.character_id;
     assert_eq!(character.as_bytes(), target.as_bytes());
     assert!(owner.states.title_refresh.is_marked(character), "blocked title work must be retried");
+    h.root.await_ready().await?;
+    let blocked = h.root.with_periodic_lock_budget(h.root.refresh_character_titles(
+        owner.character, owner.holder, fence,
+        crate::gameplay_transport::character_info::unix_now_ms(), None, None,
+    )).await;
+    assert!(
+        matches!(
+            blocked,
+            Err(crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                crate::durability::DurabilityError::Database(
+                    crate::durability::SqlxFailureClass::RetryableStatement
+                )
+            ))
+        ),
+        "the held title table refuses the committed session's refresh: {blocked:?}"
+    );
     blocker.rollback().await?;
     Ok(())
 }

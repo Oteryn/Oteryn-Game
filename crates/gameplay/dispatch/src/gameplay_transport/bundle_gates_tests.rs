@@ -1199,6 +1199,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/fsboot_spite_global.rs",
         1,
     ),
+    // The leftover and full-anchor Spite cases supply the scene room as both rooms.
+    (
+        "gameplay_transport/postgres_tests/spite_global_leftover.rs",
+        1,
+    ),
     (
         "gameplay_transport/postgres_tests/support/item_cosmetics_fixtures.rs",
         1,

@@ -122,6 +122,10 @@ fn poltergeist_prepare_death_spectator_grants_once_and_redeems_both_vouchers() -
                 let boss = runtime
                     .admit_source_pinned_lab_creature(death_position, rule.creature, health)
                     .map_err(debug)?;
+                // Only an installed policy gives the boss a native death notice.
+                runtime
+                    .install_creature_policy(boss, rule.creature)
+                    .map_err(debug)?;
                 let hit = runtime
                     .borrow_exact_actor_commit_at_us(now.get())
                     .commit_damage(

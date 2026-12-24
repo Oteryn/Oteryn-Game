@@ -20,11 +20,6 @@ tokio::task_local! {
     static DISCONNECT_COMMAND: Cell<Option<(u64, tokio::time::Instant)>>;
 }
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static PREFLIGHT_TEST_HOLDER: Cell<Option<crate::durability::IssuedSemanticPass>>;
-}
-
 pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEnd {
     // Shared refresh and write paths also run between commands. Only label failures
     // belonging to the command future, even if Tokio moves it to another thread.
@@ -1141,13 +1136,6 @@ where
         && session.commands.requires_receipt(command.command_id)
     {
         return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
-    }
-    #[cfg(test)]
-    if let Ok(Some(holder)) = PREFLIGHT_TEST_HOLDER.try_with(Cell::take) {
-        holder
-            .run(|_, _| Box::pin(async { Ok(()) }))
-            .await
-            .map_err(|error| disconnected("command.execute.test_preflight_holder", error))?;
     }
     let mut holder_busy = false;
     let guard_deferred = if replay.is_none() && input_permit.is_some() {

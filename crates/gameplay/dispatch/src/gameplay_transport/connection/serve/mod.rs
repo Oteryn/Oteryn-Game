@@ -1233,41 +1233,61 @@ pub(in crate::gameplay_transport) async fn regression_item_use_with_busy_holder(
         !authority.drome_use_candidate(definition).await,
         "the plain item must bypass the Drome probes while the holder is busy"
     );
-    let work = crate::durability::DurabilityRoot::with_holder_owner(command::execute(
-        stream,
-        authority,
-        &mut session,
-        input,
-    ));
     let probe = Arc::new(HolderCheckoutProbe::default());
     let container =
         matches!(contention, ItemUseContention::ContainerRead).then(|| Arc::clone(&probe));
     let potion = matches!(contention, ItemUseContention::PotionRead).then(|| Arc::clone(&probe));
-    // Hold through the real input preflight, then move contention to the
-    // owning item's read so unrelated command guards can proceed.
-    let work = command::PREFLIGHT_TEST_HOLDER.scope(
-        Cell::new(Some(held)),
-        CONTAINER_USE_CHECKOUT_PROBE.scope(
-            Cell::new(container),
-            USE_INVENTORY_CHECKOUT_PROBE.scope(Cell::new(potion), work),
-        ),
+    // The receipt probe parks the frame while the holder is busy; its holder turn runs the
+    // frame again, as in the serve loop.
+    let work = async {
+        command::execute(stream, authority, &mut session, input).await?;
+        while let Some(parked) = session.buffered.as_ref() {
+            let wake = parked.wait(authority.item_move_holder_root()).await;
+            let next = poll::Next::StepDue(wake);
+            let input = inbound::receive(stream, authority, &mut session, next)
+                .await?
+                .ok_or(ServeEnd::Disconnected)?;
+            command::execute(stream, authority, &mut session, input).await?;
+        }
+        Ok::<(), ServeEnd>(())
+    };
+    let work = CONTAINER_USE_CHECKOUT_PROBE.scope(
+        Cell::new(container),
+        USE_INVENTORY_CHECKOUT_PROBE.scope(Cell::new(potion), work),
     );
-    let outcome = if matches!(contention, ItemUseContention::InputOnly) {
-        work.await
-    } else {
+    // The fixture's checkout belongs to the command's owner, whose place in the holder queue
+    // would otherwise refuse it.
+    let contended = crate::durability::DurabilityRoot::with_holder_owner(async {
         let mut work = std::pin::pin!(work);
+        // Hold through the real input preflight, then move contention to the owning item's
+        // read so unrelated command guards can proceed.
         tokio::select! {
+            biased;
             outcome = work.as_mut() => {
-                outcome.map_err(|end| format!("readmitted USE before item checkout: {:?}", end.finish(admitted)))?;
-                return Err("first USE resolved before the owning checkout was contended".into());
+                outcome.map_err(|end| format!("readmitted USE with a busy preflight: {:?}", end.finish(admitted)))?;
+                return Err("first USE resolved while its preflight holder was busy".into());
             }
-            released = probe.contend(authority.root) => {
-                released?;
-                work.await
+            () = async {
+                while !authority.root.has_holder_waiter() {
+                    tokio::task::yield_now().await;
+                }
+            } => {}
+        }
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        if !matches!(contention, ItemUseContention::InputOnly) {
+            tokio::select! {
+                outcome = work.as_mut() => {
+                    outcome.map_err(|end| format!("readmitted USE before item checkout: {:?}", end.finish(admitted)))?;
+                    return Err("first USE resolved before the owning checkout was contended".into());
+                }
+                released = probe.contend(authority.root) => released?,
             }
         }
-    };
-    outcome.map_err(|end| format!("first readmitted item USE: {:?}", end.finish(admitted)))?;
+        work.await
+            .map_err(|end| format!("first readmitted item USE: {:?}", end.finish(admitted)))?;
+        Ok::<(), Box<dyn std::error::Error>>(())
+    });
+    contended.await?;
     // A second ordered command must still pass ingress on the same connection.
     let follow_up = oteryn_protocol_oteryn::encode_client_command(
         session.generation,
@@ -1444,7 +1464,8 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
     let mut published = Vec::new();
     // Sample just after each scheduled tick to allow for timer rounding.
     let mut sample = SERENE_EVALUATION + std::time::Duration::from_millis(1);
-    for second in 1..=6 {
+    // Fed mana completes every five owner seconds (soc-069), so two credits need ten or eleven.
+    for second in 1..=11 {
         owner
             .states
             .test_owner_time
@@ -1502,7 +1523,7 @@ pub(in crate::gameplay_transport) async fn check_mana_publication_while_spell_la
         2,
         "published mana increases: {published:?}"
     );
-    assert!((3..=4).contains(&published[0]));
-    assert_eq!(published[1] - published[0], 3);
+    assert!((5..=6).contains(&published[0]));
+    assert_eq!(published[1] - published[0], 5);
     Ok(())
 }

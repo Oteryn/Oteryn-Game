@@ -567,6 +567,9 @@ pub(super) async fn exercise(
         );
         if i == 6 && report_case == Some("after-kill") {
             assert_eq!(value(owner, a, PASSAGES).await?, 5);
+            // A surviving risen soldier stands four tiles south of the king, where
+            // the report NPC would be placed.
+            step(owner, a, StepDirection::North).await?;
             report(owner, a, "report").await?;
             assert_eq!(
                 value(owner, a, QUESTLINE).await?,

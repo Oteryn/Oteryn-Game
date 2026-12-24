@@ -628,6 +628,11 @@ fn step_at_deadline(moved: Option<StepAcknowledgement>) -> (StepOutcome, Option<
     )
 }
 
+/// [`step_at_deadline`] of a step that moved nothing, for the movement owners outside this file.
+pub(super) fn unmoved_step_at_deadline() -> (StepOutcome, Option<Duration>) {
+    step_at_deadline(None)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn ordinary_paced_step(
         &self,
@@ -2037,7 +2042,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, Option<Duration>) {
+pub(super) fn movement_failure(
+    error: crate::movement::MovementError,
+) -> (StepOutcome, Option<Duration>) {
     use crate::movement::MovementError;
     match error {
         MovementError::Blocked
