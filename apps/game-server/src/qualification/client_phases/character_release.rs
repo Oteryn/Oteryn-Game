@@ -132,63 +132,13 @@ async fn wait_fixture_released(
     })
     .await;
     if let Err(error) = released {
-        if !matches!(error, ReleaseError::Unreleased(_)) {
-            return Err(error);
+        if matches!(error, ReleaseError::Unreleased(_)) {
+            report_unreleased_character(clients, index, &mut connection).await;
         }
-        report_unreleased_character(clients, index, &mut connection).await;
-        // A character whose client closed in a fight stays in the World while creatures keep
-        // hitting it, so only its own player can end the fight.
-        if let Err(left) = Box::pin(leave_open_fight(clients, index)).await {
-            evidence(&format!("FIXTURE_RECOVERY account={index} left={left}"));
-            return Err(error);
-        }
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        verdict::Harness::global().bounded_wait(deadline, "fixture-release");
-        wait_release(deadline, async || {
-            fixture_released(clients, index, &mut connection).await
-        })
-        .await?;
+        return Err(error);
     }
     close_release_reader(index, connection).await;
     Ok(())
-}
-
-// Admit the held character again, walk it to a protection zone and log it out. A character
-// that is held without a fight is a server defect: it keeps the release failure.
-async fn leave_open_fight(clients: &SeamClients<'_>, index: usize) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(110);
-    verdict::Harness::global().bounded_wait(deadline, "fixture-recovery");
-    let mut client = tokio::time::timeout(
-        Duration::from_secs(20),
-        connect_character_once(clients, 0x5f, index),
-    )
-    .await
-    .map_err(|_| "admission deadline")??;
-    client.service_liveness(Duration::from_secs(1)).await?;
-    let in_fight = client
-        .session_mut()
-        .combat_state()
-        .is_some_and(|state| state.in_fight);
-    evidence(&format!("FIXTURE_RECOVERY account={index} in_fight={in_fight}"));
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes,
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
-    tokio::time::timeout_at(
-        deadline,
-        full_row_s15b::retreat_and_logout(&mut client, world),
-    )
-    .await
-    .map_err(|_| "retreat deadline")??;
-    if in_fight {
-        Ok(())
-    } else {
-        Err("held without a fight".into())
-    }
 }
 
 // The release is already proven here; losing the reader changes nothing.

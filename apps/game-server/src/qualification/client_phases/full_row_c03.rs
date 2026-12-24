@@ -409,18 +409,14 @@ async fn go(client: &mut DevClientSession, world: &BundleWorld, goal: TilePos) -
     Err(format!("did not reach {goal:?}: {}", refused.unwrap_or_default()).into())
 }
 
-/// Place one creature on an exact tile and wait until the client sees it.
-async fn spawn(client: &mut DevClientSession, key: &str, at: TilePos) -> TestResult<EntityRef> {
+/// Place one creature on the tile north of the player, the first one the fixture tries, and wait
+/// until the client sees it there.
+async fn spawn_north(client: &mut DevClientSession, key: &str) -> TestResult<EntityRef> {
+    let at = shifted(tile(client.world_spatial().actor_position)?, 0, -1).ok_or("spawn tile")?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     let answer = loop {
         let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-        let request = format!(
-            "{key} {} {} {} influenced 1",
-            at.x,
-            at.y,
-            -i16::from(at.floor)
-        );
-        match request_fixture_control(session, "--spawn-forge", request).await {
+        match request_spawn(session, key.to_owned()).await {
             Ok(answer) => break answer,
             Err(error) if tokio::time::Instant::now() >= deadline => {
                 return Err(format!("{key} fixture spawn at {at:?}: {error}").into());
@@ -432,13 +428,16 @@ async fn spawn(client: &mut DevClientSession, key: &str, at: TilePos) -> TestRes
     evidence(&format!(
         "FIXTURE_PLACEMENT row=C03.full creature={key} tile={at:?} entity={entity:?}"
     ));
-    character_prep::await_state(client, "spawned C03 creature", |client, _| {
-        client
-            .world_entities()
-            .and_then(|view| view.get(&entity))
-            .map(|_| entity)
+    let seen = character_prep::await_state(client, "spawned C03 creature", |client, _| {
+        let view = client.world_entities()?;
+        view.get(&entity).map(|entry| entry.position)
     })
-    .await
+    .await?;
+    // A creature with speed may already have stepped; the machines stay where they were put.
+    if key == STATIONARY && tile(seen)? != at {
+        return Err(format!("{key} stands at {seen:?}; needed={at:?}").into());
+    }
+    Ok(entity)
 }
 
 /// Equip a carried item and wait until the inventory shows it worn.
@@ -789,9 +788,10 @@ async fn shoot(client: &mut DevClientSession, town: &Town) -> TestResult<(Vec<Hi
         )
         .into());
     }
+    let below = shifted(town.lane, 0, 1 - SHOT_RANGE).ok_or("lane end")?;
+    go(client, town.world, below).await?;
+    let target = spawn_north(client, STATIONARY).await?;
     go(client, town.world, town.lane).await?;
-    let at = shifted(town.lane, 0, -SHOT_RANGE).ok_or("lane end")?;
-    let target = spawn(client, STATIONARY, at).await?;
     let far = fight(client, target, Duration::from_secs(20), |log| {
         log.on(target).len() >= 3
     })
@@ -921,9 +921,7 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
     }
 
     go(client, town.world, town.arena).await?;
-    let north = shifted(town.arena, 0, -1).ok_or("arena north")?;
-    let north_east = shifted(town.arena, 1, -1).ok_or("arena north-east")?;
-    let brawler = spawn(client, BRAWLER, north).await?;
+    let brawler = spawn_north(client, BRAWLER).await?;
     let base = fight(client, brawler, Duration::from_secs(35), |log| {
         log.outgoing.len() >= 6 && log.taken > 0
     })
@@ -1033,8 +1031,12 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
         // Its tile is needed, and it would keep hitting the player.
         fight(client, brawler, Duration::from_secs(60), |_| false).await?;
     }
-    let target = spawn(client, STATIONARY, north).await?;
-    let flank = spawn(client, STATIONARY, north_east).await?;
+    // Side by side: the flank north of the arena centre, the target north of the tile east of it.
+    go(client, town.world, town.arena).await?;
+    let flank = spawn_north(client, STATIONARY).await?;
+    let east = shifted(town.arena, 1, 0).ok_or("arena east")?;
+    go(client, town.world, east).await?;
+    let target = spawn_north(client, STATIONARY).await?;
     let sweep = fight(client, target, Duration::from_secs(100), |log| {
         !log.on(flank).is_empty() && !(fatal_hits.is_empty() && log.marked(FATAL_EFFECT).is_empty())
     })

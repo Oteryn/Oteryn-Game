@@ -146,7 +146,10 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
         return Err(format!("step=mode observed={reply:?}/state={:?} need=accepted-exact-delta", client.session_mut().combat_state()).into());
     }
     let selected = client.session_mut().attack_target(Some(&creature)).await?;
-    if selected.disposition != AttackIntentDisposition::Ok || client.session_mut().combat_state().is_none_or(|state| state.target != Some(creature)) {
+    let targeted = character_prep::await_state(client, "attack target", |client, _| {
+        client.session_mut().combat_state().is_some_and(|state| state.target == Some(creature)).then_some(())
+    }).await;
+    if selected.disposition != AttackIntentDisposition::Ok || targeted.is_err() {
         return Err(format!("step=attack observed={selected:?} need=accepted-target-delta").into());
     }
     let swing_hands = [EquipmentSlot::LeftHand, EquipmentSlot::RightHand].map(|slot| {
