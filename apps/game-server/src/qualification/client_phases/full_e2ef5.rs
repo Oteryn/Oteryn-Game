@@ -3350,6 +3350,29 @@ const ACQUIRE_ACTIONS: &[&str] = &[
     "death-fresh-admission",
 ];
 
+/// Admits a fixture that can walk to TOWN. A death in an earlier row, whose verdict is already
+/// recorded, leaves the character at a temple without a town route.
+async fn admit_in_town(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    tag: u8,
+    character: usize,
+) -> TestResult<DevClientSession> {
+    let mut client = admit_row(clients, tag, character).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    if from == TOWN || route(world, from, |at| at == TOWN).is_some() {
+        return Ok(client);
+    }
+    evidence(&format!(
+        "E2EF5_RETURN_RESET index={character} from={from:?} cause=no-town-route"
+    ));
+    let basis = spatial_basis::current(&mut client)?;
+    logout(&mut client).await?;
+    drop(client);
+    reset_fixture_position(clients, character, actor_position(TOWN, basis)).await?;
+    admit_row(clients, tag ^ 0x20, character).await
+}
+
 async fn companion_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
     for (id, actions, tag) in [
         ("C13", SUMMON_ACTIONS, 0xd0),
@@ -3359,7 +3382,7 @@ async fn companion_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         let watch = row.0.watch();
         let result: TestResult = async {
             let _row = watch.enter();
-            let mut client = admit_row(clients, tag, 1).await?;
+            let mut client = admit_in_town(clients, world, tag, 1).await?;
             let mut completed = false;
             let deadline =
                 format!("{id}: 600s companion journey deadline; required actions unproven");
