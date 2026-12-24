@@ -187,7 +187,8 @@ pub use db::{
     with_holder_session, fresh_pass_issuance_deadline, holder_deadline, holder_wait_forbidden, observe_checkout_refusal,
     observe_house_command_commit, observe_refused_checkout, observe_store_command_commit,
     outside_holder_deadline, report_holder_tag_summary,
-    checkout_refusal_ended_attempt, track_holder_use, with_holder_contention, with_holder_deadline,
+    checkout_refusal_ended_attempt, note_refused_lane_wait, track_holder_use, with_holder_contention,
+    with_holder_deadline,
     with_holder_trace, with_pass_issuance_deadline,
 };
 #[cfg(any(test, feature = "test-support"))]

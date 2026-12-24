@@ -70,7 +70,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         candidate: &ChatLine,
         destination: crate::chat::egress::PartyChatDestination,
-    ) -> Option<ChatLine> {
+    ) -> Result<Option<ChatLine>, LineKept> {
         let accepted = if self.states.chat.party.matches(&admitted)
             && admitted
                 .continuity
@@ -79,7 +79,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let runtime = self.runtime.lock().await;
             if let Some(fence) = qualified_chat_fence(&admitted, &runtime) {
-                self.root
+                match self
+                    .root
                     .with_party_chat_custody(
                         self.character,
                         self.holder,
@@ -95,8 +96,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         },
                     )
                     .await
-                    .ok()
-                    .flatten()
+                {
+                    Ok(accepted) => accepted,
+                    Err(error) if custody_is_transient(&error) => return Err(LineKept),
+                    Err(_) => None,
+                }
             } else {
                 None
             }
@@ -108,6 +112,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .chat
                 .accept_party_line(&admitted, candidate, destination, false);
         }
-        accepted
+        Ok(accepted)
     }
 }

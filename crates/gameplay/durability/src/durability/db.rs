@@ -189,6 +189,12 @@ pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBu
         .then_some(super::HolderBusy(()))
 }
 
+/// Record a wait for work in front of the holder (the Channel's spell lane) that ended busy,
+/// so [`checkout_refusal_ended_attempt`] reads it like a refused holder request.
+pub fn note_refused_lane_wait() {
+    note_holder_use(false);
+}
+
 fn note_holder_use(acquired: bool) {
     update_holder_use(|used| {
         used.acquired = used.acquired.saturating_add(u32::from(acquired));
