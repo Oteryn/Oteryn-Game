@@ -1418,6 +1418,24 @@
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
     },
     {
+      "event": "step_rejected_house_prepare",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "A House step was refused before its read; stage names the owner fact that was missing. A busy holder parks the step instead."
+    },
+    {
+      "event": "step_rejected_house_read",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The fenced House step read failed for a reason other than a busy holder; nothing moved."
+    },
+    {
       "event": "step_rejected_lane",
       "level": "info",
       "span": false,
@@ -1442,6 +1460,14 @@
       ],
       "codes": [],
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+    },
+    {
+      "event": "step_rejected_newhaven_travel",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A Newhaven departure holds the session, so it takes no step until the travel settles."
     },
     {
       "event": "step_rejected_operation_deadline",
@@ -1506,6 +1532,30 @@
       "fields": [],
       "codes": [],
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+    },
+    {
+      "event": "step_rejected_tutorial_fence",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A tutorial step had no current session fence, or its read failed for a reason other than a busy holder."
+    },
+    {
+      "event": "step_rejected_tutorial_progress",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The tutorial progress of a step on Newhaven land could not be read or settled; a busy holder parks the step instead."
+    },
+    {
+      "event": "step_rejected_tutorial_vocation",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A retained vocation choice is pending, so the session takes no step until it settles."
     },
     {
       "event": "store_delivery_status",

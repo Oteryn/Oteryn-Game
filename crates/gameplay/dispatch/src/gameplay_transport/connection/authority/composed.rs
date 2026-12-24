@@ -1709,7 +1709,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         let is_house = match crate::durability::holder_deadline() {
             Some(deadline) => match tokio::time::timeout_at(deadline, is_house).await {
                 Ok(is_house) => is_house,
-                Err(_) => return (StepOutcome::rejected(), None),
+                Err(_) => {
+                    return crate::gameplay_transport::paced_movement::unmoved_step_at_deadline();
+                }
             },
             None => is_house.await,
         };
