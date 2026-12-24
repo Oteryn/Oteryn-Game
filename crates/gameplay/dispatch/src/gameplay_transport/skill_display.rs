@@ -112,7 +112,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         });
         let equipment = self
-            .read_admission_effects(admitted.game_session_id)
+            .read_displayed_effects(admitted.runtime_actor?, admitted.game_session_id)
             .await
             .ok()
             .flatten();

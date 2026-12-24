@@ -3819,7 +3819,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let mut guarded_write_started = false;
         let operation = async {
-            let step_allowed = self.step_requirements_met(callback, origin, session).await;
+            let step_allowed = self
+                .step_requirements_met(callback, origin, actor, session)
+                .await;
             #[cfg(test)]
             let simulate_fence_failure = callback.key
                 == oteryn_gameplay_quests::quest::dreamer_death_ring::JOURNEY_RESET
@@ -4200,11 +4202,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         callback: &Callback,
         origin: MovementPositionSnapshot,
+        actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        use super::equipment_move::{
-            equipment_effects_owner::canonical_slot, read_current_equipment,
-        };
+        use super::equipment_move::equipment_effects_owner::canonical_slot;
         use oteryn_gameplay_domain::domain::death::EquipmentSlot;
         use world_callbacks::StepEquipmentSlot;
 
@@ -4224,7 +4225,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // The caller holds the same lane permit as equipment moves. Read the
         // fenced equipment owner before locking the Channel for the callback.
-        read_current_equipment(self, session)
+        self.worn_equipment(actor, session)
             .await
             .is_some_and(|equipment| {
                 equipment.items.iter().any(|item| {

@@ -298,7 +298,35 @@ async fn held_weapon(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -
         assert_eq!(drained(owner).await?, 0, "no swing with the old weapon");
     }
     swing(owner, fight).await?;
-    warm(owner, fight).await
+    warm(owner, fight).await?;
+    displays(owner, fight).await
+}
+
+/// A look, an inspection, a step requirement and the skill display use the held equipment and
+/// its imbuements without a pass, and the stored rows as soon as the copy is dropped.
+async fn displays(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    use crate::gameplay_transport::owner_copy::{Part, Whose};
+    let Fight { actor, session, .. } = fight;
+    let (held, passes) = observe_passes(owner.worn_equipment(actor, session)).await;
+    assert_eq!(passes, 0, "a proven copy needs no pass");
+    let (shown, passes) = observe_passes(owner.read_displayed_effects(actor, session)).await;
+    assert_eq!(passes, 0, "the skill display uses the same copy");
+    let shown = shown.map_err(debug)?.ok_or("displayed effects")?;
+
+    owner
+        .states
+        .owner_copies
+        .drop_part(Whose::Session(session), Part::Worn);
+    let (stored, passes) = observe_passes(owner.worn_equipment(actor, session)).await;
+    assert!(passes > 0, "a dropped copy is read again");
+    let stored = stored.ok_or("stored equipment")?;
+    assert!(held.ok_or("held equipment")? == stored);
+    let (read, passes) = observe_passes(owner.read_displayed_effects(actor, session)).await;
+    assert!(passes > 0, "without a copy the display reads the rows");
+    let read = read.map_err(debug)?.ok_or("read effects")?;
+    assert!(shown.5 == stored && read.5 == stored);
+    assert!(shown.6 == read.6, "the same imbuements");
+    Ok(())
 }
 
 async fn melee(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {

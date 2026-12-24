@@ -85,6 +85,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
+    /// The proven copy of the worn equipment, for the live connection it was read under only.
+    fn worn_copy_for(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Arc<MovementEquipmentSnapshot>> {
+        self.states.owner_copies.worn(session).filter(|copy| {
+            let fence = copy.fence();
+            runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+                && fence.runtime_scope == runtime.binding().runtime_scope()
+                && fence.scope_ownership_generation == runtime.binding().scope_generation()
+                && copy.equipment().content_digest == runtime.content_pin().server_artifact_digest()
+                && states.current_cooldown_transport(
+                    actor,
+                    session,
+                    fence.connection_generation.get(),
+                )
+        })
+    }
+
+    /// [`Self::worn_copy_for`] for a caller that holds no Channel guard.
+    pub(in crate::gameplay_transport) async fn worn_copy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Arc<MovementEquipmentSnapshot>> {
+        let runtime = self
+            .root
+            .without_holder_reservation(self.runtime.lock())
+            .await;
+        let states = self
+            .root
+            .without_holder_reservation(self.states.spell_states.lock())
+            .await;
+        self.worn_copy_for(&runtime, &states, actor, session)
+    }
+
+    /// The worn equipment for a caller that has changed none of it: the proven copy, else the
+    /// stored rows. A caller that reads after its own write must read the rows, because the
+    /// copy is dropped when that command ends.
+    pub(in crate::gameplay_transport) async fn worn_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<crate::durability::character_equipment::EquipmentSnapshot> {
+        match self.worn_copy(actor, session).await {
+            Some(copy) => Some(copy.equipment().clone()),
+            None => super::super::equipment_move::read_current_equipment(self, session).await,
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn read_movement_equipment(
         &self,
         actor: ExactActorRef,
@@ -120,23 +175,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return None;
             }
-            // Only the connection the copy was read under may use it.
-            let copy = copies.worn(session).filter(|copy| {
-                let fence = copy.fence();
-                !observation
-                    && runtime
-                        .player_control_facts(actor, session)
-                        .is_ok_and(|facts| facts.control_loss.is_none())
-                    && fence.runtime_scope == runtime.binding().runtime_scope()
-                    && fence.scope_ownership_generation == runtime.binding().scope_generation()
-                    && copy.equipment().content_digest
-                        == runtime.content_pin().server_artifact_digest()
-                    && states.current_cooldown_transport(
-                        actor,
-                        session,
-                        fence.connection_generation.get(),
-                    )
-            });
+            let copy = (!observation)
+                .then(|| self.worn_copy_for(&runtime, &states, actor, session))
+                .flatten();
             let position = runtime.read_actor_position(actor).ok()?;
             if position.context() != runtime.pinned_movement_context()
                 || source.source_digest() != runtime.content_pin().server_artifact_digest()

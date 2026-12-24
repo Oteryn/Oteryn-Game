@@ -503,7 +503,8 @@ pub(super) async fn observe_item(
         }
         ItemKey::Instance(instance) => {
             if let Some(slot) = views.equipped_slot(&key) {
-                let equipment = super::equipment_move::read_current_equipment(admission, session)
+                let equipment = admission
+                    .worn_equipment(actor, session)
                     .await
                     .ok_or(unavailable)?;
                 let item = equipment

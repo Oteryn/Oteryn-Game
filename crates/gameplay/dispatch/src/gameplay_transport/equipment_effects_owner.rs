@@ -890,6 +890,39 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         self.read_admission_effects_within(session, None).await
     }
 
+    /// The same effects for a display that follows no write of its own. A proven copy holds the
+    /// equipment and its imbuements, and the live owner holds the proficiency tracks. Every
+    /// other caller reads right after its own write, where only the stored rows are current.
+    pub(in crate::gameplay_transport) async fn read_displayed_effects(
+        &self,
+        actor: crate::foundation::ExactActorRef,
+        session: crate::foundation::GameSessionId,
+    ) -> Result<Option<AdmissionEffects>, ()> {
+        let tracked = self.proficiency_catalogue.is_none()
+            || self
+                .states
+                .proficiencies
+                .lock()
+                .is_ok_and(|sessions| sessions.contains_key(&session));
+        if tracked
+            && let Some(native) = self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+            && let Some(copy) = self.worn_copy(actor, session).await
+            && copy.equipment().content_digest == native.source_digest()
+        {
+            return self
+                .project_equipment_effects(
+                    session,
+                    copy.equipment().clone(),
+                    native,
+                    copy.imbuements().to_vec(),
+                )
+                .map(Some);
+        }
+        self.read_admission_effects(session).await
+    }
+
     pub(in crate::gameplay_transport) async fn read_admission_effects_within(
         &self,
         session: crate::foundation::GameSessionId,
