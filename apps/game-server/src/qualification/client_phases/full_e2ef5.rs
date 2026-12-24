@@ -1932,6 +1932,14 @@ pub(super) async fn cast_rune(
     Ok((sequence, remaining))
 }
 
+/// Whether `cost` was taken from `before`. Natural regeneration may have returned some points
+/// before the vitals were read, but a cast with a cost must still show a loss.
+fn debited(before: u32, after: u32, cost: u32) -> bool {
+    before
+        .checked_sub(cost)
+        .is_some_and(|floor| after >= floor && (cost == 0 || after < before))
+}
+
 async fn paid_rune(
     client: &mut DevClientSession,
     reference: std::num::NonZeroU32,
@@ -1947,8 +1955,7 @@ async fn paid_rune(
     level(client).await?;
     if rune_quantity(client, reference)? != remaining
         || client.actor_vitals().is_none_or(|after| {
-            before.mana.checked_sub(mana) != Some(after.mana)
-                || before.soul.checked_sub(spell.soul) != Some(after.soul)
+            !debited(before.mana, after.mana, mana) || !debited(before.soul, after.soul, spell.soul)
         })
     {
         return Err(format!(
