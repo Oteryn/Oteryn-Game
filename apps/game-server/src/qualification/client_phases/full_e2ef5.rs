@@ -1683,13 +1683,36 @@ pub(super) async fn acquire_rune(
                     }
                 }
             }
-            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity=2 unit_price={} observed_balances={balances:?} carried_quantity={before}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
+            let room = carried_room(client).await?;
+            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity=2 unit_price={} observed_balances={balances:?} carried_quantity={before} {room}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
         }
         let expected = before
             .checked_add(u64::from(offer.count) * 2)
             .ok_or("rune quantity overflow")?;
         let sequence = inventory_quantity(client, reference, expected).await?;
         return Ok((reference, sequence));
+    }
+}
+
+/// What a refused purchase needs to be judged: the direct entries of the main backpack and the
+/// free capacity, which the server sends every few seconds.
+async fn carried_room(client: &mut DevClientSession) -> TestResult<String> {
+    let entries = client
+        .inventory()
+        .ok_or("inventory absent after a refused purchase")?
+        .entries
+        .len();
+    let until = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        for event in client.take_events() {
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                return Ok(format!("backpack_entries={entries} {:?}", delta.value));
+            }
+        }
+        if tokio::time::Instant::now() >= until {
+            return Ok(format!("backpack_entries={entries} capacity=not-sent"));
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
 }
 
@@ -3241,15 +3264,24 @@ async fn monster_hit(
     let until = tokio::time::Instant::now() + Duration::from_secs(seconds);
     let mut hit = 0;
     let mut effects = std::collections::BTreeMap::<u32, usize>::new();
+    let started = tokio::time::Instant::now();
+    let mut shown = Vec::new();
+    let mut vitals = Vec::new();
     loop {
         victim.service_liveness(Duration::from_millis(20)).await?;
         observer.service_liveness(Duration::from_millis(20)).await?;
         let here = victim.world_spatial().actor_position;
         for event in victim.take_events() {
+            if let SessionEvent::ActorVitals(delta) = &event {
+                vitals.push((started.elapsed().as_millis(), delta.value.health));
+            }
             let SessionEvent::Presentation(delta) = event else {
                 continue;
             };
             for event in &delta.value {
+                if shown.len() < 12 {
+                    shown.push((started.elapsed().as_millis(), event.kind));
+                }
                 if attributed_damage(&event.kind, monster, own) {
                     hit = hit.max(delta.server_sequence);
                 }
@@ -3266,7 +3298,7 @@ async fn monster_hit(
         if tokio::time::Instant::now() >= until {
             // Effects on the victim's tile tell a blocked swing from a monster that never swung.
             return Err(format!(
-                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit} victim_effects={effects:?} victim_at={:?} monster={:?} health={health}->{:?}",
+                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit} victim_effects={effects:?} victim_at={:?} monster={:?} health={health}->{:?} vitals_ms={vitals:?} shown_ms={shown:?}",
                 victim.world_spatial().actor_position,
                 creature(victim, monster).map(|entry| entry.position).ok(),
                 victim.actor_vitals().map(|vitals| vitals.health),

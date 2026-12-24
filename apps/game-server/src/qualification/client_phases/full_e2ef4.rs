@@ -984,6 +984,8 @@ async fn coins(
         "rat loot pays a few gold coins a kill; every exchange is played",
     );
     character_prep::grant_items(client, &[(3031, 100), (3035, 100)]).await?;
+    // A fixture item shows in the next admission, not in the open session.
+    relog(client, clients).await?;
     wait_coins(
         client,
         refs,
@@ -1392,6 +1394,8 @@ async fn fund_market(
             "rat loot is random; the deposit and every later payment are played",
         );
         character_prep::grant_items(client, &[(3031, u32::try_from(needed)?)]).await?;
+        // A fixture item shows in the next admission, not in the open session.
+        relog(client, clients).await?;
         held[0] += needed;
         wait_coins(client, refs, held, "market-funding").await?;
     }
@@ -2329,6 +2333,12 @@ async fn party(
         row.pass("leadership", "current-query-selected-member-is-leader");
         let split: TestResult = async {
             const RAT: &str = "oteryn:creature.rat";
+            let own_level = keep_alive(&mut peer, party_level(client)).await?;
+            let peer_level = keep_alive(client, party_level(&mut peer)).await?;
+            // A party shares experience only while its lowest level is two thirds of its highest.
+            if own_level.min(peer_level) * 3 < own_level.max(peer_level) * 2 {
+                return Err(format!("shared-xp-split: levels {own_level} and {peer_level} are too far apart to share experience").into());
+            }
             let first_vocation = keep_alive(&mut peer, party_base_vocation(client)).await?;
             let second_vocation = keep_alive(client, party_base_vocation(&mut peer)).await?;
             let boost = keep_alive(&mut peer, client_daily_boost::reward_selection(client)).await?;
@@ -2360,7 +2370,7 @@ async fn party(
             let first = death.awards.get(&clients.characters[0]).copied();
             let second = death.awards.get(&clients.characters[1]).copied();
             if !death.shared || death.awards.len() != 2 || first.is_none() || second.is_none() {
-                return Err(format!("shared-xp-split: exact kill settled with shared={} awards={:?}; need positive awards for both eligible members; source:crates/gameplay/durability/src/durability/party_kill_xp.rs:1", death.shared, death.awards).into());
+                return Err(format!("shared-xp-split: exact kill settled with shared={} awards={:?} levels={own_level},{peer_level}; need positive awards for both eligible members; source:crates/gameplay/durability/src/durability/party_kill_xp.rs:1", death.shared, death.awards).into());
             }
             let occurrence = death.reward_occurrence.ok_or("shared-xp-split: principal reward occurrence absent")?;
             let mut database = sqlx::PgConnection::connect(clients.url).await?;
@@ -3831,6 +3841,10 @@ fn parked_session_is_serviced_until_operation_completes() -> TestResult {
         assert!(probes > 0);
         Ok(())
     })
+}
+
+async fn party_level(client: &mut DevClientSession) -> TestResult<u32> {
+    Ok(general_stats::query(client, 1).await?.0.level)
 }
 
 async fn party_base_vocation(client: &mut DevClientSession) -> TestResult<u8> {
