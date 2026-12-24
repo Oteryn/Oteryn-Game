@@ -180,7 +180,7 @@ fn read_agent(pool: &sqlx::PgPool) -> Result<ReadAgent, WireError> {
     Ok(agent)
 }
 
-async fn assert_error(
+pub(super) async fn assert_error(
     agent: &mut ReadAgent, request: &Request, expected: ErrorCode,
 ) -> Result<(), WireError> {
     let response = agent.process(request).await.map_err(code)?;
@@ -188,13 +188,13 @@ async fn assert_error(
     Ok(())
 }
 
-type ReadAgent = crate::channel::Agent<
+pub(super) type ReadAgent = crate::channel::Agent<
     crate::tests::channel::FakeTransport,
     crate::tests::channel::MemoryStore,
     crate::tests::channel::FixedClock,
 >;
 
-fn regression(
+pub(super) fn regression(
     test: impl AsyncFnOnce(&sqlx::PgPool, ReadAgent) -> Result<(), WireError> + Send + 'static,
 ) -> Result<(), WireError> {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -207,7 +207,7 @@ fn regression(
     })
 }
 
-async fn result(agent: &mut ReadAgent, request: &Request) -> Result<Value, WireError> {
+pub(super) async fn result(agent: &mut ReadAgent, request: &Request) -> Result<Value, WireError> {
     let response = agent.process(request).await.map_err(code)?;
     let value = response.result.ok_or_else(|| format!("{:?}", response.error))?;
     Ok(serde_json::to_value(value)?)
@@ -641,7 +641,7 @@ async fn read_role_cases(agent: &mut ReadAgent, read_pool: &sqlx::PgPool) -> Res
         Ok(())
 }
 
-fn read_request(op: Operation, target: Value, params: Value) -> Result<Request, WireError> {
+pub(super) fn read_request(op: Operation, target: Value, params: Value) -> Result<Request, WireError> {
     let mut r = request()?;
     let id = uuid::Uuid::now_v7();
     r.request_id = id.to_string();
@@ -727,7 +727,7 @@ pub(super) fn validate_schema(root: &Value, schema: &Value, value: &Value) {
     }
 }
 
-async fn start_session(pool: &sqlx::PgPool) -> Result<(), WireError> {
+pub(super) async fn start_session(pool: &sqlx::PgPool) -> Result<(), WireError> {
     pool.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "INSERT INTO game_durability_reconnect_sessions (
             game_session_id,account_id,character_id,world_id,runtime_scope_kind,runtime_scope_world_id,

@@ -7,6 +7,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | Path | SHA-256 |
 |---|---|
 | `README.md` | `ff263833b95221cf1470e93baa0800bdc5f139540c5f3dc7377867cd8c41ea45` |
+| `account.session.revocation.status.get.params.schema.json` | `7cac9bd27445dead83670280f2c54136479e52938301799d2a5fde0dffc5b781` |
+| `account.session.revocation.status.get.result.schema.json` | `1aa3e38dc8c5281bc8cc30b4323d5edf16589075485b72a1a27bab94dbb04c8e` |
 | `adm-g10.md` | `508b91bf0c3aef022de98af171e7d2c6c83a43666beb30adf19509fe46fa1a30` |
 | `adm-g11.md` | `d792f172bb4e424af7dc26477cdcc28c9262138de8440beef9e5de5fabc64f4b` |
 | `adm-g12.md` | `3bf6a8e1f3849de46146bdc5cc4e41da74cbae230dac9965612568b5fd66b323` |
@@ -302,6 +304,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-3/preview.request.json` | `fe9df3859963d364510e1dd4cf5919ad67c4b83e1d03a0e09efdc1adcf00ff02` |
 | `fixtures/gpo-3/preview.result.json` | `46daaf036d7fb7b6d209a6d14547667f1a261d3d4ec974796b86a5704e984d63` |
 | `fixtures/gpo-3/refusals.result.json` | `a3fa4072beaa451abca0ccfaa2f0664541064cce8e1e798175dcb72e1317adda` |
+| `fixtures/gpo-4/account-session-revocation-status.v1.json` | `f7351dc52ae76034e95de518088915ddbe88422d5f6debdd05490f8b91a5e7c0` |
 | `fixtures/gpo-4/consumer-results.json` | `d011664347984b91c295cb77041429690d63cb2890aef14aef135e847247c0ff` |
 | `fixtures/gpo-4/empty.json` | `5c9cdba24fb49b84c0e8d097a0205271a8bb1139a3711332905986cb0e083043` |
 | `fixtures/gpo-4/page.json` | `fe9836ef386b45d256b8e3b8fe8b4898228582a4c01c37de35282cc1e0ee0faa` |
@@ -399,7 +402,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `gpo-14-b.md` | `cdb38e2734eea840f23401914abd0640974871deb8c55f707ac5f4e15dbc9acb` |
 | `gpo-2.md` | `7e29186c682df3026cdd00aa6f538af203f126b5cc0921e96c58232d1f8b93c0` |
 | `gpo-3.md` | `8f565254135bf402f1b4642691e59442beea007a374856c9cf05a2fcc08457c9` |
-| `gpo-4.md` | `a96fafd4e4ac8ee7db53617732789750eef80490d5f81d54a4f54995c94b2d5a` |
+| `gpo-4.md` | `3420eb9df19d156f6fea55b56004dfa7ffc87ed2b8c32f1ab3601e4e99044cde` |
 | `gpo-5.md` | `dedad3ca41a370d23329fd026d761588390313e4e88c8b098f317f7cdae1bdac` |
 | `gpo-6.md` | `1c436eb9859222a90b34ba79c3e95829918cbc41e8de310c0f52c4285df510e0` |
 | `gpo-7.md` | `b9cec8b22a53eb942e29ddcb74df5311cc90802249d3eee413890efea8586f0b` |
@@ -474,8 +477,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `proposal-17-event-controls-and-activity-timeline.md` | `ffcfa9d22f95e7387f273b7d3ec38287f8f3addef16995edeb74655ffed59abc` |
 | `proposal-18-account-session-revocation.md` | `3c0861fcc2f5ac186d4c5deb105ba8b4b60db3cc0916aafd982a3d9d66f88869` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
-| `result.schema.json` | `adebe7ddac4e500b81f8d5ea7663cb5a19ceb97c174e3b484cee9fb41579a5fa` |
-| `revisions/2/result.schema.json` | `58c86b215c20e7ad9a734f648bc9f1d07ba354fb07a91dc3b6e2c42b06952a7d` |
+| `result.schema.json` | `60e25546b94f10fdc3e9c24a968e1102c2f5da7eb01159d17907e2d01aacad45` |
+| `revisions/2/result.schema.json` | `777bc209536a592b9324a986e83923c8989ec179fc81d7e872ef97d60d67c5fd` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |

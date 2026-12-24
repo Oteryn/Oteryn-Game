@@ -4257,6 +4257,9 @@
           "$ref": "#/$defs/SaveReceipt"
         },
         {
+          "$ref": "#/$defs/SessionRevocationStatus"
+        },
+        {
           "$ref": "#/$defs/StaffRenameResult"
         },
         {
@@ -4725,6 +4728,30 @@
       ],
       "type": "string"
     },
+    "RevokedOpenSession": {
+      "additionalProperties": false,
+      "properties": {
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "control": {
+          "$ref": "#/$defs/SessionControl"
+        },
+        "session_generation": {
+          "type": "string"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "character_id",
+        "session_generation",
+        "control"
+      ],
+      "type": "object"
+    },
     "RevokedState": {
       "enum": [
         "revoked"
@@ -5035,11 +5062,103 @@
       ],
       "type": "object"
     },
+    "SessionControl": {
+      "enum": [
+        "connected",
+        "lost"
+      ],
+      "type": "string"
+    },
     "SessionGeneration": {
       "description": "A positive session generation, represented as a string to cover the full u64 range.",
       "maxLength": 20,
       "pattern": "^[1-9][0-9]*$",
       "type": "string"
+    },
+    "SessionRevocationCause": {
+      "description": "The Platform cause numbers of the revocation stream.",
+      "format": "uint8",
+      "maximum": 4,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "SessionRevocationState": {
+      "enum": [
+        "not_received",
+        "applied_release_pending",
+        "applied_no_revoked_session"
+      ],
+      "type": "string"
+    },
+    "SessionRevocationStatus": {
+      "additionalProperties": false,
+      "description": "Times are Unix milliseconds and generations are decimal, both as strings.",
+      "properties": {
+        "account_floor_generation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionRevocationCause"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effective_at_ms": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "native_security_generation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observed_at_ms": {
+          "type": "string"
+        },
+        "open_session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RevokedOpenSession"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The revoked session of the account that is still open in the signed World."
+        },
+        "open_session_outside_scope": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/SessionRevocationState"
+        },
+        "stream_fresh": {
+          "type": "boolean"
+        },
+        "stream_last_read_at_ms": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "open_session_outside_scope",
+        "stream_fresh",
+        "observed_at_ms"
+      ],
+      "type": "object"
     },
     "Skill": {
       "additionalProperties": false,

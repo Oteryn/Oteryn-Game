@@ -227,6 +227,7 @@ macro_rules! operations {
 }
 
 operations! {
+    AccountSessionRevocationStatusGet => ("account.session.revocation.status.get", 1, Query, R1, "game.account.session.revocation.read", crate::SessionRevocationStatusParams, crate::SessionRevocationStatus),
     AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AdminLedgerQuery => ("admin.ledger.query", 1, Query, R1, "game.audit.read", LedgerQuery, LedgerPage),
     AdminPolicyGet => ("admin.policy.get", 1, Query, R0, "game.ops.read", ReadParams, PolicyView),
@@ -370,7 +371,8 @@ impl Operation {
         }
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
-            Self::WorldBroadcastPublish
+            Self::AccountSessionRevocationStatusGet
+            | Self::WorldBroadcastPublish
             | Self::WorldEventControl
             | Self::WorldEventInstanceList => target
                 .world_id
@@ -467,7 +469,8 @@ impl Operation {
         let incompatible = match self {
             Self::PlayerGmGrant | Self::PlayerStatsSet => target.node_id.is_some(),
             op if op.is_sanction_write() || op.is_item_correction() => target.node_id.is_some(),
-            Self::WorldBroadcastPublish
+            Self::AccountSessionRevocationStatusGet
+            | Self::WorldBroadcastPublish
             | Self::WorldEventControl
             | Self::WorldEventInstanceList => {
                 target.node_id.is_some()

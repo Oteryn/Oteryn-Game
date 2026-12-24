@@ -33,6 +33,7 @@ mod placement;
 #[cfg(test)]
 mod restore_lifecycle_tests;
 mod schema;
+mod session_revocation;
 mod signed_job;
 #[cfg(test)]
 mod signed_job_tests;
@@ -72,6 +73,7 @@ pub use placement::*;
 pub use schema::{result_schema_v2, schemas};
 use serde::Serialize;
 use serde_json::Value;
+pub use session_revocation::*;
 use sha2::{Digest, Sha256};
 pub use signed_job::MAX_JOB_STAGES;
 pub use sql_read::*;

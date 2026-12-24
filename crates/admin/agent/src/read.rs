@@ -12,6 +12,7 @@ pub(crate) mod database;
 pub(crate) mod item_correction;
 pub(crate) mod ops;
 mod players;
+mod session_revocation;
 pub(crate) mod sql_read;
 mod topology;
 mod world_event;
@@ -267,6 +268,15 @@ pub(crate) async fn execute(
                 .await?,
             )
         }
+        Operation::AccountSessionRevocationStatusGet => R::AccountSessionRevocationStatusGet(
+            session_revocation::status(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                target,
+                &worlds,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::AdminAgentList => R::AdminAgentList(
             agents::agent_page(
                 conn.ok_or(E::AdmTargetUnavailable)?,

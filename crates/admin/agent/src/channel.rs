@@ -274,6 +274,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         });
         operations.extend(crate::read::activity::catalog_registration());
         for op in [
+            Operation::AccountSessionRevocationStatusGet,
             Operation::AdminAgentList,
             Operation::CharacterDeletionStatusGet,
             Operation::WorldEventInstanceList,
