@@ -114,6 +114,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
+        if self.closed_by_the_list(admitted).await {
+            return false;
+        }
         {
             let runtime = self.runtime.lock().await;
             if !runtime

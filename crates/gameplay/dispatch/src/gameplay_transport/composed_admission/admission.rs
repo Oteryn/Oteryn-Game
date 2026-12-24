@@ -16,6 +16,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_permit) = self.states.input_gate.enter().await else {
             return Err(Unavailable);
         };
+        // Not while the saves are late, nor after three of them lost play in a short time.
+        if !self.accepts_sessions() {
+            return Err(Unavailable);
+        }
         let malformed = Classified(N8::AdmissionGrantMalformed);
         let token = std::str::from_utf8(attempt.admission_material).map_err(|_| malformed)?;
         // Untrusted selector only; verification below checks the same token.

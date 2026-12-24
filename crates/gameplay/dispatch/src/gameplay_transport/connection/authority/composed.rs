@@ -3155,6 +3155,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn enter_input(&self, session: GameSessionId) -> Option<input_gate::InputPermit<'_>> {
+        if self.stands_still() {
+            return None;
+        }
         let permit = self.enter_receipt_recovery().await?;
         if !tokio::time::timeout(
             std::time::Duration::from_secs(10),

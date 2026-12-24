@@ -329,6 +329,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// One pass. `starved` tells that a due swing was not made because the write connection was
     /// busy; that swing kept its clock, its ordinal and its ammunition.
     async fn auto_attack_turn(&self, now: Option<SemanticTimeMicros>, starved: &mut bool) {
+        // In a hold nobody hits. A due swing keeps its clock and is made once after it.
+        if self.stands_still() {
+            return;
+        }
         let Some(constants) = AttackConstants::checked_in() else {
             return;
         };

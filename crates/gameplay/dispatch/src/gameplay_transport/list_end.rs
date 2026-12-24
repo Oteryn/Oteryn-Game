@@ -1,4 +1,4 @@
-//! The end of a session's play in the list of its Channel.
+//! The end of a session's play in the list of its Channel, and what the list forbids meanwhile.
 //!
 //! Whoever ends a session durably, or moves it to another scope, calls
 //! [`ComposedFreshAdmission::leave_list`] first and keeps the answer until the outcome is known.
@@ -7,8 +7,9 @@
 //! names all these places.
 //!
 //! The caller holds no lane, no `RevisionSlot` and no guard of the runtime: the save needs them.
-use super::ComposedFreshAdmission;
-use super::channel_journal::CommitFirst;
+use super::channel_journal::{CommitFirst, Ended, Play};
+use super::connection::AdmittedSession;
+use super::{ComposedFreshAdmission, GraceExpiryResult, TerminalRelease};
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use std::time::Duration;
@@ -50,5 +51,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             left.push((journal.leave(session, deadline).await.ok()?, session));
         }
         Some(Leaving(left))
+    }
+
+    /// Unsaved play is too old, so nobody moves, hurts or is hurt. Every loop that does any of it
+    /// asks this first, and every input of a player.
+    pub(super) fn stands_still(&self) -> bool {
+        self.states
+            .journal
+            .get()
+            .is_some_and(|journal| matches!(journal.play(), Play::Held | Play::HeldTooLong))
+    }
+
+    /// Whether a new session may enter this Channel. A resumed one always may.
+    pub(super) fn accepts_sessions(&self) -> bool {
+        self.states
+            .journal
+            .get()
+            .is_none_or(|journal| journal.accepts_sessions())
+    }
+
+    /// Whether the list wants this connection closed. A session whose unsaved play went back is
+    /// ended as after a kick, because its memory shows what is not stored: the player enters again
+    /// and loads what is. In a long hold and without the right to the Channel nothing can be
+    /// ended, so the session keeps its grace.
+    pub(super) async fn closed_by_the_list(&self, admitted: AdmittedSession) -> bool {
+        let ended = admitted.item_fence.and_then(|fence| {
+            let (journal, session) = self.journal_of(&fence)?;
+            journal.ending(session)
+        });
+        let Some(ended) = ended else { return false };
+        super::operator_event(&format!("event=channel_session_closed reason={ended:?}"));
+        if ended == Ended::Over
+            && let Some(controller) = admitted.controller
+            && Box::pin(
+                self.release_terminal(admitted, TerminalRelease::StaffKick(controller.transport)),
+            )
+            .await
+                != GraceExpiryResult::Released
+        {
+            // The connection is closed in any case, and the end of its grace does the rest.
+            super::operator_event("event=channel_session_release_deferred");
+        }
+        true
     }
 }
