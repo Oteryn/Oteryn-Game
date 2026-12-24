@@ -2780,6 +2780,10 @@ struct AimCast {
     expect_hit: bool,
 }
 
+fn dead_or_gone(client: &DevClientSession, target: oteryn_dev_client::EntityRef) -> bool {
+    creature(client, target).map_or(true, |entry| hp(&entry).is_ok_and(|health| health == 0))
+}
+
 /// One directional cast against a target that stands still. A target that walked away while the
 /// cast was watched compares nothing, so the same cast is made again; a hit or a miss that
 /// contradicts the expectation is never repeated.
@@ -2796,7 +2800,7 @@ async fn aim_comparison(
     loop {
         spell_ready(client, spell).await?;
         // A killed target is replaced through the same real spawn/player route.
-        if creature(client, *target).is_err() {
+        if dead_or_gone(client, *target) {
             select_monster(client, None).await?;
             *target = rat(client, world).await?.entity;
         }
@@ -2806,8 +2810,11 @@ async fn aim_comparison(
         {
             // The held attack can kill the target between two casts, just before the client
             // sees it leave. Only then is the comparison made again, on the next target.
-            client.service_liveness(Duration::from_millis(500)).await?;
-            if moves < 5 && creature(client, *target).is_err() {
+            let until = tokio::time::Instant::now() + Duration::from_secs(5);
+            while !dead_or_gone(client, *target) && tokio::time::Instant::now() < until {
+                client.service_liveness(Duration::from_millis(50)).await?;
+            }
+            if moves < 5 && dead_or_gone(client, *target) {
                 moves += 1;
                 evidence(&format!(
                     "C18a comparison repeated: target died attempt={moves}"
