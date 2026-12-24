@@ -13,8 +13,7 @@
 //! ordinary acquisition surface rather than manufacturing a PASS.
 use super::*;
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 use oteryn_protocol_oteryn::item_view;
 
@@ -134,7 +133,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition = decode_use_result(&reply.payload)
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("step-2_observed=reply-decode-{error:?}"))?;
     capture("i11-result.bin", &reply.payload);
 
@@ -217,7 +216,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .world_context_use(&refusal_payload)
         .await?;
-    let refusal_disposition = decode_use_result(&refusal.payload)
+    let refusal_disposition = crate::qualification::decode_use_reply(&refusal.payload)
         .map_err(|error| format!("step-3_observed=reply-decode-{error:?}"))?;
     if refusal.status != CommandStatus::Accepted
         || refusal_disposition != UseDisposition::NothingToUse

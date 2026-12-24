@@ -537,7 +537,7 @@ async fn refine(
     .map_err(|error| format!("pick USE intent: {error:?}"))?;
     check.action = "use-with";
     let response = client.session_mut().world_context_use(&payload).await?;
-    let disposition = world_object::decode_use_result(&response.payload)
+    let disposition = crate::qualification::decode_use_reply(&response.payload)
         .map_err(|error| format!("pick USE result: {error:?}"))?;
     if response.status != CommandStatus::Accepted
         || disposition != world_object::UseDisposition::Committed

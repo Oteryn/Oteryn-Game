@@ -1534,12 +1534,12 @@ pub(super) async fn acquire_rune(
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
     // Parsing the pinned content takes longer than the server waits for liveness.
-    let (reference, trades) = off_session_task(client, move || {
+    let (index, reference, trades) = off_session_task(client, move || {
         let load = || -> TestResult<_> {
             let index = provisioning::item_index()?;
             let reference = provisioning::item_reference(&index, id)?;
             let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
-            Ok((reference, trades))
+            Ok((index, reference, trades))
         };
         load().map_err(|error| error.to_string())
     })

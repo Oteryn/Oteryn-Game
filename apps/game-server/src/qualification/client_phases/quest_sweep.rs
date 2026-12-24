@@ -745,7 +745,7 @@ impl Journey<'_, '_> {
             .world_context_use(&payload)
             .await?;
         let disposition =
-            wire::decode_use_result(&result.payload).map_err(|error| format!("{error:?}"))?;
+            crate::qualification::decode_use_reply(&result.payload).map_err(|error| format!("{error:?}"))?;
         if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
             return Err(format!("carried-use-refused-{:?}-{disposition:?}", result.status).into());
         }

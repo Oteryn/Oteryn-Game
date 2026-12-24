@@ -3108,6 +3108,17 @@ fn resume_frames(
     Ok(frames)
 }
 
+/// A USE reply's disposition. A refusal may carry a trailing detail (capability 66), such as a
+/// busy server's, which the plain decoder would report as malformed.
+pub(crate) fn decode_use_reply(
+    payload: &[u8],
+) -> Result<oteryn_protocol_oteryn::world_object::UseDisposition, String> {
+    let (result, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(payload)
+        .map_err(|error| format!("USE refusal detail: {error:?}"))?;
+    oteryn_protocol_oteryn::world_object::decode_use_result(result)
+        .map_err(|error| format!("USE result: {error:?}"))
+}
+
 /// The #823 `SEAM_PASS` client stages against one serving node.
 #[path = "qualification/client_phases/world.rs"]
 pub(crate) mod client_world;
