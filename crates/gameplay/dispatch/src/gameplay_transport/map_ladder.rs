@@ -101,7 +101,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_permit) = self.optional_spell_lane_permit().await else {
             return Some(UseOutcome::rejected());
         };
-        if !self.refresh_pvp_locks(actor, command.game_session_id).await {
+        if !self
+            .refresh_pvp_locks_for_use(actor, command.game_session_id)
+            .await
+        {
             return Some(UseOutcome::rejected());
         }
         let mut runtime = self.runtime.lock().await;

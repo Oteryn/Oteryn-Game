@@ -941,6 +941,18 @@
       "note": "Successfully encoded domain 17 map replacement (not delivery): exact encoded nonempty tile/item counts and native map origin, including whether its tile has items. Join delivery is established by snapshot_flushed. No player identity, item identity or payload."
     },
     {
+      "event": "market_command_unresolved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "action",
+        "error",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "A Market mutation ended without a receipt, so the connection is closed and the command is replayed after reconnect. Error is a kind token. No offer, item or Character identity."
+    },
+    {
       "event": "monster_target_protection_started",
       "level": "info",
       "span": false,
