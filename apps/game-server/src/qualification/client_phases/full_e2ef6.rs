@@ -2246,7 +2246,10 @@ async fn opened_container(client: &mut DevClientSession, handle: std::num::NonZe
 }
 
 /// Uses a corpse and returns what it holds, or `None` when the item does not open as one.
-async fn used_corpse(client: &mut DevClientSession, handle: std::num::NonZeroU64) -> TestResult<Option<Vec<items::ItemEntry>>> {
+async fn used_corpse(
+    client: &mut DevClientSession,
+    handle: std::num::NonZeroU64,
+) -> TestResult<Option<Vec<items::ItemEntry>>> {
     let used = client.use_item(handle).await?;
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
