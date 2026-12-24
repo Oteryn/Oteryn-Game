@@ -13,6 +13,7 @@
 //! connection is connected: it takes only the slot lock and would not wait for the members.
 use super::holder_recovery::{KEEPALIVE_SETTINGS, configure_session};
 use crate::durability::DurabilityError;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{PgConnection, PgPool, Postgres};
 use std::future::Future;
 use std::pin::Pin;
@@ -29,6 +30,8 @@ pub(super) struct SlotFence {
     epoch: AtomicI64,
     /// Another process has raised the epoch since, so every connection of the old one has ended.
     superseded: AtomicBool,
+    /// The slot is not this process's now, so another owner may wait for its members to end.
+    leaving: AtomicBool,
     /// The pools whose idle connections have to go before another owner can start.
     members: Mutex<Vec<PgPool>>,
 }
@@ -40,6 +43,7 @@ impl SlotFence {
             member_lock,
             epoch: AtomicI64::new(0),
             superseded: AtomicBool::new(false),
+            leaving: AtomicBool::new(false),
             members: Mutex::default(),
         }
     }
@@ -57,6 +61,7 @@ impl SlotFence {
         if !self.member_lock {
             return Ok(());
         }
+        self.leaving.store(false, Ordering::Release);
         let known = self.epoch.load(Ordering::Acquire);
         if known != 0 {
             // Only the holder was lost: the members of this process may go on writing.
@@ -141,6 +146,7 @@ impl SlotFence {
     /// Close the idle members, so that the owner this process waits for can start. The busy ones
     /// end within the deadline of their pass and are idle at a later call.
     pub(super) fn retire_idle_members(&self) {
+        self.leaving.store(true, Ordering::Release);
         let Ok(members) = self.members.lock() else {
             return;
         };
@@ -157,6 +163,68 @@ impl SlotFence {
         {
             members.push(pool.clone());
         }
+    }
+}
+
+/// The member lock for the connections that a node keeps beside its root and that write: the
+/// chat relay, the analytics spool and the recovery locator. A root without the member lock,
+/// which every root with one write connection may be, gives an empty one, and that does nothing.
+#[derive(Clone, Default)]
+pub struct SlotMember(Option<Weak<SlotFence>>);
+
+impl SlotMember {
+    pub(super) fn of(fence: &Arc<SlotFence>) -> Self {
+        Self(fence.member_lock.then(|| Arc::downgrade(fence)))
+    }
+
+    /// The first statements of a new connection. Until they succeed it must write nothing.
+    pub async fn join(&self, connection: &mut PgConnection) -> Result<(), sqlx::Error> {
+        let Some(fence) = &self.0 else {
+            return Ok(());
+        };
+        let fence = current(fence)?;
+        if fence.leaving.load(Ordering::Acquire) {
+            return Err(refused(&DurabilityError::RootNotReady));
+        }
+        sqlx::raw_sql(KEEPALIVE_SETTINGS)
+            .execute(&mut *connection)
+            .await?;
+        fence
+            .join(connection)
+            .await
+            .map_err(|error| refused(&error))
+    }
+
+    /// The idle connections of `pool` end when another owner may wait for the slot.
+    pub fn register(&self, pool: &PgPool) {
+        if let Some(fence) = self.0.as_ref().and_then(Weak::upgrade) {
+            fence.register(pool);
+        }
+    }
+
+    /// A connection that never becomes idle asks this from time to time and ends by itself.
+    pub fn must_end(&self) -> bool {
+        self.0.as_ref().is_some_and(|fence| {
+            fence
+                .upgrade()
+                .is_none_or(|fence| fence.leaving.load(Ordering::Acquire) || fence.superseded())
+        })
+    }
+
+    /// A pool whose connections all join first.
+    pub fn pool(&self, settings: PgPoolOptions, connect: PgConnectOptions) -> PgPool {
+        if self.0.is_none() {
+            return settings.connect_lazy_with(connect);
+        }
+        let member = self.clone();
+        let pool = settings
+            .after_connect(move |connection, _| {
+                let member = member.clone();
+                Box::pin(async move { member.join(connection).await })
+            })
+            .connect_lazy_with(connect);
+        self.register(&pool);
+        pool
     }
 }
 

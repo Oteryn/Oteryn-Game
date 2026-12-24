@@ -285,6 +285,53 @@ fn a_new_owner_of_the_slot_waits_for_every_connection_of_the_old_one() -> TestRe
     })
 }
 
+/// The chat relay, the analytics spool and the recovery locator write on connections of their own.
+/// The next owner of the slot waits for them too, and an old process cannot open one again.
+#[test]
+fn a_new_owner_of_the_slot_waits_for_a_connection_beside_the_root() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("lanes_slot_side").await?;
+        let old = lane_root(&url, 2).await?;
+        let member = old.slot_member();
+        let side = member.pool(side_settings(), url.parse()?);
+        let writing = side.acquire().await?;
+        assert!(!member.must_end());
+        let mut admin = PgConnection::connect(&url).await?;
+        let ended: i64 = sqlx::query_scalar(
+            "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_locks \
+             WHERE locktype = 'advisory' AND classid = 1330923602 AND objid = 131 \
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        )
+        .fetch_one(&mut admin)
+        .await?;
+        admin.close().await?;
+        assert_eq!(ended, 1, "the holder of the old process has the slot lock");
+        let new = super::DurabilityRoot::connect_test_runtime_with_slot(&url, 131)?
+            .with_test_writes(super::WriteSettings {
+                connections: 2,
+                member_lock: true,
+                ..super::WriteSettings::default()
+            })?;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(600);
+        assert!(new.await_ready_by(deadline).await.is_err());
+        writing.close().await?;
+        new.await_ready().await?;
+        assert!(side.acquire().await.is_err());
+        assert!(member.must_end());
+        eprintln!("HOLDER_PG lanes_slot_side");
+        side.close().await;
+        old.close_test_pools().await;
+        new.close_test_pools().await;
+        database.cleanup(&new.pool).await
+    })
+}
+
+fn side_settings() -> sqlx::postgres::PgPoolOptions {
+    sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_secs(1))
+}
+
 #[test]
 fn one_write_connection_keeps_every_pass_on_the_holder() -> TestResult {
     run_holder_postgres_test(async {
@@ -299,6 +346,16 @@ fn one_write_connection_keeps_every_pass_on_the_holder() -> TestResult {
             "a busy holder still refuses at once"
         );
         assert_eq!(counted(first, 1, None).await?, 0);
+        let member = root.slot_member();
+        let side = member.pool(side_settings(), url.parse()?);
+        let locks: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
+        )
+        .fetch_one(&side)
+        .await?;
+        assert_eq!(locks, 0, "a side connection of one writer takes no lock");
+        assert!(!member.must_end());
+        side.close().await;
         eprintln!("HOLDER_PG lanes_default");
         root.close_test_pools().await;
         database.cleanup(&root.pool).await
