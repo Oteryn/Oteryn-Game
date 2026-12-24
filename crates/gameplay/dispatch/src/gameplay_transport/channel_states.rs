@@ -64,6 +64,9 @@ pub struct ChannelSessionStates {
     pub(super) inspection_permissions: super::inspection::Permissions,
     /// Invalidates item views after a source-item deadline pass changes durable items.
     pub(super) item_deadline_epoch: std::sync::atomic::AtomicU64,
+    /// The unsaved play of this Channel. Empty until the owner sets it once at its start, and
+    /// then every action is written at once.
+    pub(super) journal: std::sync::OnceLock<std::sync::Arc<super::channel_journal::ChannelJournal>>,
     /// CHAR-POSITION-1: the sessions whose last position this owner writes, and the write
     /// sequence generator (CHAR-POSITION-0 §3.2).
     pub last_positions: last_position::LastPositions,
@@ -85,6 +88,8 @@ pub struct ChannelSessionStates {
     pub(super) owner_copies: super::owner_copy::OwnerCopies,
     pub(super) party_icon_updates: std::sync::Arc<super::party_skull::PartyIconUpdates>,
     pub(super) player_trades: super::player_trade::TradeBook,
+    /// The world bonuses of potions, for a potion that is answered from memory. A leaf lock.
+    pub(super) potion_bonuses: super::item_use::from_memory::PotionBonuses,
     pub(super) primal_menace: super::primal_menace::PrimalMenace,
     pub(super) primal_pods: super::primal_pods::State,
     /// PROF-WIRE-1: durable tracks installed for each admitted session. The leaf lock is never

@@ -53,7 +53,7 @@ fn generation() -> ScopeOwnershipGeneration {
 }
 
 /// Level 2 begins at 1000.
-fn rules() -> Arc<dyn ExperienceRules> {
+pub(in crate::gameplay_transport) fn rules() -> Arc<dyn ExperienceRules> {
     let revision = |name: &str| format!("{name}-1");
     let level = |level, minimum| LevelThreshold {
         level,
@@ -1153,4 +1153,17 @@ async fn an_action_waits_for_the_items_it_names() {
         assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
     })
     .await;
+}
+
+#[test]
+fn a_session_is_found_by_its_name_until_it_is_over() {
+    let journal = journal();
+    let name = session(1).game_session;
+    assert_eq!(journal.session_of(name), None);
+    load(&journal, 1);
+    assert_eq!(journal.session_of(name), Some(session(1)));
+    assert_eq!(act(&journal, 1, 1, &[7]), Ok(()));
+    journal.forget_carried(session(1).character);
+    assert_eq!(journal.session_of(name), Some(session(1)));
+    assert_eq!(journal.session_of(session(2).game_session), None);
 }

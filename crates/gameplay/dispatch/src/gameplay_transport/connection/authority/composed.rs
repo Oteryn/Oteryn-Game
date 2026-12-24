@@ -77,6 +77,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .item_fence
             .filter(|fence| fence.game_session_id == admitted.game_session_id)
             .ok_or(crate::durability::DurabilityError::Unavailable)?;
+        // The USE route answers from memory first and looks for the receipt itself after that.
+        if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            && self.carried_is_known(&fence)
+        {
+            return Ok(None);
+        }
         let id = crate::foundation::CommandId::new(command.command_id)
             .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
         let reference = crate::foundation::CommandRef::new(admitted.game_session_id, id);
@@ -1284,6 +1290,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         view: &item_view::SessionItemView,
     ) -> Option<item_view::InventoryItems> {
+        // A resumed session may have actions that are not saved yet.
+        if self.before_stored_items(admitted).await == item_use::from_memory::StoredItems::Behind {
+            return None;
+        }
         item_ref_admission::observe_join_inventory(self, actor, admitted, view).await
     }
 
@@ -2089,6 +2099,37 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         item: item_view::ItemKey,
     ) -> Option<UseOutcome> {
         self.complete_carried_use(actor, command, item, None).await
+    }
+
+    async fn use_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        source: item_use::from_memory::CarriedUse,
+    ) -> Option<UseOutcome> {
+        // A use with an unknown COMMIT is settled by its own owner first.
+        if self.item_use_pending(actor, command.game_session_id).await {
+            return None;
+        }
+        self.use_carried_from_memory(actor, command, source).await
+    }
+
+    async fn before_stored_items(
+        &self,
+        admitted: AdmittedSession,
+    ) -> item_use::from_memory::StoredItems {
+        match admitted.item_fence {
+            Some(fence) => self.save_before_stored_items(&fence).await,
+            None => item_use::from_memory::StoredItems::NothingRemembered,
+        }
+    }
+
+    async fn remembered_inventory(
+        &self,
+        game_session_id: GameSessionId,
+        view: &item_view::SessionItemView,
+    ) -> item_use::from_memory::Remembered<item_view::InventoryItems> {
+        self.inventory_from_memory(game_session_id, view).await
     }
 
     async fn use_backpack_consumable(

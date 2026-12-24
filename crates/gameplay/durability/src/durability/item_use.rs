@@ -831,7 +831,7 @@ async fn write_use_in_transaction(
                     counted.key,
                     counted.total,
                     item_use_achievement::SOURCE_KIND,
-                    request.event_id,
+                    &request.event_id,
                 )
                 .await?;
             }

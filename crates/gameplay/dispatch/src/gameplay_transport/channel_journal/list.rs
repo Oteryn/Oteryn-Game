@@ -14,7 +14,7 @@ use crate::durability::channel_batch::{
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::item_queue::QueuedItem;
 use crate::durability::item_use::ItemUseInventory;
-use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use tokio::time::Instant;
@@ -496,6 +496,15 @@ impl List {
     pub(super) fn forget_carried(&mut self, character: CharacterId) {
         self.carried.remove(&character);
         self.reading.remove(&character);
+    }
+
+    /// The session named `game_session`, unless its play is over.
+    pub(super) fn session_of(&self, game_session: GameSessionId) -> Option<SaveSession> {
+        let recorded = self.newest.values().map(|newest| newest.session);
+        let carried = self.carried.values().map(|carried| carried.session);
+        recorded
+            .chain(carried)
+            .find(|session| session.game_session == game_session && !self.is_ended(*session))
     }
 
     /// What `session` carries, if memory knows it.

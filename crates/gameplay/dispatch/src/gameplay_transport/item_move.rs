@@ -27,6 +27,7 @@
 //!   commit keeps its result and any deferred projection is retried on the visibility cadence.
 
 use super::connection::{FreshAdmissionAuthority, UseCommand};
+use super::item_use::from_memory::Remembered;
 use super::item_view::corpse_open::within_reach;
 use super::item_view::{
     InventoryItems, ItemKey, ItemTargetObservation, ItemViewDelta, SessionItemView, UseItemTarget,
@@ -168,6 +169,11 @@ pub(super) async fn observe_inventory<A: FreshAdmissionAuthority>(
     game_session_id: GameSessionId,
     view: &SessionItemView,
 ) -> Option<InventoryItems> {
+    match authority.remembered_inventory(game_session_id, view).await {
+        Remembered::Known(inventory) => return Some(inventory),
+        Remembered::Behind => return None,
+        Remembered::Stored => {}
+    }
     if !view.equip_drop() {
         return authority
             .observe_character_inventory(actor, game_session_id)

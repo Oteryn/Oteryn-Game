@@ -1,6 +1,7 @@
 //! The connection authority contract and production composition.
 
 use super::*;
+use crate::gameplay_transport::item_use::from_memory::{CarriedUse, Remembered, StoredItems};
 
 mod composed;
 #[cfg(test)]
@@ -854,6 +855,31 @@ pub trait FreshAdmissionAuthority {
         item: ItemKey,
     ) -> impl Future<Output = Option<UseOutcome>> {
         async move { Some(self.use_item(actor, command, item).await) }
+    }
+
+    /// A USE of a carried item answered from the memory of the Channel, before every owner that
+    /// asks the database. `None`: nothing has happened, and the other owners decide.
+    fn use_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _source: CarriedUse,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
+    /// Before a command that reads or writes stored items: save what the player was shown.
+    fn before_stored_items(&self, _admitted: AdmittedSession) -> impl Future<Output = StoredItems> {
+        async { StoredItems::NothingRemembered }
+    }
+
+    /// Domain 9 from the memory of the Channel, for the equipment slots that `view` shows.
+    fn remembered_inventory(
+        &self,
+        _game_session_id: GameSessionId,
+        _view: &SessionItemView,
+    ) -> impl Future<Output = Remembered<InventoryItems>> {
+        async { Remembered::Stored }
     }
 
     /// A carried handle USE can retain its original wire identity after the view refreshes.

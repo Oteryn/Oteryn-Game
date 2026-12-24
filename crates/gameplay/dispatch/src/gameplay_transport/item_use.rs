@@ -6,6 +6,7 @@
 mod arbaziloth_rod;
 #[path = "drome_cube_use.rs"]
 pub(super) mod drome_cube;
+pub(super) mod from_memory;
 #[path = "item_use_gourmet.rs"]
 pub(super) mod gourmet;
 mod rotten_essence;

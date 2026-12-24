@@ -37,6 +37,7 @@ use super::item_move::{LoopMove, LoopMoveRefusal, LoopMoveReplay, LoopMoveResult
 use super::item_ref_admission::{
     NativeItemWeights, definition_ref, generation_item_facts, pinned_index,
 };
+use super::item_use::from_memory::Remembered;
 use super::item_view::{ItemKey, ViewItem};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::item_loop_move::{

@@ -5,6 +5,7 @@ use super::*;
 use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
+    item_use::from_memory::StoredItems,
 };
 use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::{
@@ -646,6 +647,11 @@ where
             }
             session.commands.track_reply_receipt(command);
             let selected = session.selected_capabilities;
+            if !answers_from_memory(command.command_type)
+                && authority.before_stored_items(session.admitted).await == StoredItems::Behind
+            {
+                return Ok(integrity::refusal(&selected, command.command_type));
+            }
             let route = crate::durability::track_holder_use(async {
                 let dispatch = route::execute(stream, authority, session, command, outcome).await;
                 park_refused_route(command, &selected, dispatch)
@@ -674,6 +680,36 @@ where
             }
         }),
     ))
+}
+
+/// Commands that no stored item decides, or that save the actions before them themselves (USE).
+/// Before every other command the actions of the session are saved, so an owner that reads and
+/// writes the database never meets rows that are behind what the player was shown. Without a list
+/// of the Channel that costs nothing.
+///
+/// A step and a cast stay here although some of them write items (a step trigger, a rune):
+/// waiting would stop movement and healing. Such a write cannot take what an unsaved action used:
+/// the action's own transaction then finds other rows, is refused, and the session loads again.
+fn answers_from_memory(command_type: u32) -> bool {
+    matches!(
+        command_type,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            | wire::world_object::COMMAND_TYPE_USE_INTENT
+            | wire::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            | wire::actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2
+            | wire::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING
+            | wire::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+            | wire::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+            | wire::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
+            | wire::target_move::COMMAND_TYPE_TARGET_MOVE_INTENT
+            | wire::target_move::COMMAND_TYPE_FOLLOW_STATE
+            | wire::player_typing::COMMAND_TYPE_PLAYER_TYPING
+            | wire::action_bar_cooldowns::COMMAND_TYPE_ACTION_BAR_COOLDOWNS_QUERY
+            | wire::battle_metadata::COMMAND_TYPE_BATTLE_METADATA_QUERY
+            | wire::condition_status::COMMAND_TYPE_CONDITION_STATUS_QUERY
+            | wire::potion_durations::COMMAND_TYPE_POTION_DURATIONS_QUERY
+            | wire::skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY
+    )
 }
 
 /// An owner that found the holder busy has no result to report, which used to end the connection

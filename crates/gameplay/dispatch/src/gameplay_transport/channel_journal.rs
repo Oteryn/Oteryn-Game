@@ -25,7 +25,7 @@
 mod list;
 mod saver;
 #[cfg(test)]
-mod tests;
+pub(in crate::gameplay_transport) mod tests;
 
 pub use saver::{ChannelOwner, RunEnd, SaveReport};
 
@@ -38,7 +38,7 @@ use crate::durability::channel_batch::{
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::item_queue::QueuedItem;
 use crate::durability::item_use::ItemUseInventory;
-use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use list::{Freeze, List};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -320,6 +320,12 @@ impl ChannelJournal {
         self.lock()
             .ok_or(NotRecorded::Off)?
             .push_item(item, from, after, Instant::now())
+    }
+
+    /// The session in which the Character of `game_session` plays here, if it acted already.
+    #[must_use]
+    pub fn session_of(&self, game_session: GameSessionId) -> Option<SaveSession> {
+        self.lock()?.session_of(game_session)
     }
 
     /// What `session` carries now, unsaved actions included.

@@ -10,6 +10,24 @@ async fn observe_loop_container(
     fence: CurrentCharacterItemFence,
     container: [u8; 16],
 ) -> Option<ContainerObservation> {
+    match admission.remembered_container(&fence, container).await {
+        Remembered::Known(read) => {
+            let index = {
+                let runtime = admission.runtime.lock().await;
+                if runtime
+                    .player_control_facts(actor, fence.game_session_id)
+                    .is_err()
+                {
+                    return Some(ContainerObservation::Gone);
+                }
+                pinned_index(&runtime, admission.active_generation)?
+            };
+            let native = admission.active_generation?.native_gameplay()?;
+            return shown_container(native, index, &read, true, true, None);
+        }
+        Remembered::Behind => return None,
+        Remembered::Stored => {}
+    }
     // Retain the Channel lane across current position and durable custody reads.
     // The resulting view is historical data, never permission for a later write.
     let permit = crate::gameplay_transport::flag_lane_checkout(
@@ -160,6 +178,17 @@ async fn observe_loop_container(
     {
         return Some(ContainerObservation::Gone);
     }
+    shown_container(native, index, &read, is_carried, reachable, browse_parent)
+}
+
+fn shown_container(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    read: &crate::durability::item_loop_move::LoopContainer,
+    is_carried: bool,
+    reachable: bool,
+    browse_parent: Option<ItemKey>,
+) -> Option<ContainerObservation> {
     let capacity = generation_item_facts(native, &read.container.definition)
         .ok()
         .and_then(|facts| facts.container_capacity)
