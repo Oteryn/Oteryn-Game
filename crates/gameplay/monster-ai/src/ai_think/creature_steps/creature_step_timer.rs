@@ -171,9 +171,17 @@ impl CreatureAiTable {
             if !step_is_current(runtime, motion, actor, snapshot)
                 || current.and_then(|map| map.resolved) == Some((actor, false))
                 || !admits(cells, blocking, current_map, next)
-                || runtime.position_occupied_by_other(actor, next) != Ok(false)
             {
                 motion.stop();
+                continue;
+            }
+            if runtime.position_occupied_by_other(actor, next) != Ok(false) {
+                // A path runs over another actor only where no short detour exists, so a taken
+                // step means the target cannot be reached (CREATURE-AI-0 §4.3 item 2). Without
+                // this the creature would hold the same target beside one it can attack.
+                let unreachable = motion.route.is_some() && motion.goal.target().is_some();
+                motion.stop();
+                entry.state.unreachable |= unreachable;
                 continue;
             }
             // Crystal monster.cpp:1604-1612 checks for returning players on every
