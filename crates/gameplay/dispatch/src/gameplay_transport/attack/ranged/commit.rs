@@ -139,6 +139,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     if let Some(spent) = &spent {
                         writing.ammunition_spent(spent);
+                        // The client's arrow count follows with the live inventory projection.
+                        self.states.tutorial_sessions.inventory_changed(session);
                     }
                     ShotPayment::Paid
                 }
@@ -673,6 +675,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(spent) = &spent_ammunition(&a.request) {
             writing.ammunition_spent(spent);
+            self.states.tutorial_sessions.inventory_changed(a.session);
         }
         let (runtime, mut states, _objects, mut attack) = self.lock_attack_owners().await;
         // Receipt reconciliation releases the item reservation. It never delivers a late hit.
