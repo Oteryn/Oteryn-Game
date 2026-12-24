@@ -246,6 +246,8 @@ fn scenario() -> TestResult {
             count(&h, "SELECT count(*) FROM game_character_death_receipts").await?,
             0
         );
+        // The step's deadline may have retired the holder; the live cadence retries the death.
+        h.root.await_ready().await.map_err(debug)?;
         let (_, vitals) = owner
             .respawn_after_death(actor, session, death)
             .await

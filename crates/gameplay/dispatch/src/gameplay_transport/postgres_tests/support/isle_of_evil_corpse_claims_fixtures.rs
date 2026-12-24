@@ -48,6 +48,10 @@ pub(super) async fn exercise(
         .bind(fence.character_id.as_bytes().as_slice()).bind(&mission).bind(QUEST)
         .execute(&mut *tx).await?;
     tx.commit().await?;
+    // The seed wrote behind the live session's quest state; read it again.
+    owner
+        .refresh_quest_session(admitted.game_session_id, true)
+        .await;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let callbacks = reward_callbacks::load()?;
     let claims: Vec<_> = callbacks.iter().filter(|callback| {

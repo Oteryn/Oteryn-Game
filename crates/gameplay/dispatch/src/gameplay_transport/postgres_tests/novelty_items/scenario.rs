@@ -192,7 +192,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
         } else {
             super::super::item_look_fixtures::seed_main_backpack(&harness, &[(key, 1)]).await?;
         }
-        if matches!(case, Case::DefinitionWatchReadFailure | Case::DefinitionWatchBusyWrite) {
+        if matches!(case, Case::DefinitionWatchReadFailure | Case::DefinitionLanternBusyWrite) {
             let mut admitted = deps.admitted;
             admitted.runtime_actor = Some(deps.actor);
             admitted.first_entry = FirstEntryOutcome::Positioned;

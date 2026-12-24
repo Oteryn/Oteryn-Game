@@ -247,6 +247,8 @@ async fn read_and_cast(
     )
     .await?;
     client.shutdown().await?;
+    // A committed Cast writes its cooldown delta before the result, in the same batch.
+    let result_sequence = if expired { 2 } else { 1 };
     let mut result_seen = false;
     let mut paid_vitals = None;
     loop {
@@ -267,7 +269,7 @@ async fn read_and_cast(
         match envelope.message_type() {
             MessageType::CommandResult => {
                 assert!(!result_seen);
-                assert_eq!(sequence, 1);
+                assert_eq!(sequence, result_sequence);
                 let result = wire::decode_command_result(envelope.payload())?;
                 assert_eq!(result.command_id, command_id);
                 assert_eq!(result.status, CommandStatus::Accepted);
@@ -292,7 +294,7 @@ async fn read_and_cast(
                 match delta.domain_id {
                     actor_spell::STATE_DOMAIN_ACTOR_VITALS => {
                         assert!(result_seen);
-                        assert_eq!(sequence, 2);
+                        assert_eq!(sequence, result_sequence + 1);
                         assert_eq!(delta.delta_type, actor_spell::DELTA_TYPE_ACTOR_VITALS_V1);
                         assert!(
                             paid_vitals

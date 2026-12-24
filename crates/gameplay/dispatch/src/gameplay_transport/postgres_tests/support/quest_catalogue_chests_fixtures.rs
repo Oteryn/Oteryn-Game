@@ -491,6 +491,22 @@ pub(super) fn catalogue_source_worlds(
     cells: &[oteryn_gameplay_quests::quest::world_callbacks::Position],
     corridors: bool,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    catalogue_source_worlds_with_items(chests, props, cells, corridors, None)
+}
+
+/// As `catalogue_source_worlds`, with the active generation's Item definitions when a
+/// callback on the route creates an Item on the map.
+pub(super) fn catalogue_source_worlds_with_items(
+    chests: &[CatalogueChest],
+    props: &[(
+        oteryn_gameplay_quests::quest::world_callbacks::Position,
+        u16,
+        oteryn_world_bundle::sector::Attrs,
+    )],
+    cells: &[oteryn_gameplay_quests::quest::world_callbacks::Position],
+    corridors: bool,
+    native: Option<&crate::content::native_gameplay::NativeGameplayState>,
+) -> TestResult<crate::map::boot::BundleWorld> {
     let chest = chests.first().ok_or("source chest cohort")?;
     use oteryn_world_bundle::{bundle, sector};
     use std::collections::BTreeMap;
@@ -761,7 +777,7 @@ pub(super) fn catalogue_source_worlds(
             .map_err(super::fixture::debug)?,
         crate::foundation::ChannelId::decode(&super::fixture::id(43))
             .map_err(super::fixture::debug)?,
-        |_| None,
+        |key| crate::map::boot::native_item_definition(native, key),
     )
     .map_err(super::fixture::debug)
 }

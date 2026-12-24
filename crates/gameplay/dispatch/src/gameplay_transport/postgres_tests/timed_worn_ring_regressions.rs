@@ -539,12 +539,7 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
             let item_fence = fence.item_fence();
             let inventory = owner
                 .root
-                .read_hireling_use_inventory(
-                    owner.character,
-                    owner.holder,
-                    item_fence,
-                    *owner.channel_id.as_bytes(),
-                )
+                .read_item_use_inventory(owner.character, owner.holder, item_fence)
                 .await
                 .map_err(debug)?;
             let item = &inventory

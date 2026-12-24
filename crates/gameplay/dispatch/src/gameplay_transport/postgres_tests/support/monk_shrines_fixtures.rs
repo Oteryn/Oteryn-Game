@@ -415,8 +415,7 @@ pub(super) async fn exercise(
         h,
         authority,
         world,
-        pema,
-        return_position,
+        (pema, return_position),
         &quest_log,
     )
     .await?;

@@ -390,7 +390,7 @@ fn trial_scenario(
         }
         if unresolved_training {
             use crate::gameplay_transport::{
-                dawnport_trial::TRIAL_TRAINING_UNRESOLVED,
+                dawnport_trial::{TRIAL_INSTALL_UNRESOLVED, TRIAL_TRAINING_UNRESOLVED},
                 paced_movement::STEP_SPITE_RESOLUTION_FAULT,
             };
             let (_, durable) = STEP_SPITE_RESOLUTION_FAULT
@@ -436,6 +436,29 @@ fn trial_scenario(
             );
             drop(states);
             drop(runtime);
+            // A drain that stops after the durable commit still owes the live install.
+            let (live, durable) = TRIAL_INSTALL_UNRESOLVED
+                .scope(std::cell::Cell::new(true), async {
+                    move_to_trial_tile(&mut owner, actor, session, East, 3).await?;
+                    let deadline =
+                        tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+                    while TRIAL_INSTALL_UNRESOLVED.with(std::cell::Cell::get) {
+                        assert!(tokio::time::Instant::now() < deadline, "trial commit");
+                        h.root.await_ready().await.map_err(debug)?;
+                        let _ = owner.drain_step_publication(actor, session).await;
+                    }
+                    trial_vocations(&owner, &h, actor, session).await
+                })
+                .await?;
+            assert_eq!((live, durable.as_str()), (Vocation::Knight, "sorcerer"));
+            assert!(owner.states.step_publications.contains(actor, session));
+            h.root.await_ready().await.map_err(debug)?;
+            assert!(owner.settle_step_publications(actor, session).await);
+            assert_eq!(
+                trial_vocations(&owner, &h, actor, session).await?,
+                (Vocation::Sorcerer, "sorcerer".into())
+            );
+            assert_eq!(receipts(&h).await?, 2);
             drop(owner);
             drop(authority);
             drop(seal);

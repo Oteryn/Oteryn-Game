@@ -114,6 +114,8 @@ fn scenario(contention: ItemUseContention) -> TestResult {
             }
             assert!(owner.track_restored(successor, next_actor, &position, gameplay));
             deps.initialize_player(&owner, next_actor, successor).await;
+            // The first parse of the disguise rules is not part of this command's 1 s window.
+            assert!(oteryn_gameplay_quests::quest::item_disguises::rules().is_some());
             let mut readmitted = crate::gameplay_transport::connection::AdmittedSession {
                 game_session_id: successor,
                 runtime_actor: Some(next_actor),

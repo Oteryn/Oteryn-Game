@@ -559,7 +559,8 @@ pub(super) async fn exercise(
     super::qd_world_fixtures::select_talk_capabilities(
         owner,
         admitted,
-        &[3, 4, 11, 12, 13, 15, 16, 17],
+        // 4 (item moves) needs 6, and 11 (World interaction) needs 15 and 18.
+        &[3, 4, 6, 11, 12, 13, 15, 16, 17, 18],
     )?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)

@@ -170,7 +170,7 @@ fn scenario(
                 // Pick an actual actor occurrence with an ordinary Brass Armor
                 // roll. Probabilities stay untouched; the special set must not
                 // replace that independently caused output on the retry. The
-                // event case selects a base health potion miss that 200% loot restores;
+                // event case selects a base bone sword miss that 200% loot restores;
                 // gold always drops, so it has no miss.
                 // Knight also rolls a real mushroom for the native take route.
                 let reward = native
@@ -199,7 +199,7 @@ fn scenario(
                     )
                     .map_err(debug)?;
                     let selected = if double_loot {
-                        "oteryn:item.tibia.i7618"
+                        "oteryn:item.tibia.i3338"
                     } else {
                         "oteryn:item.tibia.i3359"
                     };
@@ -514,8 +514,8 @@ fn scenario(
         }
         if double_loot {
             assert!(
-                actual.iter().any(|key| key == "oteryn:item.tibia.i7618"),
-                "the real 200% event restores the selected ordinary potion miss"
+                actual.iter().any(|key| key == "oteryn:item.tibia.i3338"),
+                "the real 200% event restores the selected ordinary bone sword miss"
             );
         }
         if fail_commit {

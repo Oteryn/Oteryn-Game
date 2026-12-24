@@ -435,7 +435,7 @@ async fn play(h: &Harness) -> TestResult {
     Ok(())
 }
 
-/// Fifty genuine kills need a hunter's skills. With skill 10 and the starter rapier each kill
+/// Fifty genuine kills need a hunter's skills. With skill 10 and the starter steel axe each kill
 /// takes twice the owner turns and potions, and every one of them is many short transactions.
 async fn train_knight(h: &Harness) -> TestResult {
     let mut tx = h.pool.begin().await?;
@@ -449,13 +449,13 @@ async fn train_knight(h: &Harness) -> TestResult {
     Ok(())
 }
 
-/// The starter rapier has attack 10. The hunt carries the magic sword in its place.
+/// The hunt carries the magic sword in place of the starter kit's steel axe.
 async fn wield_magic_sword(h: &Harness) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    let swapped = sqlx::query("UPDATE game_item_instances SET definition_production_key='oteryn:item.tibia.i3288' WHERE definition_production_key='oteryn:item.tibia.i3272' AND lifecycle=1")
+    let swapped = sqlx::query("UPDATE game_item_instances SET definition_production_key='oteryn:item.tibia.i3288' WHERE definition_production_key='oteryn:item.tibia.i7773' AND lifecycle=1")
         .execute(&mut *tx).await?;
     assert_eq!(swapped.rows_affected(), 1);
     sqlx::query("UPDATE game_character_equipment_state SET revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
