@@ -3,13 +3,14 @@ use super::super::actor_spell::{NativeCastDispatch, current_rune_revision, rune_
 use super::{ComposedFreshAdmission, LegacyRuneUse};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::foundation::{CommandRef, GameSessionId};
+use crate::foundation::{CommandRef, ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::actor_spell_item_v2::ItemSpellCastIntent;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn current_legacy_rune_revision(
         &self,
         permit: &SpellLanePermit,
+        actor: ExactActorRef,
         session: GameSessionId,
         command_id: u64,
         rune: &ItemSpellCastIntent,
@@ -30,11 +31,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::super::actor_spell::SpellCastOutcome::rejected(),
             ));
         };
-        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
+        let current = match FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
             .await
-        else {
-            return Err(NativeCastDispatch::Pending);
+        {
+            Ok((current, _)) => current,
+            Err(error) => {
+                return Err(self
+                    .settle_unreached_rune(
+                        "rune_session",
+                        &error.into(),
+                        actor,
+                        session,
+                        command_id,
+                    )
+                    .await);
+            }
         };
         let Some(fence) = super::super::item_fence_of(current) else {
             return Err(NativeCastDispatch::Outcome(
