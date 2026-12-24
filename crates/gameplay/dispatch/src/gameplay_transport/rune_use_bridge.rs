@@ -161,6 +161,9 @@ pub(super) mod test_faults {
     }
 }
 
+/// More columns and rows than the view rule of [`super::attack::sees`] reaches.
+const RUNE_VIEW_REACH: u16 = 32;
+
 /// The exact original USE and resolved creature survive native pending/replay handling.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LegacyRuneUse {
@@ -380,7 +383,8 @@ fn target(
             None => (),
         }
     }
-    let entities = runtime.visible_entities();
+    // Every target below is the caster or stands in its view.
+    let entities = runtime.visible_entities_near(caster.position(), RUNE_VIEW_REACH);
     let census = runtime
         .positioned_actor_census()
         .map_err(|_| UseDisposition::Rejected)?;
@@ -415,7 +419,10 @@ fn target(
     };
     let creature = if let Some(wanted) = original.use_with {
         let found = census.iter().find(|(a, p, _)| {
-            entity(*a) == Some(wanted) && super::attack::sees(caster.position(), p.position())
+            // The census lists the World: match the cheap identity before the entity lookup.
+            a.placement_identity() == wanted.identity
+                && entity(*a) == Some(wanted)
+                && super::attack::sees(caster.position(), p.position())
         });
         Some(
             entity(found.ok_or(UseDisposition::TargetIllegal)?.0)
@@ -455,8 +462,8 @@ fn target(
             .iter()
             .filter(|(a, at, _)| {
                 let at = at.position();
-                entity(*a).is_some()
-                    && (at.x, at.y, at.floor) == (p.x, p.y, p.floor)
+                (at.x, at.y, at.floor) == (p.x, p.y, p.floor)
+                    && entity(*a).is_some()
                     && super::attack::sees(caster.position(), at)
             })
             .min_by_key(|(a, _, _)| a.actor_local_id())
@@ -482,7 +489,9 @@ fn target(
         let at = if let Some(creature) = creature {
             census
                 .iter()
-                .find(|(a, _, _)| entity(*a) == Some(creature))
+                .find(|(a, _, _)| {
+                    a.placement_identity() == creature.identity && entity(*a) == Some(creature)
+                })
                 .map(|(_, at, _)| at.position())
                 .ok_or(UseDisposition::TargetIllegal)?
         } else {
