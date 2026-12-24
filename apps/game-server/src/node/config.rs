@@ -176,6 +176,9 @@ pub struct PlatformConfig {
     /// Reconcile historical World transfer receipts through the v2 command consumer.
     #[serde(default)]
     pub world_transfer_receipts_enabled: bool,
+    /// Execute fresh standard World transfers. Off until Platform sells them.
+    #[serde(default)]
+    pub world_transfer_enabled: bool,
     /// Publish successor recovery evidence and fence expired lost World moves.
     #[serde(default)]
     pub world_transfer_recovery_enabled: bool,
@@ -748,6 +751,11 @@ impl NodeConfig {
         }
         if config.platform.world_transfer_receipts_enabled && !config.platform.services_v2_enabled {
             return reject("platform.world_transfer_receipts_enabled");
+        }
+        if config.platform.world_transfer_enabled
+            && !config.platform.world_transfer_receipts_enabled
+        {
+            return reject("platform.world_transfer_enabled");
         }
         if config.platform.world_transfer_recovery_enabled
             && !config.platform.world_transfer_receipts_enabled
@@ -2592,6 +2600,7 @@ source_authority = "oteryn:game:primary"
         let default = NodeConfig::parse_with_services_flag(with_services.as_bytes(), Some("true"))
             .expect("services enabled");
         assert!(!default.platform.world_transfer_receipts_enabled);
+        assert!(!default.platform.world_transfer_enabled);
         let enabled = with_services.replace(
             "[platform]",
             "[platform]\nworld_transfer_receipts_enabled = true",
@@ -2601,6 +2610,14 @@ source_authority = "oteryn:game:primary"
         assert!(config.platform.world_transfer_receipts_enabled);
         assert!(!config.platform.world_transfer_recovery_enabled);
         assert!(NodeConfig::parse_with_services_flag(enabled.as_bytes(), Some("false")).is_err());
+        let execution = |document: &str| {
+            let document =
+                document.replace("[platform]", "[platform]\nworld_transfer_enabled = true");
+            NodeConfig::parse_with_services_flag(document.as_bytes(), Some("true"))
+                .map(|config| config.platform.world_transfer_enabled)
+        };
+        assert!(execution(&with_services).is_err());
+        assert!(execution(&enabled).expect("execution explicitly enabled"));
         let recovery_only = with_services.replace(
             "[platform]",
             "[platform]\nworld_transfer_recovery_enabled = true",

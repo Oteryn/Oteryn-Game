@@ -564,6 +564,15 @@ pub trait Decider: Send {
         async { Err(SourceError::Unavailable) }
     }
 
+    /// Execute a World transfer for which the reconciliation found no retained decision.
+    fn decide_world_transfer(
+        &mut self,
+        _key: &Key,
+        _input: Input<'_>,
+    ) -> impl Future<Output = Decision> + Send {
+        async { Decision::Transient }
+    }
+
     /// V2 has a separate decision entry: no downgrade through a v1 writer.
     fn decide_services(
         &mut self,
@@ -813,6 +822,7 @@ mod services;
 pub struct Consumer<C, S, D> {
     services_enabled: bool,
     services_wire: bool,
+    world_transfer_enabled: bool,
     world_transfer_receipts_enabled: bool,
     world_transfer_recovery_enabled: bool,
     other_cursor: Cursor,
@@ -838,6 +848,7 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
         Self {
             services_enabled: false,
             services_wire: false,
+            world_transfer_enabled: false,
             world_transfer_receipts_enabled: false,
             world_transfer_recovery_enabled: false,
             other_cursor: cursor.clone(),
@@ -1070,6 +1081,9 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                 WorldTransferReceiptEvidence::Conflict => Ok(Decision::Conflict),
                 WorldTransferReceiptEvidence::NotIssued => Err("not_issued"),
                 WorldTransferReceiptEvidence::ReadFailed => Err("read_failed"),
+                WorldTransferReceiptEvidence::IssuedUnknown if self.world_transfer_enabled => {
+                    Ok(self.decider.decide_world_transfer(&entry.key, input).await)
+                }
                 WorldTransferReceiptEvidence::IssuedUnknown => Err("issued_unknown"),
                 WorldTransferReceiptEvidence::Recovered(evidence)
                     if self.world_transfer_recovery_enabled =>

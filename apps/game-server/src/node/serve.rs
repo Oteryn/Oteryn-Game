@@ -587,6 +587,7 @@ pub type CommandTransportMaterial = (
     bool,
     bool,
     bool,
+    bool,
     Option<ServiceProjectionMaterial>,
 );
 
@@ -1123,6 +1124,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 commands.account_deletion.clone(),
                 platform.services_v2_enabled,
                 platform.world_transfer_receipts_enabled,
+                platform.world_transfer_enabled,
                 platform.world_transfer_recovery_enabled,
                 platform.world_creation_policy_enabled,
                 services,
@@ -1985,6 +1987,41 @@ impl Decider for CommandDecider<'_, '_, '_> {
             .map_err(|_| crate::native_admission_source::SourceError::Unavailable)
     }
 
+    async fn decide_world_transfer(
+        &mut self,
+        key: &crate::native_admission_source::character_commands::Key,
+        input: Input<'_>,
+    ) -> Decision {
+        let account = match input {
+            Input::Intent(raw) => {
+                crate::native_admission_source::character_services_v2::CharacterCommandIntentV2::binding(raw)
+                    .ok()
+                    .and_then(|binding| binding.account_id)
+            }
+            _ => None,
+        };
+        let Some(account) = account else {
+            return Decision::Transient;
+        };
+        if self
+            .evidence
+            .refresh_account(self.root, self.proof, &account)
+            .await
+            .is_err()
+        {
+            return Decision::Transient;
+        }
+        self.root
+            .decide_world_transfer(
+                self.authority,
+                self.proof,
+                &self.source_authority,
+                (&key.operation_id, key.source_revision),
+                input,
+            )
+            .await
+    }
+
     async fn decide_services(
         &mut self,
         command: &str,
@@ -2221,6 +2258,7 @@ pub async fn character_commands_loop(
         deletion,
         services_enabled,
         world_transfer_receipts_enabled,
+        world_transfer_enabled,
         world_transfer_recovery_enabled,
         world_creation_policy_enabled,
         services,
@@ -2283,6 +2321,7 @@ pub async fn character_commands_loop(
     )
     .with_services(services_enabled)
     .with_world_transfer_receipts(world_transfer_receipts_enabled)
+    .with_world_transfer(world_transfer_enabled)
     .with_world_transfer_recovery(world_transfer_recovery_enabled);
     let delivery = async {
         if let Some((descriptor, source, fence)) = services {
