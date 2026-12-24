@@ -35,6 +35,9 @@ GATEWAY_REFUSALS = frozenset({
 })
 
 
+LOGIN_LIMITS = 2
+
+
 class GrantRequestFailed(RuntimeError):
     retry_after = None
 
@@ -83,14 +86,18 @@ def request(opener, url, *, stage, data=None, headers=None, statuses=(200,)):
 
 
 def request_after_limit(*args, **kwargs):
-    """Every row logs in from one address, so a login over the source limit waits once as told."""
-    try:
-        return request(*args, **kwargs)
-    except GrantRequestFailed as failure:
-        if failure.retry_after is None:
-            raise
-        time.sleep(failure.retry_after)
-        return request(*args, **kwargs)
+    """Every row logs in from one address, so a login over a limit waits as told.
+
+    The account and the source have separate windows, so a second limit can follow the first.
+    """
+    for _ in range(LOGIN_LIMITS):
+        try:
+            return request(*args, **kwargs)
+        except GrantRequestFailed as failure:
+            if failure.retry_after is None:
+                raise
+            time.sleep(failure.retry_after)
+    return request(*args, **kwargs)
 
 
 def csrf(body):

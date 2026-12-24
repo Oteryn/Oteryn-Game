@@ -280,6 +280,19 @@ async fn journey(
     let outside_sent = Instant::now();
     let outside = cast(&mut client, ordinary).await?;
     let outside_received = Instant::now();
+    if outside.disposition == SpellCastDisposition::CoolingDown {
+        // Tells an exhaust that ends late from a cooldown the refused casts started.
+        while outside_sent.elapsed() < individual_window {
+            client.service_liveness(Duration::from_millis(50)).await?;
+            if cast(&mut client, ordinary).await?.disposition != SpellCastDisposition::CoolingDown {
+                break;
+            }
+        }
+        evidence(&format!(
+            "C04_COOLDOWN outside cast still cooling at {:?} after the exit; free {:?} later",
+            outside_sent.duration_since(exhausted_until - movement_exhaust), outside_sent.elapsed(),
+        ));
+    }
     if !pz_control_in_window(started.elapsed(), individual_window) {
         return Err(format!("protection-zone-control: first outside cast exceeded refusal evidence window {individual_window:?}").into());
     }
