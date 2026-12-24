@@ -209,7 +209,7 @@ pub(super) async fn run(
         };
         finish_row(client, &mut previous_session, row, result).await;
     }
-    row!("E03", E03, coins, world, spawns);
+    row!("E03", E03, coins, clients, world, spawns);
     row!(travel town, "E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
     row!(travel locker, "E07", E07, storage, clients);
@@ -918,6 +918,7 @@ fn gold_spawn(creatures: impl IntoIterator<Item = (&'static str, Option<usize>)>
 async fn coins(
     row: &mut Row,
     client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
@@ -986,7 +987,14 @@ async fn coins(
         row.pass(step, "exact-backpack-coin-delta");
         before = expected;
     }
-    Err("converter-charge/converter-retirement/magic-toggle/magic-tick/relog-coins-charges: need legitimately acquired gold and magic gold converters plus eligible coin stacks; source:crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:24".into())
+    relog(client, clients).await?;
+    wait_coins(client, refs, before, "relog-coins").await?;
+    evidence(
+        "E2EF4_OBSERVATION E03 fresh session retained the exact coin counts; converter charges unproven",
+    );
+    // Both converters are sold only by the Store, for Tibia Coins. Node boot configures no Store,
+    // so no player there can own one, charge it, retire it or toggle it.
+    Err("converter-charge/converter-retirement/magic-toggle/magic-tick/relog-coins-charges: the Store is the only source of a gold converter (i23722) or magic gold converter (i28525) and node boot configures no Store; source:rulesets/economy/store/catalogue.json:267,436;tools/qualification/node_boot/README.md:83".into())
 }
 
 async fn inventory_after_trade(
