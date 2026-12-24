@@ -1810,6 +1810,12 @@
     },
     {
       "kind": "content_train_successor",
+      "quest": "oteryn:quest.dreamer_s_challenge_quest",
+      "unit": "6419507bfce77447ba549c62db2375b230d24ccb5677828e4c6eb2ce058d232f",
+      "train": "698fb9230c11aeac6199f52376cbad4ab3da7c10322f8ae2e351fbc54b7466f6"
+    },
+    {
+      "kind": "content_train_successor",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "unit": "0373128ef770a231d36ab3adc6486b683a62cc32c0ec840414b0f8456d3d6a3b",
       "train": "e5ffcd743bed8ccf830c06f6fffdadd490bd3de6b0e79c0ed6ca1498c0af8028",
@@ -2343,8 +2349,9 @@
     {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.dreamer_s_challenge_quest",
-      "current": "143bd41a54e12d4891dbd4ae49ec522be861f69474b6f187590303849591d4bd",
+      "current": "698fb9230c11aeac6199f52376cbad4ab3da7c10322f8ae2e351fbc54b7466f6",
       "previous": [
+        "143bd41a54e12d4891dbd4ae49ec522be861f69474b6f187590303849591d4bd",
         "4e701f2f9b66ca58b590d8a09ef2ee0025b2189c8d5f905d77869d215ea78f46",
         "d9f7983887d6fe88e17feca78c394ba5bdbd358eb77dd00fad82c35ac9a11e93"
       ]
