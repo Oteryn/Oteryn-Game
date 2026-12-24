@@ -9,6 +9,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::{CharacterId, CharacterLease};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Offering, Position};
 use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::npc_service::{
