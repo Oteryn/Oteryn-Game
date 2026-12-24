@@ -35,6 +35,8 @@ const POSITION: [i32; 3] = [32310, 32804, 7];
 enum WrapFault {
     None,
     CommitRollback,
+    StatementRefusedOnce,
+    StatementFails,
     CommitAckLost,
     CommittedBeforeAclEdit,
     PreflightRead,
@@ -60,6 +62,16 @@ fn house_wrap_catalogue_matches_clicked_handle_postgres() -> TestResult {
 #[test]
 fn house_wrap_commit_rollback_returns_refusal_and_allows_next_wrap() -> TestResult {
     run_wrap_case(false, false, WrapFault::CommitRollback)
+}
+
+#[test]
+fn house_wrap_repeats_a_statement_another_lock_refused_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::StatementRefusedOnce)
+}
+
+#[test]
+fn house_wrap_failed_statement_returns_refusal_and_keeps_the_session_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::StatementFails)
 }
 
 #[test]
@@ -517,6 +529,65 @@ async fn scenario(
     }
     if matches!(fault, WrapFault::ContendedReceipt) {
         return Box::pin(wrap_while_receipt_contended(h, &owner, admitted, request)).await;
+    }
+    if matches!(
+        fault,
+        WrapFault::StatementRefusedOnce | WrapFault::StatementFails
+    ) {
+        // A sequence keeps its value when the refused attempt rolls back.
+        sqlx::raw_sql(
+            "CREATE SEQUENCE wrap_statement_attempt;
+             CREATE FUNCTION wrap_statement_fault() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN
+                IF TG_ARGV[0] = '23514' THEN
+                    PERFORM nextval('wrap_statement_attempt');
+                    RAISE EXCEPTION 'wrap statement failed' USING ERRCODE = '23514';
+                END IF;
+                IF nextval('wrap_statement_attempt') = 1 THEN
+                    RAISE EXCEPTION 'could not obtain lock' USING ERRCODE = '55P03';
+                END IF;
+                RETURN NEW;
+             END $$;",
+        )
+        .execute(&h.pool)
+        .await?;
+        let refused_once = matches!(fault, WrapFault::StatementRefusedOnce);
+        sqlx::raw_sql(if refused_once {
+            "CREATE TRIGGER wrap_statement_fault BEFORE INSERT ON game_house_furniture_wrap_receipts
+             FOR EACH ROW EXECUTE FUNCTION wrap_statement_fault('55P03')"
+        } else {
+            "CREATE TRIGGER wrap_statement_fault BEFORE INSERT ON game_house_furniture_wrap_receipts
+             FOR EACH ROW EXECUTE FUNCTION wrap_statement_fault('23514')"
+        })
+        .execute(&h.pool)
+        .await?;
+        let first = exchange(&owner, &mut admitted, 1, request).await;
+        sqlx::query("DROP TRIGGER wrap_statement_fault ON game_house_furniture_wrap_receipts")
+            .execute(&h.pool)
+            .await?;
+        let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM wrap_statement_attempt")
+            .fetch_one(&h.pool)
+            .await?;
+        if refused_once {
+            assert_eq!(first?, (CommandStatus::Accepted, wire::Reply::Committed(2)));
+            assert_eq!(attempts, 2, "the refused statement is repeated once");
+        } else {
+            assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+            assert_eq!(
+                first?,
+                (
+                    CommandStatus::Rejected,
+                    wire::Reply::Refused(wire::Refusal::Stale)
+                )
+            );
+            assert_eq!(attempts, 1, "a failure that cannot pass is not repeated");
+            assert!(owner.states.command_ingress.resumable(&admitted));
+            assert_eq!(
+                exchange(&owner, &mut admitted, 2, request).await?,
+                (CommandStatus::Accepted, wire::Reply::Committed(2))
+            );
+        }
+        return assert_custody(h, "oteryn:item.tibia.i6371", false).await;
     }
     if matches!(fault, WrapFault::CommitRollback) {
         sqlx::raw_sql(

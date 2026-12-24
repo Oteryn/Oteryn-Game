@@ -43,6 +43,18 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
     ServeEnd::Disconnected
 }
 
+/// [`disconnected`] for the House loop, which runs its commands outside the command future: it
+/// names the source there as well.
+pub(super) fn house_disconnected(source: &'static str, error: impl Display) -> ServeEnd {
+    let end = disconnected(source, error);
+    if matches!(end, ServeEnd::Disconnected) {
+        operator_event(&format!(
+            "event=serve_disconnect source={source} command_id=none elapsed_ms=none error=none"
+        ));
+    }
+    end
+}
+
 pub(super) struct CommandOutcome {
     #[cfg(feature = "qualification-clock")]
     pub(super) logout_release: Option<tokio::time::Instant>,

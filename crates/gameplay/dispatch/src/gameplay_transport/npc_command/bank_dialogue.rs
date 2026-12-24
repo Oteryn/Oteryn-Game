@@ -5,7 +5,7 @@ use oteryn_protocol_oteryn::npc_service::{
     MAX_TALK_TEXT_BYTES, TRAVEL_CONFIRMATION_TIMEOUT_SECONDS,
 };
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct AmountPrompt {
     pub kind: BankAmountKind,
     pub context: BankDialogueContext,

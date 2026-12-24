@@ -4,7 +4,7 @@ use super::super::character_equipment::{
     EquipmentError, EquipmentSnapshot, lock_equipment_content,
     read_current_equipment_snapshot_in_transaction,
 };
-use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
+use super::super::db::{begin_semantic_transaction, commit_semantic_read};
 use super::super::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX};
 use super::super::item_transfer::{CharacterBackpack, InventoryItem};
 use super::*;
@@ -281,7 +281,9 @@ impl DurabilityRoot {
                             } else {
                                 None
                             };
-                            commit_semantic_transaction(tx, deadline).await?;
+                            // The repair of a carried death tree is idempotent and belongs to no
+                            // command, so for the command this pass is a read.
+                            commit_semantic_read(tx, deadline).await?;
                             Ok(Ok((inventory, equipment)))
                         }
                         Err(ItemUseError::Unavailable(error)) => Err(error),
@@ -362,7 +364,7 @@ impl DurabilityRoot {
                         Err(error) => return Ok(Err(error)),
                     };
                     let Some(definition) = carried_definition(&inventory, item) else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     let inscription: Option<(String, Option<String>, Option<i64>)> =
@@ -376,7 +378,7 @@ impl DurabilityRoot {
                         .bind(item.as_slice())
                         .fetch_optional(&mut *tx)
                         .await?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     let (text, writer_name, written_at_unix_ms) = inscription.unwrap_or_default();
                     Ok(Ok(Some((
                         definition,

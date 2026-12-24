@@ -132,6 +132,8 @@ fn storm_arrows_cover_thirteen_squares_with_their_own_element()
             "{arrow:?}"
         );
         assert_eq!(shot.elemental_primary(), !physical);
+        // The damage text takes the colour of this element.
+        assert_eq!(shot.primary_element(), analyser_element(element));
     }
     Ok(())
 }
