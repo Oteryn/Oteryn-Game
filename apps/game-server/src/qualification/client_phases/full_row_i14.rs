@@ -203,7 +203,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(|error| format!("variant encoder: {error:?}"))?;
     let before_missing = quantities(&client)?;
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload).map_err(|error| format!("variant reply decode status={:?}: {error:?}", reply.status))?;
+    let disposition = crate::qualification::decode_use_reply(&reply.payload).map_err(|error| format!("variant reply decode status={:?}: {error:?}", reply.status))?;
     if disposition != UseDisposition::NothingToUse || quantities(&client)? != before_missing { return Err(format!("missing variant USE status={:?} reply={disposition:?}", reply.status).into()); }
     row.pass("missing-variant-refusal", format!("status={:?} reply={disposition:?} no-delta", reply.status));
     let refill = refill_keg(&mut client, world, flask, potion).await;
@@ -220,7 +220,9 @@ async fn refill_keg(
     flask: std::num::NonZeroU32,
     potion: std::num::NonZeroU32,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent, UseTarget, decode_use_result, encode_item_use_intent};
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
 
     let keg_id = 25903;
     acquire(client, world, keg_id, 1).await.map_err(|error| {
@@ -243,7 +245,8 @@ async fn refill_keg(
     let payload = encode_item_use_intent(&intent).map_err(|error| format!("keg-use encode: {error:?}"))?;
     client.take_events();
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = decode_use_result(&reply.payload).map_err(|error| format!("keg-use decode: {error:?}"))?;
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
+        .map_err(|error| format!("keg-use decode: {error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!("keg-use status={:?} disposition={disposition:?}", reply.status).into());
     }

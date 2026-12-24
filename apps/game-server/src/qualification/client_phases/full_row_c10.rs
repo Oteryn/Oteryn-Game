@@ -97,7 +97,7 @@ async fn bed_command(client: &mut DevClientSession, handle: ItemHandle) -> TestR
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step bed command: transport status={:?} payload={:?}", reply.status, reply.payload).into());
     }
-    oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload)
+    crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("step bed command: malformed reply={error:?} bytes={:?}", reply.payload).into())
 }
 

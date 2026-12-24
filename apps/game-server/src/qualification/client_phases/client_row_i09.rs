@@ -6,8 +6,7 @@ use super::*;
 use oteryn_dev_client::SessionEvent;
 use oteryn_protocol_oteryn::world_map::{MapDefinition, MapOrigin};
 use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 
 // This non-House chair is adjacent to the chair reserved for I09.full.
@@ -147,7 +146,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     client.take_events();
     let reply = client.session_mut().world_context_use(&intent(0)?).await?;
     if reply.status != CommandStatus::Accepted
-        || decode_use_result(&reply.payload)
+        || crate::qualification::decode_use_reply(&reply.payload)
             .map_err(|error| format!("I09 result decode: {error:?}"))?
             != UseDisposition::Committed
     {
@@ -224,7 +223,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .as_bytes(),
     )?;
     let stale = client.session_mut().world_context_use(&intent(0)?).await?;
-    if decode_use_result(&stale.payload).map_err(|error| format!("I09 stale decode: {error:?}"))?
+    if crate::qualification::decode_use_reply(&stale.payload)
+        .map_err(|error| format!("I09 stale decode: {error:?}"))?
         != UseDisposition::StaleState
     {
         return Err("stale rotation was not refused".into());
