@@ -18,7 +18,7 @@ const STARTER_CONJURE: &str = "adori dis min vis";
 const ORDINARY_CONJURE: &str = "adori min vis";
 const CONJURED_CHARGES: u64 = 10;
 const XODET: &str = "oteryn:npc.xodet";
-const THAIS_XODET: (u16, u16, i8) = (32398, 32222, 7);
+const THAIS_XODET: (u16, u16, i8) = (32398, 32222, -7);
 const XODET_WANDER_RADIUS: u32 = 2;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
