@@ -293,7 +293,7 @@ class SharedDetailsGeneration(unittest.TestCase):
                     quote("Jorge", currency_object_type_id=3031),
                 ],
             },
-            # No native profile: Kiru's new shop leaves it out.
+            # CAPTURE_SHOP_LEFT_OUT: Kiru's new shop leaves it out.
             53168: {"id": 53168, "npc_buy_from": [quote("Kiru")]},
         }
         declarations = [

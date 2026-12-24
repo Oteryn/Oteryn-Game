@@ -684,10 +684,11 @@ CAPTURE_SHOP_HELD = {
 }
 
 
-# Items without a native profile (storm arrows, Toffee's two items). One such offer
-# strips the names and limits of its whole trade window, so the shops the capture adds
-# leave them out. The older shops keep their storm arrow rows.
-UNPROFILED_SHOP_ITEMS = {
+# Quotes the shops added from the capture leave out. Toffee's two items have no native
+# profile, and one such offer strips the names and limits of its whole trade window.
+# Kiru's storm arrows have one (storm_arrow_profiles.py), but adding them changes the
+# World package. The older shops sell them.
+CAPTURE_SHOP_LEFT_OUT = {
     TRADE_PREFIX + "kiru": frozenset((53168, 53169, 53170, 53171, 53172)),
     TRADE_PREFIX + "toffee": frozenset((48179, 48544)),
 }
@@ -829,7 +830,7 @@ def apply_trades(declarations, rows, identities, counts, held=None):
         for (identifier, direction), captured in sorted(
             captured_offers.items(), key=lambda item: root(item[0][0]) != item[0][0]
         ):
-            if identifier in UNPROFILED_SHOP_ITEMS.get(shop, ()):
+            if identifier in CAPTURE_SHOP_LEFT_OUT.get(shop, ()):
                 counts["trade_new_shop_item_without_profile"] += 1
                 continue
             if identifier in FLUID_CONTAINERS:
