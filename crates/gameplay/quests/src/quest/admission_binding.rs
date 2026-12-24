@@ -117,6 +117,13 @@ fn registry() -> Result<&'static Registry, String> {
             for transition in super::threatened_dreams::shared_transitions()? {
                 add(transition, false, false)?;
             }
+            // Ezebeth's and Rapanaio's stages share mission tracks with World-bound callbacks.
+            for transition in super::dark_trails::transitions(&super::dark_trails::load()?)? {
+                add(transition, false, false)?;
+            }
+            for transition in super::isle_of_evil::transitions()? {
+                add(transition, false, false)?;
+            }
             // Scrutinon and Spectulus share the visitor track with the world shortcuts.
             let liquid = super::liquid_black::source_state("liquid-black")?;
             for key in [super::liquid_black::START, super::liquid_black::ACCESS] {

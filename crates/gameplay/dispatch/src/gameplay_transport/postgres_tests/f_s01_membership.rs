@@ -1011,7 +1011,7 @@ async fn capture_shared_rat_kill(
         let actor = player.runtime_actor.ok_or("attacking actor")?;
         let session = player.game_session_id;
         let (target, health_before) = {
-            let runtime = owner.runtime.lock().await;
+            let mut runtime = owner.runtime.lock().await;
             let entry = runtime
                 .visible_entities()
                 .creatures
@@ -1026,10 +1026,15 @@ async fn capture_shared_rat_kill(
                 identity: entry.actor.placement_identity(),
                 generation: entry.generation,
             };
+            // The members before this one hit the same cave rat: whatever their swings rolled,
+            // every activity swing starts on a full bar.
             let health = runtime
                 .companion_snapshot(entry.actor)
                 .map_err(debug)?
-                .health;
+                .maximum_health;
+            runtime
+                .set_test_creature_health(entry.actor, health)
+                .map_err(debug)?;
             let command = if index == 0 {
                 31
             } else {

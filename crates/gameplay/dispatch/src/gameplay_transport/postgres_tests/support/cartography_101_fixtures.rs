@@ -214,8 +214,9 @@ pub(super) async fn exercise(
     talk_outcome(owner, admitted, rotem, first + 6, "report").await?;
     assert_eq!(stage(h, ASSIGNMENT).await?, Some(2));
     assert_eq!(carried(h, MAP).await?, 1);
+    // The report grants the achievement at once; no counted progress row exists.
     let achievement: i64 = sqlx::query_scalar(
-        "SELECT progress FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/cartography_101'",
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/cartography_101'",
     )
     .fetch_one(&h.pool)
     .await?;
