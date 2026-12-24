@@ -1163,13 +1163,7 @@ pub(super) async fn npc_bank_talk(
     ) -> Result<T, BankError> {
         loop {
             match crate::durability::with_holder_deadline(retry.deadline, step()).await {
-                Err(BankError::Unavailable(error))
-                    if error.is_holder_unavailable()
-                        || matches!(
-                            error,
-                            crate::durability::DurabilityError::RootPassDeadlineExceeded
-                        ) =>
-                {
+                Err(BankError::Unavailable(error)) if holder_refused(&error) => {
                     if !retry
                         .retries_unavailable(super::AdmissionRefusal::Unavailable)
                         .await
@@ -1984,7 +1978,7 @@ pub(super) async fn npc_bank_talk(
         let enqueue_retry = super::AdmissionRetryBudget::for_command(admission.root);
         // Only a refused holder checkout proves that an enqueue attempt sent nothing.
         let maybe_sent = std::sync::atomic::AtomicBool::new(false);
-        let _bank_permit = match retry_bank_holder(&enqueue_retry, async || {
+        let (bank_permit, unanswered) = match retry_bank_holder(&enqueue_retry, async || {
             let permit = match _trade_permit.take() {
                 Some(permit) => permit,
                 None => admission.queued_spell_lane().await?,
@@ -2023,13 +2017,19 @@ pub(super) async fn npc_bank_talk(
         {
             Ok(permit) => {
                 ingress.record_write(reference, super::session_ingress::WriteState::IssuedUnknown);
-                permit
+                (Some(permit), None)
             }
             Err(BankError::Unavailable(error))
                 if error.is_holder_unavailable()
                     && !maybe_sent.load(std::sync::atomic::Ordering::Relaxed) =>
             {
                 return NpcReadRefusal::Durability(error).reply(&intent, command, "bank_enqueue");
+            }
+            // An earlier attempt ended without an answer and the holder stayed busy. The
+            // settlement below reads whether that attempt accepted the confirmation.
+            Err(BankError::Unavailable(error)) if holder_refused(&error) => {
+                ingress.record_write(reference, super::session_ingress::WriteState::IssuedUnknown);
+                (None, Some(error))
             }
             Err(BankError::Unavailable(error)) => {
                 if matches!(
@@ -2072,7 +2072,7 @@ pub(super) async fn npc_bank_talk(
         }
         // The accepted confirmation owns the operation. Keep its lane through settlement
         // and give the settlement pass its own checkout budget.
-        let settlement = async {
+        let settlement = async || {
             let settle_retry = super::AdmissionRetryBudget::for_command(admission.root);
             retry_bank_holder(&settle_retry, async || {
                 admission
@@ -2082,14 +2082,27 @@ pub(super) async fn npc_bank_talk(
             })
             .await
         };
-        let settled = if matches!(
+        let mut settled = if matches!(
             fence.runtime_scope,
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
         ) {
-            super::with_fresh_command_window(settlement).await
+            super::with_fresh_command_window(settlement()).await
         } else {
-            settlement.await
+            settlement().await
         };
+        if matches!(&settled, Err(BankError::Unavailable(error)) if holder_refused(error)) {
+            // Only the holder is missing, so the session does not have to end. Wait as long as
+            // a reconnect would, without the Channel's lane, which a reconnect does not take.
+            drop(bank_permit);
+            settled =
+                super::with_fresh_window(crate::durability::ROOT_RECOVERY_WINDOW, settlement())
+                    .await;
+        }
+        if matches!(&settled, Ok(None))
+            && let Some(error) = unanswered
+        {
+            return NpcReadRefusal::Durability(error).reply(&intent, command, "bank_enqueue");
+        }
         return match settled {
             Ok(Some(completion)) => {
                 completed_bank_talk(
@@ -2591,6 +2604,15 @@ async fn settle_bank_talk(
         }
         Err(_) => Some(held_bank_outcome()),
     }
+}
+
+/// The holder was busy or its pass ran out of time: the same Bank step can be repeated.
+fn holder_refused(error: &crate::durability::DurabilityError) -> bool {
+    error.is_holder_unavailable()
+        || matches!(
+            error,
+            crate::durability::DurabilityError::RootPassDeadlineExceeded
+        )
 }
 
 /// The unknown outcome of an accepted original Bank command that cannot be classified yet: it
