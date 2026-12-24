@@ -147,7 +147,8 @@ impl DurabilityRoot {
         let identity = plan.identity();
         let proof = recovery.clone();
         let current_node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -312,7 +313,8 @@ impl DurabilityRoot {
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let plan = plan.identity();
         let hireling = hireling.cloned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

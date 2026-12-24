@@ -139,7 +139,8 @@ impl DurabilityRoot {
         };
         let subject = Subject::new(intent, &delivery)?;
         let (source, intent) = (source.to_owned(), intent.clone());
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let ledger = Ledger::new(&source, &recovery);
@@ -219,7 +220,8 @@ impl DurabilityRoot {
         let operation = uuid(refund.operation_id())?;
         let unit = (uuid(refund.account_id())?, uuid(refund.entitlement_id())?);
         let (source, refund, delivery) = (source.to_owned(), refund.clone(), delivery.cloned());
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let ledger = Ledger::new(&source, &recovery);
@@ -303,7 +305,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let operation = uuid(operation_id)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -361,7 +364,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let after = after.map_or(Ok(Uuid::nil()), uuid)?;
         let source = source.to_owned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let ledger = Ledger::new(&source, &recovery);
@@ -435,7 +439,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let operation = uuid(operation_id)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

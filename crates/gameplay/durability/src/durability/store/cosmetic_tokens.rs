@@ -150,7 +150,7 @@ impl DurabilityRoot {
         character: [u8; 16],
         offer: String,
     ) -> Result<Option<PendingStorePurchase>, StoreDurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let row: Option<(sqlx::types::Uuid, sqlx::types::Uuid, sqlx::types::Uuid, Vec<u8>)> = sqlx::query_as(
                 "SELECT c.purchase_id,c.character_id,c.world_id,p.binding_digest
@@ -180,7 +180,7 @@ impl DurabilityRoot {
         offer: String,
         after: [u8; 16],
     ) -> Result<Vec<PendingStorePurchase>, StoreDurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let rows: Vec<(sqlx::types::Uuid, sqlx::types::Uuid, sqlx::types::Uuid, Vec<u8>)> = sqlx::query_as(
                 "SELECT c.purchase_id,c.character_id,c.world_id,p.binding_digest
@@ -210,7 +210,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -248,7 +249,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let outcome = async {
@@ -303,7 +304,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -351,7 +353,7 @@ impl DurabilityRoot {
         request: PurchaseRequest,
     ) -> Result<(), StoreDurabilityError> {
         request.validate()?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let row: Option<Vec<u8>> = sqlx::query_scalar("SELECT answer FROM store_purchase_requests WHERE purchase_request_id=encode($1,'hex')::uuid AND account_id=encode($2,'hex')::uuid AND character_id=encode($3,'hex')::uuid AND binding_digest=$4 AND state=2")
                 .bind(request.purchase_request_id.as_slice()).bind(request.account_id.as_slice()).bind(request.character_id.as_slice()).bind(request.binding_digest().as_slice()).fetch_optional(&mut *tx).await?;
@@ -370,7 +372,7 @@ impl DurabilityRoot {
         intent: PaidStoreCosmeticIntent,
     ) -> Result<bool, StoreDurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| StoreDurabilityError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let original: Option<(sqlx::types::Uuid, sqlx::types::Uuid, sqlx::types::Uuid)> = sqlx::query_as(
@@ -421,7 +423,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let outcome = async {
