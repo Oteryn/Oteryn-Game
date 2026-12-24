@@ -844,7 +844,7 @@
         "corpse_pinned"
       ],
       "codes": [],
-      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage; corpse_pinned says whether the corpse projection is still pinned."
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage, or at the source line of the settlement step whose holder stayed busy for the whole refresh turn; corpse_pinned says whether the corpse projection is still pinned."
     },
     {
       "event": "kooldown_aid_live_effect_deferred",

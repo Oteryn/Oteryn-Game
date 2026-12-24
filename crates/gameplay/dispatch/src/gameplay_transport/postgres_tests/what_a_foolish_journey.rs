@@ -101,7 +101,8 @@ fn world(
             crop!("region-z11-x126-y125.b3", SLIME, 2, 2),
             crop!("region-z07-x129-y124.b3", GUARD, 3, 2),
             crop!("region-z07-x126-y125.b3", CRATE, 2, 2),
-            crop!("region-z04-x127-y125.b3", WATCH, 2, 2),
+            // Three rows south: the player uses the quest door from the outside.
+            crop!("region-z04-x127-y125.b3", WATCH, 2, 3),
             crop!("region-z03-x127-y124.b3", BED, 2, 2),
             crop!("region-z13-x127-y124.b3", PAST, 4, 3),
         ],

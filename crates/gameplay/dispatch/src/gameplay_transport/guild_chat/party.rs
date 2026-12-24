@@ -40,21 +40,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(relay) = self.states.chat.relay() else {
             return result(ChatDisposition::ChatUnavailable);
         };
-        let accepted = {
+        let accepted = retry_custody(self.root, "party_chat_send", || async {
             let runtime = self.runtime.lock().await;
             let Some(fence) = qualified_chat_fence(&admitted, &runtime) else {
-                return result(ChatDisposition::Rejected);
+                return Ok(Err(ChatDisposition::Rejected));
             };
-            self.root
-                .with_party_chat_custody(self.character, self.holder, fence, None, |party, name| {
-                    party.map(|party_id| (party_id, name))
-                })
-                .await
-        };
+            custody_answer(
+                self.root
+                    .with_party_chat_custody(
+                        self.character,
+                        self.holder,
+                        fence,
+                        None,
+                        |party, name| party.map(|party_id| (party_id, name)),
+                    )
+                    .await,
+            )
+        })
+        .await;
         let (party_id, name) = match accepted {
-            Ok(Some(data)) => data,
-            Ok(None) => return result(ChatDisposition::NotAllowed),
-            Err(_) => return result(ChatDisposition::ChatUnavailable),
+            Ok(data) => data,
+            Err(refused) => return result(refused),
         };
         match relay
             .send(RelayDestination::Party { party_id }, name, text)

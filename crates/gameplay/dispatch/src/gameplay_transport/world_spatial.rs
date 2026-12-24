@@ -125,7 +125,7 @@ const NPC_HEALTH_PERCENT: u8 = 100;
 pub enum VisibleKind {
     Player,
     Creature,
-    /// Retain the last wire incarnation while its corpse settles.
+    /// Retain the last wire incarnation, at no health, while its corpse settles.
     PendingDeath,
     /// NPC-RT-1: a placed NPC actor (NPC-BEHAVIOUR-0 §3.1). It has no health; the wire always
     /// carries 100 for it.
@@ -171,6 +171,16 @@ pub struct ChannelEntities {
     pub lights: EntityLights,
     /// The owner time of the read in milliseconds; it paces `light` updates.
     pub observed_at_ms: u64,
+}
+
+/// `entity` as its observers keep it from its death until its corpse replaces it.
+fn dead(mut entity: WorldSpatialEntity) -> WorldSpatialEntity {
+    if let EntityDetail::Actor { health_percent, .. }
+    | EntityDetail::ActorWithIcons { health_percent, .. } = &mut entity.detail
+    {
+        *health_percent = 0;
+    }
+    entity
 }
 
 fn wire_entity(entity: &ChannelEntity) -> WorldSpatialEntity {
@@ -488,7 +498,7 @@ impl SessionVisibility {
                     .get(&entity.identity)
                     .and_then(|entry| {
                         if entry.kind == VisibleKind::PendingDeath {
-                            self.entities.get(&entry.identity).copied()
+                            self.entities.get(&entry.identity).copied().map(dead)
                         } else {
                             Some(wire_entity(entry))
                         }
@@ -1615,6 +1625,21 @@ mod tests {
                 .map_err(|_| WorldSpatialError::Malformed)
         };
         let snapshot = view.snapshot(&channel([live]), &mut attach).expect("live");
+        let VisibilityUpdate::Delta(died) = view
+            .refresh(&channel([pending]), &mut attach)
+            .expect("pending delta")
+        else {
+            panic!("expected the retained creature at no health");
+        };
+        assert!(died.enter.is_empty() && died.leave.is_empty());
+        assert_eq!(died.update, [dead(snapshot.entities[1])]);
+        assert!(matches!(
+            died.update[0].detail,
+            EntityDetail::Actor {
+                health_percent: 0,
+                ..
+            }
+        ));
         assert_eq!(
             view.refresh(&channel([pending]), &mut attach),
             Ok(VisibilityUpdate::Unchanged)

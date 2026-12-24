@@ -9,11 +9,13 @@ use crate::durability::{
 use oteryn_protocol_oteryn::chat::guild_guest::{GuestRoom, MAX_GUEST_ROOMS};
 use sqlx::{Postgres, Row, Transaction};
 
+#[derive(Clone)]
 pub enum GuildGuestTarget {
     Character(CharacterId),
     Name(GuildName),
 }
 
+#[derive(Clone)]
 pub enum GuildGuestEdit {
     Invite(GuildGuestTarget),
     Exclude(GuildGuestTarget),

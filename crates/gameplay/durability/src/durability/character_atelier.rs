@@ -169,7 +169,7 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx,&recovery).await?;
             sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR SHARE").bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
             let state=load_in_transaction(&mut tx,character).await?;
-            tx.commit(deadline).await?;
+            tx.commit_read(deadline).await?;
             Ok(Ok(state))
         })).await?
     }
@@ -201,7 +201,7 @@ impl DurabilityRoot {
                     draw: u16::try_from(row.try_get::<i32,_>("drawn_modifier")?).map_err(|_| DurabilityError::InvalidStoredState)?,
                 })
             }).transpose()?;
-            tx.commit(deadline).await?;
+            tx.commit_read(deadline).await?;
             Ok(Ok(offer))
         })).await?
     }
