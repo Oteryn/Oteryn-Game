@@ -1720,6 +1720,7 @@ async fn market_settle(
     row.pass("history", "both-histories-contain-exact-settled-offer");
 
     // The settlement must be what two fresh sessions read, not only this pair's projections.
+    let left = buyer.world_spatial().actor_position;
     keep_alive(seller, relog(buyer, clients)).await?;
     let old = seller.join_snapshot().game_session_id;
     let (result, reply, _, _) = keep_alive(buyer, super::logout_once(seller)).await?;
@@ -1730,11 +1731,16 @@ async fn market_settle(
     if seller.join_snapshot().game_session_id == old {
         return Err("relog-settlement: the seller kept the old session".into());
     }
+    let returned = buyer.world_spatial().actor_position;
+    // A login may place the character beside its last tile, out of the locker's reach.
+    keep_alive(seller, locker(buyer, world)).await?;
     let at = buyer.world_spatial().actor_position;
     let delivered = inbox(
         &depot_search(buyer, client_id)
             .await
-            .map_err(|error| format!("relog-settlement: buyer at={at:?}: {error}"))?,
+            .map_err(|error| {
+                format!("relog-settlement: buyer left={left:?} returned={returned:?} at={at:?}: {error}")
+            })?,
     );
     let balances = (
         bank_balance(clients, 0).await?,
