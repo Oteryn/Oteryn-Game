@@ -57,6 +57,7 @@ pub mod mount_taming;
 pub mod proficiency_catalyst;
 pub mod proficiency_orb;
 pub mod promotion_scroll;
+pub mod queued;
 pub mod rotten_essence;
 pub mod soul_war_source;
 pub mod temple_scroll;
@@ -631,183 +632,213 @@ impl DurabilityRoot {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
-                    if let Some(outcome) = tibiadrome::replay(&mut tx, &fence, &request, equipped)
-                        .await
-                        .map_err(|_| DurabilityError::InvalidStoredState)?
-                    {
-                        tx.commit(deadline).await?;
-                        return Ok(Ok(outcome));
-                    }
-                    if request.kind == ItemUseKind::Concoction {
-                        match concoction::receipt_matches(&mut tx, &fence, &request, &wire).await {
-                            Ok(_) => {}
-                            Err(ItemUseError::Unavailable(error)) => return Err(error),
-                            Err(error) => return Ok(Err(error.into())),
-                        }
-                    }
-                    let stamina_extension = matches!(request.kind, ItemUseKind::StaminaExtension { .. });
-                    if !stamina_extension {
-                        match replay_from(&mut tx, &fence, &request, equipped).await {
-                            Ok(Some(outcome)) => {
-                                tx.commit(deadline).await?;
-                                return Ok(Ok(outcome));
-                            }
-                            Ok(None) => {}
-                            Err(ItemUseError::Unavailable(error)) => return Err(error),
-                            Err(error) => return Ok(Err(error.into())),
-                        }
-                    }
-                    if let Some(content) = *weights {
-                        use super::character_equipment::{
-                            EquipmentError, assert_current_equipment_in_transaction,
-                        };
-                        let command = crate::foundation::CommandRef::new(
-                            fence.game_session_id,
-                            crate::foundation::CommandId::new(request.command_id)
-                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                        );
-                        match assert_current_equipment_in_transaction(
-                            &mut tx,
-                            &recovery,
-                            &node,
-                            &fence,
-                            Some(command),
-                            content.loop_content_digest(),
-                        )
-                        .await
-                        {
-                            Ok(_) => {}
-                            Err(EquipmentError::Durability(error)) => return Err(error),
-                            Err(EquipmentError::Database(error)) => return Err(error.into()),
-                            Err(EquipmentError::Rejected(_)) => {
-                                return Ok(Err(ItemUseError::AuthorityRejected.into()));
-                            }
-                        }
-                    }
-                    let root = match assert_item_only_fence(&mut tx, &fence, &node).await? {
-                        Ok(root) => root,
-                        Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
-                        Err(_) => return Ok(Err(ItemUseError::AuthorityRejected.into())),
+                    let sent = SentUse {
+                        recovery: &recovery,
+                        node: &node,
+                        fence: &fence,
+                        request: &request,
+                        wire: &wire,
+                        equipped,
+                        source_target: source_target.as_ref(),
                     };
-                    if root.content_revision != request.content_revision
-                        || root.ruleset_revision != request.ruleset_revision
-                    {
-                        return Ok(Err(ItemUseError::StaleState.into()));
-                    }
-                    // Recheck under the Character root lock before the cooldown can mask
-                    // a concurrent commit of the same retained request.
-                    if stamina_extension {
-                        match replay_from(&mut tx, &fence, &request, equipped).await {
-                            Ok(Some(outcome)) => {
-                                tx.commit(deadline).await?;
-                                return Ok(Ok(outcome));
-                            }
-                            Ok(None) => {}
-                            Err(ItemUseError::Unavailable(error)) => return Err(error),
-                            Err(error) => return Ok(Err(error.into())),
-                        }
-                    }
-                    if let Some(outcome) = tibiadrome::preserve(&mut tx, &fence, &request, equipped)
-                        .await
-                        .map_err(|_| DurabilityError::InvalidStoredState)?
-                    {
+                    let outcome = write_use_in_transaction(&mut tx, sent, *weights).await?;
+                    if outcome.is_ok() {
                         tx.commit(deadline).await?;
-                        return Ok(Ok(outcome));
                     }
-                    let tuple = tx.tuple();
-                    if let ItemUseKind::PickRefine { .. } = request.kind {
-                        match mining::admit(&mut tx, &fence, &request, *weights).await {
-                            Ok(()) => {}
-                            Err(ItemUseError::Unavailable(error)) => return Err(error),
-                            Err(error) => return Ok(Err(error.into())),
-                        }
-                    }
-                    if matches!(request.kind, ItemUseKind::DromeCube { .. }) {
-                        match drome_cube::admit(&mut tx, &fence, &request, *weights).await {
-                            Ok(()) => {}
-                            Err(DromeCubeError::ItemUse(ItemUseError::Unavailable(error))) => {
-                                return Err(error);
-                            }
-                            Err(error) => return Ok(Err(error)),
-                        }
-                    }
-                    if matches!(request.kind, ItemUseKind::Concoction | ItemUseKind::StaminaExtension { .. }) {
-                        match concoction::admit(&mut tx, &fence, &request).await {
-                            Ok(()) => {}
-                            Err(ItemUseError::Unavailable(error)) => return Err(error),
-                            Err(error) => return Ok(Err(error.into())),
-                        }
-                    }
-                    if let Some(target) = &source_target {
-                        match soul_war_source::record_source_use_proof(
-                            &mut tx, &fence, &node, &request, target, None,
-                        )
-                        .await
-                        {
-                            Ok(()) => {}
-                            Err(ItemUseError::Unavailable(error)) => return Err(error),
-                            Err(error) => return Ok(Err(error.into())),
-                        }
-                    }
-                    let written = match write_from(&mut tx, &fence, &request, tuple, equipped).await
-                    {
-                        Ok(outcome @ ItemUseOutcome::Written { .. })
-                            if request.kind == ItemUseKind::Concoction =>
-                        {
-                            concoction::start(&mut tx, &fence, &request, &wire)
-                                .await
-                                .map(|()| outcome)
-                        }
-                        Ok(outcome @ ItemUseOutcome::Written { .. })
-                            if stamina_extension =>
-                        {
-                            concoction::extend_stamina(&mut tx, &node, &fence, &request, root.revision, &wire)
-                                .await
-                                .map(|()| outcome)
-                        }
-                        result => result,
-                    };
-                    match written {
-                        Ok(outcome) => {
-                            let counted = match request.kind {
-                                ItemUseKind::Potion => Some(item_use_achievement::POTION_ADDICT),
-                                ItemUseKind::PickRefine { .. } => {
-                                    Some(item_use_achievement::PETROLOGIST)
-                                }
-                                ItemUseKind::Food
-                                | ItemUseKind::MountTaming
-                                | ItemUseKind::ProficiencyCatalyst
-                                | ItemUseKind::ProficiencyOrb
-                                | ItemUseKind::RottenEssence
-                                | ItemUseKind::SoulWarSourceUse { .. }
-                                | ItemUseKind::Concoction
-                                | ItemUseKind::StaminaExtension { .. }
-                                | ItemUseKind::HirelingLamp { .. }
-                                | ItemUseKind::HirelingFood { .. }
-                                | ItemUseKind::DromeCube { .. }
-                                | ItemUseKind::PromotionScroll
-                                | ItemUseKind::TempleScroll => None,
-                            };
-                            if let Some(counted) = counted {
-                                add_progress(
-                                    &mut tx,
-                                    fence.character_id,
-                                    counted.key,
-                                    counted.total,
-                                    item_use_achievement::SOURCE_KIND,
-                                    &request.event_id,
-                                )
-                                .await?;
-                            }
-                            tx.commit(deadline).await?;
-                            Ok(Ok(outcome))
-                        }
-                        Err(ItemUseError::Unavailable(error)) => Err(error),
-                        Err(error) => Ok(Err(error.into())),
-                    }
+                    Ok(outcome)
                 })
             })
             .await?
+    }
+}
+
+/// One item use as it is sent to its transaction.
+#[derive(Clone, Copy)]
+struct SentUse<'a> {
+    recovery: &'a crate::character_recovery_fence::CharacterRecoveryFenceV1,
+    node: &'a NodeIncarnationProof,
+    fence: &'a CurrentCharacterItemFence,
+    request: &'a ItemUseRequest,
+    wire: &'a [u8],
+    equipped: bool,
+    source_target: Option<&'a soul_war_source::QualifiedSoulWarUseTarget>,
+}
+
+/// The whole item use on a transaction whose recovery fence and relation locks are taken. `Ok(Ok)`
+/// is to be committed: the use is written, or an earlier commit of the same request is proven.
+async fn write_use_in_transaction(
+    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
+    sent: SentUse<'_>,
+    weights: Option<&dyn super::item_loop_move::ItemLoopContent>,
+) -> std::result::Result<drome_cube::Result<ItemUseOutcome>, DurabilityError> {
+    let SentUse {
+        recovery,
+        node,
+        fence,
+        request,
+        wire,
+        equipped,
+        source_target,
+    } = sent;
+    if let Some(outcome) = tibiadrome::replay(tx, fence, request, equipped)
+        .await
+        .map_err(|_| DurabilityError::InvalidStoredState)?
+    {
+        return Ok(Ok(outcome));
+    }
+    if request.kind == ItemUseKind::Concoction {
+        match concoction::receipt_matches(tx, fence, request, wire).await {
+            Ok(_) => {}
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(error) => return Ok(Err(error.into())),
+        }
+    }
+    let stamina_extension = matches!(request.kind, ItemUseKind::StaminaExtension { .. });
+    if !stamina_extension {
+        match replay_from(tx, fence, request, equipped).await {
+            Ok(Some(outcome)) => {
+                return Ok(Ok(outcome));
+            }
+            Ok(None) => {}
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(error) => return Ok(Err(error.into())),
+        }
+    }
+    if let Some(content) = weights {
+        use super::character_equipment::{EquipmentError, assert_current_equipment_in_transaction};
+        let command = crate::foundation::CommandRef::new(
+            fence.game_session_id,
+            crate::foundation::CommandId::new(request.command_id)
+                .map_err(|_| DurabilityError::InvalidStoredState)?,
+        );
+        match assert_current_equipment_in_transaction(
+            tx,
+            recovery,
+            node,
+            fence,
+            Some(command),
+            content.loop_content_digest(),
+        )
+        .await
+        {
+            Ok(_) => {}
+            Err(EquipmentError::Durability(error)) => return Err(error),
+            Err(EquipmentError::Database(error)) => return Err(error.into()),
+            Err(EquipmentError::Rejected(_)) => {
+                return Ok(Err(ItemUseError::AuthorityRejected.into()));
+            }
+        }
+    }
+    let root = match assert_item_only_fence(tx, fence, node).await? {
+        Ok(root) => root,
+        Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
+        Err(_) => return Ok(Err(ItemUseError::AuthorityRejected.into())),
+    };
+    if root.content_revision != request.content_revision
+        || root.ruleset_revision != request.ruleset_revision
+    {
+        return Ok(Err(ItemUseError::StaleState.into()));
+    }
+    // Recheck under the Character root lock before the cooldown can mask
+    // a concurrent commit of the same retained request.
+    if stamina_extension {
+        match replay_from(tx, fence, request, equipped).await {
+            Ok(Some(outcome)) => {
+                return Ok(Ok(outcome));
+            }
+            Ok(None) => {}
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(error) => return Ok(Err(error.into())),
+        }
+    }
+    if let Some(outcome) = tibiadrome::preserve(tx, fence, request, equipped)
+        .await
+        .map_err(|_| DurabilityError::InvalidStoredState)?
+    {
+        return Ok(Ok(outcome));
+    }
+    let tuple = tx.tuple();
+    if let ItemUseKind::PickRefine { .. } = request.kind {
+        match mining::admit(tx, fence, request, weights).await {
+            Ok(()) => {}
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(error) => return Ok(Err(error.into())),
+        }
+    }
+    if matches!(request.kind, ItemUseKind::DromeCube { .. }) {
+        match drome_cube::admit(tx, fence, request, weights).await {
+            Ok(()) => {}
+            Err(DromeCubeError::ItemUse(ItemUseError::Unavailable(error))) => {
+                return Err(error);
+            }
+            Err(error) => return Ok(Err(error)),
+        }
+    }
+    if matches!(
+        request.kind,
+        ItemUseKind::Concoction | ItemUseKind::StaminaExtension { .. }
+    ) {
+        match concoction::admit(tx, fence, request).await {
+            Ok(()) => {}
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(error) => return Ok(Err(error.into())),
+        }
+    }
+    if let Some(target) = source_target {
+        match soul_war_source::record_source_use_proof(tx, fence, node, request, target, None).await
+        {
+            Ok(()) => {}
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(error) => return Ok(Err(error.into())),
+        }
+    }
+    let written = match write_from(tx, fence, request, tuple, equipped).await {
+        Ok(outcome @ ItemUseOutcome::Written { .. }) if request.kind == ItemUseKind::Concoction => {
+            concoction::start(tx, fence, request, wire)
+                .await
+                .map(|()| outcome)
+        }
+        Ok(outcome @ ItemUseOutcome::Written { .. }) if stamina_extension => {
+            concoction::extend_stamina(tx, node, fence, request, root.revision, wire)
+                .await
+                .map(|()| outcome)
+        }
+        result => result,
+    };
+    match written {
+        Ok(outcome) => {
+            let counted = match request.kind {
+                ItemUseKind::Potion => Some(item_use_achievement::POTION_ADDICT),
+                ItemUseKind::PickRefine { .. } => Some(item_use_achievement::PETROLOGIST),
+                ItemUseKind::Food
+                | ItemUseKind::MountTaming
+                | ItemUseKind::ProficiencyCatalyst
+                | ItemUseKind::ProficiencyOrb
+                | ItemUseKind::RottenEssence
+                | ItemUseKind::SoulWarSourceUse { .. }
+                | ItemUseKind::Concoction
+                | ItemUseKind::StaminaExtension { .. }
+                | ItemUseKind::HirelingLamp { .. }
+                | ItemUseKind::HirelingFood { .. }
+                | ItemUseKind::DromeCube { .. }
+                | ItemUseKind::PromotionScroll
+                | ItemUseKind::TempleScroll => None,
+            };
+            if let Some(counted) = counted {
+                add_progress(
+                    tx,
+                    fence.character_id,
+                    counted.key,
+                    counted.total,
+                    item_use_achievement::SOURCE_KIND,
+                    request.event_id,
+                )
+                .await?;
+            }
+            Ok(Ok(outcome))
+        }
+        Err(ItemUseError::Unavailable(error)) => Err(error),
+        Err(error) => Ok(Err(error.into())),
     }
 }
 
