@@ -401,24 +401,38 @@ async fn fetch_real(
         _ => return Err("recovery operations are outside fresh admission".into()),
     };
     let encoded = encode_request(&request).map_err(|_| "request encoding")?;
-    let raw =
-        native_admission_source::http1_mtls::exchange(descriptor, operation, &encoded, &mut permit)
-            .await
-            .map_err(|error| format!("S1 exchange: {error:?}"))?;
-    let observation = match decode_response(&request, &source_authority(), &raw) {
-        Ok(Response::Observed(observation)) => observation,
-        Ok(Response::Failure(failure)) => {
-            return Err(format!("Platform refused the observation: {failure:?}").into());
+    // Platform answers Unavailable while another reader holds its evidence lock. Nothing was
+    // observed, so ask again; every other answer is final.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let raw = native_admission_source::http1_mtls::exchange(
+            descriptor,
+            operation,
+            &encoded,
+            &mut permit,
+        )
+        .await
+        .map_err(|error| format!("S1 exchange: {error:?}"))?;
+        match decode_response(&request, &source_authority(), &raw) {
+            Ok(Response::Observed(observation)) => return Ok((observation, raw)),
+            Ok(Response::Failure(admission_evidence::Failure::Unavailable))
+                if tokio::time::Instant::now() < deadline =>
+            {
+                evidence("PLATFORM_OBSERVATION unavailable repeated");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Ok(Response::Failure(failure)) => {
+                return Err(format!("Platform refused the observation: {failure:?}").into());
+            }
+            Err(error) => {
+                return Err(format!(
+                    "Platform did not return an authoritative observation: {error:?} bytes={}",
+                    raw.len()
+                )
+                .into());
+            }
         }
-        Err(error) => {
-            return Err(format!(
-                "Platform did not return an authoritative observation: {error:?} bytes={}",
-                raw.len()
-            )
-            .into());
-        }
-    };
-    Ok((observation, raw))
+    }
 }
 
 /// The holder's S2 refresh: exact Platform observations accepted under custody.
