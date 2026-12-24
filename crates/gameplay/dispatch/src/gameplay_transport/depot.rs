@@ -274,8 +274,14 @@ pub(super) async fn execute(
             DepotOutcome::Stale
         };
         if outcome == DepotOutcome::Moved {
+            admission
+                .states
+                .attack
+                .lock()
+                .await
+                .forget_weapon(actor, command.game_session_id);
             // The move is durable: a busy holder must not turn it into an unknown outcome.
-            page = super::AdmissionRetryBudget::for_command(admission.root)
+            let Ok(moved) = super::AdmissionRetryBudget::for_command(admission.root)
                 .retry_command_guard(async || {
                     admission
                         .root
@@ -289,28 +295,26 @@ pub(super) async fn execute(
                         .await
                 })
                 .await
-                .ok()?;
-            admission
-                .states
-                .attack
-                .lock()
-                .await
-                .forget_weapon(actor, command.game_session_id);
+            else {
+                return Some(empty(intent, DepotOutcome::Moved));
+            };
+            page = moved;
         }
     }
     // The page read (including a post-commit refresh) can wait while reconnect
     // displaces this connection. Retain the lane and recheck the full session
     // fence before publishing any current town/page identities. A committed
     // move still keeps its terminal result, without granting an open view.
-    let current = super::AdmissionRetryBudget::for_command(admission.root)
+    let Ok((current, _)) = super::AdmissionRetryBudget::for_command(admission.root)
         .retry_command_guard(async || {
             super::FreshAdmissionStore::from_root(admission.root.clone())
                 .current_session_at(command.game_session_id)
                 .await
         })
         .await
-        .ok()?
-        .0;
+    else {
+        return (outcome == DepotOutcome::Moved).then(|| empty(intent, outcome));
+    };
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
         || admission

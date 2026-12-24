@@ -81,6 +81,8 @@ pub(super) async fn run(
             }
         },
     };
+    // I07 can end far from the temple, where neither the bag rows nor the gold route start.
+    reset_to_town(&mut client, clients).await;
     for ((row, id, constant, prerequisite), used) in SEEDED_BAGS.into_iter().zip([primal, covet]) {
         if used {
             evidence(&format!(
@@ -90,7 +92,7 @@ pub(super) async fn run(
         }
         character_prep::declare_seeded(row, prerequisite, "bag conversion and persistence");
         let check = Check::new(row, "seed-use-and-reload-bag");
-        let result = async {
+        let result: TestResult = async {
             character_prep::grant_item(&client, id, 1).await?;
             super::e2ei_a::relogin_starter(&mut client, clients).await?;
             if !super::reward_bag(&mut client, constant).await? {
@@ -107,7 +109,12 @@ pub(super) async fn run(
             Ok(())
         }
         .await;
+        let failed = result.is_err();
         check.finish(result);
+        // A fixture grant's command id does not depend on the item: the next needs a new session.
+        if failed {
+            reset_to_town(&mut client, clients).await;
+        }
     }
     let setup = load_hunt_world(clients)
         .and_then(|(metadata, world)| Ok((metadata, world, provisioning::item_index()?)));
@@ -116,7 +123,8 @@ pub(super) async fn run(
             let result = refine(&mut client, clients, &mut mining, world, &metadata, &index).await;
             mining.finish(result);
             let result =
-                energy_ring(&mut client, clients, &mut ring, world, &metadata, &index).await;
+                paladin_energy_ring(&mut client, clients, &mut ring, world, &metadata, &index)
+                    .await;
             ring.finish(result);
         }
         Err(error) => {
@@ -127,6 +135,15 @@ pub(super) async fn run(
     Ok(client)
 }
 
+/// Put the character back at the temple in a new session. The rows report their own failures.
+async fn reset_to_town(client: &mut DevClientSession, clients: &SeamClients<'_>) {
+    if let Err(error) = rejoin(client, clients, Some(TOWN)).await {
+        evidence(&format!(
+            "E2EF3_OBSERVATION reset-to-town=failed observed={error}"
+        ));
+    }
+}
+
 pub(super) fn load_hunt_world(
     clients: &SeamClients<'_>,
 ) -> TestResult<(
@@ -134,7 +151,7 @@ pub(super) fn load_hunt_world(
     &'static QualificationWorld,
 )> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world_generation(
         bytes,
@@ -147,7 +164,7 @@ pub(super) fn load_hunt_world(
 
 pub(super) async fn hunt_for_carried_gold(
     client: &mut DevClientSession,
-    world: &QualificationWorld,
+    world: &'static QualificationWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     gold: NonZeroU32,
     minimum: u64,
@@ -179,22 +196,28 @@ async fn rejoin(
     let before = client.join_snapshot().game_session_id;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(75);
     verdict::Harness::global().bounded_wait(deadline, "relog-after-combat");
-    loop {
-        use oteryn_protocol_oteryn::logout::LogoutResult;
-        let (result, logout, attempts, busy_timed_out) = logout_once(client).await?;
-        match result {
-            Some(LogoutResult::Accepted) => break,
-            Some(LogoutResult::InFight { .. }) if tokio::time::Instant::now() < deadline => {
-                client.service_liveness(Duration::from_millis(250)).await?;
-                client.take_events();
-            }
-            _ => {
-                return Err(format!(
-                    "logout={logout} attempts={attempts} busy_timed_out={busy_timed_out}"
-                )
-                .into());
+    // An earlier row can lose its session: an accepted logout, then a refused login. There is
+    // nothing left to log out, so the player only logs in again.
+    if client.session_mut().is_usable() {
+        loop {
+            use oteryn_protocol_oteryn::logout::LogoutResult;
+            let (result, logout, attempts, busy_timed_out) = logout_once(client).await?;
+            match result {
+                Some(LogoutResult::Accepted) => break,
+                Some(LogoutResult::InFight { .. }) if tokio::time::Instant::now() < deadline => {
+                    client.service_liveness(Duration::from_millis(250)).await?;
+                    client.take_events();
+                }
+                _ => {
+                    return Err(format!(
+                        "logout={logout} attempts={attempts} busy_timed_out={busy_timed_out}"
+                    )
+                    .into());
+                }
             }
         }
+    } else {
+        evidence("E2EF3_OBSERVATION rejoin=session-lost action=fresh-login");
     }
     let position = if let Some(at) = stage {
         let position = full_e2ef3_e2ei_b::position(at);
@@ -219,7 +242,7 @@ async fn rejoin(
 
 pub(super) async fn buy_from_lubo(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     item: NonZeroU32,
     coin: NonZeroU32,
     quantity: u32,
@@ -227,7 +250,8 @@ pub(super) async fn buy_from_lubo(
 ) -> TestResult<()> {
     // Crystal's Lubo sells the pick (50 gp) and five-slot presents (6 gp).
     let from = tile(client.world_spatial().actor_position)?;
-    let route = lubo_route(world, from)
+    let route = off_session_task(client, move || lubo_route(world, from))
+        .await?
         .ok_or_else(|| format!("no authored route from {from:?} to {LUBO_SHOP:?}"))?;
     town_actions::walk_town_actions(client, world, &route).await?;
     let target = e2ei_c::approach_vendor(client, world, "Lubo", |at| {
@@ -247,10 +271,13 @@ pub(super) async fn buy_from_lubo(
             return Err(format!("Lubo {text}: {response:?}").into());
         }
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client
+            .session_mut()
+            .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1),
+    )
+    .await??;
     let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|error| format!("Lubo trade window: {error:?}"))?;
     let (offer_index, offer) = window
@@ -395,7 +422,7 @@ pub(super) const WOLF_BLOCKED_LANDING: TilePos = TilePos {
 
 async fn hunt_for(
     client: &mut DevClientSession,
-    world: &QualificationWorld,
+    world: &'static QualificationWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     item: u32,
     ready: impl Fn(&DevClientSession) -> bool,
@@ -470,7 +497,7 @@ async fn refine(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     check: &mut Check,
-    world: &QualificationWorld,
+    world: &'static QualificationWorld,
     metadata: &oteryn_world_bundle::bundle::Visited,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<()> {
@@ -641,6 +668,11 @@ async fn claim_demona_ring(
 ) -> TestResult<()> {
     let mut expected = quantities(client)?;
     *expected.entry(ring.get()).or_default() += 1;
+    character_prep::declare_seeded(
+        I15,
+        "released-position-at-ring-site",
+        "the authored ring site has no walking route from Thais",
+    );
     rejoin(client, clients, Some(DEMONA_RING_APPROACH)).await?;
     let claim: TestResult = async {
         let chest = full_e2ef3_e2ei_b::visible_item(client, DEMONA_RING_CHEST, 2472).await?;
@@ -661,9 +693,12 @@ async fn claim_demona_ring(
         })
         .map_err(|error| format!("Demona ring chest USE encoding: {error:?}"))?;
         let reply = client.session_mut().world_context_use(&payload).await?;
+        // A granted chest reply also carries the reward occurrence.
         if reply.status != CommandStatus::Accepted
-            || world_object::decode_use_result(&reply.payload)
-                != Ok(world_object::UseDisposition::Committed)
+            || !matches!(
+                world_object::decode_use_reward_result(&reply.payload),
+                Ok((world_object::UseDisposition::Committed, None, _))
+            )
         {
             return Err(format!("Demona ring chest USE refused: {reply:?}").into());
         }
@@ -682,11 +717,43 @@ async fn claim_demona_ring(
     Ok(())
 }
 
+/// The energy ring (3051/3088) is worn only by knights, monks and paladins, which the core
+/// character is not: the dedicated Paladin of the I17 rows plays I15 in the core slot.
+async fn paladin_energy_ring(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    check: &mut Check,
+    world: &'static QualificationWorld,
+    metadata: &oteryn_world_bundle::bundle::Visited,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult<()> {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_I17_ACCOUNT")]).await?;
+    let paladin = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    // The core session would miss liveness while the ring runs out.
+    if client.session_mut().is_usable() {
+        harness_support::asserted_logout(client, clients.url).await?;
+    }
+    let result: TestResult<()> = async {
+        let mut wearer = connect_world(&paladin, 0x7b).await?;
+        let result = energy_ring(&mut wearer, &paladin, check, world, metadata, index).await;
+        let left = harness_support::asserted_logout(&mut wearer, clients.url).await;
+        result.and(left.map(|_| ()))
+    }
+    .await;
+    *client = connect_world(clients, 0x79).await?;
+    result
+}
+
 async fn energy_ring(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     check: &mut Check,
-    world: &QualificationWorld,
+    world: &'static QualificationWorld,
     metadata: &oteryn_world_bundle::bundle::Visited,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult<()> {
@@ -716,6 +783,11 @@ async fn energy_ring(
         && energy_field_route(&world.bundle, ENERGY_FIELD_APPROACH).is_some()
     {
         // This authored field's room has no walking connection to Thais in the crop.
+        character_prep::declare_seeded(
+            I15,
+            "released-position-at-ring-site",
+            "the authored ring site has no walking route from Thais",
+        );
         rejoin(client, clients, Some(ENERGY_FIELD_APPROACH)).await?;
         Some(here)
     } else {

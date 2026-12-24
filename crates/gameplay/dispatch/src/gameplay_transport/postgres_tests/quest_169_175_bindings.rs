@@ -154,7 +154,6 @@ fn q170_war_plans_use_matches_the_captured_blackboard_only() -> TestResult {
 
 #[test]
 fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
-    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_gameplay_quests::quest::reward_callbacks::offered_for;
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 

@@ -521,6 +521,8 @@ impl Journey<'_, '_, '_> {
             false,
         )
         .await?;
+        // The stack was written past the Channel, so its cached floor items are read again.
+        self.owner.states.loop_ground.invalidate();
         self.check("essence source is on the floor").await?;
         self.pickup_essences(at).await?;
         self.update(6499, 100);

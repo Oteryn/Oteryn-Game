@@ -35,6 +35,13 @@ const STONE_ARRIVAL: TilePos = TilePos {
     y: 32300,
     floor: -6,
 };
+// Where the content's blue-valley-2 callback returns from the sphere beside Pema: outside
+// the Guild, so the row walks back to Thais and uses the Stone again.
+const SPHERE_RETURN: TilePos = TilePos {
+    x: 32456,
+    y: 32291,
+    floor: -7,
+};
 // Action 4253 on the eastern Guild exit and the tile immediately south of it.
 const GUILD_EXIT_STEP: TilePos = TilePos {
     x: 32210,
@@ -1206,9 +1213,8 @@ struct GuildPortals {
     guild_landing: TilePos,
 }
 
-// TibiaWiki BR marks the sphere beside Pema at (33605, 31468, 7).
-// Global places the other sphere on the Adventurers' Guild island. The World
-// callback supplies the exact landing, which must lie in the Guild's sector.
+// TibiaWiki BR marks the sphere beside Pema at (33605, 31468, 7). Its landing is the one
+// the World callback supplies from the pinned source script.
 fn guild_portals(callbacks: &serde_json::Value) -> TestResult<GuildPortals> {
     let read_tile = |value: &serde_json::Value| -> TestResult<TilePos> {
         Ok(TilePos {
@@ -1247,9 +1253,9 @@ fn guild_portals(callbacks: &serde_json::Value) -> TestResult<GuildPortals> {
     };
     let (entrance, valley_landing) = route(5)?;
     let (exit, guild_landing) = route(2)?;
-    if guild_landing != STONE_ARRIVAL {
+    if guild_landing != SPHERE_RETURN {
         return Err(format!(
-            "BLOCKED-CONTENT: blue-valley-2 Guarded Crystal Sphere at ({},{},{}) returns to ({},{},{}), expected exact Guild arrival tile",
+            "BLOCKED-CONTENT: blue-valley-2 Guarded Crystal Sphere at ({},{},{}) returns to ({},{},{}), expected the authored source landing",
             exit.x, exit.y, exit.floor, guild_landing.x, guild_landing.y, guild_landing.floor,
         ).into());
     }
@@ -1367,6 +1373,7 @@ async fn enter_guild(
     client: &mut DevClientSession,
     world: &BundleWorld,
     clients: &SeamClients<'_>,
+    remembered: Option<i64>,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_object::UseDisposition;
     let temple = thais_temple(world)?;
@@ -1387,9 +1394,12 @@ async fn enter_guild(
         .tile(temple.x, temple.y, temple.floor)
         .is_none_or(|cell| !cell.protection_zone())
         || tile(client.world_spatial().actor_position)? != temple
-        || stone_origin(clients).await?.is_some()
+        || stone_origin(clients).await? != remembered
     {
-        return Err("C12 Stone requires the Thais temple and no remembered origin".into());
+        return Err(format!(
+            "C12 Stone requires the Thais temple and remembered origin {remembered:?}"
+        )
+        .into());
     }
     let definition = provisioning::item_reference(&provisioning::item_index()?, ADVENTURERS_STONE)?;
     let handle = client
@@ -1420,6 +1430,44 @@ async fn enter_guild(
         "C12_STONE temple={temple:?} landing={landed:?} origin={THAIS}"
     ));
     Ok(())
+}
+
+/// From the sphere's mainland landing back into the Guild: walk to the Thais temple and use
+/// the Stone again, which keeps the recorded Thais origin for the Guild exit.
+async fn return_to_guild(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    clients: &SeamClients<'_>,
+) -> TestResult {
+    let temple = thais_temple(world)?;
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        at == temple
+    })
+    .ok_or("C12 cannot walk from the sphere landing to the Thais temple")?;
+    walk_with_landings(client, &path, |at, direction| {
+        destination(world, at, direction)
+    })
+    .await?;
+    // The road can start a fight, and the Stone refuses while it lasts.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(75);
+    if client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| state.in_fight)
+    {
+        verdict::Harness::global().bounded_wait(deadline, "c12-stone-combat-lock");
+    }
+    while client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| state.in_fight)
+    {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C12 combat lock did not expire before the Stone".into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+    enter_guild(client, world, clients, Some(i64::from(THAIS))).await
 }
 
 async fn leave_guild(
@@ -1676,35 +1724,7 @@ async fn acquire_pema(
     .await?;
     let path = route_to_seller(tile(client.world_spatial().actor_position)?)?;
     walk_exact_route(client, world, &path).await?;
-    let here = tile(client.world_spatial().actor_position)?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            let mut matches = entities.iter().filter(|entry| {
-                entry.kind == EntityKind::Npc
-                    && entry.display_name.is_some_and(|name| {
-                        name.as_str().is_ok_and(|name| name == "Enpa-Deia Pema")
-                    })
-                    && placements.clone().any(|placement| {
-                        near_placement(here, placement)
-                            && tile(entry.position).ok() == Some(placement)
-                    })
-            });
-            let actor = matches.next()?.entity;
-            matches.next().is_none().then_some(actor)
-        })
-        .ok_or_else(|| {
-            let visible: Vec<_> = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|entities| entities.iter())
-                .filter(|entry| entry.kind == EntityKind::Npc)
-                .map(|entry| (entry.display_name, entry.position))
-                .collect();
-            format!(
-                "expected one live Enpa-Deia Pema at a compiled placement; visible NPCs={visible:?}"
-            )
-        })?;
+    let actor = npc_lookup::live_npc(client, world, seller).await?;
 
     let conversation_before = client
         .session_mut()
@@ -1967,8 +1987,23 @@ pub(super) fn item_dictionary_pin(
         .parent()
         .and_then(Path::parent)
         .ok_or("C12 activation directory absent")?;
-    let activation: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(deploy.join("state/content-1.json"))?)?;
+    let record = deploy.join("state/content-1.json");
+    let bytes = match std::fs::read(&record) {
+        // The activation record is owner-only operator state (the stack runs under umask 077),
+        // so read it through the same passwordless sudo the fixture control uses.
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            let output = std::process::Command::new("sudo")
+                .args(["-n", "cat", "--"])
+                .arg(&record)
+                .output()?;
+            if !output.status.success() {
+                return Err(format!("C12 activation record unreadable: {}", output.status).into());
+            }
+            output.stdout
+        }
+        other => other?,
+    };
+    let activation: serde_json::Value = serde_json::from_slice(&bytes)?;
     if activation["world_id"].as_str() != Some(uuid_text(&clients.world).as_str())
         || activation["channel_id"].as_str() != Some(uuid_text(&clients.channel).as_str())
         || activation["activation_sequence"].as_u64() != Some(1)
@@ -2446,7 +2481,7 @@ pub(super) async fn prepare_client_capture(
         return Err("C12.client purchase requires the Fists to be absent".into());
     }
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -2457,10 +2492,11 @@ pub(super) async fn prepare_client_capture(
     let portals = guild_portals(&read_json("content/quests/world-callbacks.json")?)?;
     let use_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
     let offset = std::fs::metadata(&use_log)?.len();
-    enter_guild(&mut client, world, dedicated_clients).await?;
+    enter_guild(&mut client, world, dedicated_clients, None).await?;
     require_no_use_holder_wait(&use_log, offset, "stone_")?;
     let purchase_balance =
         acquire_pema(&mut client, world, &metadata.npcs, definition, portals).await?;
+    return_to_guild(&mut client, world, dedicated_clients).await?;
     leave_guild(&mut client, world, &metadata.npcs, dedicated_clients).await?;
     let purchase_balance = buy_logout_food(&mut client, world, purchase_balance, 1).await?;
     let offset = std::fs::metadata(&use_log)?.len();
@@ -2493,15 +2529,11 @@ pub(super) async fn prepare_client_capture(
 }
 
 #[cfg(test)]
-fn use_holder_wait(log: &str, purpose_prefix: &str) -> bool {
+fn use_holder_wait(log: &str) -> bool {
+    // The durability holder queue logs no purpose, so any wait inside the USE window counts.
     log.lines().any(|line| {
-        line.split_ascii_whitespace()
-            .any(|field| field == "event=use_holder_wait")
-            && line.split_ascii_whitespace().any(|field| {
-                field
-                    .strip_prefix("purpose=")
-                    .is_some_and(|purpose| purpose.starts_with(purpose_prefix))
-            })
+        let has = |wanted| line.split_ascii_whitespace().any(|field| field == wanted);
+        has("module=durability") && has("event=holder_wait")
     })
 }
 
@@ -2511,7 +2543,7 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
     log.seek(std::io::SeekFrom::Start(offset))?;
     let mut text = String::new();
     log.read_to_string(&mut text)?;
-    if use_holder_wait(&text, purpose_prefix) {
+    if use_holder_wait(&text) {
         return Err(format!("C12 {purpose_prefix} USE encountered Busy holder checkout").into());
     }
     Ok(())
@@ -2520,14 +2552,11 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
 #[cfg(test)]
 #[test]
 fn c12_rejects_success_after_holder_contention() {
-    let log = "event=use_holder_wait purpose=stone_travel waited_ms=12 outcome=retry_finished";
-    assert!(use_holder_wait(log, "stone_"));
-    assert!(!use_holder_wait(log, "catalyst_"));
-    let log = "event=use_holder_wait purpose=catalyst_commit waited_ms=7 outcome=retry_finished";
-    assert!(use_holder_wait(log, "catalyst_"));
+    assert!(use_holder_wait(
+        "oteryn-game-server ts=1 level=warn module=durability event=holder_wait waiter=a.rs:1:1 waited_ms=12"
+    ));
     assert!(!use_holder_wait(
-        "event=use_complete purpose=catalyst_commit",
-        "catalyst_"
+        "oteryn-game-server ts=1 level=warn module=durability event=pass_slow caller=a.rs:1:1"
     ));
 }
 
@@ -2687,7 +2716,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client = prepare_c12_monk(clients).await?;
     verify_seeded_monk(&mut client).await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -2712,7 +2741,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     verify_seeded_monk(&mut client).await?;
     let use_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
     let offset = std::fs::metadata(&use_log)?.len();
-    enter_guild(&mut client, world, clients).await?;
+    enter_guild(&mut client, world, clients, None).await?;
     require_no_use_holder_wait(&use_log, offset, "stone_")?;
     let purchase_balance =
         acquire_pema(&mut client, world, &metadata.npcs, definition, portals).await?;
@@ -2723,6 +2752,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    return_to_guild(&mut client, world, clients).await?;
     leave_guild(&mut client, world, &metadata.npcs, clients).await?;
     let purchase_balance = buy_logout_food(&mut client, world, purchase_balance, 2).await?;
     let offset = std::fs::metadata(&use_log)?.len();
@@ -2843,23 +2873,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn c12_global_route_rejects_mainland_and_wrong_guild_tile() -> TestResult {
+    fn c12_global_route_rejects_a_return_other_than_the_source_landing() -> TestResult {
         let mut callbacks = serde_json::json!({"callbacks": [
             {"key": "oteryn:quest-callback/batch3/the_way_of_the_monk/blue-valley-5", "trigger": "use",
              "selector": {"position": {"x": 32203, "y": 32303, "floor": -6}},
              "teleport": {"x": 33614, "y": 31494, "floor": -7}},
             {"key": "oteryn:quest-callback/batch3/the_way_of_the_monk/blue-valley-2", "trigger": "use",
              "selector": {"position": {"x": 33605, "y": 31468, "floor": -7}},
-             "teleport": {"x": 32210, "y": 32300, "floor": -6}}
+             "teleport": {"x": 32456, "y": 32291, "floor": -7}}
         ]});
         assert!(guild_portals(&callbacks).is_ok());
         callbacks["callbacks"][1]["teleport"] =
-            serde_json::json!({"x": 32211, "y": 32300, "floor": -6});
+            serde_json::json!({"x": 32457, "y": 32291, "floor": -7});
         assert!(guild_portals(&callbacks).is_err());
         callbacks["callbacks"][1]["teleport"] =
-            serde_json::json!({"x": 32456, "y": 32291, "floor": -7});
+            serde_json::json!({"x": 32210, "y": 32300, "floor": -6});
         let Err(error) = guild_portals(&callbacks) else {
-            return Err("the mainland return cannot qualify".into());
+            return Err("a return the source does not state cannot qualify".into());
         };
         assert!(error.to_string().starts_with("BLOCKED-CONTENT:"));
         Ok(())

@@ -26,10 +26,12 @@ pub(in crate::qualification) async fn provision_profile(
     expected_level: u32,
     profile: &str,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
+    let socket = client_world::pvp_fixture::control_socket(clients.world)?;
     let vocation = match profile {
-        "explorer" | "gem-use" => "knight",
-        "c16c-sorcerer" | "g23" => "sorcerer",
+        "explorer" | "gem-use" | "knight-level8" => "knight",
+        "c10-soul" | "c16c-sorcerer" | "death-sorcerer" | "g23" | "levitate" | "w09-aid-audit" => {
+            "sorcerer"
+        }
         crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile,
     };
@@ -43,7 +45,8 @@ pub(in crate::qualification) async fn provision_profile(
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");
-    let profile = profile.to_owned();
+    let profile_name = profile.to_owned();
+    let profile = profile_name.clone();
     let status = tokio::task::spawn_blocking(move || {
         crate::qualification::provision_python()
             .arg(script)
@@ -72,6 +75,13 @@ pub(in crate::qualification) async fn provision_profile(
     if vitals.max_health != max_health || vitals.max_mana != max_mana || vitals.mana == 0 {
         return Err("fresh admission did not load the provisioned build and mana".into());
     }
+    // These builds add no Item (node/serve/qualification_fixture.rs keeps the starter custody).
+    if matches!(profile_name.as_str(), "c20a" | "w09-aid-audit") {
+        evidence(&format!(
+            "provisioning build=fenced level={expected_level} items=none reload=fresh_admission"
+        ));
+        return Ok(client);
+    }
     let definitions = item_index()?;
     for id in [3276, 3003, 3457] {
         let reference = item_reference(&definitions, id)?;
@@ -93,10 +103,7 @@ pub(in crate::qualification) async fn provision_profile(
             .iter()
             .any(|entry| entry.item.item_definition_ref == reference)
     }) {
-        let response = client
-            .session_mut()
-            .equip_item_definition(reference)
-            .await?;
+        let response = equip_prepared(&mut client, reference).await?;
         if response.status != CommandStatus::Accepted
             || response.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
         {
@@ -123,6 +130,25 @@ pub(in crate::qualification) async fn provision_profile(
         "provisioning build=fenced level={expected_level} items=axe,rope,shovel reload=fresh_admission"
     ));
     Ok(client)
+}
+
+/// Prepares a fixture's equipment. A press the server refuses before dispatch, because a durable
+/// owner is busy, is sent again; every dispatched outcome returns to the caller.
+pub(in crate::qualification) async fn equip_prepared(
+    client: &mut oteryn_dev_client::DevClientSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult<oteryn_dev_client::ItemMoveOutcomeResult> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let response = client
+            .session_mut()
+            .equip_item_definition(reference)
+            .await?;
+        if response.status != CommandStatus::Rejected || tokio::time::Instant::now() >= deadline {
+            return Ok(response);
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
 }
 
 pub(super) fn item_index() -> TestResult<crate::content::item_ref::ItemDefinitionIndex> {

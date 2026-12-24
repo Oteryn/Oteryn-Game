@@ -98,9 +98,30 @@ pub(super) async fn admission(
         "admission=committed server_accepted=1 snapshot=baseline_0_0_0_rev1 step_east=moved_1_0_0_rev2 step_west=moved_0_0_0_rev3 step_north=blocked step_south=blocked spell_cast=rejected_gated unknown_command=rejected command_gap=closed_sequence_gap admissions=1",
     );
 
+    // Replay of the consumed grant on a fresh connection, while its 10 s validity still holds.
+    let reply = exchange_must_close(
+        address,
+        exact,
+        &framed(&bootstrap(1, 1, &characters[0], &admitted_token)),
+    )
+    .await
+    .outcome?;
+    // N8: the committed session already holds the character, so the fresh verifier refuses the
+    // replay as an account/character conflict before the durable replay key is reached.
+    let replayed = Reply::Frames(vec![encode_protocol_error(
+        FoundationProtocolError::AdmissionAccountCharacterConflict,
+        0,
+    )?]);
+    if reply != replayed || committed_admissions(url).await? != 1 {
+        return Err(format!("replayed grant admitted: {reply:?}").into());
+    }
+    evidence("replayed_grant=refused admissions=1");
+
     // The fresh GameSession is durably committed and its first TLS socket has
     // ended. A new TLS connection's valid ClientResume must fail closed:
     // no ServerResumeAccepted, no replacement, no additional admission.
+    // The loss is durable first: before it, any resume is refused, whatever its credential.
+    await_loss(url, session, 1, "first").await?;
     let before = if let Some(runtime) = runtime {
         let counts = runtime.lock().await.player_slot_counts();
         if counts != (1, 0) {
@@ -133,24 +154,6 @@ pub(super) async fn admission(
     if after.is_some() {
         evidence("resume committed_players=1 pending_reservations=0");
     }
-
-    // Replay of the consumed grant on a fresh connection.
-    let reply = exchange(
-        address,
-        exact,
-        &framed(&bootstrap(1, 1, &characters[0], &admitted_token)),
-    )
-    .await?;
-    // N8: the committed session already holds the character, so the fresh verifier refuses the
-    // replay as an account/character conflict before the durable replay key is reached.
-    let replayed = Reply::Frames(vec![encode_protocol_error(
-        FoundationProtocolError::AdmissionAccountCharacterConflict,
-        0,
-    )?]);
-    if reply != replayed || committed_admissions(url).await? != 1 {
-        return Err(format!("replayed grant admitted: {reply:?}").into());
-    }
-    evidence("replayed_grant=refused admissions=1");
 
     Ok(session)
 }
@@ -209,19 +212,7 @@ pub(super) async fn concurrent_and_control_loss<'a>(
     // concurrent-stage transport went silent. Neither answers liveness, so each durable
     // GameSession becomes RECONNECTABLE with loss epoch 1 and a 60 s same-session grace.
     for (label, id) in [("closed", session), ("silent", concurrent[0])] {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-        loop {
-            if let Some((1, epoch, grace)) = session_loss_row(url, id).await? {
-                if epoch != "1" || !(58..=62).contains(&grace) {
-                    return Err(format!("{label} loss epoch={epoch} grace={grace}").into());
-                }
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err(format!("{label} session never became reconnectable").into());
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
+        await_loss(url, id, 1, label).await?;
     }
     if committed_admissions(url).await? != 2 {
         return Err("control loss changed the admission count".into());

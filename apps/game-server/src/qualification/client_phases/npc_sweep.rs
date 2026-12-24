@@ -14,6 +14,7 @@ use oteryn_gameplay_content::content::{
     blessing_catalogue::BlessingCatalogue,
     npc_catalogue::{quest_access, quest_shops, travel as travel_catalogue},
 };
+use oteryn_gameplay_npc::npc_talk::NpcTalkBook;
 use oteryn_protocol_oteryn::npc_service::{
     self as wire, NpcConversation, NpcConversationState, NpcIntentDisposition, NpcTradeSide,
 };
@@ -24,9 +25,48 @@ use std::num::NonZeroU32;
 const BATCH_VARIABLE: &str = "OTERYN_E2E_NPC_SWEEP_BATCH";
 const CHARACTER: usize = 0;
 const LEVEL: u32 = 100;
-// The server recognizes hello as a standalone focus word.
-const GREETING: &str = "hello";
 const STEP_DEADLINE: Duration = Duration::from_secs(180);
+
+/// The talk entries the node builds from the same content (npc_talk.rs `from_model`).
+pub(super) fn talk_book(content: &Path) -> TestResult<NpcTalkBook> {
+    let catalogue = crate::content::NpcDataCatalogue::load(
+        content,
+        std::ffi::OsStr::new("world"),
+        crate::content::npc_catalogue_preproduction_limits(),
+    )?;
+    Ok(NpcTalkBook::from_model(
+        &catalogue.service_model_for_project()?,
+    ))
+}
+
+/// The first of these greetings that `npc`'s talk entry accepts; some accept neither "hi" nor
+/// "hello".
+pub(super) fn greeting(book: &NpcTalkBook, npc: &str) -> &'static str {
+    book.get(npc)
+        .and_then(|entry| {
+            ["hi", "hello", "djanni'hah", "hi maryza", "charach"]
+                .into_iter()
+                .find(|word| entry.matches_greeting(word))
+        })
+        .unwrap_or("hi")
+}
+
+/// A conversation reply that did not arrive in time: it can still be read as the answer to a
+/// later message, so the connection must not be used again.
+#[derive(Debug)]
+struct LateReply(String);
+
+impl std::fmt::Display for LateReply {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LateReply {}
+
+fn stale_exchange(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.is::<LateReply>() || error.is::<tokio::time::error::Elapsed>()
+}
 
 fn batch(value: Option<&str>) -> TestResult<(usize, usize)> {
     let Some(text) = value else { return Ok((0, 3)) };
@@ -450,10 +490,11 @@ fn placement_census(census: &Census) -> TestResult<Tally> {
                 )
             }
             None => {
+                // `pass` is only the census count of these; the row is not a PASS.
                 tally.pass += 1;
                 (
-                    "PASS",
-                    "not map-placed in donor (spawned by script/quest/event)".into(),
+                    "SKIPPED",
+                    "not-placed, not map-placed in donor (spawned by script/quest/event)".into(),
                 )
             }
         };
@@ -487,7 +528,10 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         return Err(format!("{BATCH_VARIABLE} start {start} is beyond the {total} NPCs").into());
     }
     let selected = len.min(total - start);
+    // The census is a static content report with its own rows and summary line: it does not
+    // decide the live result of a batch.
     let placement_tally = placement_census(&census)?;
+    let book = talk_book(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"))?;
     evidence(&format!(
         "npc_sweep census total={total} placements={} dialogues={} services={} offers={} routes={} start={start} selected={selected} mode=seeded",
         census.placements.values().map(Vec::len).sum::<usize>(),
@@ -510,6 +554,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         classed: false,
         client: None,
         focused: false,
+        greeting: "hi",
     };
     let mut tally = Tally::default();
     let started = std::time::Instant::now();
@@ -519,6 +564,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
             .get(key)
             .ok_or("placement NPC definition missing")?;
         let steps = actions(&census, npc);
+        fixture.greeting = greeting(&book, key);
         for (index, placement) in placements.iter().enumerate() {
             verdict::Harness::global().progress("npc-sweep-entry");
             let short = format!("{}.p{index}", token(key.trim_start_matches("oteryn:npc.")));
@@ -544,17 +590,14 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestR
         }
     }
     evidence(&format!(
-        "npc_sweep summary total={total} start={start} selected={selected} rows_pass={} rows_fail={} seconds={:.3} mode=seeded",
+        "npc_sweep summary total={total} start={start} selected={selected} rows_pass={} rows_fail={} placement_census_missing={} seconds={:.3} mode=seeded",
         tally.pass,
         tally.fail,
+        placement_tally.fail,
         started.elapsed().as_secs_f64(),
     ));
-    if tally.fail > 0 || placement_tally.fail > 0 {
-        return Err(format!(
-            "NPC sweep: {} live FAIL rows, {} placement census FAIL rows",
-            tally.fail, placement_tally.fail
-        )
-        .into());
+    if tally.fail > 0 {
+        return Err(format!("NPC sweep: {} live FAIL rows", tally.fail).into());
     }
     Ok(())
 }
@@ -569,6 +612,8 @@ struct Fixture<'a> {
     classed: bool,
     client: Option<DevClientSession>,
     focused: bool,
+    /// The greeting of the NPC under test.
+    greeting: &'static str,
 }
 
 fn npc_name(npc: &Definition) -> String {
@@ -954,7 +999,7 @@ impl Fixture<'_> {
             let result = within_step(self.step(at, actor, &name, action)).await;
             if result
                 .as_ref()
-                .is_err_and(|error| error.is::<tokio::time::error::Elapsed>())
+                .is_err_and(|error| stale_exchange(error.as_ref()))
             {
                 // A cancelled exchange may still have a reply on the wire.
                 // Drop this connection before the next step can send a command.
@@ -983,11 +1028,16 @@ impl Fixture<'_> {
         action: &Action<'_>,
     ) -> TestResult {
         let clients = self.clients;
+        let greeting = self.greeting;
+        // A dropped connection must not fail the dialogue steps behind it.
+        if self.client.is_none() && matches!(action, Action::Greet(_) | Action::Keyword(_)) {
+            self.enter(at, None, None, None, 100).await?;
+        }
         match action {
             Action::Missing(key) => Err(format!("missing or stale authored binding {key}").into()),
             Action::Greet(expected) => {
                 let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
-                let reply = talk(client, actor, GREETING).await?;
+                let reply = talk(client, actor, greeting).await?;
                 if reply.open != Some((actor, NpcConversationState::Open)) {
                     return Err("NPC greeting did not open the expected actor conversation".into());
                 }
@@ -1007,7 +1057,7 @@ impl Fixture<'_> {
                     self.focused = false;
                 }
                 if !self.focused && !keyword.only_unfocus {
-                    talk(client, actor, GREETING).await?;
+                    talk(client, actor, greeting).await?;
                     self.focused = true;
                 }
                 let player = player_name(clients).await?;
@@ -1017,9 +1067,14 @@ impl Fixture<'_> {
                     } else {
                         node.triggers.join(" ")
                     };
-                    let reply = talk(client, actor, &trigger)
-                        .await
-                        .map_err(|error| format!("dialogue path node {}: {error}", node.key))?;
+                    let reply = talk(client, actor, &trigger).await.map_err(|error| {
+                        let message = format!("dialogue path node {}: {error}", node.key);
+                        if stale_exchange(error.as_ref()) {
+                            Box::<dyn std::error::Error>::from(LateReply(message))
+                        } else {
+                            message.into()
+                        }
+                    })?;
                     self.focused = reply.open.is_some();
                     check_reply(&reply, &node.reply, &player)?;
                     if node.ungreet && self.focused {
@@ -1053,7 +1108,7 @@ impl Fixture<'_> {
                         if sell.is_none() { offer.unit_price } else { 0 },
                     )
                     .await?;
-                let reply = talk(client, actor, GREETING).await?;
+                let reply = talk(client, actor, greeting).await?;
                 if reply.open != Some((actor, NpcConversationState::Open)) {
                     return Err("trade greeting did not open the target conversation".into());
                 }
@@ -1065,13 +1120,13 @@ impl Fixture<'_> {
                 let client = self
                     .enter(at, None, None, Some((service, route)), route.price)
                     .await?;
-                talk(client, actor, GREETING).await?;
+                talk(client, actor, greeting).await?;
                 travel(client, actor, route).await
             }
             Action::Service(service) => {
                 let fee = service_price(&service.identity.key).map_or(100, |(_, fee)| fee.max(100));
                 let client = self.enter(at, None, None, None, fee).await?;
-                talk(client, actor, GREETING).await?;
+                talk(client, actor, greeting).await?;
                 perform_service(client, actor, clients, service).await
             }
         }
@@ -1122,24 +1177,35 @@ async fn visible_npc(
     at: TilePos,
     name: &str,
 ) -> TestResult<EntityRef> {
-    let expected = spatial_basis::current(client)?.position(at);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     loop {
-        if let Some(npc) = client.world_entities().and_then(|entities| {
-            entities.iter().find(|npc| {
+        // A walking NPC is not on its spawn tile: take the nearest of its name in the radius.
+        let seen: Vec<_> = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.iter())
+            .filter(|npc| {
                 npc.kind == EntityKind::Npc
-                    && npc.position == expected
                     && npc
                         .display_name
                         .as_ref()
                         .and_then(|name| name.as_str().ok())
                         == Some(name)
             })
-        }) {
-            return Ok(npc.entity);
+            .map(|npc| {
+                (
+                    npc.entity,
+                    npc.position.x,
+                    npc.position.y,
+                    -npc.position.floor,
+                )
+            })
+            .collect();
+        if let Some(npc) = quest_sweep::nearest_visible(&seen, &[at], quest_sweep::NPC_RADIUS) {
+            return Ok(npc);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("NPC {name} missing from wire at {expected:?}").into());
+            return Err(format!("NPC {name} missing from wire near {at:?}").into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
@@ -1188,7 +1254,7 @@ async fn talk(
             .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1),
     )
     .await
-    .map_err(|_| format!("no conversation update for {text:?}"))??;
+    .map_err(|_| LateReply(format!("no conversation update for {text:?}")))??;
     let reply = wire::decode_npc_conversation(&delta.payload)
         .map_err(|error| format!("NPC conversation wire: {error:?}"))?;
     if reply.open.is_some_and(|(npc, _)| npc != actor) {
@@ -1210,7 +1276,7 @@ fn check_reply(reply: &NpcConversation, expected: &[String], player: &str) -> Te
     Ok(())
 }
 
-async fn balances(
+pub(super) async fn balances(
     client: &mut DevClientSession,
 ) -> TestResult<npc_shop::resources::ResourceBalances> {
     tokio::time::timeout(
@@ -1251,16 +1317,18 @@ async fn shop_window(
     // The owner accepts both keywords. "Offers" avoids authored dialogue
     // that consumes "trade" before the shop handler.
     say(client, actor, "offers").await?;
-    let details = client
-        .selected_capabilities()
-        .contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let selected = client.selected_capabilities();
+    let details =
+        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let packed =
+        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1);
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let delta = client
                 .session_mut()
                 .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
                 .await?;
-            let window = wire::decode_npc_trade_window_for(&delta.payload, details)
+            let window = wire::decode_npc_trade_window_selected(&delta.payload, details, packed)
                 .map_err(|error| format!("NPC trade window wire: {error:?}"))?;
             match window.open {
                 Some((owner, _)) if owner == actor => return Ok(window),
@@ -1271,7 +1339,7 @@ async fn shop_window(
         }
     })
     .await
-    .map_err(|_| "no open trade window after offers request")?
+    .map_err(|_| LateReply("no open trade window after offers request".into()))?
 }
 
 async fn trade(

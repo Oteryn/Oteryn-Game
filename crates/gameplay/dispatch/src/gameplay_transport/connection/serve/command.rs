@@ -693,6 +693,9 @@ fn park_refused_route(
         Ok(Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason)) => {
             reason.is_empty()
         }
+        Ok(Dispatch::Highscores(
+            crate::gameplay_transport::highscores::HighscoresReply::Rejected,
+        )) => true,
         // A STEP parks its own busy holder and carries a typed result for every other refusal.
         Ok(Dispatch::Unregistered) => command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         _ => false,
@@ -2165,27 +2168,26 @@ where
             Dispatch::Npc(disposition, update, true) => {
                 let mut deltas = Vec::new();
                 if let Some(view) = session.item_view.as_mut() {
-                    let Some(inventory) = item_move::observe_inventory(
+                    if let Some(inventory) = item_move::observe_inventory(
                         authority,
                         session.actor,
                         session.admitted.game_session_id,
                         view,
                     )
                     .await
-                    else {
-                        return Err(disconnected(
-                            "command.bank_inventory.observe_inventory",
-                            "none",
-                        ));
-                    };
-                    let delta = view.inventory_committed(inventory).map_err(|error| {
-                        disconnected(
-                            "command.bank_inventory.inventory_committed",
-                            format_args!("{error:?}"),
-                        )
-                    })?;
-                    session.admitted.continuity.item_view = view.continuity();
-                    deltas.extend(delta);
+                    {
+                        let delta = view.inventory_committed(inventory).map_err(|error| {
+                            disconnected(
+                                "command.bank_inventory.inventory_committed",
+                                format_args!("{error:?}"),
+                            )
+                        })?;
+                        session.admitted.continuity.item_view = view.continuity();
+                        deltas.extend(delta);
+                    } else {
+                        // The bank operation is durable and known; the cadence sends the items.
+                        view.inventory_refresh_pending = true;
+                    }
                 }
                 Dispatch::NpcTrade(disposition, update, deltas)
             }

@@ -16,6 +16,8 @@ OWNER = DISPATCH / "src/gameplay_transport/monk_save_postgres_tests.rs"
 SHARD_ENV = "OTERYN_DISPATCH_PG_SHARD"
 UNITS_ENV = "OTERYN_DISPATCH_PG_UNITS"
 DEFAULT_FAMILY_SHARDS = 6
+# Tests and support that one shard compiles; the hosted runner's memory sets the limit.
+SHARD_SOURCE_BUDGET = 13_000_000
 MOUNT = re.compile(r'^#\[path\s*=\s*"([^"]+)"\s*\]([^\n]*)$', re.M)
 MOD = re.compile(r"^(?:pub(?:\(.+?\))? )?mod (\w+);$")
 INCLUDE = re.compile(r'^include!\("([^"]+)"\);$')
@@ -97,10 +99,10 @@ def mounts(dir, filename):
     return tuple(Path(path) for path, _ in MOUNT.findall((dir / filename).read_text()))
 
 
-def primary_support_closure(owner, support):
-    """Independently discover the support paths referenced by the primary owner."""
+def support_closure(owners, support):
+    """Independently discover the support paths referenced by the given test owners."""
     by_name = {path.stem: path for path in support}
-    pending = [owner]
+    pending = list(owners)
     visited = set()
     reached = set()
     while pending:
@@ -120,14 +122,11 @@ def primary_support_closure(owner, support):
     return tuple(path for path in support if path.stem in reached)
 
 
-def verify_support_mounts(shard, actual, full, primary_closure):
-    if shard != 1 or primary_closure is None:
-        if actual != full:
-            raise ValueError(f"support mounts changed for shard {shard}")
-    elif actual != primary_closure:
-        missing = sorted(path.stem for path in set(primary_closure) - set(actual))
-        extra = sorted(path.stem for path in set(actual) - set(primary_closure))
-        raise ValueError(f"units shard support closure mismatch: {missing=} {extra=}")
+def verify_support_mounts(shard, actual, closure):
+    if actual != closure:
+        missing = sorted(path.stem for path in set(closure) - set(actual))
+        extra = sorted(path.stem for path in set(actual) - set(closure))
+        raise ValueError(f"shard {shard} support closure mismatch: {missing=} {extra=}")
 
 
 def resolve_test_shard(exact_test, shards):
@@ -180,11 +179,10 @@ def check(count, *, exact_test=None, units_separate=False):
         if support_tests:
             raise ValueError(f"support contains tests: {sorted(support_tests)}")
         _, all_tests = inventory((*all_mounts, OWNER), primary)
-        primary_closure = primary_support_closure(OWNER, support) if units_separate else None
         mount_sets, case_sets = [], []
         for shard in range(1, count + 1):
             primary, test_mounts, shared_mounts = generate(shard)
-            verify_support_mounts(shard, shared_mounts, support, primary_closure)
+            verify_support_mounts(shard, shared_mounts, support_closure((OWNER, *test_mounts), support))
             if units_separate and shard == 1 and test_mounts:
                 raise ValueError("unit shard contains generated PostgreSQL family mounts")
             files, tests = inventory((*test_mounts, OWNER), primary)
@@ -195,15 +193,12 @@ def check(count, *, exact_test=None, units_separate=False):
                 inventory(shared_mounts, primary)[0] if shared_mounts != support else support_files
             )
             support_bytes = sum(path.stat().st_size for path in shard_support_files)
-            support_count = (
-                f" (kept {len(shared_mounts)} of {len(support)} support modules)"
-                if units_separate and shard == 1 else ""
-            )
+            support_count = f" (kept {len(shared_mounts)} of {len(support)} support modules)"
             print(f"{shard}/{count}: {test_bytes:,} test bytes ({test_bytes / 1e6:.3f} MB), "
                   f"{support_bytes:,} shared bytes, {sum(tests.values()):,} named tests{support_count}",
                   file=diagnostics)
-            if family_shards == DEFAULT_FAMILY_SHARDS and test_bytes > 5_500_000:
-                raise ValueError(f"shard {shard} exceeds the 5.5 MB test source budget")
+            if family_shards == DEFAULT_FAMILY_SHARDS and test_bytes + support_bytes > SHARD_SOURCE_BUDGET:
+                raise ValueError(f"shard {shard} exceeds the {SHARD_SOURCE_BUDGET / 1e6:.1f} MB source budget")
         verify_partition(Counter(all_mounts), mount_sets, "mounts")
         verify_partition(all_tests, case_sets, "tests")
         print(f"Union matches all {sum(all_tests.values()):,} named tests, zero duplicates",

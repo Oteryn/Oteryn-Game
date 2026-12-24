@@ -576,7 +576,7 @@ const INVENTORY: &[Worker] = &[
         name: "advance jobs",
         owner: "advance_jobs",
         source: "crates/gameplay/durability/src/durability/market/settlement.rs",
-        line: 490,
+        line: 491,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/market_settlement_worker_liveness.rs",
             "market_settlement_worker_parks_unpayable_credit_and_expires_successor",

@@ -203,7 +203,7 @@ async fn catalogue_requests_use_committed_revisions(client: &mut DevClientSessio
     Ok(())
 }
 
-async fn provision_promoted(
+pub(super) async fn provision_promoted(
     client: DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
@@ -259,7 +259,6 @@ async fn journey(
         ..*clients
     };
     let mut client = connect_character(clients, 0x88, 0).await?;
-    character_prep::grant_premium(&client).await?;
     if full_row_p20::promotion_for(clients, &characters[0])
         .await?
         .is_none()

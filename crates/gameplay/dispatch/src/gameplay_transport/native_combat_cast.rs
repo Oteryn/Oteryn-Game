@@ -441,7 +441,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 {
                     continue;
                 }
-                CheckoutOutcome::Busy(busy) => DurabilityError::HolderBusy(busy),
+                CheckoutOutcome::Busy(busy) => {
+                    crate::durability::note_refused_lane_wait();
+                    DurabilityError::HolderBusy(busy)
+                }
                 CheckoutOutcome::Failed(error) => error,
             };
             if let Some(busy) = flagged {
