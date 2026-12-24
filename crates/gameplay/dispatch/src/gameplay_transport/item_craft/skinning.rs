@@ -173,6 +173,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             });
         let Some(entry) = entry else {
+            if hotkey.is_none() {
+                crate::gameplay_transport::operator_event("event=skinning_unresolved stage=tool");
+            }
             return Ok(None);
         };
         let tool = entry.item.item_instance_id;
