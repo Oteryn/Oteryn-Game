@@ -6192,9 +6192,16 @@ async fn pvp_walk(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
+    let mut end = tile(a.position)?;
     for &direction in path {
+        end = destination(world, end, direction).ok_or("PvP route leaves the map")?;
+    }
+    let mut path: std::collections::VecDeque<_> = path.iter().copied().collect();
+    let mut held = BTreeSet::new();
+    while let Some(direction) = path.pop_front() {
         let before = tile(a.position)?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let started = tokio::time::Instant::now();
+        let deadline = started + Duration::from_secs(5);
         loop {
             let result = a.step(direction).await?;
             if result.disposition == StepDisposition::Moved {
@@ -6207,6 +6214,18 @@ async fn pvp_walk(
                 if Some(actual) != expected {
                     return Err(format!("PvP real STEP endpoint mismatch: before={before:?} direction={direction:?} expected={expected:?} actual={actual:?}").into());
                 }
+                break;
+            }
+            // A standing Player or creature keeps the tile: walk around it, as a player does.
+            if result.disposition == StepDisposition::Blocked
+                && started.elapsed() >= Duration::from_secs(2)
+                && let Some(next) = destination(world, before, direction)
+                && next != end
+                && held.insert(next)
+                && let Some(around) =
+                    route_avoiding(world, before, |at| at == end, |at| !held.contains(&at))
+            {
+                path = around.into();
                 break;
             }
             // A passing Player or creature can hold the tile for a moment.
