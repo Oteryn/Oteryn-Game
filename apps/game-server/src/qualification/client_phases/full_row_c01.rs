@@ -84,6 +84,8 @@ fn target(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef>
     let here = client.world_spatial().actor_position;
     client.world_entities().and_then(|entities| entities.iter().find(|entry| {
         entry.kind == EntityKind::Creature && entry.position.floor == here.floor
+            // A corpse-to-be can stay in the view for a while after its death.
+            && !matches!(entry.detail, EntityDetail::Actor { health_percent: 0, .. })
             && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
     })).map(|entry| entry.entity).ok_or("step=target observed=no-adjacent-creature".into())
 }
@@ -131,7 +133,30 @@ impl ArmorObservation {
     }
 }
 
-async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: FightModes) -> TestResult<(u32, bool)> {
+/// Rats one mode may use up: a good first hit can kill one before it bites back.
+const MODE_TARGETS: usize = 8;
+
+/// The held creature left the view or shows no health.
+fn target_died(client: &DevClientSession, creature: EntityRef) -> bool {
+    client.world_entities().is_none_or(|entities| {
+        entities.get(&creature).is_none_or(|entry| {
+            matches!(
+                entry.detail,
+                EntityDetail::Actor {
+                    health_percent: 0,
+                    ..
+                }
+            )
+        })
+    })
+}
+
+/// `None`: the creature died before the mode was proven, so the player needs another one.
+async fn mode_attack(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    modes: FightModes,
+) -> TestResult<Option<(u32, bool)>> {
     let creature = target(client)?;
     let EntityDetail::Actor { health_percent: before, .. } = client.world_entities()
         .and_then(|entities| entities.get(&creature)).ok_or("step=mode observed=target-vanished")?.detail
@@ -183,6 +208,7 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
             }
         }
         if target_damage && attributed.is_some() { break; }
+        if target_damage && target_died(client, creature) { return Ok(None); }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("step=damage observed=target:{target_damage}/incoming:{attributed:?} left_hand_ref_and_count={:?} right_hand_ref_and_count={:?} need=both-damage-deltas", swing_hands[0], swing_hands[1]).into());
         }
@@ -193,13 +219,20 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
     if starting_hp.checked_sub(shown) != Some(ending_hp) {
         return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{shown} need=matching-observed-delta").into());
     }
-    chase_or_stand(client, world, creature, modes.chase, &mut armor_block).await?;
+    if let Err(error) = chase_or_stand(client, world, creature, modes.chase, &mut armor_block).await
+    {
+        // A STAND failure is a server step and counts whatever happened to the creature.
+        if target_died(client, creature) && !error.to_string().starts_with("step=stand") {
+            return Ok(None);
+        }
+        return Err(error);
+    }
     let cleared = client.session_mut().attack_target(None).await?;
     if cleared.disposition != AttackIntentDisposition::Ok { return Err(format!("step=disengage observed={cleared:?}").into()); }
     for event in client.take_events() {
         armor_block.observe(&event);
     }
-    Ok((shown, armor_block.seen))
+    Ok(Some((shown, armor_block.seen)))
 }
 
 /// Step two tiles away from the held target, then watch the player's own position with no
@@ -309,9 +342,36 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     for (name, fight) in [("offensive", FightMode::Offensive), ("balanced", FightMode::Balanced), ("defensive", FightMode::Defensive)] {
         for (suffix, chase) in [("stand", ChaseMode::Stand), ("chase", ChaseMode::Chase)] {
-            travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await
-                .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step={name}-{suffix} observed={error} need=walk-to-live-rat"), error) })?;
-            let (incoming, blocked) = mode_attack(&mut client, world, FightModes { fight_mode: fight, chase, secure: true }).await?;
+            let mut fought = None;
+            for _ in 0..MODE_TARGETS {
+                travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
+                    .await
+                    .map_err(|error| {
+                        verdict::record_error(verdict::IndexedError::as_error(&error));
+                        verdict::context(
+                            format!("step={name}-{suffix} observed={error} need=walk-to-live-rat"),
+                            error,
+                        )
+                    })?;
+                fought = mode_attack(
+                    &mut client,
+                    world,
+                    FightModes {
+                        fight_mode: fight,
+                        chase,
+                        secure: true,
+                    },
+                )
+                .await?;
+                if fought.is_some() {
+                    break;
+                }
+                evidence(&format!(
+                    "C01 mode={name}-{suffix} target-died-before-proof"
+                ));
+            }
+            let (incoming, blocked) = fought
+                .ok_or_else(|| format!("step={name}-{suffix} observed={MODE_TARGETS}-targets-died-before-proof need=both-damage-deltas"))?;
             if blocked {
                 row.pass("armor-defence", "server-attributed-full-armor-block");
             }
