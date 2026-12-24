@@ -394,8 +394,10 @@ async fn f4_walk_to(
     goal: impl Fn(TilePos) -> bool,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
+    // Stay in this town: the temple teleports reach another town's nearer depot, where the
+    // later rows have no spawn route.
     let path = find_route(from, goal, |at, direction| {
-        destination(world, at, direction)
+        destination(world, at, direction).filter(|next| map_journey::in_town(*next, from))
     })
     .map_err(|visited| {
         format!("F4 {purpose}: no route from {from:?} in {visited} reachable World tiles")
@@ -1505,6 +1507,70 @@ async fn market(
     journey
 }
 
+/// A carried item whose market book the server opens, with its market client id. Leaves the
+/// seller at a depot locker.
+async fn marketable_leaf(
+    seller: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult<(oteryn_protocol_oteryn::item_view::ItemEntry, u32)> {
+    use oteryn_protocol_oteryn::market::MarketRequest;
+
+    let definitions = provisioning::item_index()?;
+    let mut refused = BTreeMap::new();
+    for creature in [
+        None,
+        Some("oteryn:creature.rat"),
+        Some("oteryn:creature.poison_spider"),
+    ] {
+        if let Some(creature) = creature {
+            travel_to_spawn(seller, world, spawns, creature).await?;
+            creature_sweep::restore_fixture_health(seller).await?;
+            client_hunt::hunt(seller).await?;
+        }
+        locker(seller, world).await?;
+        let carried = seller
+            .inventory()
+            .ok_or("accept: seller inventory absent")?
+            .entries
+            .clone();
+        for item in carried {
+            let definition = item.item_definition_ref.get();
+            let Some(client_id) = definitions
+                .definition_at(item.item_definition_ref)
+                .and_then(|(key, _)| key.strip_prefix("oteryn:item.tibia.i"))
+                .and_then(|id| id.parse().ok())
+            else {
+                continue;
+            };
+            if refused.contains_key(&definition) {
+                continue;
+            }
+            let book = super::full_row_e06::command(
+                seller,
+                MarketRequest {
+                    action: 2,
+                    definition,
+                    offer: [0; 16],
+                    amount: 0,
+                    price: 0,
+                    anonymous: false,
+                    page: 0,
+                },
+            )
+            .await?;
+            if book.code == 1 {
+                return Ok((item, client_id));
+            }
+            refused.insert(definition, (client_id, book.code));
+        }
+    }
+    Err(format!(
+        "accept: no marketable carried item after both hunts; refused definition=(client id, code): {refused:?}"
+    )
+    .into())
+}
+
 async fn market_settle(
     row: &mut Row,
     buyer: &mut DevClientSession,
@@ -1518,16 +1584,7 @@ async fn market_settle(
     use super::full_row_e09::{depot_search, inbox};
     use oteryn_protocol_oteryn::{depot, market::MarketRequest};
 
-    let item = keep_alive(buyer, acquire_leaf(seller, world, spawns, None)).await?;
-    keep_alive(buyer, locker(seller, world)).await?;
-    let definitions = provisioning::item_index()?;
-    let (key, _) = definitions
-        .definition_at(item.item_definition_ref)
-        .ok_or("accept: seller item definition is absent from served index")?;
-    let client_id = key
-        .strip_prefix("oteryn:item.tibia.i")
-        .ok_or("accept: seller item has no market client id")?
-        .parse()?;
+    let (item, client_id) = keep_alive(buyer, marketable_leaf(seller, world, spawns)).await?;
     let definition = item.item_definition_ref.get();
     let market_request = |action, definition, offer, amount, price| MarketRequest {
         action,
@@ -1538,14 +1595,6 @@ async fn market_settle(
         anonymous: false,
         page: 0,
     };
-    let book = command(seller, market_request(2, definition, [0; 16], 0, 0)).await?;
-    if book.code != 1 {
-        return Err(format!(
-            "accept: seller leaf market book refused code={}; need marketable carried item",
-            book.code
-        )
-        .into());
-    }
     let opened = depot_intent(
         seller,
         depot::DepotIntent {
@@ -1769,6 +1818,8 @@ async fn storage(
         .ok_or("no carried stack of at least two units for chosen-count withdrawal")?;
     let carried = inventory_units(client)?;
     let before: u64 = panel.rows.iter().map(|r| u64::from(r.quantity)).sum();
+    // The window's inventory sync fills this list; a handle outside it is not a request.
+    panel.carried = vec![item];
     let command =
         ui::request(&mut panel, ui::Intent::Stow(item.handle)).ok_or("stash stow input")?;
     let reply = runtime::send(client.session_mut(), &command).await?;
