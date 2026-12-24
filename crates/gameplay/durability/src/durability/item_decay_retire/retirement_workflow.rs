@@ -31,9 +31,7 @@ impl DurabilityRoot {
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = begin_type2_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
+                    let mut tx = open_retirement(holder, deadline, &recovery).await?;
                     lock_cause(&mut tx, step.item_instance_id).await?;
                     if !activity_retirement::replay_current(
                         &mut tx,
@@ -97,48 +95,11 @@ impl DurabilityRoot {
                         Ok(admitted) => admitted,
                         Err(error) => return Ok(Err(error)),
                     };
-                    let row = sqlx::query(
-                        "SELECT game_character_uuid_v7()::text AS transaction_id, \
-                                game_character_uuid_v7()::text AS event_id",
-                    )
-                    .fetch_one(&mut **tx)
-                    .await?;
-                    let transaction_id = uuid_text(row.try_get("transaction_id")?)?;
-                    let event_id = uuid_text(row.try_get("event_id")?)?;
-                    // The trusted timestamp is the admission's own database
-                    // clock reading, already at or after the deadline.
-                    let occurred_at_unix_ms = admitted.database_now_unix_ms;
-                    let tuple = tx.tuple();
-                    let envelope = match audit::encode_decay_retire_event(
-                        DecayRetireEventIdentity {
-                            event_id,
-                            transaction_id,
-                            occurred_at_unix_ms,
-                            server_build_id: SERVER_BUILD_ID,
-                        },
-                        decay_message(step, &fence, &admitted),
-                        tuple.tuple(),
-                    ) {
-                        Ok(envelope) => envelope,
-                        Err(error) => return Ok(Err(error.into())),
+                    let reservation = match reserve(&mut tx, &node, &fence, step, &admitted).await?
+                    {
+                        Ok((reservation, _)) => reservation,
+                        Err(error) => return Ok(Err(error)),
                     };
-                    let fact = node.fact();
-                    let reservation = Reservation {
-                        cause: step.cause,
-                        corpse_item_instance_id: step.corpse_item_instance_id,
-                        fence_generation: fence.scope_ownership_generation.get(),
-                        transaction_id,
-                        event_id,
-                        occurred_at_unix_ms,
-                        deadline_unix_ms: admitted.deadline_unix_ms,
-                        quantity_before: admitted.quantity_before,
-                        placement_ordinal: admitted.placement_ordinal,
-                        envelope,
-                        fence_node_id: *fact.node_id().as_bytes(),
-                        fence_registration_revision: fact.registration_revision(),
-                        work_units_used: 0,
-                    };
-                    insert_reservation(&mut tx, step, &admitted, &reservation, tuple).await?;
                     tx.commit(deadline).await?;
                     Ok(Ok(reservation))
                 })
@@ -284,9 +245,7 @@ impl DurabilityRoot {
                 let permit: &SpellLanePermit = permit;
                 #[cfg(any(test, feature = "test-support"))]
                 let mut profile = RetirementProbe::start(step.item_instance_id);
-                let mut tx = begin_type2_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
+                let mut tx = open_retirement(holder, deadline, &recovery).await?;
                 lock_cause(&mut tx, step.item_instance_id).await?;
                 if !activity_retirement::replay_current(
                     &mut tx,
@@ -350,32 +309,10 @@ impl DurabilityRoot {
                     Ok(admitted) => admitted,
                     Err(error) => return Ok(Err(error)),
                 };
-                // The frozen event bytes describe exactly this before-state.
-                if admitted.quantity_before != reservation.quantity_before
-                    || admitted.placement_ordinal != reservation.placement_ordinal
-                    || admitted.deadline_unix_ms != reservation.deadline_unix_ms
-                {
-                    return Ok(Err(DecayRetireError::ConflictingCandidate));
-                }
-                let tuple = match tx.frozen_tuple(&reservation.envelope) {
+                let tuple = match frozen_step(&tx, &fence, step, &admitted, &reservation)? {
                     Ok(tuple) => tuple,
-                    Err(error) => return Ok(Err(error.into())),
+                    Err(error) => return Ok(Err(error)),
                 };
-                // Before-state equality must not reinterpret the frozen event
-                // using the current process's build identity after a restart.
-                let (frozen_event, frozen_retirement) =
-                    audit::decode_decay_retire_envelope(&reservation.envelope)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?;
-                if frozen_retirement != decay_message(step, &fence, &admitted)
-                    || frozen_event.event_id != event_id
-                    || frozen_event.occurred_at_unix_ms != occurred_at_unix_ms
-                    || frozen_event
-                        .transaction_event
-                        .as_ref()
-                        .is_none_or(|reference| reference.transaction_id != transaction_id)
-                {
-                    return Ok(Err(DecayRetireError::ConflictingCandidate));
-                }
                 world_reset_cause::retire_death_contents(
                     &mut tx,
                     permit,
@@ -692,6 +629,109 @@ impl DurabilityRoot {
             .await?
             .into_committed())
     }
+}
+
+/// Open the transaction of a retirement: the audit fence, the recovery fence, then the admission
+/// relations.
+pub(super) async fn open_retirement<'a>(
+    holder: &'a mut sqlx::pool::PoolConnection<sqlx::Postgres>,
+    deadline: tokio::time::Instant,
+    recovery: &CharacterRecoveryFenceV1,
+) -> std::result::Result<mint_audit::Type2Transaction<'a>, DurabilityError> {
+    let mut tx = begin_type2_transaction(holder, deadline).await?;
+    assert_recovery_fence(&mut tx, recovery).await?;
+    lock_admission_relations(&mut tx).await?;
+    Ok(tx)
+}
+
+/// Reserve the logical transaction of an admitted step with new identities.
+pub(super) async fn reserve(
+    tx: &mut mint_audit::Type2Transaction<'_>,
+    node: &NodeIncarnationProof,
+    fence: &CorpseDecayFence,
+    step: DecayRetireStep,
+    admitted: &Admitted,
+) -> Pass<(Reservation, SelectedType2Tuple)> {
+    let row = sqlx::query(
+        "SELECT game_character_uuid_v7()::text AS transaction_id, \
+                game_character_uuid_v7()::text AS event_id",
+    )
+    .fetch_one(&mut ***tx)
+    .await?;
+    let transaction_id = uuid_text(row.try_get("transaction_id")?)?;
+    let event_id = uuid_text(row.try_get("event_id")?)?;
+    // The trusted timestamp is the admission's own database
+    // clock reading, already at or after the deadline.
+    let occurred_at_unix_ms = admitted.database_now_unix_ms;
+    let tuple = tx.tuple();
+    let envelope = match audit::encode_decay_retire_event(
+        DecayRetireEventIdentity {
+            event_id,
+            transaction_id,
+            occurred_at_unix_ms,
+            server_build_id: SERVER_BUILD_ID,
+        },
+        decay_message(step, fence, admitted),
+        tuple.tuple(),
+    ) {
+        Ok(envelope) => envelope,
+        Err(error) => return Ok(Err(error.into())),
+    };
+    let fact = node.fact();
+    let reservation = Reservation {
+        cause: step.cause,
+        corpse_item_instance_id: step.corpse_item_instance_id,
+        fence_generation: fence.scope_ownership_generation.get(),
+        transaction_id,
+        event_id,
+        occurred_at_unix_ms,
+        deadline_unix_ms: admitted.deadline_unix_ms,
+        quantity_before: admitted.quantity_before,
+        placement_ordinal: admitted.placement_ordinal,
+        envelope,
+        fence_node_id: *fact.node_id().as_bytes(),
+        fence_registration_revision: fact.registration_revision(),
+        work_units_used: 0,
+    };
+    insert_reservation(tx, step, admitted, &reservation, tuple).await?;
+    Ok(Ok((reservation, tuple)))
+}
+
+/// Whether the frozen event bytes of `reservation` describe exactly the state that admits `step`
+/// now. Answers the tuple that its event is written with.
+pub(super) fn frozen_step(
+    tx: &mint_audit::Type2Transaction<'_>,
+    fence: &CorpseDecayFence,
+    step: DecayRetireStep,
+    admitted: &Admitted,
+    reservation: &Reservation,
+) -> Pass<SelectedType2Tuple> {
+    if admitted.quantity_before != reservation.quantity_before
+        || admitted.placement_ordinal != reservation.placement_ordinal
+        || admitted.deadline_unix_ms != reservation.deadline_unix_ms
+    {
+        return Ok(Err(DecayRetireError::ConflictingCandidate));
+    }
+    let tuple = match tx.frozen_tuple(&reservation.envelope) {
+        Ok(tuple) => tuple,
+        Err(error) => return Ok(Err(error.into())),
+    };
+    // Before-state equality must not reinterpret the frozen event
+    // using the current process's build identity after a restart.
+    let (frozen_event, frozen_retirement) =
+        audit::decode_decay_retire_envelope(&reservation.envelope)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if frozen_retirement != decay_message(step, fence, admitted)
+        || frozen_event.event_id != reservation.event_id
+        || frozen_event.occurred_at_unix_ms != reservation.occurred_at_unix_ms
+        || frozen_event
+            .transaction_event
+            .as_ref()
+            .is_none_or(|reference| reference.transaction_id != reservation.transaction_id)
+    {
+        return Ok(Err(DecayRetireError::ConflictingCandidate));
+    }
+    Ok(Ok(tuple))
 }
 
 pub(super) async fn insert_reservation(

@@ -24,8 +24,6 @@
 //! `record` function answers [`NotRecorded::Off`], and the caller writes at once as it always did.
 mod list;
 mod saver;
-#[cfg(test)]
-pub(in crate::gameplay_transport) mod tests;
 
 pub use saver::{ChannelOwner, RunEnd, SaveReport};
 
@@ -856,3 +854,6 @@ fn new_id() -> Option<[u8; 16]> {
     bytes[8] = (bytes[8] & 63) | 0x80;
     Some(bytes)
 }
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) mod tests;

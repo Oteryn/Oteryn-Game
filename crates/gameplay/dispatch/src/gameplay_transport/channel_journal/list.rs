@@ -305,6 +305,8 @@ pub(super) struct List {
     /// The number of the last committed save.
     saved_batch: u64,
     waiting: VecDeque<Entry>,
+    /// The earliest `born` of all entries. Every step and hit asks for it, so it is kept.
+    oldest: Option<Instant>,
     flight: Option<Flight>,
     tails: BTreeMap<CharacterId, Tail>,
     /// The newest session of every Character that was here.
@@ -380,6 +382,7 @@ impl List {
             group_items: MAX_GROUP_ITEMS,
             trained: BTreeMap::new(),
             drops: VecDeque::new(),
+            oldest: None,
             held_since: None,
             resume_at: None,
             early: false,
@@ -417,6 +420,8 @@ impl List {
         {
             born = older.born;
         }
+        // A value that was replaced leaves its age here, so nothing gets younger.
+        self.oldest = Some(self.oldest.map_or(born, |oldest| oldest.min(born)));
         let number = self.next;
         self.next += 1;
         for session in &sessions {
@@ -604,13 +609,9 @@ impl List {
 
     /// How play may go on. The clock is the age of the oldest thing that is not saved.
     pub(super) fn play(&mut self, now: Instant) -> Play {
-        let age = self
-            .entries()
-            .map(|entry| entry.born)
-            .min()
-            .map_or(std::time::Duration::ZERO, |born| {
-                now.saturating_duration_since(born)
-            });
+        let age = self.oldest.map_or(std::time::Duration::ZERO, |born| {
+            now.saturating_duration_since(born)
+        });
         if age >= self.timing.hold {
             let since = *self.held_since.get_or_insert(now);
             self.resume_at = None;
@@ -1412,6 +1413,7 @@ impl List {
             .saturating_sub(1);
         let settled = self.settled;
         self.tails.retain(|_, tail| tail.number > settled);
+        self.oldest = self.entries().map(|entry| entry.born).min();
     }
 
     /// Another owner has this scope: nothing of the list may be written any more.

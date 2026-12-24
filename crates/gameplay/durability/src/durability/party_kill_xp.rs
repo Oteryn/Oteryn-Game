@@ -171,7 +171,7 @@ pub async fn reconcile_in_transaction(
     {
         return Err(CharacterProgressionError::ConflictingOccurrence);
     }
-    let rows = sqlx::query("SELECT character_id::text,reward_occurrence_id::text,xp_awarded,bounty_dust_key,shared,party_id::text FROM game_party_kill_xp_members WHERE death_key=$1 ORDER BY game_party_kill_xp_members.character_id LIMIT 51")
+    let rows = sqlx::query("SELECT m.character_id::text,coalesce(m.reward_occurrence_id,r.group_occurrence_id)::text AS receipt_id,xp_awarded,bounty_dust_key,shared,party_id::text FROM game_party_kill_xp_members m LEFT JOIN game_character_xp_receipt_rewards r ON r.reward_occurrence_id=m.grouped_reward_id WHERE death_key=$1 ORDER BY m.character_id LIMIT 51")
         .bind(death).fetch_all(&mut **tx).await.map_err(DurabilityError::from)?;
     if rows.is_empty()
         || rows.len() > 50
@@ -192,8 +192,10 @@ pub async fn reconcile_in_transaction(
         )?)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
         let occurrence = row
-            .try_get::<Option<String>, _>("reward_occurrence_id")
+            .try_get::<Option<String>, _>("receipt_id")
             .map_err(DurabilityError::from)?;
+        // A background save pays several kills with one receipt. Its levels and total are those
+        // after all of them; what this kill paid is `gained` below.
         let xp = if let Some(id) = occurrence {
             let occurrence = super::character_progression::ExperienceRewardOccurrence::from_bytes(
                 super::character_progression::uuid_text(&id)?,

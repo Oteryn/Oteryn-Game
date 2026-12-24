@@ -35,8 +35,6 @@ pub(super) mod publisher_pass;
 mod quest_clock;
 mod read_pool;
 mod ready_admission;
-#[cfg(test)]
-mod serial_sites_tests;
 mod slot_fence;
 mod write_lanes;
 
@@ -4135,6 +4133,9 @@ pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool,
 #[cfg(test)]
 #[path = "db_holder_wait_tests.rs"]
 mod holder_wait_tests;
+
+#[cfg(test)]
+mod serial_sites_tests;
 
 #[cfg(test)]
 #[test]

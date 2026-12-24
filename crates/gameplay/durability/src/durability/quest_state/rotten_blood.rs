@@ -315,11 +315,14 @@ pub async fn apply_rotten_blood_kill_in_transaction(
             return Err(CharacterProgressionError::AuthorityRejected);
         }
         let member = sqlx::query(
-            "SELECT m.reward_occurrence_id IS NOT NULL AS has_xp, \
+            "SELECT x.reward_occurrence_id IS NOT NULL AS has_xp, \
              x.original_character_revision::text AS original_revision, \
              x.committed_character_revision::text AS committed_revision \
-             FROM game_party_kill_xp_members m LEFT JOIN game_character_xp_receipts x \
-             ON x.reward_occurrence_id=m.reward_occurrence_id AND x.character_id=m.character_id \
+             FROM game_party_kill_xp_members m \
+             LEFT JOIN game_character_xp_receipt_rewards g \
+             ON g.reward_occurrence_id=m.grouped_reward_id \
+             LEFT JOIN game_character_xp_receipts x ON x.character_id=m.character_id \
+             AND x.reward_occurrence_id=coalesce(m.reward_occurrence_id,g.group_occurrence_id) \
              WHERE m.death_key=$1 AND m.character_id=encode($2,'hex')::uuid",
         )
         .bind(death_key)

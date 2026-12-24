@@ -266,14 +266,13 @@ impl DurabilityRoot {
                     let Some(operation) = run.operation.take() else {
                         return Err(DurabilityError::RootTaskFailed);
                     };
-                    let mut transaction = begin_type2_transaction(holder, deadline).await?;
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
                     if !run.synchronous_commit {
-                        commit_without_flush(&mut transaction).await?;
+                        commit_without_flush(&mut tx).await?;
                     }
-                    let value = operation(&mut transaction, own).await?;
+                    let value = operation(&mut tx, own).await?;
                     run.commit_sent = true;
-                    let answer =
-                        commit_holder_transaction(transaction.into_inner(), deadline).await;
+                    let answer = commit_holder_transaction(tx.into_inner(), deadline).await;
                     run.answered(value, answer)
                 })
             })

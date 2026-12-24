@@ -17,8 +17,6 @@
 //!   position only over an older one, conditions only over a snapshot taken before them. So a
 //!   save never covers a newer value that was committed at once.
 mod store;
-#[cfg(test)]
-mod tests;
 mod write;
 
 pub use store::{ChannelStore, DurableChannelStore, OpenFailure, SaveOutcome};
@@ -605,3 +603,6 @@ impl SaveRefusalReason {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

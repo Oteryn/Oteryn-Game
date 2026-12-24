@@ -17,8 +17,13 @@ use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
 use crate::durability::character_last_position::{
     LastPositionCell, LastPositionRecord, LastPositionWrite, LastVitals,
 };
-use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::character_progression::{
+    ExperienceCommitOutcome, ExperienceRewardOccurrence,
+};
 use crate::durability::hunting_xp::HuntingXpModifiers;
+use crate::durability::party_kill_xp::reconcile_in_transaction;
+use crate::durability::spell_item_transaction::assert_spell_item_scope_in_transaction;
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{GameSessionId, ScopeOwnershipGeneration, WorldId};
 use oteryn_simulation_determinism::{ExactI64, RoundingMode};
 use std::sync::Arc;
@@ -302,6 +307,45 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
                 .await,
             SaveOutcome::LostRight
         );
+        assert_eq!(stored(h).await?, written);
+
+        // The two kills share one receipt of the save. Whoever settles one of them again gets
+        // what that kill paid and no second award.
+        let permit = SpellLanePermit::of_fresh_scope(scope()?).await?;
+        let mut tx = h.pool.begin().await?;
+        let owner = assert_spell_item_scope_in_transaction(
+            &mut tx,
+            &permit,
+            &h.root,
+            authority,
+            &h.node,
+            scope()?,
+            1,
+        )
+        .await
+        .map_err(debug)?;
+        for (kill, paid) in first.kills.iter().zip([100, 2_900]) {
+            let settled = reconcile_in_transaction(
+                &mut tx,
+                &owner,
+                &kill.death_key,
+                kill.principal,
+                &kill.creature,
+                kill.base_xp,
+                (1_700_000_000_123, 1_700_000_000_123_456),
+            )
+            .await
+            .map_err(debug)?
+            .ok_or("the kill has no receipt")?;
+            assert_eq!(settled.len(), 1);
+            assert_eq!(settled[0].character, kill.principal);
+            assert_eq!(settled[0].gained, paid);
+            assert!(matches!(
+                settled[0].xp,
+                Some(ExperienceCommitOutcome::AlreadyCommitted(_))
+            ));
+        }
+        tx.rollback().await?;
         assert_eq!(stored(h).await?, written);
         Ok(())
     })
