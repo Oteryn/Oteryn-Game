@@ -3,7 +3,9 @@ use super::*;
 use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::foundation::{CharacterId, CharacterLease, GameSessionState};
 use crate::gameplay_transport::actor_spell::{FamiliarActorEnd, FamiliarLogoutSave};
+use crate::gameplay_transport::connection::{FreshAdmissionAuthority, LogoutReply};
 use crate::gameplay_transport::{FenceHold, FenceStep, TransitionFence};
+use oteryn_protocol_oteryn::logout::LogoutResult;
 
 #[test]
 fn grace_expiry_after_released_death_reaches_terminal_release() -> TestResult {
@@ -20,9 +22,15 @@ fn familiar_logout_save_returns_fenced_out_on_respawn_pending() -> TestResult {
     scenario(Case::Familiar)
 }
 
+#[test]
+fn logout_of_a_dead_player_reaches_terminal_release() -> TestResult {
+    scenario(Case::Logout)
+}
+
 #[derive(Clone, Copy)]
 enum Case {
     Release,
+    Logout,
     AlreadyDurable,
     Familiar,
 }
@@ -125,8 +133,16 @@ fn scenario(case: Case) -> TestResult {
         owner.revision_sequencer =
             crate::durability::character_revision_sequencer::CharacterRevisionSequencer::new()
                 .into();
-        // Record the same expired loss in the durable and runtime owners, then kill offline.
-        deps.loss(&h, -1).await?;
+        if matches!(case, Case::Logout) {
+            // The logout below writes offline training only when this admission can settle it.
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            owner.admit_loop_training(&mut admitted).await;
+            assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
+            assert_eq!(training_markers(&h).await?, ["offline_settlement"]);
+        } else {
+            // Record the same expired loss in the durable and runtime owners, then kill offline.
+            deps.loss(&h, -1).await?;
+        }
         let death = {
             let mut runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
@@ -149,9 +165,34 @@ fn scenario(case: Case) -> TestResult {
         let store = FreshAdmissionStore::from_root(h.root.clone());
         assert_eq!(
             store.current_session(session).await?.session_state(),
-            GameSessionState::Reconnectable
+            if matches!(case, Case::Logout) {
+                GameSessionState::Active
+            } else {
+                GameSessionState::Reconnectable
+            }
         );
         match case {
+            Case::Logout => {
+                let reply =
+                    tokio::time::timeout(Duration::from_secs(10), owner.logout(admitted)).await;
+                assert_eq!(
+                    reply,
+                    Ok(LogoutReply::Result(LogoutResult::Accepted)),
+                    "the pending respawn must not keep a dead player's session"
+                );
+                assert_eq!(
+                    store.current_session(session).await?.session_state(),
+                    GameSessionState::Terminal
+                );
+                assert_eq!(pending(&h).await?, 1);
+                assert_eq!(
+                    training_markers(&h).await?,
+                    ["offline_settlement"],
+                    "a build that waits for its respawn gets no logout marker"
+                );
+                admit_and_consume(&h, &deps, &owner, &store).await?;
+                assert_eq!(pending(&h).await?, 0);
+            }
             Case::Release => {
                 let released = tokio::time::timeout(
                     Duration::from_secs(10),
@@ -291,7 +332,9 @@ fn scenario(case: Case) -> TestResult {
                             );
                         }
                     }
-                    Case::Release => return Err("unexpected release case".into()),
+                    Case::Release | Case::Logout => {
+                        return Err("unexpected release case".into());
+                    }
                 }
                 owner.states.fence_holders.release(&mut hold);
             }
@@ -310,6 +353,14 @@ fn scenario(case: Case) -> TestResult {
 async fn pending(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT count(*) FROM game_character_pending_respawns WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?)
+}
+
+async fn training_markers(h: &Harness) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT cause FROM game_character_training_markers ORDER BY cause LIMIT 3",
+    )
+    .fetch_all(&h.pool)
+    .await?)
 }
 
 async fn admit_and_consume(
