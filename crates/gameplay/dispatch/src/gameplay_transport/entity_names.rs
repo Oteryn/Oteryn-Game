@@ -179,7 +179,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 let actor = match near {
                                     Some(entry) => entry.actor,
                                     None => {
-                                        let all = runtime.visible_entities().npcs;
+                                        let all = runtime.visible_players_and_npcs().npcs;
                                         all.iter().find(|entry| same(entry.actor))?.actor
                                     }
                                 };

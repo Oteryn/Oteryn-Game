@@ -152,7 +152,7 @@ impl QuestActorConditionProof {
         companion: Option<&str>,
     ) -> Option<Self> {
         let at = runtime.read_actor_position(actor).ok()?.position();
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         let nearby = |npc: &&crate::foundation::carrier::VisibleRuntimeActor| {
             npc.position.floor == at.floor
                 && npc.position.x.abs_diff(at.x) <= 1

@@ -303,7 +303,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     false
                 };
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let now = owner.owner_now();
                 let mut members = BTreeMap::new();
                 for (current, position, session) in runtime.positioned_actor_census().map_err(|_|unavailable())? {

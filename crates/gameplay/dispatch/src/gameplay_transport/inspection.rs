@@ -1873,7 +1873,7 @@ fn own_entity_for(
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
 ) -> Option<EntityRef> {
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let player = visible.players.iter().find(|p| p.actor == actor)?;
     Some(EntityRef {
         identity: actor.placement_identity(),
