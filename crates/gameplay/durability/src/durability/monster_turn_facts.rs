@@ -10,7 +10,7 @@ use super::admission_journal::party_target_binding::{
     CurrentPartyPresence, CurrentVisibleActorObservation,
     observe_current_visible_actor_for_source_read,
 };
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{ReconciledCharacterAuthority, observe_recovery_fence};
 use super::item_loop_move::MonsterGroundStep;
 use super::native_world_items::TileReadPin;
 use super::quest_state::soul_war::CurrentSoulWarTaintFacts;
@@ -418,7 +418,7 @@ impl MonsterTurnFacts {
 }
 
 impl DurabilityRoot {
-    /// Copy the current facts on the bounded secondary connections. No caller may
+    /// Copy the current facts on a read connection, without a row lock. No caller may
     /// hold a runtime, spell-state or attack guard across this read. `None` when the
     /// Channel's Ground is outside what a copy may hold; the database turn runs then.
     pub async fn load_monster_turn_facts(
@@ -430,7 +430,7 @@ impl DurabilityRoot {
         request: MonsterTurnFactsRequest,
         previous: Option<&MonsterTurnFacts>,
     ) -> Result<Option<MonsterTurnFacts>, DurabilityError> {
-        use super::db::{DB_PASS_DEADLINE, begin_semantic_transaction};
+        use super::db::{DB_PASS_DEADLINE, begin_observation_transaction};
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -441,14 +441,21 @@ impl DurabilityRoot {
                 && facts.map == request.map
         });
         let deadline = tokio::time::Instant::now() + DB_PASS_DEADLINE;
-        let pool = self.retained_receipt_publisher_pool()?;
+        let place = self.monster_facts_place(deadline).await?;
+        let pool = self.monster_facts_pool()?;
         let mut holder = tokio::time::timeout_at(deadline, pool.acquire())
             .await
             .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
         let result = tokio::time::timeout_at(deadline, async {
-            let mut tx = begin_semantic_transaction(&mut holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &record).await?;
-            if !super::character_progression::assert_detached_runtime_scope_fence(
+            let mut tx = begin_observation_transaction(&mut holder, deadline).await?;
+            // The first statement fixes the snapshot, so the copy is never older than this.
+            let loaded_at = Instant::now();
+            let seconds: i64 =
+                sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+                    .fetch_one(&mut *tx)
+                    .await?;
+            observe_recovery_fence(&mut tx, &record).await?;
+            if !super::character_progression::observe_runtime_scope_fence(
                 &mut tx,
                 request.scope,
                 request.generation,
@@ -458,11 +465,6 @@ impl DurabilityRoot {
             {
                 return Err(DurabilityError::Unavailable);
             }
-            let loaded_at = Instant::now();
-            let seconds: i64 =
-                sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-                    .fetch_one(&mut *tx)
-                    .await?;
             let Some((mut cells, fields)) =
                 read_ground_cells(&mut tx, request.scope, content).await?
             else {
@@ -491,26 +493,6 @@ impl DurabilityRoot {
             .await
             .map_err(|_| DurabilityError::Unavailable)?;
             tx.rollback().await?;
-            // The taint reader fences admission itself, so it gets a transaction of its
-            // own and never keeps those relations locked during the Ground read.
-            let taints = if request.taints.is_empty() {
-                Some(Vec::new())
-            } else {
-                let mut tx = begin_semantic_transaction(&mut holder, deadline).await?;
-                let taints = read_auto_attack_soul_war_taints(
-                    &mut tx,
-                    self,
-                    recovery,
-                    node,
-                    request.scope,
-                    request.generation.get(),
-                    &request.taints,
-                )
-                .await
-                .ok();
-                tx.rollback().await?;
-                taints
-            };
             Ok(Some(MonsterTurnFacts {
                 scope: request.scope,
                 generation: request.generation,
@@ -534,20 +516,67 @@ impl DurabilityRoot {
                         player_key(actor, session)
                     })
                     .collect(),
-                taints,
+                taints: None,
                 wanted: Mutex::default(),
                 needs_database: AtomicBool::new(false),
                 pushes: previous.map_or_else(Arc::default, |facts| Arc::clone(&facts.pushes)),
             }))
         })
         .await;
-        match result {
-            Ok(result) => result,
-            Err(_) => {
-                holder.close_on_drop();
-                Err(DurabilityError::RootPassDeadlineExceeded)
-            }
-        }
+        let Ok(result) = result else {
+            holder.close_on_drop();
+            return Err(DurabilityError::RootPassDeadlineExceeded);
+        };
+        // Without read connections both reads use the publisher's one connection.
+        drop(holder);
+        drop(place);
+        let Some(mut facts) = result? else {
+            return Ok(None);
+        };
+        facts.taints = if request.taints.is_empty() {
+            Some(Vec::new())
+        } else {
+            self.read_turn_taints(recovery, node, &request, deadline)
+                .await?
+        };
+        Ok(Some(facts))
+    }
+
+    /// The taint reader fences admission itself and takes its locks, which a read
+    /// connection refuses, so it runs on the receipt publisher. `None` when it
+    /// refused one of the players.
+    async fn read_turn_taints(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        request: &MonsterTurnFactsRequest,
+        deadline: tokio::time::Instant,
+    ) -> Result<Option<Vec<CurrentSoulWarTaintFacts>>, DurabilityError> {
+        let pool = self.retained_receipt_publisher_pool()?;
+        let mut holder = tokio::time::timeout_at(deadline, pool.acquire())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        let result = tokio::time::timeout_at(deadline, async {
+            let mut tx = super::db::begin_semantic_transaction(&mut holder, deadline).await?;
+            let taints = read_auto_attack_soul_war_taints(
+                &mut tx,
+                self,
+                recovery,
+                node,
+                request.scope,
+                request.generation.get(),
+                &request.taints,
+            )
+            .await
+            .ok();
+            tx.rollback().await?;
+            Ok(taints)
+        })
+        .await;
+        result.unwrap_or_else(|_| {
+            holder.close_on_drop();
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        })
     }
 }
 

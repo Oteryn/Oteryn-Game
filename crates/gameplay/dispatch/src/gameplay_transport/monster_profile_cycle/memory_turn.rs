@@ -11,6 +11,7 @@ use crate::durability::creature_source_items::CapturedCreatureCast;
 use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts, MonsterTurnFactsRequest};
 use crate::durability::spell_item_transaction::{
     SpellItemError, assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
+    commit_creature_item_owner_transaction,
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ExactActorRef, GameSessionId, RuntimeScopeRefV1};
@@ -268,10 +269,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         facts: &MonsterTurnFacts,
     ) -> bool {
         use super::super::CheckoutOutcome;
-        let deadline = tokio::time::Instant::now() + super::super::COMMAND_HOLDER_WINDOW / 2;
+        // The checkout never waits: a busy holder refuses at once and the step asks
+        // again. No guard is held here, so the write has the ordinary pass deadline;
+        // a shorter one would only close the connection under a slow statement.
         let pass = match self
             .root
-            .checkout_background_semantic_pass_by(deadline)
+            .checkout_background_semantic_pass()
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(pass) => pass,
@@ -309,7 +312,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                     {
-                        Ok(true) => tx.commit().await?,
+                        Ok(true) => {
+                            commit_creature_item_owner_transaction(tx, deadline).await?;
+                        }
                         // Nothing can move, or the planned rows are gone: no write.
                         Ok(false) | Err(SpellItemError::Rejected(_)) => tx.rollback().await?,
                         Err(error) => return Err(super::super::spell_item_durability_error(error)),
@@ -328,8 +333,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Write the fields that finished turns created or removed, oldest first, with
-    /// no guard held. A busy holder keeps the rest; a cast whose commit was lost
-    /// reconciles with its receipt.
+    /// no guard held. A busy holder, a deadline and a lost COMMIT answer keep the
+    /// cast and those after it; the next write then reconciles with its receipt.
     pub(in crate::gameplay_transport) async fn flush_source_casts(
         &self,
         permit: &SpellLanePermit,
@@ -361,12 +366,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             drop(ground);
             if let Err(error) = written
-                && super::super::checkout_outcome(&super::super::spell_item_durability_error(error))
-                    .is_some()
+                && !source_cast_refused(&error)
             {
                 return;
             }
-            // Written, or refused for good as in the database turn.
+            // Written, or refused for good.
             self.states
                 .spell_states
                 .lock()
@@ -375,6 +379,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .finish_source_cast(&cast);
         }
     }
+}
+
+/// Whether a failed write left nothing behind and would fail again. A statement the
+/// database refused counts too: one cast never holds up the fields after it.
+fn source_cast_refused(error: &SpellItemError) -> bool {
+    matches!(error, SpellItemError::Database(sqlx::Error::Database(_)))
+        || super::super::source_commit_definitely_rejected(error)
 }
 
 /// What the profile owner keeps between turns from memory.
