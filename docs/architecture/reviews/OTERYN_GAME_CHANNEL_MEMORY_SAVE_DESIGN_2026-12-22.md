@@ -3,7 +3,7 @@
 Status: **design, revision 3, review clean at `7fed4b58` with three conditions, taken over in 8.1. A0 to A2 are allocated as one train after T10.** Date: 2026-12-22.
 On 2026-12-24 the owner ordered the background saving to be built: C1 is allocated as 8.2 describes it, C2 and C3 as far as 8.3 proves them. The amendments are in the owning documents since then, marked pending review.
 Revision 1 is `8f9d5af5419f24934e45eb902882debce955bd47`, revision 2 is `fb07ca60339381a80238870adc006e1a1f77a35a`; section 10 answers
-each point of their reviews. **What an implementer needs for A0, A1 and A2 is in 8.1, for C1 in 8.2.** The call sites of C1 are in 8.2.1. C2 and C3 stay commit-first; 8.3 says why, table by table. 8.4 lists every action that still makes a player wait.
+each point of their reviews. **What an implementer needs for A0, A1 and A2 is in 8.1, for C1 in 8.2.** The call sites of C1 are in 8.2.1. Folding many item actions into one row (C2, C3) is not possible with today's guards; 8.3 says why, table by table. **8.3.1 is what is built instead: an item action is one entry of the list and one of today's transactions.** 8.4 lists every action that still makes a player wait.
 Code read at `b64cc301c250634d44492bf682377bf4d3fe6888` (PR #4135). It does not change any contract until
 the amendments in section 6 are accepted. It covers parts A (play does not wait for the database) and
 C (saving in batches). Part B (locks, connections, simultaneous logins) belongs to the capacity design;
@@ -172,7 +172,7 @@ today only if a second action cannot lend its proof. Therefore each kind of acti
 | Contents, order, capacity and **owner** of a container; the order on a tile (`M/0034:11-20`) | **every container on the path up to the root**, because the owner and the depth are found by walking up (`M/0227:271-278`); the tile or corpse |
 | A proof through the character root or a character row (`M/0179:95-108`, `M/0009:50-135`) | the character root |
 | Quest rewards and callbacks proven by `xmin` (`M/0999:88`, `1003:96`, `1300:555-566`, `3804:43`, `4255:24`), world tally (`M/4101:57,106`) | the character's quest state; the world tally is shared, so commit first |
-| **One per transaction for everybody:** container sort (`M/0299:18`, `UNIQUE(created_xact_id)`), timed and charge writes (`M/0058:99-105`) | the whole run, until 8.3 (1) is solved |
+| **One per transaction for everybody:** container sort (`M/0299:18`, `UNIQUE(created_xact_id)`), timed and charge writes (`M/0058:99-105`) | container sort: the next one ends the run, what stands before it still shares one (8.3.1). Timed and charge writes: not in the list |
 
 **A kind of action without a written key set is a run of one.** That is today's transaction with today's guards. So a kind nobody has
 read is slow, not unsafe. The remaining risk is a key set that is written wrongly; for that, test 4 removes each receipt in a run that contains a second action.
@@ -726,8 +726,7 @@ classes 40, 53, 57P and 58 (owner of `DU/core_modules.rs`).
 ### 8.3 C2 and C3: table by table, and why they stay commit-first
 
 Read on 2026-12-24 at `b9ed2aa0`. The packet allowed C2 and C3 where a table can be proven safe against duplicates. **None can be today without changing
-guards that other lanes own**, so no item write enters the list and items keep the guarantees they have. This is the default of 1.1, not a failure: a use of a potion waits for its
-own commit; after A0 monsters and other players do not.
+guards that other lanes own**, so no item row is folded and items keep the guarantees they have. The table says why. What takes the wait away without a fold is in 8.3.1.
 
 **The common reason.** The item guards run at the *end* of the physical transaction and compare a receipt with the item as it is *then*:
 `src.last_transaction_id = NEW.transaction_id` and `src.quantity = NEW.source_quantity_after` (`M/0083:85-215`), the same for spell lines, shots and conjured items
@@ -778,7 +777,34 @@ caller, expected values given by the caller, and a form that runs on a given tra
 
 C4 (quest state and rewards) stays an outline. Its rewards are items, so it waits for C3.
 
+#### 8.3.1 Item actions behind the game, as they are written
+
+Ordered by the owner on 2026-12-24. This is the smaller next step above. **The code is written on top of C1. It was not compiled, no test of it was run, and no node constructs the list yet.** The amendments
+of section 6 that allow it are pending review.
+
+**An entry.** The player acts, memory decides with a copy of what he carries, and one entry goes into the list. It holds its transaction id, event id, the id of every item it makes, and each value it expects.
+The saver runs today's writer with all its guards and compares its result with the one that the player was shown. A repeat uses the same ids, and the receipt of the entry proves whether it was written.
+
+**Groups.** Consecutive entries share one physical transaction as long as no key is equal. The deferred checks run after every entry (`SET CONSTRAINTS ALL IMMEDIATE`), so each receipt meets the rows as its own action left
+them. A key is each item an entry changes, the Character when it changes worn items, and one fixed key for a container permutation (`M/0299:18`). Items come first, plain entries of C1 last. A group starts no
+further entry 50 ms after it took the admission relations, because that lock stops every session of the database.
+
+**Under the spell lane.** Loot and a drop change rows of the Ground or of a corpse. Their owner lock is only safe under the spell lane. The saver takes the lane before `BEGIN`, for that entry alone, and never for a group.
+Order: lane, free connection, audit activation, recovery gate, admission relations, then the rest (header of `DU/channel_batch/store.rs`). Nobody waits for the saver while he holds the lane.
+
+**A refused entry.** Every later entry goes that has the same session, or that touches an item of a refused one, and so on. Those sessions end and load again. The others are saved.
+
+**An action that commits first** freezes its parties and waits for their entries before it takes the lane. A command that needs stored items does the same at one gate (`GT/connection/serve/command.rs`). A writer that the server
+starts asks (`server_item_write`). `GT/item_writer_contract_tests.rs` holds the list of all writers with the answer of each and fails for a new one.
+
+**What it costs.** It saves no database work. A loot and a drop take one transaction each and hold the lane for it, so a Channel saves at most one of them per round of about 16 round trips and a COMMIT. At an estimated 10 ms
+that is 100 a second, at 20 ms 50. Above that rate the 5 s are lost once 500 or 250 of them wait, and the brake of 7 s answers. **This is counted, not measured, and goes into the load tests.**
+
 ### 8.4 What still makes a player wait for the database
+
+**Behind the game since 8.3.1** (written, not run): plain food, potions outside of the Tibiadrome, fluids between carried vessels, every move and sort inside the backpack tree, a drop on a plain tile, one entry of a monster's corpse into
+the backpack, a look at an item, opening and scrolling a container. Map objects that need nothing stored, and a key in a door, do not ask the database for the item. The first such action after a login, or after an
+action that commits first, still reads the carried items once, and the first loot waits for the entries before it. The rows below say what is left.
 
 Found on 2026-12-24 at `b9ed2aa0` by a search for every call in `GT` of a `DurabilityRoot` function that takes a database pass; lines are the calls. Not measured. Left out: what never
 rolls back (1.3), login and logout, administration, and workers for which nobody waits. "Files of" is who works on them today.
@@ -789,14 +815,14 @@ rolls back (1.3), login and logout, administration, and workers for which nobody
 | Shot with ammunition | `attack/ranged/commit.rs:118,660`, `attack/ranged/damage.rs:222` | one unit per receipt (8.3 C2) | queued transaction with ids and expected values from the caller | lane P |
 | Spell, rune, familiar, world item cast | `native_combat_cast.rs:3530,4005`, `player_field.rs:876`, `field_removal.rs:241,342,388`, `composed_admission/spells.rs:292,320,459`, `familiar_cast.rs:661,1334,1414`, `world_item_cast.rs`, `stance_cast.rs:267` | item lines, soul and mana receipts | the same | lane P (`native_combat_cast.rs`, `spells.rs`), else nobody |
 | Combat numbers of the Cyclopedia | `attack/cyclopedia.rs:290` | counters | a list entry like the counters of a kill | lane P |
-| Potion, food, fluid, scroll | `item_use.rs:1738,1782,2190,2300,2491`, `item_use_gourmet.rs:295,426`, `item_use_temple_scroll.rs:184`, `condition_potions.rs:272`, `drome_cube_use/kooldown_aid.rs:319`, `cosmetic_item_use.rs` | receipt names the stack at commit | the same | nobody |
-| Move, drop, pickup, equip, hotkey, sort, nested containers | `loop_move/item_movement.rs:529-786`, `loop_map_pickup.rs:276,620,635`, `loop_move/capture_pickup.rs:137`, `loop_move/ground_add.rs:222`, `equipment_move.rs:917`, `hotkey_equip.rs:534`, `container_sort.rs:139`, `managed_container_move.rs:79` | custody proven at commit (8.3 C3) | the same | nobody |
-| Corpse loot, quick loot | `item_ref_admission.rs:608,627`, `quick_loot.rs:477` | the same, and the window of the corpse | the same | nobody |
-| Open and look at containers and items | `item_ref_admission.rs:769,860`, `loop_move/container_observation.rs:115`, `item_look.rs:731,794`, `mail_text.rs:167`, `depot.rs:197,288` | reads | a read connection, or the copy in memory | nobody |
-| Timed items, torch, imbuement clock | `timed_item_clock.rs:573,690`, `torch_lifecycle.rs:117`, `timed_item.rs:284` | one timed write per transaction | 8.3 finding 1 | nobody |
-| Tools, craft, harvest, skinning, terrain | `item_craft/harvest.rs:127`, `item_craft/skinning.rs:108`, `item_craft/terrain.rs:729`, `item_craft/enchanting.rs:166`, `item_craft/conversion.rs:63`, `item_rotate.rs:214,422`, `consume_transform_use.rs` | burn and mint in one receipt; some results are random | queued transaction; the random ones stay | nobody |
-| Offline and dummy training | `loop_training/exercise.rs:509,617,802`, `loop_training/mod.rs:243` | charge of the weapon with the tries | the tries enter C1's list, the charge is timed | nobody |
-| Resting and hunting stamina | `hunting_stamina.rs:410,558` | own receipt | hunting is in C1's training entry; resting can follow it | nobody |
+| Scroll, condition potion, potion in the Tibiadrome, fluid on the ground, cosmetic item, gourmet dish | `item_use_gourmet.rs:295,426`, `item_use_temple_scroll.rs:184`, `condition_potions.rs:272`, `drome_cube_use/kooldown_aid.rs:319`, `cosmetic_item_use.rs` | the result is only known from stored state (run of the arena, active conditions, clock of the database) | a copy of that state | nobody |
+| Equip, hotkey, pickup, drop on a tile with a rule | `loop_map_pickup.rs:276,620,635`, `equipment_move.rs:917`, `hotkey_equip.rs:534` | equip: swing, cast, step, quiver and clock read the stored worn rows. Pickup: about 30 stored writers of the Ground could take the item between answer and save | equip: one copy of the worn items that all of these read. Pickup: every one of these writers asks the list first | nobody |
+| Quick loot, corpse of a player, loot that could finish a collect quest, loot into a full or too heavy backpack | `item_ref_admission.rs:608,627`, `quick_loot.rs:477` | many entries and their choice in one transaction; the owners of a player's corpse; quest state | a planner for quick loot; C4 | nobody |
+| Look at a worn item, a readable document or an arena trophy; depot and mail text | `item_look.rs`, `mail_text.rs:167`, `depot.rs:197,288` | worn items and texts are not in the copy | the copy of the worn items | nobody |
+| Timed items, torch, imbuement clock | `timed_item_clock.rs:573,690`, `torch_lifecycle.rs:117`, `timed_item.rs:284` | the clocks run in the background and nobody waits for them. USE of a torch waits: its result depends on the stored remaining time and revision, which the copy does not have | the timed state in the copy of the worn items | nobody |
+| Tools, craft, harvest, skinning, terrain, coins | `item_craft/harvest.rs:127`, `item_craft/skinning.rs:108`, `item_craft/terrain.rs:729`, `item_craft/enchanting.rs:166`, `item_craft/conversion.rs:63`, `item_rotate.rs:214,422`, `consume_transform_use.rs`, `coin_use.rs` | burn and mint in one receipt with ids made in SQL; some results are random; coins commit their acceptance and their result in two transactions | ids from the caller for one kind after the other; the random ones stay | nobody |
+| Offline and dummy training | `loop_training/exercise.rs:509,617,802`, `loop_training/mod.rs:243` | start and stop only. Shots collect their charges and tries in memory and a checkpoint saves them | nothing is needed | nobody |
+| Resting and hunting stamina | `hunting_stamina.rs:410,558` | nobody waits: the minutes collect in memory and are saved with their own receipt | nothing is needed | nobody |
 | Conditions, last position, training | `condition_persistence.rs:311`, `last_position/periodic.rs:186`, `first_vocation_vitals.rs:68`, `training_save.rs:444,586`, `composed_admission/training.rs:144` | none | in the list of C1 as soon as 8.2.1 is wired | lane W (`composed_admission/`), else nobody |
 | Ordinary kill | `party_kill_settlement.rs:484,578,649`, `kill_reward.rs:4547`, `prey/kill.rs:55`, `quest_kills.rs:121`, `hive_shared_kills.rs:31` | XP is in C1; counters, charms and quest steps have receipts of their own | A0 moved them into the background; the caster still waits for the kills of the own spell | lane P (`kill_reward.rs`) |
 | Quest step, door, lever, collect, reward | `quest_callbacks/execute.rs:1612,1868`, `quest_callbacks.rs:1397,2253`, `quest_callbacks/rewards.rs:105`, `quest_callbacks/soul_war_reward.rs:256`, `quest_timer_cycle.rs:59`, `quest_stage_events.rs:63`, `falcon_chests.rs:197`, `viola_book.rs:184` | once per Character, reward is an item | C4 | nobody |
@@ -805,7 +831,7 @@ rolls back (1.3), login and logout, administration, and workers for which nobody
 | NPC talk with a trade, travel or promotion | `npc_command/*.rs` | money or an item for something | stay (1.3) | nobody |
 
 The table is by action, with examples. A file that it does not name belongs to one of its groups or to what is left out; the search named 301 files of `GT`, some of them for a commit in memory only.
-Three rows are in fights and happen many times per second: step, shot and spell. They come first, then potion and pickup.
+Three rows are in fights and happen many times per second: step, shot and spell. They come first, then equip and pickup.
 
 ## 9. Open points
 

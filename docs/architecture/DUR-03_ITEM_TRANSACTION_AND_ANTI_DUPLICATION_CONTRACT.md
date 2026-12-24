@@ -328,8 +328,9 @@ neither. After the commit this section applies without change.
 pickup. A pickup by another Character is ordered after the drop. A crash may leave the drop durable without the pickup, never the
 pickup without the drop, because a save is a prefix of the order of the whole scope (DUR-02 §6.1 (h)). Test:
 `a_crash_between_two_saves_leaves_a_prefix_across_characters`. Independently of the writer, `game_item_location_exclusivity_guard()` refuses at commit
-a live item that does not have exactly one location. No item mutation is channel-batched yet: stage C1 holds none, and
-design §8.3 names what must be proven first.
+a live item that does not have exactly one location. The item classes that are declared channel-batched are listed in
+DUR-02 §6.1, second declaration (pending as well). Each is one of the ordinary logical transactions with all its guards (design §8.3.1). A drop is among them, a pickup
+is not: it waits until the drop below it is durable and then commits first.
 
 The proof against duplicates and losses is the ItemInstanceId. After any crash the set of live ids, each with amount and holder, equals the set
 that a prefix of play had, and `SELECT * FROM game_item_custody_findings()` (migration 5282, read only) returns no row: no id in two places, none in
