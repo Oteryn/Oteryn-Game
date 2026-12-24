@@ -177,11 +177,15 @@ impl LegacyRuneUse {
                 None => self.original.use_with_position.is_some(),
             };
             matches_request
-                && runtime.visible_players_and_npcs().players.iter().any(|player| {
-                    u64::from(player.actor.actor_local_id()) == selected
-                        && player.actor.placement_identity() == resolved.identity
-                        && player.generation == resolved.generation
-                })
+                && runtime
+                    .visible_players_and_npcs()
+                    .players
+                    .iter()
+                    .any(|player| {
+                        u64::from(player.actor.actor_local_id()) == selected
+                            && player.actor.placement_identity() == resolved.identity
+                            && player.generation == resolved.generation
+                    })
         })
     }
 

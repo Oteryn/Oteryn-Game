@@ -2827,6 +2827,11 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = (permit, content, hops, current, reprove);
+        if matches!(request.destination, LoopDestination::Ground(_)) {
+            // A drop asks whether a quest item breaks. The first read parses the embedded quest
+            // documents, so it runs here and not inside the pass deadline.
+            let _ = oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks();
+        }
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
