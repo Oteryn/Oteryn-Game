@@ -107,6 +107,17 @@ SQL
   [[ "$count" == 1 ]] || fail "Soulpit Instance not assigned and ready for this booted node"
 }
 
+retire_seasonal_raid() { # database world
+  local retired
+  retired="$({
+    echo 'PREPARE node_boot_seasonal_raid(UUID) AS'
+    cat "$GAME_SOURCE/tools/qualification/node_boot/seasonal_raid.sql"
+    printf "EXECUTE node_boot_seasonal_raid('%s');\n" "$2"
+  } | psql_admin "$1")"
+  [[ "$retired" == true ]] || { fail "seasonal raid fixture"; return 1; }
+  evidence "world=$2 source=qualification_fixture retired_raid=grynch_clan_goblin_invasion"
+}
+
 # Shared continuation: the lane keeps this node alive during ungranted proofs.
 node_complete_assignment() {
   local boot_started=$1
@@ -136,6 +147,7 @@ node_complete_assignment() {
     [[ "$christmas_epoch" == 1 ]] || { fail "Christmas epoch fixture"; return 1; }
     evidence "world_epoch=1 source=qualification_fixture seasonal_event=christmas"
   fi
+  retire_seasonal_raid oteryn_node_boot "$WORLD_ID" || return 1
   local -a report_args=()
   assignment_report_args
   if soulpit_instance_enabled; then assign_soulpit_instance "$SOULPIT_INSTANCE_ID" "$node" "$revision"; fi
@@ -288,7 +300,11 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
         character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
         || fail bootstrap_intent_transport_recovers
     else
-      ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+      # Exit 7 is an ambiguous outcome: the tool asks for the same operation id again, which the
+      # exact retry below does. That retry still has to succeed.
+      ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
+        || { [[ $? == 7 ]] && evidence "bootstrap_outcome=ambiguous retry=same_operation_id"; } \
+        || { failed=1; continue; }
     fi
     # An exact retry of the same operation id is idempotent.
     ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
@@ -651,6 +667,7 @@ VALUES ('$PVP_WORLD_ID', 'policy-s3b-1', 2, 8, 60000, '99902524e052f37574194466c
 SQL
   [[ "$(echo "SELECT world_type FROM game_spell_field_world_policies WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 2 ]] || fail "PvP World policy is not Open PvP"
   pvp_ops content activate --request content-1.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --sequence 1 --previous empty
+  retire_seasonal_raid "$PVP_DATABASE" "$PVP_WORLD_ID" || return 1
   pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
   pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
@@ -691,7 +708,11 @@ pvp_character_bootstrap() { # the arena pair and the prepared fixtures, from rea
       failed=1
       continue
     fi
-    pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    # Exit 7 is an ambiguous outcome: the tool asks for the same operation id again, which the
+    # exact retry below does. That retry still has to succeed.
+    pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" \
+      || { [[ $? == 7 ]] && evidence "bootstrap_outcome=ambiguous retry=same_operation_id"; } \
+      || { failed=1; continue; }
     pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || pvp_fail "PvP Character bootstrap"

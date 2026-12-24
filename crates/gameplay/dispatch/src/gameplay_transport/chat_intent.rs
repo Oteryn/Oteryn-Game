@@ -663,7 +663,7 @@ impl ChatRuntime {
                         floor: state.position.floor,
                     })
             });
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         let placed = if let Some((observer, _)) = &house {
             runtime
                 .house_hireling_entities(*observer, session)
@@ -1014,7 +1014,7 @@ fn chat_with_quest_greetings<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     let Some(mode) = speech_mode(*mode) else {
         return result(ChatDisposition::Rejected);
     };
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let Some(speaker) = visible.players.iter().find(|entry| entry.actor == actor) else {
         return result(ChatDisposition::Rejected);
     };
@@ -1141,7 +1141,7 @@ fn npc_answer<R: std::ops::Deref<Target = ChannelRuntimeV1>>(
     iriana: Option<&mut Option<IrianaGreeting>>,
     jimmy_greeting: impl FnOnce(&mut R) -> Option<Result<&'static str, NpcIntentDisposition>>,
 ) {
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let mut spots = Vec::new();
     for npc in &visible.npcs {
         let (Some(entry), Ok(floor), Some(generation)) = (

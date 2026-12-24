@@ -781,7 +781,7 @@ async fn tool_use(
     target: WorldObjectTarget,
 ) -> TestResult<UseDisposition> {
     use oteryn_protocol_oteryn::world_object::{
-        MapUseTarget, UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
     };
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::Item(tool),
@@ -795,7 +795,8 @@ async fn tool_use(
     if reply.status != CommandStatus::Accepted {
         return Err(format!("tool-command-refused: {:?}", reply.status).into());
     }
-    decode_use_result(&reply.payload).map_err(|error| format!("tool-result: {error:?}").into())
+    crate::qualification::decode_use_reply(&reply.payload)
+        .map_err(|error| format!("tool-result: {error:?}").into())
 }
 
 async fn use_map_action(

@@ -401,15 +401,38 @@ async fn fetch_real(
         _ => return Err("recovery operations are outside fresh admission".into()),
     };
     let encoded = encode_request(&request).map_err(|_| "request encoding")?;
-    let raw =
-        native_admission_source::http1_mtls::exchange(descriptor, operation, &encoded, &mut permit)
-            .await
-            .map_err(|error| format!("S1 exchange: {error:?}"))?;
-    let Ok(Response::Observed(observation)) = decode_response(&request, &source_authority(), &raw)
-    else {
-        return Err("Platform did not return an authoritative observation".into());
-    };
-    Ok((observation, raw))
+    // Platform answers Unavailable while another reader holds its evidence lock. Nothing was
+    // observed, so ask again; every other answer is final.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let raw = native_admission_source::http1_mtls::exchange(
+            descriptor,
+            operation,
+            &encoded,
+            &mut permit,
+        )
+        .await
+        .map_err(|error| format!("S1 exchange: {error:?}"))?;
+        match decode_response(&request, &source_authority(), &raw) {
+            Ok(Response::Observed(observation)) => return Ok((observation, raw)),
+            Ok(Response::Failure(admission_evidence::Failure::Unavailable))
+                if tokio::time::Instant::now() < deadline =>
+            {
+                evidence("PLATFORM_OBSERVATION unavailable repeated");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Ok(Response::Failure(failure)) => {
+                return Err(format!("Platform refused the observation: {failure:?}").into());
+            }
+            Err(error) => {
+                return Err(format!(
+                    "Platform did not return an authoritative observation: {error:?} bytes={}",
+                    raw.len()
+                )
+                .into());
+            }
+        }
+    }
 }
 
 /// The holder's S2 refresh: exact Platform observations accepted under custody.
@@ -3083,6 +3106,17 @@ fn resume_frames(
         )?,
     ]);
     Ok(frames)
+}
+
+/// A USE reply's disposition. A refusal may carry a trailing detail (capability 66), such as a
+/// busy server's, which the plain decoder would report as malformed.
+pub(crate) fn decode_use_reply(
+    payload: &[u8],
+) -> Result<oteryn_protocol_oteryn::world_object::UseDisposition, String> {
+    let (result, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(payload)
+        .map_err(|error| format!("USE refusal detail: {error:?}"))?;
+    oteryn_protocol_oteryn::world_object::decode_use_result(result)
+        .map_err(|error| format!("USE result: {error:?}"))
 }
 
 /// The #823 `SEAM_PASS` client stages against one serving node.

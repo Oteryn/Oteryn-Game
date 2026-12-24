@@ -2531,12 +2531,32 @@ pub(super) async fn prepare_client_capture(
 }
 
 #[cfg(test)]
-fn use_holder_wait(log: &str) -> bool {
-    // The durability holder queue logs no purpose, so any wait inside the USE window counts.
-    log.lines().any(|line| {
+const USE_WRITERS: [&str; 5] = [
+    "/adventurers_stone.rs",
+    "/character_home_town.rs",
+    "/weapon_proficiency_select",
+    "/character_proficiency",
+    "/gameplay_transport/item_use.rs",
+];
+
+/// Every holder wait of the window, and whether its waiter is one of this USE's writers.
+#[cfg(test)]
+fn holder_waits(log: &str) -> impl Iterator<Item = (&str, bool)> {
+    log.lines().filter_map(|line| {
         let has = |wanted| line.split_ascii_whitespace().any(|field| field == wanted);
-        has("module=durability") && has("event=holder_wait")
+        let of_this_use = line.split_ascii_whitespace().any(|field| {
+            field
+                .strip_prefix("waiter=")
+                .is_some_and(|waiter| USE_WRITERS.iter().any(|writer| waiter.contains(writer)))
+        });
+        (has("module=durability") && has("event=holder_wait")).then_some((line, of_this_use))
     })
+}
+
+#[cfg(test)]
+fn use_holder_wait(log: &str) -> bool {
+    // The queue names the waiting source line; background reads of the same Node wait all the time.
+    holder_waits(log).any(|(_, of_this_use)| of_this_use)
 }
 
 /// The Node log written while one USE is answered.
@@ -2563,6 +2583,12 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
     log.seek(std::io::SeekFrom::Start(offset))?;
     let mut text = String::new();
     log.read_to_string(&mut text)?;
+    // A writer missing from USE_WRITERS shows here.
+    for (line, _) in holder_waits(&text).filter(|(_, of_this_use)| !of_this_use) {
+        evidence(&format!(
+            "C12_HOLDER_WAIT_NOT_COUNTED use={purpose_prefix} {line}"
+        ));
+    }
     if use_holder_wait(&text) {
         return Err(format!("C12 {purpose_prefix} USE encountered Busy holder checkout").into());
     }
@@ -2573,7 +2599,10 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
 #[test]
 fn c12_rejects_success_after_holder_contention() {
     assert!(use_holder_wait(
-        "oteryn-game-server ts=1 level=warn module=durability event=holder_wait waiter=a.rs:1:1 waited_ms=12"
+        "oteryn-game-server ts=1 level=warn module=durability event=holder_wait waiter=crates/x/adventurers_stone.rs:1:1 waited_ms=612"
+    ));
+    assert!(!use_holder_wait(
+        "oteryn-game-server ts=1 level=warn module=durability event=holder_wait waiter=crates/x/guild_emblem.rs:26:14 waited_ms=612"
     ));
     assert!(!use_holder_wait(
         "oteryn-game-server ts=1 level=warn module=durability event=pass_slow caller=a.rs:1:1"

@@ -97,7 +97,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&result.payload)
+    let disposition = crate::qualification::decode_use_reply(&result.payload)
         .map_err(|error| format!("{error:?}"))?;
     if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!(

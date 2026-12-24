@@ -1186,6 +1186,34 @@ fn each_intent_window_admits_twenty_five_per_second_and_survives_a_reconnect() {
 }
 
 #[test]
+fn expert_modes_are_read_again_only_for_a_change_or_after_their_recheck_time() {
+    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+    let start = Instant::now();
+    let modes = |expert| ExpertFightModes {
+        modes: FightModes::DEFAULT,
+        expert,
+    };
+    let (dove, red) = (modes(ExpertMode::Dove), modes(ExpertMode::RedFist));
+    let mut continuity = CombatContinuity::FRESH;
+    assert!(continuity.expert_read_due(Some(dove), start), "never read");
+    for (sent, recheck) in [(red, BLACK_SKULL_RECHECK), (dove, WORLD_TYPE_RECHECK)] {
+        continuity.expert_sent = Some(sent);
+        continuity.expert_read(sent, start);
+        let before = start + recheck - Duration::from_millis(1);
+        assert!(!continuity.expert_read_due(Some(sent), before));
+        assert!(continuity.expert_read_due(Some(sent), start + recheck));
+        // A changed tuple stays due on every tick until a read of it was sent.
+        let changed = if sent == red { dove } else { red };
+        assert!(continuity.expert_read_due(Some(changed), start));
+        assert!(continuity.expert_read_due(Some(changed), before));
+        assert!(
+            continuity.expert_read_due(None, start),
+            "no tuple held here"
+        );
+    }
+}
+
+#[test]
 fn domain_ten_sends_a_delta_only_for_a_changed_state_and_never_reuses_a_revision() {
     let mut continuity = CombatContinuity::FRESH;
     let idle = ActorCombatState {

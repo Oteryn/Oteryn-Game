@@ -248,6 +248,24 @@
       "note": "A qualified chest USE refused at the guard or mint stage."
     },
     {
+      "event": "command_attempt_unresolved",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "command",
+        "command_id",
+        "state",
+        "passes",
+        "commits",
+        "read_commits",
+        "refused_last",
+        "latest",
+        "unproven"
+      ],
+      "codes": [],
+      "note": "A command attempt ended without a result. Command is the command type. Unproven is the source place of the first database pass that did not end as a completed read."
+    },
+    {
       "event": "command_guard_deferred",
       "level": "info",
       "span": false,
@@ -1298,6 +1316,16 @@
       ],
       "codes": [],
       "note": "Skinning could not reconcile the current item projection. The error is a typed read failure."
+    },
+    {
+      "event": "skinning_unresolved",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "A USE did not become a skinning and falls through to the other USE owners. The stage is the closed set inventory, tool, ground or commit."
     },
     {
       "event": "soulpit_owner_pass_failed",

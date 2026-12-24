@@ -560,8 +560,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or("bought meat handle absent")?;
     let before_use = quantity(&client, meat)?;
     client.take_events();
-    let mut meal_sent = tokio::time::Instant::now();
-    let used = client.use_item(handle).await?;
+    // A busy durable holder answers Rejected and changes nothing; the player eats again.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let (mut meal_sent, used) = loop {
+        let sent = tokio::time::Instant::now();
+        let used = client.use_item(handle).await?;
+        if used.disposition != UseDisposition::Rejected
+            || quantity(&client, meat)? != before_use
+            || tokio::time::Instant::now() >= deadline
+        {
+            break (sent, used);
+        }
+        evidence(&format!("C09_FOOD busy first use repeated: {used:?}"));
+        client.service_liveness(Duration::from_millis(50)).await?;
+    };
     if used.disposition != UseDisposition::Committed {
         return Err(format!("food USE reply={used:?}").into());
     }

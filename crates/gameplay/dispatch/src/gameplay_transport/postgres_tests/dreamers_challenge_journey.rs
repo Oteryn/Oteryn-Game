@@ -961,6 +961,24 @@ impl Journey<'_, '_, '_> {
                 .initialize_admitted_position(&mut runtime, actor, next, &decided)
                 .await
                 .map_err(debug)?;
+            // The successor needs its live state before its first join, as a real login makes it.
+            self.owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    actor,
+                    next,
+                    crate::spell::cast::CharacterCastFacts {
+                        vocation: crate::spell::Vocation::Monk,
+                        ..crate::gameplay_transport::actor_spell::tests::FACTS
+                    },
+                    (3, 7_000_000),
+                    self.owner.owner_now(),
+                )
+                .ok_or("successor player state")?;
             actor
         };
         super::bind_admitted_lease(&self.owner.runtime, actor, fence.item_fence()).await?;

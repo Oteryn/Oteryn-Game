@@ -38,6 +38,7 @@ enum BankCase {
     CoinExchangeAcceptanceLostAck,
     TradeOfferAfterEnqueue,
     RootLockAfterEnqueue,
+    BusyHolderAfterEnqueue,
 }
 
 #[test]
@@ -68,6 +69,11 @@ fn bank_deposit_settles_on_same_socket_with_incoming_trade_offer() -> TestResult
 #[test]
 fn bank_deposit_settles_on_same_socket_after_root_row_lock() -> TestResult {
     run_bank("eva", BankCase::RootLockAfterEnqueue)
+}
+
+#[test]
+fn bank_deposit_settles_on_same_socket_after_a_busy_command_window() -> TestResult {
+    run_bank("eva", BankCase::BusyHolderAfterEnqueue)
 }
 
 #[test]
@@ -223,16 +229,11 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
         }
         if matches!(
             case,
-            BankCase::TradeOfferAfterEnqueue | BankCase::RootLockAfterEnqueue
+            BankCase::TradeOfferAfterEnqueue
+                | BankCase::RootLockAfterEnqueue
+                | BankCase::BusyHolderAfterEnqueue
         ) {
-            settle_on_socket(
-                &h,
-                &owner,
-                &deps,
-                npc,
-                matches!(case, BankCase::TradeOfferAfterEnqueue),
-            )
-            .await?;
+            settle_on_socket(&h, &owner, &deps, npc, case).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -415,8 +416,9 @@ async fn settle_on_socket(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,
     npc: EntityRef,
-    inject_trade: bool,
+    case: BankCase,
 ) -> TestResult {
+    let inject_trade = matches!(case, BankCase::TradeOfferAfterEnqueue);
     let mut admitted = deps.admitted;
     let session = admitted.game_session_id;
     let fence = owner
@@ -459,6 +461,14 @@ async fn settle_on_socket(
                 .ok_or("incoming trade offer")?;
             assert!(owner.spell_lane.try_acquire().is_none());
             resume.notify_one();
+        } else if matches!(case, BankCase::BusyHolderAfterEnqueue) {
+            // The accepted deposit meets a holder that stays busy past the whole command window.
+            let held =
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            resume.notify_one();
+            tokio::time::sleep(Duration::from_millis(2_000)).await;
+            assert!(owner.spell_lane.try_acquire().is_some());
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         } else {
             let mut blocker = h.pool.begin().await?;
             let blocker_pid: i32 = sqlx::query_scalar(

@@ -161,6 +161,8 @@ pub(super) async fn commit(
     let ingress = &admission.states.command_ingress;
     ingress.set_use_receipt(at.command, Some(UseReceipt::BankTalk));
     let retry = super::super::AdmissionRetryBudget::for_command(admission.root);
+    // Only a refused holder checkout proves that an attempt sent nothing.
+    let mut maybe_sent = false;
     loop {
         let result = crate::durability::with_holder_deadline(
             retry.deadline,
@@ -187,15 +189,25 @@ pub(super) async fn commit(
                 ingress.record_write(at.command, WriteState::IssuedUnknown);
                 return held_bank_outcome();
             }
-            Err(GuildError::Unavailable(error))
-                if error.is_holder_unavailable()
-                    || matches!(error, DurabilityError::RootPassDeadlineExceeded) =>
-            {
+            Err(GuildError::Unavailable(error)) if holder_refused(&error) => {
+                maybe_sent |= !error.is_holder_unavailable();
                 if !retry
                     .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
                     .await
                 {
-                    return held_bank_outcome();
+                    if maybe_sent {
+                        return held_bank_outcome();
+                    }
+                    let command = super::super::connection::UseCommand {
+                        game_session_id: at.command.game_session_id(),
+                        command_id: at.command.command_id().get(),
+                        item_fence: Some(at.fence),
+                    };
+                    return NpcReadRefusal::Durability(error).reply(
+                        at.intent,
+                        command,
+                        "guild_bank_transfer",
+                    );
                 }
             }
             Err(GuildError::Unavailable(_)) => return held_bank_outcome(),

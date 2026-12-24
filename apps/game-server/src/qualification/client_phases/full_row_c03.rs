@@ -70,10 +70,9 @@ const STATIONARY: &str = "oteryn:creature.training_machine";
 const SOULBITER: u32 = 34_084;
 const ELDRITCH_GREATAXE: u32 = 36_661;
 const ELDRITCH_WAND: u32 = 36_668;
-const SPIRITTHORN_ARMOR: u32 = 39_147;
-const SPIRITTHORN_HELMET: u32 = 39_148;
+const ELDRITCH_SHIELD: u32 = 36_656;
 /// Fatal chance 9.05 % a swing; both axes are class 4, whose tier limit this is.
-const TIER: i16 = 10;
+const TIER: u8 = 10;
 
 struct Row {
     started: std::time::Instant,
@@ -202,10 +201,21 @@ async fn tab(client: &mut DevClientSession, tab: CharacterTab) -> TestResult<com
         ..Default::default()
     };
     let command = request(&mut panel, Intent::Tab).ok_or("C03 combat page request unavailable")?;
-    let response = client
-        .session_mut()
-        .gated_command(command.capability, command.kind, &command.payload)
-        .await?;
+    // A busy durable holder refuses the read before dispatch; the player opens the tab again.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let response = loop {
+        let response = client
+            .session_mut()
+            .gated_command(command.capability, command.kind, &command.payload)
+            .await?;
+        if response.status != CommandStatus::Rejected
+            || response.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break response;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     require_mechanic_acceptance(response.status, &format!("character-tab-{tab:?}"))?;
     let stats = combat::CombatStats::decode(&response.payload)
         .map_err(|error| format!("tab-{tab:?}-decode:{error:?}"))?;
@@ -439,23 +449,71 @@ async fn spawn_north(client: &mut DevClientSession, key: &str) -> TestResult<Ent
     Ok(entity)
 }
 
+/// The shortcut Equip of a forged copy. The session helper names the unforged copy, which the
+/// server answers with Stale when only a forged one is carried.
+async fn press_equip(
+    client: &mut DevClientSession,
+    definition: std::num::NonZeroU32,
+    tier: u8,
+) -> TestResult<(CommandStatus, items::ItemMoveOutcome)> {
+    use oteryn_protocol_oteryn::{hotkey_equip, refusal_detail};
+    if tier == 0 {
+        let reply = provisioning::equip_prepared(client, definition).await?;
+        return Ok((reply.status, reply.outcome));
+    }
+    let payload = hotkey_equip::TieredRequest {
+        request: hotkey_equip::Request { definition },
+        upgrade_tier: Some(tier),
+    }
+    .encode()
+    .ok_or("C03 equip tier outside the wire range")?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            // The tier is a longer form of this command; the command still belongs to the base one.
+            hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
+            hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+            &payload,
+        )
+        .await?;
+    // A busy durable owner refuses the press before dispatch; the caller sends it again.
+    if reply.status == CommandStatus::Rejected
+        && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+    {
+        return Ok((reply.status, items::ItemMoveOutcome::Rejected));
+    }
+    let detailed = client
+        .selected_capabilities()
+        .contains(&refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
+    let payload = if detailed {
+        refusal_detail::split_refusal_detail(&reply.payload)
+            .map_err(|error| format!("C03 equip detail: {error:?}"))?
+            .0
+    } else {
+        reply.payload.as_slice()
+    };
+    let outcome = hotkey_equip::decode_reply(payload)
+        .map_err(|error| format!("C03 equip reply: {error:?}"))?;
+    Ok((reply.status, outcome))
+}
+
 /// Equip a carried item and wait until the inventory shows it worn.
-async fn equip(client: &mut DevClientSession, id: u32) -> TestResult {
+async fn equip(client: &mut DevClientSession, id: u32, tier: u8) -> TestResult {
     let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
     // A move built on an inventory the server has just replaced answers Stale and moves nothing:
     // read the new projection and equip from it. Every other refusal is final.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    let reply = loop {
-        let reply = provisioning::equip_prepared(client, reference).await?;
-        if reply.outcome != items::ItemMoveOutcome::Stale || tokio::time::Instant::now() >= deadline
-        {
+    let (status, outcome) = loop {
+        let reply = press_equip(client, reference, tier).await?;
+        let again = reply.0 == CommandStatus::Rejected || reply.1 == items::ItemMoveOutcome::Stale;
+        if !again || tokio::time::Instant::now() >= deadline {
             break reply;
         }
-        evidence(&format!("C03_EQUIP item={id} stale move repeated"));
+        evidence(&format!("C03_EQUIP item={id} repeated after {:?}", reply.1));
         client.service_liveness(Duration::from_millis(250)).await?;
     };
-    if reply.status != CommandStatus::Accepted || reply.outcome != items::ItemMoveOutcome::Moved {
-        return Err(format!("equip item={id} observed={reply:?}").into());
+    if status != CommandStatus::Accepted || outcome != items::ItemMoveOutcome::Moved {
+        return Err(format!("equip item={id} tier={tier} observed={status:?}/{outcome:?}").into());
     }
     character_prep::await_state(client, "equipped C03 item", |client, _| {
         client
@@ -788,7 +846,7 @@ async fn shoot(client: &mut DevClientSession, town: &Town) -> TestResult<(Vec<Hi
     {
         return Err("perfect-shot presentation capability absent".into());
     }
-    equip(client, ELDRITCH_WAND).await?;
+    equip(client, ELDRITCH_WAND, 0).await?;
     let stats = projected(client, |stats| !stats.perfect_shots().is_empty()).await?;
     let expected = (u32::try_from(SHOT_RANGE)?, i64::try_from(SHOT_BONUS)?);
     if stats.perfect_shots() != [expected] {
@@ -832,12 +890,7 @@ async fn shoot(client: &mut DevClientSession, town: &Town) -> TestResult<(Vec<Hi
 async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestResult {
     let (accounts, characters) =
         character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C03_KNIGHT_ACCOUNT")]).await?;
-    let gear = [
-        (SOULBITER, 1),
-        (ELDRITCH_GREATAXE, 1),
-        (SPIRITTHORN_ARMOR, 1),
-        (SPIRITTHORN_HELMET, 1),
-    ];
+    let gear = [(SOULBITER, 1), (ELDRITCH_GREATAXE, 1), (ELDRITCH_SHIELD, 1)];
     let (clients, mut seed) = prepared(
         clients,
         (&accounts, &characters),
@@ -847,7 +900,13 @@ async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestRe
     .await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
-    character_prep::seed_released_tier(&clients, 1, &[SOULBITER, ELDRITCH_GREATAXE], TIER).await?;
+    character_prep::seed_released_tier(
+        &clients,
+        1,
+        &[SOULBITER, ELDRITCH_GREATAXE],
+        i16::from(TIER),
+    )
+    .await?;
     character_prep::declare_seeded(
         "C03.full",
         "forge-tier-10-axes",
@@ -955,8 +1014,7 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
     }
 
     // reflect: the player does not attack, so any damage it deals is reflected.
-    equip(client, SPIRITTHORN_ARMOR).await?;
-    equip(client, SPIRITTHORN_HELMET).await?;
+    equip(client, ELDRITCH_SHIELD, 0).await?;
     spend_mana(client).await?;
     let reflection = projected(client, |stats| stats.def(Stat::PhysicalReflection) > 0)
         .await?
@@ -983,7 +1041,7 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
     }
 
     // leech: attacker vitals rise beyond the rate just watched without attacking.
-    equip(client, SOULBITER).await?;
+    equip(client, SOULBITER, TIER).await?;
     let sharp = projected(client, |stats| {
         stats.off(Stat::LifeLeech) > 0 && stats.off(Stat::OnslaughtEquipment) > 0
     })
@@ -1032,7 +1090,7 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
     let mut fatal_hits = drain.marked(FATAL_EFFECT);
 
     // cleave: the greataxe also strikes the tile beside its target.
-    equip(client, ELDRITCH_GREATAXE).await?;
+    equip(client, ELDRITCH_GREATAXE, TIER).await?;
     let wide = projected(client, |stats| {
         stats.off(Stat::Cleave) > 0 && stats.off(Stat::OnslaughtEquipment) > 0
     })

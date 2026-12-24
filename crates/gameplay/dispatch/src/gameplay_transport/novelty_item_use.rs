@@ -412,7 +412,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(wanted) = intent.use_with else {
                     return Ok(Some(outcome(UseDisposition::NoTarget)));
                 };
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let Some(target) = visible.players.iter().find(|entry| {
                     entry.actor.placement_identity() == wanted.identity
                         && entry.generation == wanted.generation

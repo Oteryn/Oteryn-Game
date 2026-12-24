@@ -25,8 +25,7 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, ItemEntry};
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 use std::collections::BTreeSet;
 use std::fs;
@@ -185,7 +184,7 @@ async fn use_on(
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition = decode_use_result(&reply.payload)
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("M09 USE-WITH reply status={:?}: {error:?}", reply.status))?;
     Ok((reply.status, disposition))
 }

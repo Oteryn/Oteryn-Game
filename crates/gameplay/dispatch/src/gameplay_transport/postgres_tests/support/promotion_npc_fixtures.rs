@@ -519,20 +519,43 @@ fn run_promotion(npc_stem: &'static str, check: Check) -> TestResult {
         const WISDOM_OFFER: &str =
             "Would you like to receive that protection for a sacrifice of 20000 gold, child?";
         for (command_id, text) in [(6, "wisdom"), (7, "yes")] {
-            let outcome = owner
-                .npc_talk(
-                    dependencies.actor,
-                    UseCommand {
-                        game_session_id: session,
-                        command_id,
-                        item_fence: Some(fence),
-                    },
-                    NpcTalkIntent {
-                        npc_actor: npc,
-                        text: text.into(),
-                    },
-                )
-                .await;
+            let talk = owner.npc_talk(
+                dependencies.actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id,
+                    item_fence: Some(fence),
+                },
+                NpcTalkIntent {
+                    npc_actor: npc,
+                    text: text.into(),
+                },
+            );
+            let outcome = if text == "yes" {
+                // The holder stays busy past the whole command window. The purchase waits for
+                // it without the Channel's lane and still completes.
+                let gate = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let busy = async {
+                    gate.0.notified().await;
+                    let held = crate::gameplay_transport::fixture_checkout(
+                        h.root.checkout_semantic_pass(),
+                    )?;
+                    gate.1.notify_one();
+                    tokio::time::sleep(std::time::Duration::from_millis(2_000)).await;
+                    assert!(owner.spell_lane.try_acquire().is_some());
+                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    TestResult::Ok(())
+                };
+                let (outcome, held) = tokio::join!(
+                    crate::gameplay_transport::npc_command::PREMIUM_PURCHASE_READS
+                        .scope(Arc::clone(&gate), talk),
+                    busy
+                );
+                held?;
+                outcome
+            } else {
+                talk.await
+            };
             if text == "wisdom" {
                 assert_eq!(
                     outcome
