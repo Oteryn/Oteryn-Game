@@ -1852,9 +1852,12 @@ async fn service_answer(
         }
         break reply;
     };
+    // A player whose greeting stays unanswered says it once more, inside the same five seconds.
+    let mut greet_again = text == "hi";
+    let silence = Duration::from_millis(if greet_again { 2_500 } else { 5_000 });
     loop {
         let Ok(delta) = tokio::time::timeout(
-            Duration::from_secs(5),
+            silence,
             client
                 .session_mut()
                 .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1),
@@ -1862,6 +1865,17 @@ async fn service_answer(
         .await
         else {
             evidence(&format!("E2EF6_SERVICE silent text={text} reply={reply:?}"));
+            if std::mem::take(&mut greet_again) {
+                client
+                    .session_mut()
+                    .gated_command(
+                        wire::CAPABILITY_NPC_SERVICE_V1,
+                        wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                        &payload,
+                    )
+                    .await?;
+                continue;
+            }
             return Ok(None);
         };
         let delta = delta?;
