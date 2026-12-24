@@ -1726,7 +1726,12 @@ async fn market_settle(
     if seller.join_snapshot().game_session_id == old {
         return Err("relog-settlement: the seller kept the old session".into());
     }
-    let delivered = inbox(&depot_search(buyer, client_id).await?);
+    let at = buyer.world_spatial().actor_position;
+    let delivered = inbox(
+        &depot_search(buyer, client_id)
+            .await
+            .map_err(|error| format!("relog-settlement: buyer at={at:?}: {error}"))?,
+    );
     let balances = (
         bank_balance(clients, 0).await?,
         bank_balance(clients, 1).await?,
