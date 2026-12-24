@@ -13,6 +13,7 @@ pub mod process_effect;
 mod provision;
 mod readiness;
 pub mod receipts;
+pub mod relay;
 pub mod socket;
 pub mod stage_receipts;
 pub mod staged;

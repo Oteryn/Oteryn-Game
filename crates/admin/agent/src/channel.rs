@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     future::Future,
+    path::Path,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -95,6 +96,32 @@ impl Clock for SystemClock {
     }
 }
 
+/// The outbound client with this host's certificate. `only_ca` drops the
+/// public roots.
+pub(crate) fn mtls_client(
+    certificate: &Path,
+    private_key: &Path,
+    ca: &Path,
+    only_ca: bool,
+) -> Result<reqwest::Client, WireError> {
+    let mut pem = std::fs::read(certificate)?;
+    pem.push(b'\n');
+    pem.extend(std::fs::read(private_key)?);
+    let identity = reqwest::Identity::from_pem(&pem)?;
+    let ca = reqwest::Certificate::from_pem(&std::fs::read(ca)?)?;
+    let client = reqwest::Client::builder()
+        .identity(identity)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30));
+    let client = if only_ca {
+        client.tls_certs_only([ca])
+    } else {
+        client.add_root_certificate(ca)
+    };
+    Ok(client.build()?)
+}
+
 #[derive(Clone)]
 pub struct HttpsTransport {
     client: reqwest::Client,
@@ -102,22 +129,12 @@ pub struct HttpsTransport {
 }
 impl HttpsTransport {
     pub fn new(config: &Config) -> Result<Self, WireError> {
-        let mut pem = std::fs::read(&config.mtls_certificate_path)?;
-        pem.push(b'\n');
-        pem.extend(std::fs::read(&config.mtls_private_key_path)?);
-        let identity = reqwest::Identity::from_pem(&pem)?;
-        let ca = reqwest::Certificate::from_pem(&std::fs::read(&config.mtls_ca_path)?)?;
-        let client = reqwest::Client::builder()
-            .identity(identity)
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30));
-        let client = if config.environment_trust.is_some() {
-            client.tls_certs_only([ca])
-        } else {
-            client.add_root_certificate(ca)
-        }
-        .build()?;
+        let client = mtls_client(
+            &config.mtls_certificate_path,
+            &config.mtls_private_key_path,
+            &config.mtls_ca_path,
+            config.environment_trust.is_some(),
+        )?;
         Ok(Self {
             client,
             origin: config.platform_endpoint.trim_end_matches('/').into(),
