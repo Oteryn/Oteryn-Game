@@ -128,7 +128,13 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
         )?;
     let generation = controller.active().ok_or("active production content")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let world = super::qc_pinned_world::world(native)?;
+    // The pinned World around every room of the quest. The setup with the whole World took
+    // 227 of the case's 480 seconds.
+    let rooms: Vec<_> = (32720..=33008)
+        .step_by(32)
+        .flat_map(|x| (32192..=32384).step_by(32).map(move |y| (x, y)))
+        .collect();
+    let world = super::qc_pinned_world::world_near(native, &rooms)?;
     let npc_position = dream_master_placement()?;
     let cells = world
         .movement_cells(active_pin.qualified_room().movement_cells())

@@ -320,7 +320,11 @@ async fn play(h: &Harness) -> TestResult {
             runtime.visible_entities().creatures
         };
         assert_eq!(cohort.len(), encounter.monsters.len());
-        for enemy in cohort {
+        let mut waiting: std::collections::VecDeque<_> =
+            cohort.into_iter().map(|enemy| (enemy, false)).collect();
+        // Enemies put back since the last kill.
+        let mut put_back = 0;
+        while let Some((enemy, wounded)) = waiting.pop_front() {
             // The short wire exchanges do not run the periodic owner cycle.
             owner.refresh_quest_session(session, false).await;
             assert!(
@@ -338,7 +342,10 @@ async fn play(h: &Harness) -> TestResult {
                 .policy
                 .definition_key
                 .clone();
-            let death = super::elvenbane_combat_fixtures::fight_and_locate(
+            if !wounded {
+                super::elvenbane_combat_fixtures::assert_full_health(&owner, enemy.actor).await?;
+            }
+            let death = match super::elvenbane_combat_fixtures::finish_and_locate(
                 &mut owner,
                 &mut admitted,
                 enemy.actor,
@@ -347,7 +354,22 @@ async fn play(h: &Harness) -> TestResult {
                 1200,
                 ChaseMode::Chase,
             )
-            .await?;
+            .await
+            {
+                Ok(death) => death,
+                // The target fled while the rest of the cohort holds the player at the wall.
+                // A player fights the way free first and then follows the wounded one.
+                Err(error)
+                    if put_back < waiting.len()
+                        && error.is::<super::desert_earned_route_fixtures::NoSourceWalk>() =>
+                {
+                    put_back += 1;
+                    waiting.push_back((enemy, true));
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            put_back = 0;
             let species = creature
                 .strip_prefix("oteryn:creature.")
                 .ok_or("cohort species")?;

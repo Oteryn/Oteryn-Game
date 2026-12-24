@@ -2453,7 +2453,8 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
-            beregar_railway::NAME => Some(100),
+            // The quest admits level 100; the Firewalker Boots it ends with are worn from 130.
+            beregar_railway::NAME => Some(130),
             "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
                 callback.effects.encounter.as_ref().map(|room| room.minimum_level)
             }
