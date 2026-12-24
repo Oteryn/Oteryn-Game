@@ -2460,6 +2460,16 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
+    /// The expert modes this process holds for the session, without a database read. An accepted
+    /// expert command leaves them already checked; `None` where they are not kept.
+    fn held_expert_modes(
+        &self,
+        _actor: ExactActorRef,
+        _game_session_id: GameSessionId,
+    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes>> {
+        async { None }
+    }
+
     fn observe_expert_modes(
         &self,
         _actor: ExactActorRef,

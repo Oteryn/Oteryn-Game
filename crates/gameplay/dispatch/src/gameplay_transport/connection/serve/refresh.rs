@@ -744,7 +744,7 @@ where
     } else {
         tick.await
     };
-    pvp_expert::refresh(stream, authority, session).await?;
+    pvp_expert::refresh(stream, authority, session, false).await?;
     let Some(state) = state else {
         return Ok(());
     };
