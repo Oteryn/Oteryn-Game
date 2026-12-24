@@ -212,7 +212,7 @@ async fn run(
     }
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -317,10 +317,14 @@ async fn run(
         (&rerolled.refusal, &rerolled.bounty),
     );
 
+    // The board purchase is retired: the talisman is bought from Hanna, and the
+    // board answers refusal 12 without any change.
     let talisman = send(&mut client, 17, 0).await?;
     journey.check(
         6,
-        talisman.refusal == 0,
+        talisman.refusal == 12
+            && talisman.talisman == rerolled.talisman
+            && talisman.bounty_points == rerolled.bounty_points,
         (&talisman.refusal, &talisman.talisman),
     );
     let upgraded = send(&mut client, 18, 0).await?;

@@ -1,5 +1,5 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
-use super::client_world::report_progress;
+use super::client_world::{report_progress, verdict};
 use super::*;
 use oteryn_dev_client::{EntityDetail, ItemHandle};
 
@@ -81,6 +81,7 @@ pub(super) async fn hunt_with_loot(
     };
     let mut last_position = target.position;
     let corpse = loop {
+        verdict::Harness::global().bounded_wait(deadline, "hunt-corpse");
         client.service_liveness(Duration::from_millis(100)).await?;
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event
@@ -113,6 +114,10 @@ pub(super) async fn hunt_with_loot(
             })
             .copied()
         {
+            // A one-hit kill publishes no partial health; the target's own new corpse shows it.
+            damaged |= client
+                .world_entities()
+                .is_some_and(|entities| entities.get(&target.entity).is_none());
             break corpse;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -132,7 +137,14 @@ pub(super) async fn hunt_with_loot(
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
-        return Err("hunt corpse USE refused".into());
+        return Err(format!(
+            "hunt corpse USE refused status={:?} disposition={:?} actor={:?} corpse={:?}",
+            used.status,
+            used.disposition,
+            client.world_spatial().actor_position,
+            corpse.position,
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while client

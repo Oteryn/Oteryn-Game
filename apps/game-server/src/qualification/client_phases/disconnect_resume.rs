@@ -28,6 +28,7 @@ pub(super) async fn recover(
     }
     evidence("mechanic=disconnect_resume phase=durable_loss_observed");
     let generation = platform_generation(clients.descriptor, &clients.accounts[1]).await?;
+    // A fixed nonce would be a consumed credential on the second use of one database.
     let token = sign_recovery(
         clients.recovery,
         &clients.accounts[1],
@@ -35,7 +36,7 @@ pub(super) async fn recover(
         &clients.world,
         generation,
         now_seconds()?,
-        [0x72; 32],
+        crate::node::operator_files::random_bytes::<32>()?,
     );
     let mut resumed = oteryn_dev_client::resume_session(
         oteryn_dev_client::RecoveryTransport {

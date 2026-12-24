@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 import re
 
-from report import combat_results, map_results, matrix_rows, results, summary, supplemental_rows
+from report import combat_results, map_results, matrix_rows, replay_results, results, summary, supplemental_rows
 
 
 class ReportTests(unittest.TestCase):
@@ -120,6 +120,21 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Movement | FAIL", output)
         self.assertIn("slice M01.step-relogin | PASS", output)
 
+    def test_client_replay_verdicts_are_reported_beside_the_server_result(self):
+        server = "SEAM_EVIDENCE e2e_all scenario=M01.full status=PASS seconds=1\n"
+        line = "SEAM_EVIDENCE e2e_all scenario=ADD-0012.client replay=e2e_add_0012 status="
+        for verdict, complete in (("PASS", True), ("FAIL cause=replay-failed", False),
+                                  ("SKIPPED cause=server-skipped", False)):
+            with self.subTest(verdict=verdict):
+                log = server + line + verdict + "\n"
+                output, passed = summary([("M01", "Movement")], results(log), replays=replay_results(log))
+                self.assertIs(passed, complete)
+                self.assertIn(f"replay ADD-0012.client e2e_add_0012 | {verdict.split()[0]} | - | ", output)
+        with self.assertRaisesRegex(ValueError, "duplicate replay result"):
+            replay_results((line + "PASS\n") * 2)
+        with self.assertRaisesRegex(ValueError, "malformed"):
+            results(line + "UNKNOWN\n")
+
     def test_process_failure_overrides_complete_scenario(self):
         evidence = results("SEAM_EVIDENCE e2e_all scenario=M01.full status=PASS seconds=1\n")
         for node, client in [(1, 0), (0, 1)]:
@@ -175,6 +190,14 @@ class ReportTests(unittest.TestCase):
         output, complete = summary([("C04", "Spells")], results(failed))
         self.assertFalse(complete)
         self.assertIn("pz-aggression:FAIL:mana_spent", output)
+
+    def test_core_combat_slice_neither_replaces_nor_duplicates_the_full_row(self):
+        core = ("SEAM_EVIDENCE e2e_all scenario=C01.core-offensive-stand status=FAIL "
+                "seconds=1.500 evidence=no_hit cause=assertion root=C01/offensive-stand")
+        row = "SEAM_EVIDENCE e2e_all scenario=C01.full status=PASS seconds=9.000"
+        self.assertNotIn("C01.full", results(core))
+        self.assertEqual(results(core + "\n" + row)["C01.full"][0], "PASS")
+        self.assertFalse(summary([("C01", "Melee")], results(core + "\n" + row))[1])
 
     def test_combat_failures_and_content_skips_never_qualify(self):
         for status, counts, reason in [

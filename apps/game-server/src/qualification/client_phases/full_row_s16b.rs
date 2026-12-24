@@ -81,8 +81,8 @@ pub(super) struct Stats {
     vocation: Option<u8>,
 }
 
-fn decode_stats(payload: &[u8], vocation_selected: bool) -> TestResult<Stats> {
-    let vocation = general_stats::validate(payload, vocation_selected)?;
+fn decode_stats(payload: &[u8], selection: general_stats::Selection) -> TestResult<Stats> {
+    let vocation = general_stats::validate(payload, selection)?;
     if payload[0] != 1 || payload[33] > 1 {
         return Err(format!("GeneralStats malformed: len={} tab={:?}", payload.len(), payload.first()).into());
     }
@@ -177,12 +177,7 @@ async fn approach(
         npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
     }).ok_or("step approach: no legitimate walking route to Oressa")?;
     walk_town_actions(client, world, &path).await?;
-    client.world_entities().and_then(|entities| entities.iter().find(|entry| {
-        entry.kind == EntityKind::Npc && npc.placements.iter().any(|p| {
-            entry.position.x == i32::from(p.x) && entry.position.y == i32::from(p.y)
-                && entry.position.floor == -i16::from(p.floor)
-        })
-    })).map(|entry| entry.entity).ok_or_else(|| "step approach: Oressa actor not visible after walking".into())
+    npc_lookup::live_npc(client, world, npc).await
 }
 
 pub(super) async fn earn_level_eight(
@@ -254,7 +249,7 @@ fn is_fresh_session(initial: [u8; 16], prior: [u8; 16], fresh: [u8; 16]) -> bool
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     // Character zero is intentionally used: S16a owns Character one later in this phase.
@@ -369,7 +364,7 @@ mod tests {
             payload[15 + i * 2..17 + i * 2].copy_from_slice(&(10 + i as u16).to_le_bytes());
         }
         assert_eq!(
-            decode_stats(&payload, false)?,
+            decode_stats(&payload, general_stats::Selection::default())?,
             Stats {
                 xp: 123,
                 level: 8,
@@ -378,7 +373,7 @@ mod tests {
                 vocation: None
             }
         );
-        assert!(decode_stats(&payload[..41], false).is_err());
+        assert!(decode_stats(&payload[..41], general_stats::Selection::default()).is_err());
         Ok(())
     }
 }
