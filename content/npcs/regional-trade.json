@@ -324,58 +324,16 @@
     "oteryn:service.trade.armenius": {
       "source_path": "data-global/npc/armenius.lua",
       "source_sha256": "dba131f2af9d192c281abd3e0b1ec3fc359bbde246c608077c4be56b2517b22a",
-      "source_lines": [
-        118,
-        119
-      ],
-      "offers": [
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3600",
-            "revision": "definition-r1"
-          },
-          "unit_price": 3
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3607",
-            "revision": "definition-r1"
-          },
-          "unit_price": 5
-        }
-      ]
+      "source_lines": [],
+      "offers": []
     },
     "oteryn:service.trade.asnarus": {
       "source_path": "data-global/npc/asnarus.lua",
       "source_sha256": "3ef70ed5e4f9e4a27744b4127b7db6f02252e7a07caf911475ea2bd7fe8c010b",
       "source_lines": [
-        57,
-        94,
         119
       ],
       "offers": [
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3447",
-            "revision": "definition-r1"
-          },
-          "unit_price": 2
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i20207",
-            "revision": "definition-r1"
-          },
-          "unit_price": 430
-        },
         {
           "direction": "BuyFromPlayer",
           "item": {
@@ -451,177 +409,25 @@
       "source_path": "data-global/npc/dorbin.lua",
       "source_sha256": "2114eb1d8e720cb2b26cc19c0dce850607587c1784f634833811184b59727dfd",
       "source_lines": [
-        71,
-        72,
-        76,
-        77,
-        85,
-        93,
-        94,
-        124,
-        125,
-        136,
-        137
+        85
       ],
       "offers": [
         {
           "direction": "SellToPlayer",
           "item": {
             "family": "Item",
-            "key": "oteryn:item.tibia.i32490",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32481",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32486",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32477",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i2998",
+            "key": "oteryn:item.tibia.i2797",
             "revision": "definition-r1"
           },
           "unit_price": 50
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32487",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32478",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32488",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32479",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32489",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32480",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
         }
       ]
     },
     "oteryn:service.trade.edmund": {
       "source_path": "data-global/npc/edmund.lua",
       "source_sha256": "d56ee37bafc13d9acad5dc934155a76c1f646164aca9404e68ce69812b3f571d",
-      "source_lines": [
-        89,
-        90,
-        91,
-        92,
-        96
-      ],
-      "offers": [
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44602",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44605",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44611",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44608",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i22193",
-            "revision": "definition-r1"
-          },
-          "unit_price": 400
-        }
-      ]
+      "source_lines": [],
+      "offers": []
     },
     "oteryn:service.trade.faloriel": {
       "source_path": "data-global/npc/faloriel.lua",
@@ -646,80 +452,14 @@
     "oteryn:service.trade.giri": {
       "source_path": "data-global/npc/giri.lua",
       "source_sha256": "17d9df6c08b1154e717bc285435f46a0758394ac5679d662dc7cd2318d2b3e9d",
-      "source_lines": [
-        70,
-        87,
-        88,
-        89,
-        90,
-        98
-      ],
-      "offers": [
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i30061",
-            "revision": "definition-r1"
-          },
-          "unit_price": 60000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44602",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44605",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44611",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44608",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i25737",
-            "revision": "definition-r1"
-          },
-          "unit_price": 800
-        }
-      ]
+      "source_lines": [],
+      "offers": []
     },
     "oteryn:service.trade.gree_dee": {
       "source_path": "data-global/npc/gree_dee.lua",
       "source_sha256": "077e23c3212383de3e42071584725cb354c3eb7aa0a367f9c7e2524f0f9a6528",
       "source_lines": [
         61,
-        63,
-        73,
-        75,
-        84,
         86
       ],
       "offers": [
@@ -733,42 +473,6 @@
           "unit_price": 3,
           "sub_type": 0,
           "count": 1
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i8861",
-            "revision": "definition-r1"
-          },
-          "unit_price": 5
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3483",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3308",
-            "revision": "definition-r1"
-          },
-          "unit_price": 6
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3457",
-            "revision": "definition-r1"
-          },
-          "unit_price": 10
         },
         {
           "direction": "BuyFromPlayer",
@@ -787,38 +491,10 @@
       "source_path": "data-global/npc/haani.lua",
       "source_sha256": "5fe5035a7006c5a2e2acb2345a3c93bb80bdea85dff7f800863d6f924f515258",
       "source_lines": [
-        67,
-        68,
         71,
-        72,
-        73,
-        80,
-        88,
-        89,
-        120,
-        121,
-        132,
-        133
+        80
       ],
       "offers": [
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32490",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32481",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
         {
           "direction": "SellToPlayer",
           "item": {
@@ -832,162 +508,18 @@
           "direction": "SellToPlayer",
           "item": {
             "family": "Item",
-            "key": "oteryn:item.tibia.i32486",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32477",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i2998",
+            "key": "oteryn:item.tibia.i2797",
             "revision": "definition-r1"
           },
           "unit_price": 50
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32487",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32478",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32488",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32479",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32489",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32480",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
         }
       ]
     },
     "oteryn:service.trade.khanna": {
       "source_path": "data-global/npc/khanna.lua",
       "source_sha256": "fa96c3e4a25ebf95c635574a488aa572887576085c83b675e70c39938ec9482e",
-      "source_lines": [
-        102,
-        106,
-        110,
-        119,
-        120,
-        121,
-        122
-      ],
-      "offers": [
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i31561",
-            "revision": "definition-r1"
-          },
-          "unit_price": 950
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3061",
-            "revision": "definition-r1"
-          },
-          "unit_price": 85
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3062",
-            "revision": "definition-r1"
-          },
-          "unit_price": 170
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i8072",
-            "revision": "definition-r1"
-          },
-          "unit_price": 4000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i8075",
-            "revision": "definition-r1"
-          },
-          "unit_price": 19000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i8074",
-            "revision": "definition-r1"
-          },
-          "unit_price": 13000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i8073",
-            "revision": "definition-r1"
-          },
-          "unit_price": 8000
-        }
-      ]
+      "source_lines": [],
+      "offers": []
     },
     "oteryn:service.trade.lyonel": {
       "source_path": "data-global/npc/lyonel.lua",
@@ -1077,117 +609,17 @@
       "source_path": "data-global/npc/nicholas.lua",
       "source_sha256": "cff0a007b514026863d96f1cae704430e9f628c338a164bf0243eafee5ef58b1",
       "source_lines": [
-        67,
-        68,
-        72,
-        73,
-        81,
-        89,
-        90,
-        120,
-        121,
-        132,
-        133
+        81
       ],
       "offers": [
         {
           "direction": "SellToPlayer",
           "item": {
             "family": "Item",
-            "key": "oteryn:item.tibia.i32490",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32481",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32486",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32477",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i2998",
+            "key": "oteryn:item.tibia.i2797",
             "revision": "definition-r1"
           },
           "unit_price": 50
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32487",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32478",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32488",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32479",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32489",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i32480",
-            "revision": "definition-r1"
-          },
-          "unit_price": 40
         }
       ]
     },
@@ -1214,60 +646,8 @@
     "oteryn:service.trade.oiriz": {
       "source_path": "data-global/npc/oiriz.lua",
       "source_sha256": "6553ae5b24a71f531d4109391f6714302ac430f03dc0939e28be19f5c362661b",
-      "source_lines": [
-        93,
-        94,
-        95,
-        96,
-        100
-      ],
-      "offers": [
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44602",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44605",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44611",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44608",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i22193",
-            "revision": "definition-r1"
-          },
-          "unit_price": 400
-        }
-      ]
+      "source_lines": [],
+      "offers": []
     },
     "oteryn:service.trade.rabaz": {
       "source_path": "data-global/npc/rabaz.lua",
@@ -1292,27 +672,14 @@
     "oteryn:service.trade.sessek": {
       "source_path": "data-global/npc/sessek.lua",
       "source_sha256": "db8aba545929443d7a1efc4311f87fbc914d8fa7a3ce40d28267c64dea7e7b55",
-      "source_lines": [
-        57
-      ],
-      "offers": [
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3601",
-            "revision": "definition-r1"
-          },
-          "unit_price": 2
-        }
-      ]
+      "source_lines": [],
+      "offers": []
     },
     "oteryn:service.trade.sundara": {
       "source_path": "data-global/npc/sundara.lua",
       "source_sha256": "a60833cdd7193b0cc6299662f7e84d6cc809dd8e79683d4e90114cf6769e3255",
       "source_lines": [
-        49,
-        54
+        49
       ],
       "offers": [
         {
@@ -1325,15 +692,6 @@
           "unit_price": 5,
           "sub_type": 0,
           "count": 1
-        },
-        {
-          "direction": "SellToPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i3147",
-            "revision": "definition-r1"
-          },
-          "unit_price": 10
         }
       ]
     },
@@ -1360,60 +718,8 @@
     "oteryn:service.trade.yonan": {
       "source_path": "data-global/npc/yonan.lua",
       "source_sha256": "ab32c38fec7fc99be97b91ed19d79e64880c9ff955d58d8eee3504282f6e3848",
-      "source_lines": [
-        60,
-        61,
-        62,
-        63,
-        67
-      ],
-      "offers": [
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44602",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44605",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44611",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i44608",
-            "revision": "definition-r1"
-          },
-          "unit_price": 1000
-        },
-        {
-          "direction": "BuyFromPlayer",
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i22193",
-            "revision": "definition-r1"
-          },
-          "unit_price": 400
-        }
-      ]
+      "source_lines": [],
+      "offers": []
     }
   }
 }

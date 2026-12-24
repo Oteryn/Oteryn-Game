@@ -145,6 +145,34 @@ impl JournalBackend {
 }
 
 impl JournalBackend {
+    /// Run an issued pass that only reads as its own task; see `run_read_as_task`.
+    pub(super) async fn run_read_pass<T, F>(
+        &self,
+        issued: Option<db::IssuedSemanticPass>,
+        operation: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send + 'static,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                Option<Instant>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'static,
+    {
+        match self {
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Legacy(_) => self.run_pass(issued, operation).await,
+            Self::Root(_) => {
+                issued
+                    .ok_or(DurabilityError::InvalidStoredState)?
+                    .run_read_as_task(|holder, deadline| operation(holder, Some(deadline)))
+                    .await
+            }
+        }
+    }
+
     /// Run a read that takes no lock on a read connection.
     pub(super) async fn run_read<T, F>(&self, operation: F) -> Result<T, DurabilityError>
     where

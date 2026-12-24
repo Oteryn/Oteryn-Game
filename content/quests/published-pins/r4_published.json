@@ -1728,11 +1728,12 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.what_a_foolish_quest",
-      "current": "f3d6ef6be52ec3bd40680814d024066fa4d9d7ac675b75fe733b82c492dadb1d",
+      "current": "dccf0c79eb2f72d3c4b275f5e73b23b3bad8a94c25b86c668a2d03d0ea9ceb6f",
       "previous": [
-        "aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850"
+        "aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850",
+        "f3d6ef6be52ec3bd40680814d024066fa4d9d7ac675b75fe733b82c492dadb1d"
       ],
-      "note": "q115 train 6 pie writers; measured with quest_definition_hashes on staging 831da7fd (active) and on 8c78f7e402, the staging definition before train 6."
+      "note": "The special flask replaces the plain one for the quara ink. Measured with quest_definition_hashes on f6a74b03 (active); the previous rows are staging 831da7fd (train 6 pie writers) and 8c78f7e402 before it."
     },
     {
       "kind": "gameplay",

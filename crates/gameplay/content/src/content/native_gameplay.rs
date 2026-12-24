@@ -3055,6 +3055,36 @@ mod tests {
                     assert_eq!(torch, ok_claims("oteryn:item.tibia.i16094"), "{key}");
                     continue;
                 }
+                // The two-handed elemental weapons can be worn; only their charge debit is held.
+                let two_handed_level = match id {
+                    673 | 692 | 792 | 809 => Some(35),
+                    664 | 683 | 783 | 798 => Some(45),
+                    674 | 693 | 793 | 810 => Some(50),
+                    669 | 688 | 788 | 805 => Some(65),
+                    _ => None,
+                };
+                if let Some(level) = two_handed_level {
+                    assert_eq!(row["held"], "weapon_charge_consumption", "{key}");
+                    let equipment = equipment.unwrap_or_else(|| panic!("missing {key}"));
+                    let claims = equipment
+                        .claims()
+                        .iter()
+                        .filter_map(|(slot, claim)| claim.as_ref().ok().map(|claim| (*slot, claim)))
+                        .collect::<Vec<_>>();
+                    let [(slot, claim)] = claims.as_slice() else {
+                        panic!("{key} must have one equipment claim");
+                    };
+                    assert_eq!((*slot, claim.level), (5, level), "{key}");
+                    assert_eq!(claim.slots, [5, 6], "{key}");
+                    assert!(claim.groups.is_empty(), "{key}");
+                    let vocations = if level == 35 {
+                        vec![]
+                    } else {
+                        vec![EquipmentBaseVocation::Knight]
+                    };
+                    assert_eq!(claim.vocations, vocations, "{key}");
+                    continue;
+                }
                 // xdecay admits these held items as Crystal decay stages.
                 let decay_claim = match id {
                     9446 => Some((2, 0, vec![], false)),
@@ -3338,7 +3368,8 @@ mod tests {
             }
         }
         assert_eq!(usable, 150);
-        for (base, active, duration) in [(6299, 6300, 480_000), (9019, 9018, 3_600_000)] {
+        // 6300: client Cyclopedia capture "Total Expire Time" 7 minutes, 30 seconds.
+        for (base, active, duration) in [(6299, 6300, 450_000), (9019, 9018, 3_600_000)] {
             let base_key = format!("oteryn:item.tibia.i{base}");
             let active_key = format!("oteryn:item.tibia.i{active}");
             let carried = &native
@@ -5149,6 +5180,9 @@ mod tests {
                     (21401, "defense") => 15, // 2877
                     (22755, "defense") => 29, // 3099
                     (22758, "defense") => 50, // 3102
+                    // Crystal gives its whole 22043-22050 ammunition range attack 20.
+                    (22046, "attack") => 24,
+                    (22050, "attack") => 16,
                     _ => points.parse()?,
                 };
                 assert_eq!(
@@ -5181,8 +5215,10 @@ mod tests {
         assert_eq!(
             abilities.abilities,
             [
+                // Client Cyclopedia capture and TibiaWiki: 22130 is the knight
+                // axe fighting helmet; 22127 carries the magic level.
                 ItemAbility::SkillBoost {
-                    skill: AbilitySkill::MagicLevel,
+                    skill: AbilitySkill::Axe,
                     points: 1
                 },
                 ItemAbility::Protection {
@@ -7509,7 +7545,7 @@ mod equipment_projection_tests {
         use crate::content::item_abilities::{AbilitySkill, ItemAbility, item_ability_profile};
         use crate::content::{
             ReferenceItemField as Field, ReferenceRationalPercent, ReferenceResistanceKind,
-            ReferenceSignedPoints, qualify_native_entry_room,
+            qualify_native_entry_room,
         };
         use oteryn_gameplay_domain::domain::equipment_policy_abi::{
             EquipmentBaseVocation, EquipmentPolicyLookup,
@@ -7529,13 +7565,31 @@ mod equipment_projection_tests {
         let room = qualify_native_entry_room(world)?;
         let artifact = compile_native_gameplay(room.compiled(), &input)?;
         let content = decode(&artifact.server_artifact)?.state;
-        let packet: Packet = serde_json::from_str(include_str!(concat!(
+        let mut packet: serde_json::Value = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../tools/content-schema/native-gameplay/crystal-equipment-slice-4.json"
         )))?;
+        // Current Global client values supersede the older Crystal ones.
+        let global: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../tools/content-schema/native-gameplay/crystal-equipment-slice-4-global.json"
+        )))?;
+        for row in global["values"].as_array().ok_or("Global values")? {
+            let pointer = row["pointer"].as_str().ok_or("Global pointer")?;
+            let field = packet["records"]
+                .as_array_mut()
+                .ok_or("Crystal records")?
+                .iter_mut()
+                .find(|record| record["production_binding"]["external_id"] == row["id"])
+                .and_then(|record| record.pointer_mut(pointer))
+                .ok_or_else(|| format!("missing {} {pointer}", row["id"]))?;
+            assert_ne!(*field, row["value"], "{} {pointer}", row["id"]);
+            *field = row["value"].clone();
+        }
+        let packet: Packet = serde_json::from_value(packet)?;
         assert_eq!(packet.records.len(), 177);
         assert_eq!(packet.held_ranged.len(), 4);
-        for mut expected in packet.records {
+        for expected in packet.records {
             let key = &expected.production_definition.production_key;
             let revision = &expected.production_definition.revision_ref;
             if packet
@@ -7552,32 +7606,6 @@ mod equipment_projection_tests {
                 .item_policy(key, revision)
                 .ok_or_else(|| format!("missing Crystal item policy {key}"))?;
             let actual = details.record();
-            // Global lists a single defense value for these three weapons.
-            if matches!(
-                expected.production_binding.external_id.as_str(),
-                "49524" | "49526" | "49530"
-            ) {
-                let Field::Known(weapon) = &mut expected.semantics.weapon else {
-                    return Err("expected Crystal weapon defense".into());
-                };
-                weapon.extra_defense = Field::Known(ReferenceSignedPoints(0));
-            }
-            // Global Cyclopedia base defence supersedes the older Crystal values.
-            // Line numbers refer to docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl.
-            let global_defence = match expected.production_binding.external_id.as_str() {
-                "40594" => Some(32), // 4753
-                "52355" => Some(34), // 6121
-                "52356" => Some(34), // 6122
-                "52357" => Some(52), // 6123
-                "52649" => Some(54), // 6137
-                _ => None,
-            };
-            if let Some(defence) = global_defence {
-                let Field::Known(weapon) = &mut expected.semantics.weapon else {
-                    return Err(format!("expected Crystal weapon defense for {key}").into());
-                };
-                weapon.defense = Field::Known(ReferenceSignedPoints(defence));
-            }
             assert_eq!(actual.admission, expected.admission, "{key}");
             assert_eq!(
                 actual.semantics.physical, expected.semantics.physical,

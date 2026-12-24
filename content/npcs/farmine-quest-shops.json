@@ -987,7 +987,7 @@
             "key": "oteryn:item.tibia.i35901",
             "revision": "definition-r1"
           },
-          "unit_price": 100,
+          "unit_price": 130,
           "requirements": [
             {
               "quest": "oteryn:quest.the_new_frontier_quest",

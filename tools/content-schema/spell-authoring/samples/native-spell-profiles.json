@@ -12409,7 +12409,7 @@
         "groups": [
           {
             "group": "healing",
-            "cooldown_ms": 1000
+            "cooldown_ms": 2000
           }
         ],
         "targeting": {

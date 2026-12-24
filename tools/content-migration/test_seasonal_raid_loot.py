@@ -23,8 +23,10 @@ class SeasonalRaidLootTest(unittest.TestCase):
         for name, corpse, capacity, rewards in (
             ("grynch_clan_goblin", 6002, 10, {6496: 301676}),
             ("undead_jester", 18241, 25, {
-                3578: 560831, 3081: 47478, 8779: 3420, 8780: 9780,
-                8781: 38140, 8782: 38140, 8783: 38140, 8784: 38140, 8853: 401470,
+                # TibiaWiki Loot Statistics:Undead Jester (2732 kills), installed by
+                # creature_reference_corrections; canonical rows precede the donor ones.
+                3578: 560831, 3081: 5857, 8779: 3660, 8780: 9517,
+                8781: 37701, 8782: 37701, 8783: 37701, 8784: 37701, 8853: 396779,
             }),
         ):
             with self.subTest(name=name):

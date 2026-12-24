@@ -236,6 +236,7 @@
     "oteryn:npc.curos",
     "oteryn:npc.dabui",
     "oteryn:npc.dagomir",
+    "oteryn:npc.dal_the_huntress_day",
     "oteryn:npc.dalbrect",
     "oteryn:npc.dallheim",
     "oteryn:npc.dane",
@@ -3598,6 +3599,17 @@
           "direction": "NORTH"
         }
       ]
+    },
+    "oteryn:npc.dal_the_huntress_day": {
+      "basis": "Bounac. Crystal world-npc.xml line(s) 430, agreeing with the TibiaWiki day position; TibiaWiki puts the night variant one floor up and Oteryn has no day/night schedule, so only the day quest contact stands here. NPC engine default NORTH.",
+      "source": {
+        "origin": "crystal",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/world/world-npc.xml",
+        "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+      },
+      "placements": [{"direction": "NORTH", "position": {"x": 32435, "y": 32492, "z": 5}}],
+      "supersedes_unscoped": ["oteryn:npc.dal_the_huntress", "oteryn:npc.dal_the_huntress_night"]
     },
     "oteryn:npc.daniel_steelsoul": {
       "basis": "Edron region. Crystal world-npc.xml line(s) 1640. The source cell is the spawn center plus its child offsets. Explicit XML facing takes precedence over the north default.",

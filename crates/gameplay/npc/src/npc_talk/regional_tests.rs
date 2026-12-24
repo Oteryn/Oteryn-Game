@@ -188,9 +188,11 @@ fn regional_shops_serve_crystal_prices_and_gate_farmine_stock() -> Result<(), St
     let book = NpcTalkBook::from_model(&model);
     for (stem, id, direction, price) in [
         ("alaistar", 21103, BuyFromPlayer, 350),
-        ("armenius", 3600, SellToPlayer, 3),
-        ("asnarus", 3447, SellToPlayer, 2),
-        ("dorbin", 2998, SellToPlayer, 50),
+        // Client capture item-cyclopedia-capture-1: bread 4, arrow 3.
+        ("armenius", 3600, SellToPlayer, 4),
+        ("asnarus", 3447, SellToPlayer, 3),
+        // TibiaWiki Globe Kit; Crystal lists it under rocking horse id 2998.
+        ("dorbin", 2797, SellToPlayer, 50),
     ] {
         let entry = book
             .get(&format!("oteryn:npc.{stem}"))

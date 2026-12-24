@@ -3,6 +3,7 @@
 mod hireling_tests;
 mod mapping_refresh;
 use super::*;
+use crate::gameplay_transport::appearance_change::observation::ObservationError;
 use oteryn_protocol_oteryn::appearance as wire;
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
 use std::collections::BTreeMap;
@@ -33,8 +34,25 @@ pub(super) struct SessionAppearance {
     /// Actual Hirelings selected by the scoped House view; static NPCs stay unchanged.
     hirelings: std::collections::BTreeSet<WireEntityRef>,
     snapshot: Option<std::sync::Arc<[u8]>>,
+    /// Refreshes in a row whose reads did not all end in time.
+    slow_refreshes: u8,
 }
+/// The view may stay unchanged for this many slow refreshes before the session ends.
+const SLOW_REFRESH_LIMIT: u8 = 5;
 impl SessionAppearance {
+    /// Defers one slow refresh. Storage that stays slow fails the observer like any lost read.
+    fn defer_slow_refresh(&mut self) -> ObservationError {
+        self.slow_refreshes = self.slow_refreshes.saturating_add(1);
+        crate::gameplay_transport::operator_event(&format!(
+            "event=appearance_refresh_slow count={} limit={SLOW_REFRESH_LIMIT}",
+            self.slow_refreshes,
+        ));
+        if self.slow_refreshes < SLOW_REFRESH_LIMIT {
+            ObservationError::HolderBusy
+        } else {
+            ObservationError::Unavailable
+        }
+    }
     fn select_hirelings(&mut self, channel: &ChannelEntities) {
         self.hirelings = channel
             .entities
@@ -156,9 +174,8 @@ impl SessionAppearance {
         view: &mut SessionVisibility,
         channel: &ChannelEntities,
         item_view: Option<&mut SessionItemView>,
-    ) -> Result<(u32, Vec<u8>), super::super::appearance_change::observation::ObservationError>
-    {
-        use super::super::appearance_change::observation::{ObservationError, with_join_deadline};
+    ) -> Result<(u32, Vec<u8>), ObservationError> {
+        use super::super::appearance_change::observation::with_join_deadline;
         let mut item_view = item_view;
         let mut snapshot = note_none(
             view.snapshot(channel, &mut |entities| {

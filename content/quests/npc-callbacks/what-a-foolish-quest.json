@@ -1896,7 +1896,7 @@
         }
       ],
       "give": {
-        "item": "oteryn:item.tibia.i9149",
+        "item": "oteryn:item.tibia.i126",
         "count": 1,
         "contents": []
       },
@@ -1908,7 +1908,8 @@
         "You collect the ink."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd",
+        "crystal:6ebc58ad675547f3febb466bfa9bf8f1444e5c5c:data-global/scripts/lib/register_actions.lua"
       ],
       "carried_item": "oteryn:item.tibia.i135",
       "creature_target": "oteryn:creature.quara_constrictor",
@@ -3762,7 +3763,7 @@
       "requires_premium": true,
       "take": [
         {
-          "item": "oteryn:item.tibia.i9149",
+          "item": "oteryn:item.tibia.i126",
           "count": 1
         }
       ],
@@ -3775,7 +3776,8 @@
         "The guild has recorded your work."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd",
+        "crystal:6ebc58ad675547f3febb466bfa9bf8f1444e5c5c:data-global/scripts/lib/register_actions.lua"
       ]
     },
     {

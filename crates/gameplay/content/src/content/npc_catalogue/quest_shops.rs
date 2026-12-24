@@ -367,7 +367,8 @@ mod tests {
             .iter()
             .find(|offer| offer.item.key == "oteryn:item.tibia.i8720")
             .ok_or("Dust of Arthei stock")?;
-        assert_eq!(arthei.unit_price, 4_000, "Dust of Arthei live shop price");
+        // Client capture item-cyclopedia-capture-1, item 8720, Black Bert.
+        assert_eq!(arthei.unit_price, 40_000, "Dust of Arthei live shop price");
         for offer in &service.offers {
             let guard = required(
                 shops()?,

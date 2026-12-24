@@ -500,6 +500,16 @@ def apply_animate_dead_rune_policy(spell):
     return True
 
 
+def apply_mass_spirit_mend_policy(spell):
+    # TibiaWiki Mass Spirit Mend `cooldowngroup` = 2 and Crystal
+    # data/scripts/spells/healing/mass_spirit_mend.lua groupCooldown(2 * 1000);
+    # the accepted Canary model carries 1 second.
+    if spell["identity"]["key"] != "candidate:spell/mass_spirit_mend":
+        return
+    (group,) = (row for row in spell["groups"] if row["group"] == "healing")
+    group["cooldown_ms"] = 2000
+
+
 def apply_owner_decisions(catalog):
     # PKG1R2, owner 2026-10-30; Global revs 1189762 / 1182654.
     # Keep donor provenance, with the accepted viewport/LOS rule in compiler input.
@@ -529,6 +539,7 @@ def apply_owner_decisions(catalog):
     for entry in catalog["bundles"]:
         _apply_c18b_entry(entry)
         _apply_forked_special_group(entry)
+        apply_mass_spirit_mend_policy(entry["bundle"]["spell"])
         if apply_animate_dead_rune_policy(entry["bundle"]["spell"]):
             for row in entry["manifest"]["entries"]:
                 if row.get("destination") == "/spell/spell/targeting/aggressive":

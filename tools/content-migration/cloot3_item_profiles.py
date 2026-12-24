@@ -31,6 +31,9 @@ PORTABLE_ICE_CUBE = 7441
 AMULET_DISCHARGE = {
     53197: 54510, 53199: 54511, 53201: 54512, 53203: 54513, 53205: 54514,
 }
+# Client cyclopedia capture item-cyclopedia-capture-1 `Mantra` (Crystal bd77467a items.xml
+# agrees); the pinned donor XML lists none of the amulets.
+AMULET_MANTRA = {53205: 4}
 # Exact Lua/DAT Items absent from the older Crystal binding inventory. Spirited
 # Soil and each amulet have matching 15.30 Cyclopedia and Wiki own-item IDs.
 NEW_BINDINGS = {51276, *AMULET_DISCHARGE, *AMULET_DISCHARGE.values()}
@@ -155,6 +158,24 @@ def capture(root, source_cache):
     }
 
 
+def add_amulet_mantra(current):
+    for identifier, points in AMULET_MANTRA.items():
+        row = current.get(item_ref(identifier)['key'])
+        if row is None:
+            continue
+        modifiers = row['semantics']['skill_modifiers']['value']['modifiers']['value']
+        if any(modifier['kind'] == 'MANTRA' for modifier in modifiers):
+            continue
+        known = crystal.source.K
+        modifiers.append({
+            'kind': 'MANTRA',
+            'parameter': known({'kind': 'SIGNED_POINTS', 'value': points}),
+            'evaluation_phase': crystal.source.U,
+            'priority': crystal.source.U,
+            'target_domain': crystal.source.U,
+        })
+
+
 def complete_records(root, records, order):
     packet = json.loads((root / CAPTURE).read_bytes())
     corpse = json.loads((root / CORPSE_CAPTURE).read_bytes())
@@ -188,6 +209,7 @@ def complete_records(root, records, order):
             if not has_native_custody(reference, row):
                 raise ValueError(f'CLOOT3_NATIVE_CUSTODY:{key}')
         qualified.add(key)
+    add_amulet_mantra(current)
     records[:] = sorted(current.values(), key=order)
     return qualified
 
