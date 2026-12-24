@@ -6,12 +6,14 @@
 //!
 //! 0. the spell lane of the Channel, in memory, and only for an item action that asked for it
 //!    ([`QueuedItem::alone_under`]). Then a connection that is free at once, never a wait for one
-//!    (`pass::run_items`). Such an action is the whole save, so the lane is never held for a
+//!    (`DurabilityRoot::run_channel_item_save`). Such an action is the whole save, so the lane is never held for a
 //!    group. The ordinary writers of the Ground and of corpses begin the same way;
 //! 1. the shared advisory lock of the audit activation, with item actions only
 //!    (`begin_type2_transaction`);
 //! 2. the recovery gate: a shared advisory lock, then its row `FOR SHARE`;
-//! 3. the admission relations: 17 tables in lexical order, `EXCLUSIVE`, in one statement;
+//! 3. the admission relations: 17 tables in lexical order, `EXCLUSIVE`, in one statement. With
+//!    several write connections a save without item actions takes them `SHARE` instead, and with
+//!    them the locks of the scope and of all its Characters in one order;
 //! 4. the row of the scope in `game_channel_batches`;
 //! 5. the scope assignment, the node and the runtime guard, `FOR SHARE`;
 //! 6. each item action in list order: its session, then what its ordinary writer locks. That
@@ -29,7 +31,7 @@
 //! 4, which belongs to the saver of the scope alone. An exclusive recovery successor takes 2 and
 //! none of the later locks before it. So up to 3 no two of them can wait for each other in a ring.
 //!
-//! From 3 on a save is alone among them. Every writer that is fenced by a session locks that
+//! From 3 on a save is alone among them, or alone among all who share an owner with it. Every writer that is fenced by a session locks that
 //! session's row or the relations. Both conflict with 3, so none of them runs beside a save or
 //! holds the row of a Character or an item that the save goes on to ask for. That is why
 //! 7 after 6 is harmless although a group then goes from the rows of the last Character back to
@@ -44,14 +46,13 @@
 //! [`super::GROUP_TIME`], and has at most [`super::MAX_GROUP_ITEMS`].
 use super::super::character_authority::{ReconciledCharacterAuthority, recovery_fence_is_current};
 use super::super::character_progression::{assert_runtime_scope_fence, numeric_u64};
-use super::super::db::lock_admission_relations;
+use super::super::db::{ChannelSaveKeys, ChannelSaveOutcome, lock_admission_relations};
 use super::super::item_mint_audit::Type2Transaction;
 use super::super::item_queue::{QueuedItem, QueuedItemError, QueuedWriteContext};
 use super::super::item_transfer::CurrentCharacterItemFence;
 use super::super::runtime_scope_assignment::{NodeIncarnationProof, assignment_scope_key};
 use super::super::spell_owner_commit::SpellLanePermit;
 use super::super::{DurabilityError, DurabilityRoot, SqlxFailureClass};
-use super::pass::{self, PassOutcome};
 use super::write::{Stop, Stopped, uuid, write_batch};
 use super::{
     ChannelBatch, ChannelBatchId, ChannelSave, GROUP_TIME, SaveRefusal, SaveRefusalReason,
@@ -181,31 +182,37 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             .map_err(|_| OpenFailure::LostRight)?;
         let (node, stop) = (self.node.clone(), Stop::default());
         let stopped = stop.clone();
-        let opened = pass::run(self.root, deadline, move |tx| {
-            Box::pin(async move {
-                if !recovery_fence_is_current(tx, &recovery, true).await? {
-                    return Err(stop.set(Stopped::LostRight));
-                }
-                lock_admission_relations(tx).await?;
-                if !assert_runtime_scope_fence(tx, scope, generation, &node).await? {
-                    return Err(stop.set(Stopped::LostRight));
-                }
-                let last: i64 = sqlx::query_scalar(
-                    "SELECT game_channel_batch_open($1, $2::text::numeric(20,0))",
-                )
-                .bind(assignment_scope_key(scope).as_slice())
-                .bind(generation.get().to_string())
-                .fetch_one(&mut **tx)
-                .await?;
-                u64::try_from(last).map_err(|_| DurabilityError::InvalidStoredState)
+        let keys =
+            ChannelSaveKeys::new(scope, Vec::new(), Vec::new()).map_err(|_| OpenFailure::Later)?;
+        let opened = self
+            .root
+            .run_channel_save(&keys, deadline, move |tx| {
+                Box::pin(async move {
+                    if !recovery_fence_is_current(tx, &recovery, true).await? {
+                        return Err(stop.set(Stopped::LostRight));
+                    }
+                    lock_admission_relations(tx).await?;
+                    if !assert_runtime_scope_fence(tx, scope, generation, &node).await? {
+                        return Err(stop.set(Stopped::LostRight));
+                    }
+                    let last: i64 = sqlx::query_scalar(
+                        "SELECT game_channel_batch_open($1, $2::text::numeric(20,0))",
+                    )
+                    .bind(assignment_scope_key(scope).as_slice())
+                    .bind(generation.get().to_string())
+                    .fetch_one(&mut **tx)
+                    .await?;
+                    u64::try_from(last).map_err(|_| DurabilityError::InvalidStoredState)
+                })
             })
-        })
-        .await;
+            .await;
         match opened {
-            PassOutcome::Committed(last) => Ok(last),
-            PassOutcome::Refused(_) if stopped.take().is_some() => Err(OpenFailure::LostRight),
+            ChannelSaveOutcome::Committed(last) => Ok(last),
+            ChannelSaveOutcome::Refused(_) if stopped.take().is_some() => {
+                Err(OpenFailure::LostRight)
+            }
             // A second open of the same generation keeps the number, so the caller repeats it.
-            PassOutcome::Refused(_) | PassOutcome::Unknown => Err(OpenFailure::Later),
+            ChannelSaveOutcome::Refused(_) | ChannelSaveOutcome::Unknown => Err(OpenFailure::Later),
         }
     }
 
@@ -229,22 +236,32 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             writing: Arc::clone(&writing),
         };
         let outcome = if save.items.is_empty() {
-            pass::run(self.root, deadline, move |tx| {
-                Box::pin(async move { sending.plain(tx).await })
-            })
-            .await
+            let characters = save.batch.iter().flat_map(|batch| &batch.characters);
+            let characters = characters.map(|saved| saved.session.character).collect();
+            // `save.valid()` has proven their order.
+            match ChannelSaveKeys::new(save.scope, characters, Vec::new()) {
+                Ok(keys) => {
+                    self.root
+                        .run_channel_save(&keys, deadline, move |tx| {
+                            Box::pin(async move { sending.plain(tx).await })
+                        })
+                        .await
+                }
+                Err(error) => ChannelSaveOutcome::Refused(error),
+            }
         } else {
             let lane = save.items.iter().find_map(|item| item.lane.as_ref());
-            pass::run_items(self.root, lane, deadline, move |tx, lane| {
-                Box::pin(async move { sending.group(tx, lane.as_ref()).await })
-            })
-            .await
+            self.root
+                .run_channel_item_save(lane, deadline, move |tx, lane| {
+                    Box::pin(async move { sending.group(tx, lane.as_ref()).await })
+                })
+                .await
         };
         match outcome {
-            PassOutcome::Committed((true, saved)) => SaveOutcome::AlreadySaved(saved),
-            PassOutcome::Committed((false, saved)) => SaveOutcome::Saved(saved),
-            PassOutcome::Unknown => SaveOutcome::Unknown,
-            PassOutcome::Refused(error) => {
+            ChannelSaveOutcome::Committed((true, saved)) => SaveOutcome::AlreadySaved(saved),
+            ChannelSaveOutcome::Committed((false, saved)) => SaveOutcome::Saved(saved),
+            ChannelSaveOutcome::Unknown => SaveOutcome::Unknown,
+            ChannelSaveOutcome::Refused(error) => {
                 let (writing, stopped) = (writing.load(Ordering::Relaxed), stopped.take());
                 // Before the row of the scope was locked nothing of this save was looked at, and
                 // an earlier send of it may still be on its way to the end.
@@ -542,7 +559,12 @@ async fn take_number(
     Ok(())
 }
 
-/// A failure that has nothing to do with what the save contains.
+/// A failure that has nothing to do with what the save contains. The same save with the same ids is
+/// sent again.
+///
+/// The one 40001 that a repeat can never cure is that of a stale loyalty revision
+/// (`game_account_loyalty_project_premium_days`). Migration 0925 lets only the control role call it
+/// and no writer here does, so no save meets it (`no_save_meets_a_stale_loyalty_revision`).
 fn may_pass_later(error: &DurabilityError) -> bool {
     error.is_holder_unavailable()
         || matches!(
@@ -553,6 +575,8 @@ fn may_pass_later(error: &DurabilityError) -> bool {
                 | DurabilityError::CommitTransactionTimeout
                 | DurabilityError::Database(
                     SqlxFailureClass::RetryableStatement
+                        | SqlxFailureClass::Deadlock
+                        | SqlxFailureClass::ServerCondition
                         | SqlxFailureClass::Transport
                         | SqlxFailureClass::Tls
                         | SqlxFailureClass::Protocol

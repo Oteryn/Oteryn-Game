@@ -4863,7 +4863,11 @@ pub async fn commit_creature_item_owner_transaction(
     tx: Transaction<'_, Postgres>,
     deadline: tokio::time::Instant,
 ) -> std::result::Result<(), DurabilityError> {
-    super::db::commit_semantic_transaction(tx, deadline).await
+    // The callback stays pending after a passing failure of the COMMIT and is sent again under the
+    // same id. `CommitRejected` would end it.
+    super::db::commit_holder_transaction(tx, deadline)
+        .await
+        .map_err(super::db::HolderCommitError::repeatable)
 }
 
 // SQL ARRAY order is the twelve nullable text fields at the start of TILE_ROWS.

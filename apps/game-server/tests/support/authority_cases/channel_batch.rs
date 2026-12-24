@@ -422,3 +422,59 @@ fn an_ended_session_writes_nothing() -> TestResult {
         Ok(())
     })
 }
+
+/// PostgreSQL answers a COMMIT with a passing failure and rolls it back. The same save with the
+/// same ids is then sent again and is written once; it is never refused and never unknown.
+#[test]
+fn a_passing_failure_of_the_commit_repeats_the_same_save() -> TestResult {
+    run("channel_batch_commit_failure", async |h, authority| {
+        let store = DurableChannelStore::new(&h.root, authority, &h.node);
+        let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
+        store
+            .open(scope()?, generation, deadline())
+            .await
+            .map_err(debug)?;
+        // A sequence keeps its value over a rollback, so each failure is raised once.
+        sqlx::raw_sql(
+            "CREATE SEQUENCE probe_commit; \
+             CREATE FUNCTION probe_commit() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ \
+             DECLARE v_code TEXT := (ARRAY['40001', NULL, '40P01', NULL, '55P03', NULL])\
+                                    [nextval('probe_commit')]; \
+             BEGIN IF v_code IS NOT NULL THEN RAISE EXCEPTION 'probe' USING ERRCODE = v_code; \
+             END IF; RETURN NULL; END $$; \
+             CREATE CONSTRAINT TRIGGER probe_commit AFTER INSERT OR UPDATE \
+                 ON game_character_last_positions DEFERRABLE INITIALLY DEFERRED \
+                 FOR EACH ROW EXECUTE FUNCTION probe_commit()",
+        )
+        .execute(&h.pool)
+        .await?;
+        for (number, code) in [(1_u64, "40001"), (2, "40P01"), (3, "55P03")] {
+            let before = stored(h).await?;
+            let mut value = batch(number, 60 + u8::try_from(number)?)?;
+            value.characters[0].position = Some(position(number, 100 + i32::try_from(number)?)?);
+            let value = Arc::new(value);
+            assert_eq!(
+                store.save(&value.clone().into(), deadline()).await,
+                SaveOutcome::Retry,
+                "{code}"
+            );
+            assert_eq!(stored(h).await?, before, "{code} wrote nothing");
+            assert!(
+                matches!(
+                    store.save(&value.clone().into(), deadline()).await,
+                    SaveOutcome::Saved(_)
+                ),
+                "{code}"
+            );
+            assert!(
+                matches!(
+                    store.save(&value.into(), deadline()).await,
+                    SaveOutcome::AlreadySaved(_)
+                ),
+                "{code}"
+            );
+            assert!(stored(h).await?.ends_with(&format!("|{number}")));
+        }
+        Ok(())
+    })
+}

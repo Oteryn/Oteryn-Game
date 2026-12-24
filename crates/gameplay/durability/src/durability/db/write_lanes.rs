@@ -181,7 +181,7 @@ impl Drop for GroupPlace {
             self.lanes.has_holder.store(false, Ordering::Release);
         }
         self.lanes.changed.notify_waiters();
-        if let Some(holder) = holder
+        if let Some(mut holder) = holder
             && let Some(runtime) = runtime_of(&self.runtime)
         {
             let _entered = runtime.enter();
@@ -331,7 +331,7 @@ impl DurabilityRoot {
         async move {
             if self.write_lanes.is_empty() {
                 return self
-                    .issue_ready_semantic_pass_at(caller, Some(deadline), None)
+                    .issue_ready_semantic_pass_at(caller, Some(deadline), None, None)
                     .await;
             }
             Box::pin(self.issue_lane_pass(keys, usage, Some(deadline), caller)).await
