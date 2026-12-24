@@ -1191,6 +1191,33 @@ async fn trade(
             "logout-race",
             format!("accept={:?} logout={:?} both-inventories-exact", accept.result, logout.result),
         );
+
+        // Both custodies must survive a fresh session, not only the live projections.
+        keep_alive(&mut peer, relog(client, clients)).await?;
+        let observed = inventory_units(client)?;
+        if observed != main {
+            return Err(format!("relog-custody: inventory={observed:?}, expected={main:?}").into());
+        }
+        let old = peer.join_snapshot().game_session_id;
+        let (result, cleanup, _, _) =
+            keep_alive(client, super::logout_once(&mut peer)).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err(format!("relog-custody: peer logout refused: {cleanup}").into());
+        }
+        peer_logged_out = true;
+        peer = keep_alive(client, connect_character(clients, 0x81, 0)).await?;
+        peer_logged_out = false;
+        let observed = inventory_units(&peer)?;
+        if peer.join_snapshot().game_session_id == old || observed != other {
+            return Err(format!(
+                "relog-custody: peer inventory={observed:?}, expected={other:?}"
+            )
+            .into());
+        }
+        row.pass(
+            "relog-custody",
+            "both-fresh-sessions-carry-the-exact-exchanged-inventories",
+        );
         Ok(())
     }
     .await;
@@ -1584,6 +1611,40 @@ async fn market_settle(
         return Err("history: exact settled unit missing from a participant's history".into());
     }
     row.pass("history", "both-histories-contain-exact-settled-offer");
+
+    // The settlement must be what two fresh sessions read, not only this pair's projections.
+    keep_alive(seller, relog(buyer, clients)).await?;
+    let old = seller.join_snapshot().game_session_id;
+    let (result, reply, _, _) = keep_alive(buyer, super::logout_once(seller)).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("relog-settlement: seller logout refused: {reply}").into());
+    }
+    *seller = keep_alive(buyer, connect_character(clients, 0x87, 0)).await?;
+    if seller.join_snapshot().game_session_id == old {
+        return Err("relog-settlement: the seller kept the old session".into());
+    }
+    let delivered = inbox(&depot_search(buyer, client_id).await?);
+    let balances = (
+        bank_balance(clients, 0).await?,
+        bank_balance(clients, 1).await?,
+    );
+    let buyer_history = command(buyer, history_request).await?;
+    let seller_history = command(seller, history_request).await?;
+    if delivered != after
+        || balances != (paid, charged)
+        || !settled_offer(&buyer_history, quote.offer, definition)
+        || !settled_offer(&seller_history, quote.offer, definition)
+    {
+        return Err(format!(
+            "relog-settlement: inbox={after}->{delivered} banks=({paid}, {charged})->{balances:?} buyer={:?} seller={:?}",
+            buyer_history.code, seller_history.code
+        )
+        .into());
+    }
+    row.pass(
+        "relog-settlement",
+        "fresh-sessions-read-the-delivered-unit-exact-balances-and-both-histories",
+    );
     Ok(())
 }
 
