@@ -2388,7 +2388,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = (permit, content, mint, destination);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (permit, content, mint, destination) = *context;
@@ -2827,7 +2827,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = (permit, content, hops, current, reprove);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (permit, content, hops, current, reprove) = *context;
@@ -2963,7 +2963,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -3131,7 +3132,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -3227,7 +3229,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -3260,7 +3263,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(fence.runtime_scope);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &record).await?;
@@ -3397,7 +3400,7 @@ impl DurabilityRoot {
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
         let world = scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(scope);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = if synchronize_sculpture {

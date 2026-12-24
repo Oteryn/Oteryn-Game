@@ -75,7 +75,7 @@ impl DurabilityRoot {
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let mut mints: Vec<_> = moves.iter_mut().filter_map(|movement| movement.mint.as_mut()).collect();
         let pass = if mints.is_empty() {
-            self.try_issue_semantic_pass()?.last()
+            self.issue_semantic_pass_in_turn().await?.last()
         } else {
             match self.charge_map_item_mint_work_units(record.clone(), &mut mints).await {
                 Ok(pass) => pass,
@@ -171,7 +171,8 @@ impl DurabilityRoot {
         }
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let mut request = request;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut request, move |holder, deadline, request| Box::pin(async move {
                 let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
                 if !super::super::character_authority::recovery_fence_is_current(&mut tx, &record, true).await? {

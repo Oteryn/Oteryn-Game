@@ -90,7 +90,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let root = self.clone();
         let mut context = (permit, content, qualified);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,context|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,context|Box::pin(async move {
             let (permit,content,qualified)=*context;
             let mut tx=crate::durability::db::begin_type2_transaction(holder,deadline).await?;
             let attempt:LoopResult<AltarArrivalReceipt>=async {
