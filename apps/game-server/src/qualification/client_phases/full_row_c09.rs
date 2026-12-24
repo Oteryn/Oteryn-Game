@@ -565,7 +565,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
     let refused_inventory = quantity(&client, meat)?;
     let refused_vitals = client.actor_vitals().copied();
-    let refused = client.use_item(handle).await?;
+    // A busy durable holder answers Rejected and changes nothing; the player eats again. The
+    // refusal the row proves is still Exhausted, with the same stack and vitals.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let refused = loop {
+        let refused = client.use_item(handle).await?;
+        if refused.disposition != UseDisposition::Rejected
+            || quantity(&client, meat)? != refused_inventory
+            || tokio::time::Instant::now() >= deadline
+        {
+            break refused;
+        }
+        evidence(&format!("C09_FOOD busy use repeated: {refused:?}"));
+        client.service_liveness(Duration::from_millis(500)).await?;
+    };
     food_remaining(&mut client, Some(refused.result_server_sequence)).await?;
     if refused.status != CommandStatus::Accepted
         || refused.disposition != UseDisposition::Exhausted
