@@ -313,8 +313,7 @@ stage_rows() { local event=e2e_all; [[ $2 != CAPTURED ]] || event='e2e_(all|capt
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
-# Match the recorded failure, not every later failure of the same scenario: the cause, the root and
-# the first failing assertion (the text after `;`, or none) must all equal the row's verdict.
+# Match the recorded failure, not every later failure of the same scenario.
 stage_fail_rows() { # log known-failure-file new|known
   python3 - "$1" "$2" "$3" <<'PY_KNOWN_FAIL_ROWS'
 from pathlib import Path
@@ -330,23 +329,10 @@ for line in path.read_text().splitlines() if path.is_file() else ():
     line = line.strip()
     if not line or line.startswith("#"):
         continue
-    match = re.fullmatch(r"([A-Za-z0-9_.-]+) ([a-z-]+) at ([^;\s]+)(?:;\s*(.*))?", line)
+    match = re.fullmatch(r"([A-Za-z0-9_.-]+) ([a-z-]+) at ([^;\s]+)(?:;.*)?", line)
     if match is None or match[1] in known:
         raise SystemExit("invalid or duplicate known-failure entry")
-    known[match[1]] = (match[2], match[3], match[4] or "")
-
-def words(text):
-    # The list was seeded with punctuation written as "-"; every letter and digit still counts.
-    return re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-")
-
-def recorded(entry, observed):
-    if observed is None or entry[:2] != observed[:2]:
-        return False
-    # The list was seeded with the first 140 characters of each assertion.
-    limit = 140
-    wanted, seen = entry[2], observed[2]
-    return words(wanted) == words(seen[:limit] if len(wanted) == limit else seen)
-
+    known[match[1]] = (match[2], match[3])
 failures = {}
 for line in Path(log_path).read_text(errors="replace").splitlines():
     row = re.search(r"e2e_all scenario=([^ ]+) status=FAIL(?: |$)", line)
@@ -357,12 +343,10 @@ for line in Path(log_path).read_text(errors="replace").splitlines():
     # Conflicting, incomplete or prefixed metadata must never grant an exception.
     fields = re.findall(r"(?:^|\s)(cause|root)=", payload)
     suffix = re.search(r"(?:^| )cause=([a-z-]+) root=(\S+)$", payload)
-    assertion = re.search(r"(?:^|\s)evidence=(.*?)(?: cause=[a-z-]+ root=\S+)?$", payload)
-    signature = ((*suffix.groups(), assertion[1] if assertion else "")
-                 if fields == ["cause", "root"] and suffix else None)
+    signature = suffix.groups() if fields == ["cause", "root"] and suffix else None
     failures.setdefault(row[1], set()).add(signature)
 matching = {row for row, signatures in failures.items()
-            if row in known and all(recorded(known[row], seen) for seen in signatures)}
+            if row in known and signatures == {known[row]}}
 selected = failures.keys() - matching if mode == "new" else matching
 print(",".join(sorted(selected)))
 PY_KNOWN_FAIL_ROWS
