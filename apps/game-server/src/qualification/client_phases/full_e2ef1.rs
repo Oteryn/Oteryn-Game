@@ -1684,11 +1684,12 @@ mod e2ef1 {
                 })
                 .await?;
             }
-            if *row == "M07" && checks.passed.contains("rope-ascent") {
-                rope_logout::logout_on_rope_landing(&mut client, world, &bytes, saved).await?;
+            let saved = if *row == "M07" && checks.passed.contains("rope-ascent") {
+                rope_logout::logout_on_rope_landing(&mut client, world, &bytes, saved).await?
             } else {
                 logout(&mut client).await?;
-            }
+                saved
+            };
             drop(client);
             client = connect_world(clients, 0xb0 + u8::try_from(ordinal)?).await?;
             let durable = client.world_spatial().actor_position == saved

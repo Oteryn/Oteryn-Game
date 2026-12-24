@@ -118,94 +118,39 @@ async fn shelter_from_rope_combat(
             .service_liveness_discarding_events(Duration::from_millis(250))
             .await?;
     }
-
-    let back = route_with_landings(protected, |at| at == landing, |_| true, step)
-        .ok_or("M07 shelter has no return route to the exact landing")?;
-    walk_with_landings(client, &back, step).await
-}
-
-async fn fight_beside_landing(
-    client: &mut DevClientSession,
-    landing: ActorPosition,
-    wait: Duration,
-) -> TestResult {
-    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
-
-    let until = tokio::time::Instant::now() + wait;
-    let at = tile(landing)?;
-    let mut attacked = None;
-    while tokio::time::Instant::now() < until {
-        if client
-            .actor_vitals()
-            .is_some_and(|vitals| vitals.health == 0)
-        {
-            break;
-        }
-        // Several creatures beside a level 1 character outlast its 150 health.
-        creature_sweep::restore_fixture_health(client).await?;
-        let beside = client.world_entities().and_then(|entities| {
-            entities
-                .iter()
-                .filter(|entity| entity.kind == EntityKind::Creature)
-                .find(|entity| {
-                    tile(entity.position).is_ok_and(|enemy| {
-                        enemy.floor == at.floor
-                            && enemy.x.abs_diff(at.x).max(enemy.y.abs_diff(at.y)) <= 1
-                    })
-                })
-                .map(|entity| entity.entity)
-        });
-        if let Some(target) = beside
-            && attacked != Some(target)
-        {
-            let outcome = client.session_mut().attack_target(Some(&target)).await?;
-            evidence(&format!(
-                "E2EF1_LOGOUT_DEFEND row=M07 target={target:?} outcome={outcome:?}"
-            ));
-            if outcome.disposition == AttackIntentDisposition::Ok {
-                attacked = Some(target);
-            }
-        }
-        client
-            .session_mut()
-            .service_liveness_discarding_events(Duration::from_millis(250))
-            .await?;
-    }
-    if attacked.is_some() {
-        client.session_mut().attack_target(None).await?;
-    }
     Ok(())
 }
 
+/// Logs out on the rope landing. The landing lies beside authored spider spawns, so a character
+/// that is attacked there walks to the nearest protection zone of the same floor first and logs
+/// out in it. Returns the exact position the fresh admission has to restore.
 pub(super) async fn logout_on_rope_landing(
     client: &mut DevClientSession,
     world: &BundleWorld,
     bundle: &[u8],
     landing: ActorPosition,
-) -> TestResult {
+) -> TestResult<ActorPosition> {
     use oteryn_protocol_oteryn::logout::LogoutResult;
 
-    let mut used_shelter = false;
+    let mut saved = landing;
     tokio::time::timeout(MOVEMENT_LOGOUT_WINDOW * 3, logout_after_combat(async |wait| {
         match wait {
             LandingLogoutWait::First => {}
             LandingLogoutWait::Busy => {
                 client.session_mut().service_liveness_discarding_events(Duration::from_millis(250)).await?;
             }
-            LandingLogoutWait::Combat(wait) if !used_shelter => {
+            LandingLogoutWait::Combat(wait) if saved == landing => {
                 shelter_from_rope_combat(client, world, bundle, landing, wait).await?;
-                used_shelter = true;
+                saved = client.world_spatial().actor_position;
             }
-            // Back on the landing and hit again: standing still there is death. The player
-            // fights whatever is beside them while the lock runs.
             LandingLogoutWait::Combat(wait) => {
-                fight_beside_landing(client, landing, wait).await?;
+                return Err(format!("M07 combat lock returned inside protection at {saved:?}: {wait:?}").into());
             }
         }
         let position = client.world_spatial().actor_position;
         let vitals = client.actor_vitals();
-        if position != landing || vitals.is_some_and(|vitals| vitals.health == 0) {
-            return Err(format!("M07 actor lost the rope landing while awaiting logout: landing={landing:?} actual={position:?} vitals={vitals:?}").into());
+        if position != saved || vitals.is_some_and(|vitals| vitals.health == 0) {
+            return Err(format!("M07 actor moved while awaiting logout: expected={saved:?} actual={position:?} vitals={vitals:?}").into());
         }
         let logout = client.session_mut().logout().await?;
         if let Some(LogoutResult::InFight { retry_after_ms }) = logout.result {
@@ -219,14 +164,15 @@ pub(super) async fn logout_on_rope_landing(
                 .map(|entity| (entity.display_name.as_ref().and_then(|name| name.as_str().ok()), entity.position))
                 .collect();
             evidence(&format!(
-                "E2EF1_LOGOUT_FIGHT row=M07 position={landing:?} retry_after_ms={retry_after_ms} vitals={:?} creatures={nearby:?}",
+                "E2EF1_LOGOUT_FIGHT row=M07 position={position:?} retry_after_ms={retry_after_ms} vitals={:?} creatures={nearby:?}",
                 client.actor_vitals(),
             ));
         }
         logout.result.ok_or_else(|| format!("M07 landing logout refused: {logout:?}").into())
     }))
     .await
-    .map_err(|_| "M07 rope landing logout exceeded its deadline")?
+    .map_err(|_| "M07 rope landing logout exceeded its deadline")??;
+    Ok(saved)
 }
 
 #[tokio::test(start_paused = true)]
