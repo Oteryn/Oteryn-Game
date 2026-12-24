@@ -2769,13 +2769,49 @@ async fn pvp_meet(
     }
 }
 
+/// Turns secure mode off, as a player must before harming an unmarked player.
+pub(super) async fn attack_unmarked_players(attacker: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::{attack, pvp_expert as wire};
+    let modes = wire::ExpertFightModes {
+        modes: attack::FightModes {
+            fight_mode: attack::FightMode::Offensive,
+            secure: false,
+            ..attack::FightModes::DEFAULT
+        },
+        expert: wire::ExpertMode::RedFist,
+    };
+    let reply = attacker
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_PVP_EXPERT_V1,
+            wire::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+            &wire::encode_expert_fight_modes(&modes),
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted
+        || attack::decode_attack_intent_result(&reply.payload)
+            .map_err(|error| format!("expert mode reply: {error:?}"))?
+            != attack::AttackIntentDisposition::Ok
+    {
+        return Err(format!("PvP expert controls unavailable/refused: {reply:?}").into());
+    }
+    let actual = served_expert_modes(attacker, reply.server_sequence).await?;
+    if actual != modes {
+        return Err(format!(
+            "PvP world prerequisite blocked: RedFist/secure-off not served: {actual:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn observed_pvp_death(
     victim: &mut DevClientSession,
     attacker: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<((u64, u32), (u64, u32))> {
-    use oteryn_protocol_oteryn::{attack, pvp_expert as wire};
+    use oteryn_protocol_oteryn::attack;
     let target = pvp_meet(victim, attacker, world, spawns).await?;
     let view = attacker
         .world_entities()
@@ -2808,36 +2844,7 @@ async fn observed_pvp_death(
         .ok_or("PvP initial vitals missing")?
         .health;
     victim.take_events();
-    let modes = wire::ExpertFightModes {
-        modes: attack::FightModes {
-            fight_mode: attack::FightMode::Offensive,
-            secure: false,
-            ..attack::FightModes::DEFAULT
-        },
-        expert: wire::ExpertMode::RedFist,
-    };
-    let reply = attacker
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_PVP_EXPERT_V1,
-            wire::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
-            &wire::encode_expert_fight_modes(&modes),
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted
-        || attack::decode_attack_intent_result(&reply.payload)
-            .map_err(|error| format!("expert mode reply: {error:?}"))?
-            != attack::AttackIntentDisposition::Ok
-    {
-        return Err(format!("PvP expert controls unavailable/refused: {reply:?}").into());
-    }
-    let actual = served_expert_modes(attacker, reply.server_sequence).await?;
-    if actual != modes {
-        return Err(format!(
-            "PvP world prerequisite blocked: RedFist/secure-off not served: {actual:?}"
-        )
-        .into());
-    }
+    attack_unmarked_players(attacker).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut damaged = false;
     let mut player_hit = false;

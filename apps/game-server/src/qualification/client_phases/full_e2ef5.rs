@@ -2083,6 +2083,13 @@ async fn paralyze(
             return Err("C16b independent target generation is not visible to caster".into());
         }
         let vitals = client.actor_vitals().copied().ok_or("C16b caster vitals absent")?;
+        with_idle_observer(&mut peer, async {
+            // The target is unmarked: secure mode would refuse the rune.
+            super::full_e2ef6::attack_unmarked_players(client).await?;
+            // Leaving the protection zone pauses aggression for a moment.
+            client.service_liveness(Duration::from_micros(crate::spell::STAIRHOP_MICROS)).await?;
+            Ok(())
+        }).await?;
         let started = tokio::time::Instant::now();
         let (_, remaining) = cast_rune(client, spell, reference, Some(target), None).await?;
         // This is the server's automatic walking path. Both intermediate own
@@ -2256,6 +2263,10 @@ async fn barriers(
             .actor_vitals()
             .copied()
             .ok_or("C16a caster vitals absent")?;
+        // Leaving the protection zone pauses aggression for a moment.
+        client
+            .service_liveness(Duration::from_micros(crate::spell::STAIRHOP_MICROS))
+            .await?;
         let started = tokio::time::Instant::now();
         let (sequence, remaining) = cast_rune(client, spell, reference, None, Some(target)).await?;
         let (placed, definition) = barrier_frame(
