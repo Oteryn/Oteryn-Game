@@ -10,12 +10,13 @@ use crate::corpse_transfer_postgres_cases::{
     SECOND_CHARACTER, SECOND_SESSION, command_of, equip_backpack, mint_corpse, put_loot,
     seed_second_character, set_materialized_ago, take, typed,
 };
-use crate::domain::CharacterId;
+use crate::domain::{CharacterId, CharacterRevision};
 use crate::durability::channel_batch::{DurableChannelStore, SaveRefusalReason, SaveSession};
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_equipment::{
     assert_equipment_authority_in_transaction, initialize_equipment_in_transaction,
 };
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::item_loop_move::queued::{
     CarriedMove, MoveIds, PlannedMove, plan_carried_move,
@@ -28,12 +29,19 @@ use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_queue::{
     QueuedFuture, QueuedItem, QueuedItemWrite, QueuedWriteContext,
 };
+use crate::durability::item_transfer::queued::{
+    CorpseLoot, LastingCapacity, LootFacts, LootIds, carried_limit, plan_corpse_loot,
+};
 use crate::durability::item_transfer::{
     CurrentCharacterItemFence, ItemDefinitionFacts, ItemStackClass, ItemTransferOutcome,
     ItemWeightLookup, ItemWeightRefused,
 };
-use crate::durability::item_use::ItemUseInventory;
+use crate::durability::item_use::queued::QueuedUse;
+use crate::durability::item_use::{
+    ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseRequest,
+};
 use crate::durability::item_weight_lookup::TEST_WEIGHTS;
+use crate::durability::player_death_items::PlayerDeathDropCause;
 use crate::durability::player_trade::{PlayerTradeContent, PlayerTradeRequest, TradeParticipant};
 use crate::durability::runtime_scope_assignment::{
     AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
@@ -55,6 +63,7 @@ use crate::item_transfer_postgres_cases::{
     BACKPACK, CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id,
     runtime, to_backpack, uuid_text,
 };
+use crate::player_death_item_primitives::{death, request as death_item};
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_economy::player_trade::TradeFlag;
 use std::cell::{Cell, RefCell};
@@ -67,6 +76,7 @@ use tokio::time::Instant;
 const BAG: &str = "fixture:b3.bag";
 const COIN: &str = "fixture:b3.coin";
 const STONE: &str = "fixture:b3.stone";
+const FLASK: &str = "oteryn:item.tibia.i285";
 const DIGEST: [u8; 32] = [1; 32];
 /// A free Ground cell (x=5, y=6, floor=7).
 const CELL: [u8; 10] = [0, 0, 0, 5, 0, 0, 0, 6, 0, 7];
@@ -1588,6 +1598,342 @@ fn a_refused_drop_takes_only_what_depends_on_it_postgres() -> TestResult {
         assert!(journal.ending(A.save()?).is_some());
         assert_eq!(journal.ending(B.save()?), None);
         Ok(())
+    })
+}
+
+// ---- uses, loot and moves that are answered from memory, before an action that commits first ----
+
+/// `who` drinks one of `stack`, planned from what memory shows now. The id of the flask stack.
+fn drink_now(
+    journal: &ChannelJournal,
+    who: Who,
+    stack: [u8; 16],
+    round: u64,
+) -> TestResult<[u8; 16]> {
+    let from = journal.carried(who.save()?).ok_or("nothing is known")?;
+    let entries = &from.backpack.as_ref().ok_or("no backpack")?.entries;
+    let potion = entries
+        .iter()
+        .map(|entry| &entry.item)
+        .find(|item| item.item_instance_id == stack)
+        .ok_or("no potion is left")?;
+    let ids = move_ids(round);
+    let flasks = entries
+        .iter()
+        .map(|entry| &entry.item)
+        .find(|item| item.definition.production_key == FLASK);
+    let highest = entries.iter().map(|entry| entry.placement_ordinal).max();
+    let flask = match flasks {
+        Some(flasks) => ItemUseFlaskPlan::Stack {
+            item_instance_id: flasks.item_instance_id,
+            definition: flasks.definition.clone(),
+            quantity_before: flasks.quantity,
+        },
+        None => ItemUseFlaskPlan::New {
+            item_instance_id: ids.fresh,
+            definition: typed("Item", FLASK, "definition-r1"),
+            placement_ordinal: highest.ok_or("an empty backpack")? + 1,
+        },
+    };
+    let request = ItemUseRequest {
+        kind: ItemUseKind::Potion,
+        command_id: 400 + round,
+        content_revision: from.content_revision.clone(),
+        ruleset_revision: from.ruleset_revision.clone(),
+        sim_revision: "sim-1".into(),
+        transaction_id: ids.transaction,
+        event_id: ids.event,
+        occurred_at_unix_ms: 1_800_000_000_000,
+        server_build_id: "channel-save-test".into(),
+        source_item_instance_id: stack,
+        source_definition: potion.definition.clone(),
+        source_quantity_before: potion.quantity,
+        flask,
+    };
+    let queued = QueuedUse::new(request, false, false).ok_or("not a use from memory")?;
+    let after = queued.after(&from).ok_or("the plan does not fit")?;
+    let touches = queued.touches();
+    let flask = *touches.last().ok_or("no flask")?;
+    let entry = QueuedItem::new(ids.transaction, &who.fence()?, touches, Arc::new(queued));
+    journal.record_item(entry, &from, after).map_err(debug)?;
+    Ok(flask)
+}
+
+/// Ten potions of one stack without a wait. The process dies when five are saved, so the other
+/// five were never drunk. The next one drinks them while the answer of a COMMIT is lost. Every
+/// potion is one transaction, and one flask stack has all of the flasks.
+#[test]
+fn ten_potions_in_a_row_are_saved_one_by_one_postgres() -> TestResult {
+    run("channel_save_potions", async |stage| {
+        let session = A.save()?;
+        // Its definition decides nothing here: a use names its stack and the flask.
+        let stack = stage.carry(A, 2, COIN, 10).await?;
+        let owner = Owner::new(&[]);
+
+        let journal = journal_of(CHANNEL, RARELY)?;
+        stage.load(&journal, A).await?;
+        let mut memory = stage.stored().await?;
+        let flasks = drink_now(&journal, A, stack, 0)?;
+        for round in 1..5 {
+            assert_eq!(drink_now(&journal, A, stack, round)?, flasks);
+        }
+        stage.same(&memory, "nothing was saved").await?;
+        let saved = stage.beside(&journal, &owner, async {
+            let saved = journal.items_saved(&[session], &[], soon()).await;
+            for round in 5..10 {
+                drink_now(&journal, A, stack, round)?;
+            }
+            Ok(saved)
+        });
+        assert!(saved.await?);
+        put(&mut memory, stack, 5, &A.place());
+        put(&mut memory, flasks, 5, &A.place());
+        stage.same(&memory, "five are saved").await?;
+
+        let journal = journal_of(CHANNEL, RARELY)?;
+        stage.load(&journal, A).await?;
+        for round in 10..15 {
+            assert_eq!(drink_now(&journal, A, stack, round)?, flasks);
+        }
+        let saved = stage.beside(&journal, &owner, async {
+            Ok(journal.items_saved(&[session], &[], soon()).await)
+        });
+        assert!(maybe_lost(true, 1, saved).await?);
+        stage.h.root.await_ready().await?;
+        memory.remove(&uuid_text(stack));
+        put(&mut memory, flasks, 10, &A.place());
+        stage.same(&memory, "all ten are saved").await?;
+        stage.same_tree(&journal, A, "all ten are saved").await?;
+        let (uses, transactions): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(DISTINCT created_xact_id) FROM game_item_use_records",
+        )
+        .fetch_one(&stage.h.pool)
+        .await?;
+        assert_eq!((uses, transactions), (10, 10));
+        Ok(())
+    })
+}
+
+impl Stage<'_, '_, '_> {
+    /// Read what `who` carries and the most that it may weigh, as the first loot does.
+    async fn load_with_limit(&self, journal: &ChannelJournal, who: Who) -> TestResult {
+        let read = journal
+            .begin_carried_read(who.save()?)
+            .ok_or("something is unsaved")?;
+        let stored = self.carried(who).await?;
+        let capacity = self
+            .h
+            .root
+            .read_inventory_capacity(
+                self.authority,
+                &self.h.node,
+                who.fence()?,
+                None,
+                &LastingCapacity(&TEST_WEIGHTS),
+            )
+            .await
+            .map_err(debug)?
+            .ok_or("no capacity")?;
+        let limit = carried_limit(&stored, capacity, &TEST_WEIGHTS).ok_or("no limit")?;
+        assert!(journal.keep_carried_up_to(read, Arc::new(stored), Some(limit)));
+        Ok(())
+    }
+
+    /// Both players and one corpse in the memory of a new process.
+    async fn beside_corpse(&self, corpse: [u8; 16]) -> TestResult<ChannelJournal> {
+        let journal = journal_of(CHANNEL, RARELY)?;
+        for who in [A, B] {
+            self.load_with_limit(&journal, who).await?;
+        }
+        let read = journal.begin_corpse_read(corpse).ok_or("loot is unsaved")?;
+        let stored = self
+            .h
+            .root
+            .read_corpse_copy(self.authority, scope_of(CHANNEL)?, corpse)
+            .await
+            .map_err(debug)?
+            .ok_or("no corpse")?;
+        let free = Instant::now() + stored.exclusive;
+        assert!(journal.keep_corpse(read, Arc::new(stored.copy), free));
+        Ok(journal)
+    }
+}
+
+/// `who` takes `item` out of `corpse`. `false` when memory cannot say yes.
+fn loot_now(
+    journal: &ChannelJournal,
+    who: Who,
+    (corpse, item): ([u8; 16], [u8; 16]),
+    round: u64,
+) -> TestResult<bool> {
+    let session = who.save()?;
+    let (carried, limit) = journal
+        .carried_with_limit(session)
+        .ok_or("nothing is known")?;
+    let held = journal.corpse(corpse).ok_or("the corpse is not known")?;
+    let ids = move_ids(round);
+    let planned = plan_corpse_loot(
+        (&carried, &held),
+        take(who.session, 500 + round, item)?,
+        LootFacts {
+            character: session.character,
+            free: journal.corpse_is_free(corpse),
+            limit,
+        },
+        &TEST_WEIGHTS,
+        LootIds {
+            transaction: ids.transaction,
+            event: ids.event,
+        },
+    );
+    let CorpseLoot::Planned(planned) = planned else {
+        return Ok(false);
+    };
+    let lane = SpellLane::for_scope(scope_of(CHANNEL)?);
+    let (entry, after, left) = planned.into_queued(&who.fence()?, lane, Arc::new(TEST_WEIGHTS));
+    journal
+        .record_loot(entry, (&carried, &held), (after, left))
+        .map_err(debug)?;
+    Ok(true)
+}
+
+/// A and B loot one corpse. Of two who want one item, one gets it. Loot that was not saved is in
+/// the corpse after a crash, and saved loot is with its player although the answer of its COMMIT
+/// was lost. Then A loots once more and dies at once: the loot is saved first, and the death
+/// takes it to the Ground.
+#[test]
+fn loot_from_memory_has_one_owner_and_a_death_takes_it_postgres() -> TestResult {
+    run("channel_save_loot", async |stage| {
+        let (h, authority) = (stage.h, stage.authority);
+        let corpse = mint_corpse(h, authority, 1_000, id(A.character)).await?;
+        let first = put_loot(h, corpse, 1_000, 1, 100).await?;
+        let second = put_loot(h, corpse, 1_000, 2, 104).await?;
+        let third = put_loot(h, corpse, 1_000, 3, 108).await?;
+        set_materialized_ago(h, corpse, 60_000).await?;
+        let mut memory = stage.stored().await?;
+        let owner = Owner::new(&[]);
+
+        let journal = stage.beside_corpse(corpse).await?;
+        assert!(loot_now(&journal, A, (corpse, first), 0)?);
+        assert!(!loot_now(&journal, B, (corpse, first), 1)?, "it is gone");
+        assert!(loot_now(&journal, B, (corpse, second), 2)?);
+        stage.same(&memory, "nothing was saved").await?;
+
+        let journal = stage.beside_corpse(corpse).await?;
+        assert!(loot_now(&journal, A, (corpse, first), 3)?);
+        assert!(loot_now(&journal, B, (corpse, second), 4)?);
+        let sessions = [A.save()?, B.save()?];
+        let saved = stage.beside(&journal, &owner, async {
+            Ok(journal.items_saved(&sessions, &[], soon()).await)
+        });
+        assert!(maybe_lost(true, 1, saved).await?);
+        h.root.await_ready().await?;
+        put(&mut memory, first, 1, &A.place());
+        put(&mut memory, second, 1, &B.place());
+        stage.same(&memory, "both are saved").await?;
+        for who in [A, B] {
+            stage.same_tree(&journal, who, "both are saved").await?;
+        }
+
+        assert!(loot_now(&journal, A, (corpse, third), 5)?);
+        let saved = stage.beside(&journal, &owner, async {
+            let ready = journal.commit_first(&[A.save()?], soon()).await;
+            let _dying = ready.map_err(debug)?;
+            put(&mut memory, third, 1, &A.place());
+            stage.same(&memory, "saved before the death").await?;
+            let fence = A.fence()?;
+            let gameplay = CurrentCharacterGameplayFence {
+                character_id: fence.character_id,
+                game_session_id: fence.game_session_id,
+                connection_generation: fence.connection_generation,
+                character_lease_generation: fence.character_lease_generation,
+                runtime_scope: fence.runtime_scope,
+                scope_ownership_generation: fence.scope_ownership_generation,
+                expected_character_revision: CharacterRevision::new(
+                    h.character_revision().await?.parse()?,
+                )
+                .map_err(debug)?,
+            };
+            let died = death()?;
+            let death_occurrence = *died.occurrence.as_bytes();
+            h.root
+                .commit_character_death(authority, &h.node, gameplay, died)
+                .await
+                .map_err(debug)?;
+            let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
+            for (item_instance, seed) in [(first, 180), (third, 182)] {
+                let cause = PlayerDeathDropCause {
+                    death_occurrence,
+                    item_instance,
+                };
+                h.root
+                    .commit_player_death_drop(
+                        &permit,
+                        authority,
+                        &h.node,
+                        fence,
+                        cause,
+                        death_item(seed),
+                    )
+                    .await
+                    .map_err(debug)?;
+            }
+            Ok(())
+        });
+        saved.await?;
+        for item in [first, third] {
+            put(&mut memory, item, 1, "ground");
+        }
+        stage.same(&memory, "after the death").await
+    })
+}
+
+/// A picks a stone up that B dropped, puts it into a bag and takes it out again from memory, and
+/// trades it at once. The trade finds both moves saved.
+#[test]
+fn a_trade_waits_for_the_moves_after_a_pickup_postgres() -> TestResult {
+    run("channel_save_trade_after_pickup", async |stage| {
+        let bag = stage.carry(A, 2, BAG, 1).await?;
+        let stone = stage.carry(B, 2, STONE, 1).await?;
+        let theirs = stage.carry(B, 3, STONE, 1).await?;
+        let mut memory = stage.stored().await?;
+        for action in [
+            Action::Move(B, 100, drop_on_ground(stone)),
+            Action::Move(A, 100, pick_up(stone)),
+        ] {
+            stage.send(&action, false).await?;
+        }
+        let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[]));
+        stage.load(&journal, A).await?;
+        let out = LoopMoveRequest {
+            destination: LoopDestination::MainBackpack,
+            ..into(stone, bag)
+        };
+        for (round, request) in (0..).zip([into(stone, bag), out]) {
+            let from = journal.carried(A.save()?).ok_or("nothing is known")?;
+            let (item, after) = planned(plan_move(&from, &request, None, round))?.into_queued(
+                &A.fence()?,
+                command_of(A.session, 200 + round)?,
+                Arc::new(Content),
+                &SpellLane::for_scope(scope_of(CHANNEL)?),
+            );
+            journal.record_item(item, &from, after).map_err(debug)?;
+        }
+        let trade = stage.beside(&journal, &owner, async {
+            let ready = journal
+                .commit_first(&[A.save()?, B.save()?], soon())
+                .await
+                .map_err(debug)?;
+            let trade = stage.trade(0, [stone, theirs]).await?;
+            stage.send(&trade, true).await?;
+            drop(ready);
+            Ok(())
+        });
+        trade.await?;
+        stage.h.root.await_ready().await?;
+        put(&mut memory, stone, 1, &B.place());
+        put(&mut memory, theirs, 1, &A.place());
+        stage.same(&memory, "after the trade").await
     })
 }
 
