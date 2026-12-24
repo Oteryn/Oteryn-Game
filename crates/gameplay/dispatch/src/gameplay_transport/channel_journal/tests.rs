@@ -5,9 +5,8 @@ use super::*;
 use crate::domain::progression::{
     FiniteProgressionPolicy, LevelThreshold, ProgressionRevisionContext,
 };
-use crate::durability::DurabilityError;
 use crate::durability::channel_batch::{
-    ChannelBatch, ChannelBatchId, ChannelStore, KillMember, SaveOutcome, SaveRefusal,
+    ChannelBatch, ChannelBatchId, ChannelStore, KillMember, OpenFailure, SaveOutcome, SaveRefusal,
     SaveRefusalReason, SavedBatch,
 };
 use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
@@ -228,6 +227,8 @@ struct Durable {
     /// The sessions of this Character are over in the database.
     ended: Option<u8>,
     sends: usize,
+    /// A newer owner has the scope since before the first save.
+    replaced: bool,
 }
 
 #[derive(Default)]
@@ -311,8 +312,13 @@ impl ChannelStore for Store {
         _: RuntimeScopeRefV1,
         _: ScopeOwnershipGeneration,
         _: Instant,
-    ) -> Result<u64, DurabilityError> {
-        Ok(self.with(|durable| durable.number))
+    ) -> Result<u64, OpenFailure> {
+        self.with(|durable| {
+            if durable.replaced {
+                return Err(OpenFailure::LostRight);
+            }
+            Ok(durable.number)
+        })
     }
 
     async fn save(&self, batch: &Arc<ChannelBatch>, _: Instant) -> SaveOutcome {
@@ -355,20 +361,24 @@ impl ChannelStore for Store {
 struct Owner(Mutex<Vec<SaveReport>>);
 
 impl Owner {
+    fn with<T>(&self, look: impl FnOnce(&[SaveReport]) -> T) -> T {
+        look(&self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
     fn dropped(&self) -> Vec<(Vec<CharacterId>, usize)> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .filter_map(|report| match report {
-                SaveReport::Dropped {
-                    characters,
-                    entries,
-                    ..
-                } => Some((characters.clone(), *entries)),
-                _ => None,
-            })
-            .collect()
+        self.with(|reports| {
+            reports
+                .iter()
+                .filter_map(|report| match report {
+                    SaveReport::Dropped {
+                        characters,
+                        entries,
+                        ..
+                    } => Some((characters.clone(), *entries)),
+                    _ => None,
+                })
+                .collect()
+        })
     }
 }
 
@@ -737,6 +747,21 @@ async fn a_second_session_starts_after_the_first_is_saved() {
             .expect("the new session");
         assert_eq!(journal.ending(second), None);
         assert!(journal.commit_first(&[second], soon()).await.is_ok());
+        // Nothing of the second session waits now. A late value of the first must still not
+        // enter: its refusal would throw away what the second one plays after it.
+        assert_eq!(
+            journal.record_position(session(A), position(10, 9)),
+            Err(NotRecorded::Ended)
+        );
+        journal
+            .leave(session(A), soon())
+            .await
+            .expect("nothing waits")
+            .released(session(A));
+        assert_eq!(journal.ending(second), None, "a late release of the first");
+        journal
+            .record_position(second, position(2, 3))
+            .expect("the new session plays on");
     })
     .await;
 }
@@ -758,6 +783,22 @@ async fn a_replaced_owner_writes_nothing_more() {
         (store.total(A), store.with(|durable| durable.sends)),
         (0, 1)
     );
+}
+
+/// A newer owner took the scope before the first save: the saver stops instead of asking again.
+#[tokio::test(start_paused = true)]
+async fn a_saver_that_starts_after_a_newer_owner_stops() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.replaced = true);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let run = journal.run(&store, &owner, &sequencer, &shutdown);
+    let end = tokio::time::timeout(Duration::from_secs(1), run).await;
+    assert_eq!(end.expect("it does not go on"), RunEnd::LostRight);
+    assert!(
+        owner.with(|reports| reports.contains(&SaveReport::LostRight)),
+        "never silent"
+    );
+    assert_eq!(journal.ending(session(A)), Some(Ended::LostRight));
 }
 
 /// Rule 3.5: a planned stop saves everything, or tells that it could not within its time.
@@ -798,6 +839,37 @@ async fn the_revision_queue_is_free_after_a_save() {
             seconds(1).await;
             assert_eq!(store.total(A), 10);
             assert!(sequencer.try_acquire(session(A).character).is_some());
+        } => {}
+    }
+}
+
+/// A defect of a caller: it holds a revision slot while it waits for the save. Both waits end. The
+/// caller is refused, the saver names the Character, and the same save goes out afterwards.
+#[tokio::test(start_paused = true)]
+async fn a_slot_held_during_a_commit_first_blocks_nobody_for_ever() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let mut memory = Memory::new();
+    memory.kill(&journal, &[A, B], 10).expect("kill");
+    let held = sequencer.acquire(session(B).character).await;
+    tokio::select! {
+        biased;
+        end = journal.run(&store, &owner, &sequencer, &shutdown) => {
+            unreachable!("the saver ended with {end:?}")
+        }
+        () = async {
+            let refused = journal.commit_first(&[session(B)], soon()).await.err();
+            assert_eq!(refused, Some(NotReady::TryAgain));
+            seconds(4).await;
+            let blocked = SaveReport::Blocked {
+                character: session(B).character,
+                unsaved: 1,
+            };
+            assert!(owner.with(|reports| reports.contains(&blocked)));
+            drop(held);
+            seconds(1).await;
+            assert_eq!((store.total(A), store.total(B)), (10, 10));
+            assert_eq!(store.with(|durable| durable.number), 1, "one save");
         } => {}
     }
 }

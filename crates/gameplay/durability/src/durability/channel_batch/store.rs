@@ -27,6 +27,16 @@ pub enum SaveOutcome {
     LostRight,
 }
 
+/// Why a scope is not open for saving.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenFailure {
+    /// The database did not answer, or not in time. Ask again.
+    Later,
+    /// The scope, the node or the recovery fence belongs to somebody else. Asking again cannot
+    /// help, and nothing may be written.
+    LostRight,
+}
+
 /// How long a refused save may ask whether the database serves this owner at all.
 const PROBE: Duration = Duration::from_secs(2);
 
@@ -38,7 +48,7 @@ pub trait ChannelStore {
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         deadline: Instant,
-    ) -> impl Future<Output = Result<u64, DurabilityError>>;
+    ) -> impl Future<Output = Result<u64, OpenFailure>>;
 
     /// Write one save. The same `batch` may be sent again after `Retry` and `Unknown`.
     fn save(
@@ -86,18 +96,19 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         deadline: Instant,
-    ) -> Result<u64, DurabilityError> {
+    ) -> Result<u64, OpenFailure> {
         let recovery = self
             .authority
             .record_for(self.root)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        let node = self.node.clone();
+            .map_err(|_| OpenFailure::LostRight)?;
+        let (node, stop) = (self.node.clone(), Stop::default());
+        let stopped = stop.clone();
         let opened = pass::run(self.root, deadline, move |tx| {
             Box::pin(async move {
                 if !recovery_fence_is_current(tx, &recovery, true).await?
                     || !assert_runtime_scope_fence(tx, scope, generation, &node).await?
                 {
-                    return Err(DurabilityError::Unavailable);
+                    return Err(stop.set(Stopped::LostRight));
                 }
                 let last: i64 = sqlx::query_scalar(
                     "SELECT game_channel_batch_open($1, $2::text::numeric(20,0))",
@@ -112,9 +123,9 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
         .await;
         match opened {
             PassOutcome::Committed(last) => Ok(last),
-            PassOutcome::Refused(error) => Err(error),
+            PassOutcome::Refused(_) if stopped.take().is_some() => Err(OpenFailure::LostRight),
             // A second open of the same generation keeps the number, so the caller repeats it.
-            PassOutcome::Unknown => Err(DurabilityError::CommitOutcomeUnknown),
+            PassOutcome::Refused(_) | PassOutcome::Unknown => Err(OpenFailure::Later),
         }
     }
 

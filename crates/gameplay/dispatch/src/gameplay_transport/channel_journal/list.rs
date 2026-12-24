@@ -57,6 +57,15 @@ struct Tail {
     experience: Option<ExperiencePoint>,
 }
 
+/// The last session of a Character. It outlives its entries, so that a late value of an older
+/// session never stands beside the play of the new one.
+#[derive(Debug, Clone, Copy)]
+struct Newest {
+    session: SaveSession,
+    /// It was released, or its play went back.
+    ended: bool,
+}
+
 /// A save on its way. A resend passes the same batch again.
 struct Flight {
     entries: Vec<Entry>,
@@ -97,8 +106,8 @@ pub(super) struct List {
     waiting: VecDeque<Entry>,
     flight: Option<Flight>,
     tails: BTreeMap<CharacterId, Tail>,
-    /// Sessions that were released or whose play went back. A new session starts afresh.
-    ended: BTreeMap<CharacterId, SaveSession>,
+    /// The newest session of every Character that was here.
+    newest: BTreeMap<CharacterId, Newest>,
     /// Characters of a commit-first action, with what of theirs may not change meanwhile.
     frozen: BTreeMap<CharacterId, Freeze>,
     /// While a refused save is taken apart: the last entry of it.
@@ -130,7 +139,7 @@ impl List {
             waiting: VecDeque::new(),
             flight: None,
             tails: BTreeMap::new(),
-            ended: BTreeMap::new(),
+            newest: BTreeMap::new(),
             frozen: BTreeMap::new(),
             suspect: None,
             trained: BTreeMap::new(),
@@ -175,7 +184,13 @@ impl List {
         let number = self.next;
         self.next += 1;
         for session in &sessions {
-            self.ended.remove(&session.character);
+            self.newest.insert(
+                session.character,
+                Newest {
+                    session: *session,
+                    ended: false,
+                },
+            );
             let tail = self.tails.entry(session.character).or_insert(Tail {
                 session: *session,
                 number,
@@ -289,7 +304,24 @@ impl List {
 
     /// The play went back for this session, or the whole list was thrown away.
     pub(super) fn is_ended(&self, session: SaveSession) -> bool {
-        self.lost || self.ended.get(&session.character) == Some(&session)
+        self.lost
+            || self.newest.get(&session.character).is_some_and(|newest| {
+                newest.session.lease_generation > session.lease_generation
+                    || (newest.ended && newest.session == session)
+            })
+    }
+
+    /// `session` is over. A newer one of the same Character is not.
+    fn end(&mut self, session: SaveSession) {
+        if !self.is_ended(session) {
+            self.newest.insert(
+                session.character,
+                Newest {
+                    session,
+                    ended: true,
+                },
+            );
+        }
     }
 
     pub(super) fn save_early(&mut self) {
@@ -388,7 +420,7 @@ impl List {
 
     /// The session is released. A late value of it finds the door closed.
     pub(super) fn released(&mut self, session: SaveSession) {
-        self.ended.insert(session.character, session);
+        self.end(session);
     }
 
     /// `None` while the entry waits, then whether the play of all `parties` still stands.
@@ -609,7 +641,9 @@ impl List {
         for character in &touched {
             self.tails.remove(character);
         }
-        self.ended.extend(sessions);
+        for session in sessions.into_values() {
+            self.end(session);
+        }
         self.drops.push_back(now);
         self.advance();
         Settled::Dropped {
@@ -631,7 +665,7 @@ impl List {
     }
 
     /// Another owner has this scope: nothing of the list may be written any more.
-    fn lose(&mut self) {
+    pub(super) fn lose(&mut self) {
         self.waiting.clear();
         self.tails.clear();
         self.lost = true;
@@ -642,7 +676,7 @@ impl List {
     pub(super) fn ending(&mut self, session: SaveSession, now: Instant) -> Option<Ended> {
         if self.lost {
             Some(Ended::LostRight)
-        } else if self.ended.get(&session.character) == Some(&session) {
+        } else if self.is_ended(session) {
             Some(Ended::Over)
         } else if self.play(now) == Play::HeldTooLong {
             Some(Ended::HeldTooLong)

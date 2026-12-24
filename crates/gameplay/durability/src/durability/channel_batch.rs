@@ -22,7 +22,7 @@ mod store;
 mod tests;
 mod write;
 
-pub use store::{ChannelStore, DurableChannelStore, SaveOutcome};
+pub use store::{ChannelStore, DurableChannelStore, OpenFailure, SaveOutcome};
 
 use super::character_build::{
     BuildFormula, BuildOccurrence, DurableBuildState, MAX_BUILD_LEVEL, MIN_SKILL_LEVEL,

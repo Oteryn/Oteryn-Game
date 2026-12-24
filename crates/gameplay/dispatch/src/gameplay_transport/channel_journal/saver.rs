@@ -3,7 +3,9 @@
 use super::list::{List, Settled};
 use super::{ChannelJournal, new_id};
 use crate::domain::CharacterId;
-use crate::durability::channel_batch::{ChannelBatch, ChannelStore, SaveRefusalReason};
+use crate::durability::channel_batch::{
+    ChannelBatch, ChannelStore, OpenFailure, SaveRefusalReason,
+};
 use crate::durability::character_revision_sequencer::{CharacterRevisionSequencer, RevisionSlot};
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
@@ -30,6 +32,13 @@ pub enum SaveReport {
     },
     /// Not written yet, or the answer is missing. Sent again until it is known.
     Again {
+        unsaved: usize,
+    },
+    /// Nothing was sent, because another writer kept the revision slot of this Character for a
+    /// whole attempt. One slow writer does this now and then. The same Character again and again
+    /// is a caller that waits for this list while it holds the slot.
+    Blocked {
+        character: CharacterId,
         unsaved: usize,
     },
     /// Refused without a name. Smaller saves follow until the entry is found.
@@ -75,9 +84,18 @@ impl ChannelJournal {
         let mut stop_by = None;
         loop {
             let attempt = Instant::now() + self.timing.attempt;
-            if let Ok(saved) = store.open(scope, generation, attempt).await {
-                self.with(|list| list.opened(saved));
-                break;
+            match store.open(scope, generation, attempt).await {
+                Ok(saved) => {
+                    self.with(|list| list.opened(saved));
+                    break;
+                }
+                Err(OpenFailure::LostRight) => {
+                    self.with(List::lose);
+                    self.moved.notify_waiters();
+                    owner.report(SaveReport::LostRight);
+                    return RunEnd::LostRight;
+                }
+                Err(OpenFailure::Later) => {}
             }
             if self.stopping(shutdown, &mut stop_by) {
                 return self.stopped();
@@ -158,7 +176,18 @@ impl ChannelJournal {
     ) -> Option<Settled> {
         let batch = self.with(|list| list.cut(&mut new_id))??;
         let started = Instant::now();
-        let mut slots = revision_slots(&batch, sequencer).await;
+        let mut slots = match revision_slots(&batch, sequencer, started + self.timing.attempt).await
+        {
+            Ok(slots) => slots,
+            // The save stays the next one. The slots that were taken are free again meanwhile.
+            Err(character) => {
+                owner.report(SaveReport::Blocked {
+                    character,
+                    unsaved: self.unsaved(),
+                });
+                return Some(Settled::Again);
+            }
+        };
         let outcome = store
             .save(&batch, Instant::now() + self.timing.attempt)
             .await;
@@ -198,16 +227,20 @@ impl ChannelJournal {
 
 /// The revision slots of every Character whose revision the save moves, in Character order. All
 /// other writers of a Character wait in the same queue, and none of them holds two slots out of
-/// this order.
+/// this order. `Err` names the Character whose slot was not free by `deadline`: a caller that holds
+/// it while it waits in `commit_first` waits for this save, so this must not wait for ever.
 async fn revision_slots(
     batch: &ChannelBatch,
     sequencer: &CharacterRevisionSequencer,
-) -> Vec<RevisionSlot> {
+    deadline: Instant,
+) -> Result<Vec<RevisionSlot>, CharacterId> {
     let mut slots = Vec::new();
     for save in &batch.characters {
         if save.experience.is_some() || save.training.is_some() {
-            slots.push(sequencer.acquire(save.session.character).await);
+            let character = save.session.character;
+            let slot = tokio::time::timeout_at(deadline, sequencer.acquire(character)).await;
+            slots.push(slot.map_err(|_| character)?);
         }
     }
-    slots
+    Ok(slots)
 }
