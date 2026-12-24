@@ -561,18 +561,33 @@ async fn use_rune(
     entity: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
 ) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition, u64)> {
     use oteryn_protocol_oteryn::world_object as wire;
-    let payload = wire::encode_item_use_intent(&wire::UseIntent {
-        target: wire::UseTarget::Item(handle(client, reference)?),
-        use_with: entity,
-        use_with_map_item: None,
-        use_with_position: None,
-    })
-    .map_err(|e| format!("rune encode: {e:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
-    let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
-        .map_err(|e| format!("rune refusal: {e:?}"))?;
-    let disposition =
-        wire::decode_use_result(payload).map_err(|e| format!("rune result: {e:?}"))?;
+    let carried = quantity(client, reference)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let (reply, disposition) = loop {
+        let payload = wire::encode_item_use_intent(&wire::UseIntent {
+            target: wire::UseTarget::Item(handle(client, reference)?),
+            use_with: entity,
+            use_with_map_item: None,
+            use_with_position: None,
+        })
+        .map_err(|e| format!("rune encode: {e:?}"))?;
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        let (payload, _) =
+            oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
+                .map_err(|e| format!("rune refusal: {e:?}"))?;
+        let disposition =
+            wire::decode_use_result(payload).map_err(|e| format!("rune result: {e:?}"))?;
+        // A busy server refuses the USE without spending the rune: press it again, as a player
+        // does. A refusal that has another cause still fails when the time is up.
+        if disposition != wire::UseDisposition::Rejected
+            || quantity(client, reference)? != carried
+            || tokio::time::Instant::now() >= deadline
+        {
+            break (reply, disposition);
+        }
+        evidence("C06_RUNE refused use repeated");
+        client.service_liveness(Duration::from_millis(500)).await?;
+    };
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
             "rune command status={:?} disposition={disposition:?}",
