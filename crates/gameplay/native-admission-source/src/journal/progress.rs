@@ -1,4 +1,4 @@
-//! Closed progress payload wire objects (accepted revision 4).
+//! Closed progress payload wire objects (revision 5).
 use super::*;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +78,7 @@ pub struct DeathRecap {
 pub struct Loss {
     pub loss_index: u32,
     pub item_key: String,
+    pub item_definition_revision: String,
     pub quantity: u32,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -429,13 +430,39 @@ mod tests {
         for invalid in mutations(bytes)? {
             assert!(ProgressPayload::decode("skill_history", &invalid).is_err());
         }
-        let bytes=br#"{"death_occurrence_id":"01934f10-7c04-7001-805b-3b1122334412","level_before":20,"level_after":19,"experience_lost":"1000","blessings_before":["blessing/example"],"blessings_after":[],"lost_items":[{"loss_index":0,"item_key":"item/example","quantity":1}],"recap_state":"UNAVAILABLE","window_ms":0,"actions":[]}"#;
+        let bytes=br#"{"death_occurrence_id":"01934f10-7c04-7001-805b-3b1122334412","level_before":20,"level_after":19,"experience_lost":"1000","blessings_before":["blessing/example"],"blessings_after":[],"lost_items":[{"loss_index":0,"item_key":"item/example","item_definition_revision":"r1","quantity":1}],"recap_state":"UNAVAILABLE","window_ms":0,"actions":[]}"#;
         assert_eq!(
             ProgressPayload::decode("death_recap", bytes)?.encode()?,
             bytes
         );
         for invalid in mutations(bytes)? {
             assert!(ProgressPayload::decode("death_recap", &invalid).is_err());
+        }
+        let loss = std::str::from_utf8(bytes)?;
+        let revision = |to: &str| loss.replacen(r#""item_definition_revision":"r1","#, to, 1);
+        let sized = |n| {
+            revision(&format!(
+                r#""item_definition_revision":"{}","#,
+                "r".repeat(n)
+            ))
+        };
+        assert!(ProgressPayload::decode("death_recap", sized(128).as_bytes()).is_ok());
+        for invalid in [
+            revision(""),
+            revision(r#""item_definition_revision":null,"#),
+            revision(r#""item_definition_revision":"","#),
+            sized(129),
+            // The member belongs between the key and the quantity.
+            revision("").replacen(
+                r#""quantity":1"#,
+                r#""quantity":1,"item_definition_revision":"r1""#,
+                1,
+            ),
+        ] {
+            assert!(
+                ProgressPayload::decode("death_recap", invalid.as_bytes()).is_err(),
+                "{invalid}"
+            );
         }
         let bytes=br#"{"death_occurrence_id":"01934f10-7c04-7001-805b-3b1122334412","role":"VICTIM","counterpart_character_id":null,"justification":"UNKNOWN","points_milli":null}"#;
         assert_eq!(ProgressPayload::decode("pvp", bytes)?.encode()?, bytes);

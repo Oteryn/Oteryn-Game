@@ -272,6 +272,30 @@ async fn exercise(db: &Database) -> TestResult {
         .await;
     assert_eq!(code(&locked), "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE");
 
+    // No move before the choice either. The command itself is closed for every character;
+    // `admin_placement_world_refuses_a_character_without_a_vocation` covers the open route.
+    let transfer = format!(
+        r#"{{"contract_version":2,"command":"TransferCharacterWorld","variant":"PLATFORM_USER_WORLD_TRANSFER","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"71","operation_id":"{}","character_id":"{character}","account_id":"{}","expected_character_revision":"1","expected_from_world_id":"{}","target_world_id":"{}","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,
+        uuid(id(202)),
+        uuid(id(75)),
+        uuid(id(ACCOUNT)),
+        uuid(id(WORLD)),
+        uuid(id(91)),
+        now - 1,
+        now + 120
+    );
+    let moved = root
+        .decide_character_service(
+            &authority,
+            &node,
+            SOURCE,
+            ("TransferCharacterWorld", &uuid(id(75)), 71),
+            Input::Intent(transfer.as_bytes()),
+        )
+        .await;
+    assert_eq!(code(&moved), "CHAR_CMD_UNSUPPORTED");
+    assert_unchosen(&pool, character).await?;
+
     // Platform held a later revision, as after a Game restore: the value stays.
     let raise = async |held| {
         root.raise_world_creation_policy(world, held)

@@ -72,7 +72,7 @@ The signed preview response carries `result.kind=preview` with the ordered plan.
 
 An installation enables the preview by configuring GPO-0 environment trust and the explicit operation policy. The Game runtime also needs window read access and execution grants for `game_maintenance_scope_impact_v1` and `game_lock_maintenance_topology_v1`. All functions default to no runtime execution grant. Keep the separate `game_admit_maintenance_job_v1` execution grant disabled while the supervisor consumer is pending.
 
-The signed job plan below binds the Game preview to the shared deferred job. The current stage grant check also uses the parent command's permission for each stage, while restart requires separate drain and restart grants. Multi-permission job admission currently returns `ADM_FORBIDDEN`. The supervisor consumer, stage receipts and Runtime Status progress display remain pending. [GPO-0 deferred stage contract](https://github.com/Oteryn/Oteryn-Game/blob/b5dbc6542c741751d1e86e6172def94f598a41cb/docs/contracts/admin-control/v1/gpo-0.md#L124)
+The signed job plan below binds the Game preview to the shared deferred job. The current stage grant check also uses the parent command's permission for each stage, while restart requires separate drain and restart grants. Multi-permission job admission currently returns `ADM_FORBIDDEN`. The signed envelope names one permission, the one of the action. Game reads the grant of any other stage permission (`game.world.drain` for `RESTART`) from the current policy, by a lookup for the same actor. No wire member carries it, so this needs no change of the request. The supervisor consumer, stage receipts and Runtime Status progress display remain pending. [GPO-0 deferred stage contract](https://github.com/Oteryn/Oteryn-Game/blob/b5dbc6542c741751d1e86e6172def94f598a41cb/docs/contracts/admin-control/v1/gpo-0.md#L124)
 
 [Signed preview, admission and refusal fixtures](fixtures/gpo-1/world-maintenance-control.v1.json)
 
@@ -104,7 +104,7 @@ Stage `params` are exactly `action`, `maintenance_window_id`, `permission` and `
 
 Game rebuilds the plan on every dry run that carries the members and on every execution. A different digest or number of stages is `ADM_PREVIEW_STALE`. A missing member, a repeated stage ID, a wrong time or a wrong `admin_operation_id` is `ADM_INVALID_PARAMS`. The `plan_digest` of the `admitted` result is another value: it is the digest of the Game `MaintenancePlan`, which also lists the affected Channels.
 
-[Signed job plan vector](fixtures/gpo-1/world-maintenance-job-plan.v1.json) holds the dry run, its preview, the plan and the execution. The execution in the older [signed fixtures](fixtures/gpo-1/world-maintenance-control.v1.json) has no job plan. It stays a valid signature vector, but Game no longer accepts that shape for an execution.
+[Signed job plan vector](fixtures/gpo-1/world-maintenance-job-plan.v1.json) holds the dry run, its preview, the plan and the execution. It pins the signature and the plan only: its execution has empty `approvals`, so it is not an admissible R4 command, which also needs the [distinct approver](#adm-preview-and-job-admission-11). The execution in the older [signed fixtures](fixtures/gpo-1/world-maintenance-control.v1.json) has no job plan. It stays a valid signature vector, but Game no longer accepts that shape for an execution.
 
 ### Game-owned progress evidence
 

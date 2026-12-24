@@ -32,7 +32,7 @@ Every stage has the operation `world.broadcast.publish.channel`, the `deadline` 
 
 Game rebuilds the plan on every dry run that carries the members and on every execution. A different digest or number of stages is `ADM_PREVIEW_STALE`. A missing member, a repeated stage ID, another expiry or a wrong `admin_operation_id` is `ADM_INVALID_PARAMS`.
 
-[Signed job plan vector](fixtures/gpo-2/publish-job-plan.json) holds the dry run, its preview, the plan and the execution. The older `publish-request.json` has no job plan. It stays a valid signature vector, but Game no longer accepts that shape for an execution.
+[Signed job plan vector](fixtures/gpo-2/publish-job-plan.json) holds the dry run, its preview, the plan and the execution. It pins the signature and the plan only: its execution has empty `approvals`, so it is not an admissible R4 command, which also needs the [second independent approver](#game-owned-planning-and-rollout). The older `publish-request.json` has no job plan. It stays a valid signature vector, but Game no longer accepts that shape for an execution.
 
 ### Game-owned planning and rollout
 

@@ -43,7 +43,7 @@ fn admin_placement_control_role_commits_channel_and_world() -> TestResult {
     run_case("placement_control_ch", async |h| {
         exercise_control_placement(h, true).await
     })?;
-    run_case("placement_control_world", async |h| {
+    run_world_case("placement_control_world", async |h| {
         exercise_control_placement(h, false).await
     })
 }
@@ -262,7 +262,7 @@ fn placement_runtime_can_close_proven_refusal_only_for_its_route() -> TestResult
 #[test]
 fn admin_placement_refuses_unreconciled_recovery_fence() -> TestResult {
     run_case("placement_stale_recovery_ch", async |h| stale_placement(h, true).await)?;
-    run_case("placement_stale_recovery_world", async |h| stale_placement(h, false).await)
+    run_world_case("placement_stale_recovery_world", async |h| stale_placement(h, false).await)
 }
 
 async fn stale_placement(h: &Harness, channel: bool) -> TestResult {
@@ -417,7 +417,7 @@ fn admin_placement_uses_numeric_recovery_generation() -> TestResult {
 
 #[test]
 fn admin_placement_world_refuses_pending_paid_character_service() -> TestResult {
-    run_case("placement_paid_service", async |h| {
+    run_world_case("placement_paid_service", async |h| {
         let (draft, _) = setup(h, false).await?;
         install_policy(h).await?;
         install_grants(h, &draft, true).await?;
@@ -769,7 +769,7 @@ async fn revoke(h: &Harness, scope: RuntimeScopeRefV1) -> TestResult {
 
 #[test]
 fn admin_placement_case_bound_staff_world_commits_root_projection_and_replay() -> TestResult {
-    run_case("placement_world", async |h| {
+    run_world_case("placement_world", async |h| {
         let (draft, _) = setup(h, false).await?;
         install_policy(h).await?;
         install_grants(h, &draft, true).await?;
@@ -873,8 +873,27 @@ fn admin_placement_disabled_bad_input_and_missing_approver_scope_are_refused() -
 }
 
 #[test]
+fn admin_placement_world_refuses_a_character_without_a_vocation() -> TestResult {
+    run_case("placement_unchosen_vocation", async |h| {
+        let (draft, _) = setup(h, false).await?;
+        install_policy(h).await?;
+        install_grants(h, &draft, true).await?;
+        let chosen: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_character_build_state WHERE vocation<>'none')",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(!chosen);
+        // The same draft previews for a Knight in the case-bound staff case.
+        assert_refused(deliver(h, &draft).await?, E::AdmPreconditionFailed);
+        assert_eq!(projection(h).await?, (uuid(WORLD), "1".into(), 0));
+        Ok(())
+    })
+}
+
+#[test]
 fn admin_placement_world_preview_refuses_pending_rename() -> TestResult {
-    run_case("placement_preview_pending_rename", async |h| {
+    run_world_case("placement_preview_pending_rename", async |h| {
         let (draft, _) = setup(h, false).await?;
         install_policy(h).await?;
         install_grants(h, &draft, true).await?;
@@ -902,7 +921,7 @@ fn admin_placement_world_preview_refuses_pending_rename() -> TestResult {
 
 #[test]
 fn admin_placement_world_refuses_rename_reserved_after_preview() -> TestResult {
-    run_case("placement_pending_rename", async |h| {
+    run_world_case("placement_pending_rename", async |h| {
         let (draft, _) = setup(h, false).await?;
         install_policy(h).await?;
         install_grants(h, &draft, true).await?;
@@ -927,7 +946,7 @@ fn admin_placement_world_refuses_rename_reserved_after_preview() -> TestResult {
 
 #[test]
 fn admin_placement_store_hold_exact_replay_returns_original_receipt() -> TestResult {
-    run_case("placement_store_hold_replay", async |h| {
+    run_world_case("placement_store_hold_replay", async |h| {
         let command = registered_world_placement(h).await?;
         let purchase = reserve_rename(h).await?;
         let original = offline_reply(h, command.clone()).await;
@@ -958,7 +977,7 @@ fn admin_placement_store_hold_exact_replay_returns_original_receipt() -> TestRes
 
 #[test]
 fn admin_placement_store_hold_replay_rejects_changed_binding() -> TestResult {
-    run_case("placement_store_hold_binding", async |h| {
+    run_world_case("placement_store_hold_binding", async |h| {
         let command = registered_world_placement(h).await?;
         let purchase = reserve_rename(h).await?;
         let first = offline_reply(h, command.clone()).await;
@@ -995,7 +1014,7 @@ fn admin_placement_store_hold_replay_rejects_changed_binding() -> TestResult {
 
 #[test]
 fn admin_placement_store_hold_blocks_control_role_writer() -> TestResult {
-    run_case("placement_store_hold_writer", async |h| {
+    run_world_case("placement_store_hold_writer", async |h| {
         let command = registered_world_placement(h).await?;
         assert!(try_control_world_placement(h, &command, false).await?);
         let purchase = reserve_rename(h).await?;
@@ -1022,7 +1041,7 @@ fn admin_placement_store_hold_blocks_control_role_writer() -> TestResult {
 
 #[test]
 fn admin_placement_store_hold_proves_refusal_to_control_ledger() -> TestResult {
-    run_case("placement_store_hold_verifier", async |h| {
+    run_world_case("placement_store_hold_verifier", async |h| {
         let (draft, _) = setup(h, false).await?;
         install_policy(h).await?;
         install_grants(h, &draft, true).await?;
@@ -1278,6 +1297,22 @@ pub(super) fn run_case(
     tag: &'static str,
     case: impl AsyncFnOnce(&Harness) -> TestResult + Send + 'static,
 ) -> TestResult {
+    run_case_with(tag, None, case)
+}
+
+/// A World placement needs a character that chose its vocation.
+fn run_world_case(
+    tag: &'static str,
+    case: impl AsyncFnOnce(&Harness) -> TestResult + Send + 'static,
+) -> TestResult {
+    run_case_with(tag, Some("Knight"), case)
+}
+
+fn run_case_with(
+    tag: &'static str,
+    vocation: Option<&'static str>,
+    case: impl AsyncFnOnce(&Harness) -> TestResult + Send + 'static,
+) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
@@ -1287,7 +1322,14 @@ pub(super) fn run_case(
             fixture::runtime()
                 .map_err(fixture::debug)?
                 .block_on(async {
-                    let h = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+                    let h = match vocation {
+                        Some(vocation) => {
+                            Harness::create_offline_with_vocation(admin, tag, vocation).await?
+                        }
+                        None => {
+                            Harness::create_with_admission_seed(admin, tag, true, false).await?
+                        }
+                    };
                     let result = case(&h).await;
                     h.cleanup().await?;
                     result
