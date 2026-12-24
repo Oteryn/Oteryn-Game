@@ -107,6 +107,15 @@ impl QuestStateCatalogue {
         changes: &[QuestTrackChange],
         historical: &[&str],
     ) -> bool {
+        // A quest whose story declares its own last step completes there. Its chests stay
+        // independent rewards: opening all of them neither completes nor blocks that step.
+        if self
+            .transitions
+            .values()
+            .any(|step| step.completes && step.quest == transition.quest)
+        {
+            return self.completes_after(transition, changes);
+        }
         let historical_chest = |key: &str| {
             historical.iter().any(|track| {
                 track
@@ -978,6 +987,43 @@ mod tests {
         Ok(())
     }
 
+    /// The only claim-set quest whose authored story declares its own last step.
+    const STORY_COMPLETED: &str = "oteryn:quest.dreamer_s_challenge_quest";
+
+    #[test]
+    fn declared_last_step_completes_with_or_without_the_chests() -> Result<(), String> {
+        let lowered = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|e| format!("{e:?}"))?;
+        let catalogue = lowered.catalogue();
+        let declared: Vec<_> = catalogue
+            .transitions
+            .values()
+            .filter(|step| step.completes && catalogue.completion_sets.contains_key(&step.quest))
+            .map(|step| (step.quest.as_str(), step.key.as_str()))
+            .collect();
+        assert_eq!(
+            declared,
+            [(
+                STORY_COMPLETED,
+                "oteryn:quest-reward/dreamers-challenge/report"
+            )]
+        );
+        let report = catalogue.transition(declared[0].1).ok_or("report")?;
+        let chest = catalogue
+            .transition("oteryn:quest-transition/quest/u7_9/dreamers_challenge/chests_wine/chest")
+            .ok_or("chest")?;
+        let chests: BTreeMap<String, i64> = catalogue
+            .completion_tracks(STORY_COMPLETED)
+            .map(|track| (track.to_owned(), 1))
+            .collect();
+        assert_eq!(chests.len(), 4);
+        for stored in [&BTreeMap::new(), &chests] {
+            assert!(catalogue.completes_after_claim_sets(report, stored, &[]));
+            assert!(!catalogue.completes_after_claim_sets(chest, stored, &[]));
+        }
+        Ok(())
+    }
+
     #[test]
     fn every_declared_set_requires_all_groups_in_any_order() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
@@ -990,6 +1036,10 @@ mod tests {
         assert_eq!(shared.len(), 38);
         assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
         for quest in shared.keys() {
+            // `declared_last_step_completes_with_or_without_the_chests` covers this quest.
+            if quest == STORY_COMPLETED {
+                continue;
+            }
             let rule = &catalogue.completion_sets[quest];
             if quest == "oteryn:quest.fanfare_quest" {
                 // Crystal chest.lua:1680-1687: the access key is not final loot.
