@@ -474,6 +474,8 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/creature_push.rs", 1),
             ("gameplay_transport/paced_movement.rs", 1),
             ("gameplay_transport/paced_movement/autowalk.rs", 1),
+            // A plain map object is answered from memory only in a bundle World.
+            ("gameplay_transport/plain_object.rs", 1),
             (
                 "gameplay_transport/postgres_tests/spite_step_instance_activation.rs",
                 1,

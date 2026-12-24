@@ -15,13 +15,16 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, PartySna
 use std::collections::BTreeSet;
 use std::sync::{MutexGuard, PoisonError};
 
+/// The tiles by `(x, y, floor)`, and whether a player was asked about.
+type NotedReads = (BTreeSet<(i32, i32, i16)>, bool);
+
 #[derive(Default)]
 pub(super) struct KeptReads {
     party: Option<PartySnapshot>,
     characters: Vec<(ExactActorRef, GameSessionId, [u8; 16])>,
     taints: Option<(CurrentVisibleActorObservation, CurrentSoulWarTaintFacts)>,
     /// `Some`: what is missing is noted here instead of being read in place.
-    missing: Option<(BTreeSet<(i32, i32, i16)>, bool)>,
+    missing: Option<NotedReads>,
 }
 
 /// What one guarded span asked for and did not find.

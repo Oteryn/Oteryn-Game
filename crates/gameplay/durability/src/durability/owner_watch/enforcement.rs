@@ -11,7 +11,6 @@ static CHANGES: AtomicU64 = AtomicU64::new(0);
 pub struct EnforcementChange(());
 
 impl EnforcementChange {
-    #[must_use]
     pub fn begin() -> Self {
         Self(())
     }

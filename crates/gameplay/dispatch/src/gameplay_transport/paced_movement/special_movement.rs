@@ -572,7 +572,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     )> {
         let copies = &self.states.owner_copies;
         copies.optional_pvp(session)?;
-        let permit = self.optional_spell_lane_permit().await?;
+        let permit = Box::pin(self.queued_spell_lane_permit()).await?;
         if refresh_locks && !self.refresh_pvp_locks_for_use(actor, session).await {
             return None;
         }

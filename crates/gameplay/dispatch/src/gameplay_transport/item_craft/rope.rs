@@ -81,7 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then_some(tool)
         };
         rope(&*self.carried_copy(journal, saved, fence).await?)?;
-        let permit = self.optional_spell_lane_permit().await?;
+        let permit = Box::pin(self.queued_spell_lane_permit()).await?;
         if !self.refresh_pvp_locks_for_use(actor, session).await {
             return None;
         }

@@ -219,6 +219,7 @@ mod tests {
             DeferReason::GourmetCheckpoint,
             DeferReason::ConditionsSave,
             DeferReason::KillsDeferred,
+            DeferReason::ListSave,
             DeferReason::UnendedUnknown,
             DeferReason::NotExpired,
             DeferReason::ReleaseUnknown,

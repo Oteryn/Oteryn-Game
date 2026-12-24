@@ -233,8 +233,8 @@ fn fold<'e>(
                 let save = own?;
                 // `push` checked that they join.
                 save.training = Some(match &save.training {
-                    Some(before) => before.then(change).unwrap_or_else(|| change.clone()),
-                    None => change.clone(),
+                    Some(before) => before.then(change).unwrap_or_else(|| (**change).clone()),
+                    None => (**change).clone(),
                 });
             }
             Change::Position(value) => own?.position = Some(value.clone()),
@@ -605,7 +605,10 @@ impl List {
         if self.in_round() || self.early || self.stopping || self.suspect.is_some() || more {
             last
         } else {
-            last + self.timing.save
+            // What came while an outage held up the last round has waited long enough already.
+            // Another full pause would keep play held after the database is back.
+            let from = self.oldest.map_or(last, |born| born.min(last));
+            (from + self.timing.save).max(last)
         }
     }
 

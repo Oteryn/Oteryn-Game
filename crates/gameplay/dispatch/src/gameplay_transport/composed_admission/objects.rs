@@ -119,7 +119,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         let (outcome, opening) = match turned {
             Ok(turned) => turned,
-            Err(refused) => return refused,
+            Err(refused) => return refused.map(|outcome| *outcome),
         };
         match (quest_fence, opening, prepared) {
             (Some(fence), Some(_), Ok(Some(receipt))) => {
@@ -214,7 +214,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok((outcome, _)) => Some(outcome),
-            Err(refused) => refused,
+            Err(refused) => refused.map(|outcome| *outcome),
         }
     }
 
@@ -229,17 +229,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         before_open: impl FnOnce(
             crate::map::door::KeyDoorOpening,
         ) -> crate::map::door::KeyDoorOpeningDecision,
-    ) -> Result<(UseOutcome, Option<crate::map::door::KeyDoorOpening>), Option<UseOutcome>> {
+    ) -> Result<(UseOutcome, Option<crate::map::door::KeyDoorOpening>), Option<Box<UseOutcome>>>
+    {
         let mut runtime = self.runtime.lock().await;
         let Ok(states) = self.states.spell_states.try_lock() else {
-            return Err(Some(UseOutcome::rejected()));
+            return Err(Some(Box::new(UseOutcome::rejected())));
         };
         if states.is_dead(actor)
             || !runtime
                 .player_control_facts(actor, command.game_session_id)
                 .is_ok_and(|facts| facts.control_loss.is_none())
         {
-            return Err(Some(UseOutcome::rejected()));
+            return Err(Some(Box::new(UseOutcome::rejected())));
         }
         let position = runtime
             .borrow_movement_position()

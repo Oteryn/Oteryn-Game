@@ -8,6 +8,8 @@ impl<'db> CurrentMonsterMap<'_, 'db> {
         })
     }
 
+    // Only a test calls this, and only on a map that reads the database.
+    #[allow(clippy::panic)]
     pub fn transaction_for_test(&mut self) -> &mut sqlx::Transaction<'db, sqlx::Postgres> {
         match &mut self.source {
             MapSource::Transaction { tx, .. } => tx,

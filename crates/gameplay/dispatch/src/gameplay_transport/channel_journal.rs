@@ -156,7 +156,7 @@ enum Change {
         facts: KillFacts,
         steps: Vec<ExperienceStep>,
     },
-    Training(TrainingChange),
+    Training(Box<TrainingChange>),
     Position(PositionValue),
     Conditions(ConditionValue),
     Item(Arc<QueuedItem>),
@@ -279,7 +279,7 @@ impl ChannelJournal {
         session: SaveSession,
         change: TrainingChange,
     ) -> Result<(), NotRecorded> {
-        self.push(vec![session], Change::Training(change))
+        self.push(vec![session], Change::Training(Box::new(change)))
     }
 
     /// The place, HP, mana and rest of a living Character on this Channel.
