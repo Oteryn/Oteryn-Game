@@ -157,24 +157,69 @@ pub(super) async fn read_npc_quest_fence(
         .ok_or(NpcReadRefusal::Stale)
 }
 
+/// The facts a confirmed purchase is built from, each as of one snapshot and beside the
+/// Channel's shared holder when the root has read connections. They decide nothing: the
+/// purchase proves the session, the revision and the backpack again under its own locks.
+pub(super) async fn observe_npc_quest_fence(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    command: super::connection::UseCommand,
+    budget: &super::AdmissionRetryBudget<'_>,
+) -> Result<crate::durability::character_progression::CurrentCharacterGameplayFence, NpcReadRefusal>
+{
+    budget
+        .retry_command_guard(async || {
+            admission
+                .observed_quest_fence(command.game_session_id)
+                .await
+        })
+        .await
+        .map_err(NpcReadRefusal::Durability)?
+        .ok_or(NpcReadRefusal::Stale)
+}
+
+pub(super) async fn observe_npc_backpack(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    character: crate::domain::CharacterId,
+    budget: &super::AdmissionRetryBudget<'_>,
+) -> Result<Option<crate::durability::item_transfer::CharacterBackpack>, NpcReadRefusal> {
+    npc_backpack(budget, async || {
+        admission
+            .root
+            .observe_character_backpack(admission.character, character)
+            .await
+    })
+    .await
+}
+
 pub(super) async fn read_npc_backpack(
     admission: &super::ComposedFreshAdmission<'_, '_, '_>,
     character: crate::domain::CharacterId,
     budget: &super::AdmissionRetryBudget<'_>,
+) -> Result<Option<crate::durability::item_transfer::CharacterBackpack>, NpcReadRefusal> {
+    npc_backpack(budget, async || {
+        admission
+            .root
+            .read_character_backpack(admission.character, character)
+            .await
+    })
+    .await
+}
+
+async fn npc_backpack(
+    budget: &super::AdmissionRetryBudget<'_>,
+    read: impl AsyncFn() -> Result<
+        Option<crate::durability::item_transfer::CharacterBackpack>,
+        crate::durability::item_transfer::ItemTransferError,
+    >,
 ) -> Result<Option<crate::durability::item_transfer::CharacterBackpack>, NpcReadRefusal> {
     use crate::durability::{DurabilityError, item_transfer::ItemTransferError};
     budget
         .retry_command_guard(async || {
             // This reader already waits for readiness. Keep that wait within the
             // command window instead of inheriting the longer root recovery window.
-            let result = tokio::time::timeout_at(
-                budget.deadline,
-                admission
-                    .root
-                    .read_character_backpack(admission.character, character),
-            )
-            .await
-            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
+            let result = tokio::time::timeout_at(budget.deadline, read())
+                .await
+                .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
             npc_read_attempt(result, |error| match error {
                 ItemTransferError::Unavailable(error) => Some(error),
                 _ => None,

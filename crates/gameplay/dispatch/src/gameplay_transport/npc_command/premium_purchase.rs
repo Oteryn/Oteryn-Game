@@ -288,10 +288,10 @@ async fn read_facts(
     ),
     (NpcReadRefusal, &'static str),
 > {
-    let fence = super::read_npc_quest_fence(admission, command, budget)
+    let fence = super::observe_npc_quest_fence(admission, command, budget)
         .await
         .map_err(|error| (error, "premium_purchase_fence"))?;
-    let backpack = super::read_npc_backpack(admission, fence.character_id, budget)
+    let backpack = super::observe_npc_backpack(admission, fence.character_id, budget)
         .await
         .map_err(|error| (error, "premium_purchase_backpack"))?;
     Ok((fence, backpack))

@@ -161,6 +161,13 @@ pub(super) async fn talk(
     }
 
     let key = conversation.key.clone();
+    // Almost every word at a banker falls while no robbery concerns this city. The Channel's
+    // proof read knows that; a robbed city, or no current proof, is read below.
+    if let Some(city) = banker_city(&key)
+        && admission.states.owner_copies.robbery_in(city) == Some(false)
+    {
+        return None;
+    }
     let state = match admission
         .root
         .bank_robbery_dialogue(

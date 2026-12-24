@@ -90,6 +90,8 @@ pub struct OwnerWatch {
     pub standing: OwnerStanding,
     /// The publication revision of the scope's admission guard, which names the World policy.
     pub publication: Option<String>,
+    /// The city whose bank the World's current robbery closes or has just reopened.
+    pub robbed_city: Option<String>,
     pub sessions: Vec<WatchedSession>,
 }
 
@@ -197,6 +199,9 @@ const WATCH: &str = concat!(
       a.holder_node_id IS NOT NULL AS assigned, \
       game_runtime_scope_assignment_observation_valid($1) AS history, \
       g.publication_revision::text AS publication, \
+      (SELECT o.city FROM game_world_reset_active r \
+        JOIN game_bank_robbery_occurrences o USING (world_id, reset_epoch) \
+        WHERE r.world_id = encode($6,'hex')::uuid AND o.state BETWEEN 1 AND 3) AS robbed, \
       asked.id AS session, s.session_state, \
       s.character_id, s.current_generation::text AS connection, \
       s.character_lease_generation::text AS lease, \
@@ -396,6 +401,7 @@ impl DurabilityRoot {
             Ok::<_, DurabilityError>(OwnerWatch {
                 standing: standing(first, generation, incarnation)?,
                 publication: first.try_get("publication")?,
+                robbed_city: first.try_get("robbed")?,
                 sessions: rows
                     .iter()
                     .filter_map(|row| watched(row).transpose())
