@@ -240,6 +240,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| ())?;
+        // The object guard ends before the spell states are taken.
+        drop(map);
+        drop(objects);
         self.stage_raid_ejections(&runtime, moves).await?;
         Ok(Some(outcomes))
     }

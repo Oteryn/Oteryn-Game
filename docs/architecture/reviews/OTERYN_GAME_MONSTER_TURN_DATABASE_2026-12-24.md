@@ -66,12 +66,57 @@ memory only. After a restart monsters spawn again.
 
 1. The turn is computed and applied from memory: no connection, no transaction, no semantic pass and
    no wait for the database while a guard is held.
-2. Rows 2 to 13 come from `MonsterTurnFacts`. The facts are read outside every guard, on the reader
-   pool and not on the write connection. A change of the ground epoch, of the runtime scope
-   generation or of the players present makes them stale; a stale turn is dropped before it changed
-   anything, the facts are read, and the same turn runs.
-3. Facts only steer the turn. A write never trusts them: its own transaction reads the rows it
+2. Rows 2, 4 to 9 come from `MonsterTurnFacts` (`D/monster_turn_facts.rs`), one copy per channel. It
+   is read outside every guard on the secondary connections, not on the write connection. A copy of
+   another owner, scope generation or content is refused; a changed ground epoch, a changed set of
+   players or an age of one second asks for a new one.
+3. A fact the copy lacks stops that part of the turn before it changed anything. It is read for the
+   next turn.
+4. Facts only steer the turn. A write never trusts them: its own transaction reads the rows it
    changes again under their lock, and refuses when they moved.
-4. Rows 14 to 16 are written after the turn, by the same exactly-once writers and receipts, without a
-   guard. The turn stops at the point of the write and continues after it.
-5. Nothing due: return before the connection is asked for.
+5. Item pushes and creature fields that a turn decided (row 14, `commit_creature_source_items`) are
+   written after the turn, by the same exactly-once writers and receipts, without a guard.
+6. Kill credit, corpses and loot keep their queue and their exactly-once settlement. The corpse and
+   its items are created in one transaction with one `ItemInstanceId` each, and a pickup moves that
+   row; memory never owns an item.
+
+The switch is `OTERYN_MONSTER_TURN_MEMORY`. It is on by default; exactly `0` returns monster turns,
+NPC steps, raid waves and raid waiting to the database. Three changes only removed a needless pass
+and have no switch: the raid firing read on the write connection, the guarded pass of a raid
+announcement, and the one-second arena read when no arena is retained.
+
+## 6. Raids now
+
+The firings are read on a secondary connection. A firing whose due steps are all acknowledged waits
+in memory until its next announcement, wave or end; a death in the channel or ten seconds end the
+wait. A refused firing pauses 100 ms, doubling to 5 s (400 ms for raids with their own timers).
+Announcements, waves and source cues are proven pending with no guard, applied from memory, and
+acknowledged by the same durable step as before. The step stays durable because a restart must not
+announce, spawn or finish a raid twice.
+
+## 7. What still waits for the database
+
+None of these is reached by an ordinary monster's turn.
+
+| Place | Why it stays |
+|---|---|
+| Turn of a pinned quest room; living herald; Bakragore's first think; Megalomania's flood (`GT/monster_profile_cycle.rs`) | the turn itself fixes a durable quest phase, kill credit or removal; the old transaction keeps both sides together |
+| Ground of more than 65,536 rows in one channel | too large for a copy; the database turn runs, a copy is tried again after 60 s |
+| First copy of a channel, and a fact the copy lacks | the turn needs its first facts; no guard is held |
+| `read_native_health_names` (`GT/monster_ai_cycle.rs`) | only while a creature whose health name is unknown lives |
+| Push and field writes after the turn (`GT/monster_profile_cycle/memory_turn.rs`) | the items are durable; only when a monster pushed or cast |
+| `save_trained_levels` (`GT/attack/skill_training.rs`) | the player's skill; belongs to the background save |
+| Kill settlement, uncredited herald and corpse (`GT/source_death*`) | what a player keeps; exactly once |
+| Quest and boss callbacks: primal, Soul War, Megalomania, taints, Grizzly, Rotten area, spell timers | durable quest or boss phase; each runs only with retained work |
+| Raid claim, step, acknowledgement, deaths, end (`D/raid_runner/`) | exactly-once markers; one short pass each, no guard |
+| Raid wave or cue whose area does not fit a copy | falls back to the old transaction |
+| Cake extraction, Feroxa map and spectators, Pale Count lair (`GT/raid_live_world/`) | the event state is durable and shared by the channels |
+| `check_raid_schedules` once a minute, `publish_raid_activity` | the draw changes the durable chance and check slot of the World, which all channels share under one lock; background pass, no guard |
+| Item and world sweeps (`GT/source_item_cycle.rs`) | item deadlines and map items; not part of a turn |
+| NPC town crier text (`GT/npc_voice.rs`) | the announcement board; only when that NPC speaks |
+
+## 8. Not done
+
+Target ranking still runs on the channel's own task. Moving it to workers would change the order of
+the random draws, so it needs its own change and a measurement. Far monsters cost no turn: only
+creatures a player can see are admitted, and an arrival wakes the rest.
