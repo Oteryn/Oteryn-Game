@@ -1,3 +1,4 @@
+use super::death_handover::{HandedDeath, HandedTurn};
 use super::*;
 use crate::durability::character_death::CommittedCharacterDeath;
 use crate::durability::character_last_position::LastVitals;
@@ -64,12 +65,10 @@ struct RespawnProgress {
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One cadence turn of a dead player: its lethal vitals, or its settlement and respawn.
     ///
-    /// A turn needs the holder for about ten passes in a row, each a single checkout. A refused
-    /// one ended the turn, and the next cadence began at the first pass again, last in the
-    /// holder queue, so on a busy node the death never settled. The turn is now repeated here,
-    /// where the spell lane and the revision slot are free, and keeps one queue place for all
-    /// its passes. A repeat is what the next cadence would do: it replays the same occurrence,
-    /// whose receipt lets the loss commit only once.
+    /// The connection of the dead player awaits this turn and answers nothing meanwhile, so the
+    /// turn is made once. A settlement needs the holder for about ten passes in a row, each a
+    /// single checkout here; a refused one is handed to the Channel's owner, which waits in the
+    /// queue for it ([`Self::run_handed_deaths`]), and the cadence goes on until it has an outcome.
     pub(super) async fn tick_player_death(
         &self,
         actor: ExactActorRef,
@@ -78,34 +77,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         death: actor_spell::PlayerDeath,
         turn: (Option<(u64, actor_spell::ActorVitals)>, bool),
     ) -> Option<(u64, actor_spell::ActorVitals)> {
-        // The cadence that calls this is background work and may take no queue place, so without
-        // an owner of its own a refused pass would end the turn at once.
-        crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async move {
-            let budget = AdmissionRetryBudget::for_root(&session, self.root);
-            loop {
-                let (outcome, refused) = crate::durability::observe_checkout_refusal(Box::pin(
-                    self.player_death_turn(actor, session, death, turn),
-                ))
-                .await;
-                if outcome.is_some()
-                    || refused.is_none()
-                    || !budget
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await
-                {
-                    return outcome;
-                }
-                // The wait held nothing: the actor can have left, or its connection been replaced.
-                let (runtime, states) = self.runtime_with_spell_states().await;
-                if !super::super::resting_area::current_vitals_owner(
-                    &runtime, &states, actor, session, generation,
-                ) || states.player_death(&runtime, actor, session) != Some(death)
-                {
-                    return None;
+        let handed = HandedDeath {
+            actor,
+            session,
+            generation,
+            death,
+            lethal: turn.0.is_some(),
+        };
+        // Lethal vitals without an identity need no pass and wait for nobody.
+        if !matches!(turn, (Some(_), false)) {
+            match self.states.death_handovers.turn(handed) {
+                HandedTurn::Own => {}
+                HandedTurn::Pending => return None,
+                HandedTurn::Identity(identity) => {
+                    return turn.0.map(|(revision, mut vitals)| {
+                        vitals.death_occurrence_id = identity;
+                        (revision, vitals)
+                    });
                 }
             }
-        }))
-        .await
+        }
+        let (outcome, refused) = crate::durability::observe_checkout_refusal(Box::pin(
+            self.player_death_turn(actor, session, death, turn),
+        ))
+        .await;
+        if outcome.is_none() && refused.is_some() {
+            self.states.death_handovers.hand(handed);
+        }
+        outcome
     }
 
     async fn player_death_turn(
@@ -644,9 +643,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         settled: &mut Option<actor_spell::PlayerDeath>,
     ) -> bool {
-        // As in [`Self::tick_player_death`]: a settlement is about ten passes, each a single
-        // checkout, and the caller's next attempt begins again at the first. One queue place is
-        // kept for all of them, and a repeat replays the same occurrence.
+        // A turn the Channel still makes for this death ends first, and no other one starts.
+        self.states.death_handovers.release(session).await;
+        // A settlement is about ten passes, each a single checkout, and the caller's next attempt
+        // begins again at the first. One queue place is kept for all of them, and a repeat
+        // replays the same occurrence.
         crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async move {
             let budget = AdmissionRetryBudget::for_root(&session, self.root);
             loop {

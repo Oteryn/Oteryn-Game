@@ -379,8 +379,8 @@ pub struct ChannelAttackStates {
     /// The paid shot each player actor has in flight. The attempt owns the claim, so it ends
     /// with the attempt on every exit: installed, released, resolved after a park, or dropped.
     shots_in_flight: Vec<(ExactActorRef, Weak<()>)>,
-    /// Held by the one pass that waits in the write connection's queue for starved swings.
-    starved_turn: Arc<tokio::sync::Mutex<()>>,
+    /// Swings that found the write connection busy, for the scope's owner.
+    starved: Arc<drain::StarvedSwings>,
 }
 
 impl ChannelAttackStates {

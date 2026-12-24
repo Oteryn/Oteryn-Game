@@ -511,12 +511,43 @@ async fn keep_busy(root: &DurabilityRoot, served: &std::sync::atomic::AtomicU32)
     }
 }
 
-/// The combat tick is background work. Its shots must still be paid and hit while eight
-/// owners with a place in the queue keep the write connection busy without a gap.
+/// Waits until the Channel's own task has paid a shot the combat tick could not make.
+async fn paid(h: &Harness, owner: &Owner<'_, '_, '_>, fight: Fight, left: i64) -> TestResult {
+    let shot = async {
+        while stored_arrows(h).await? != left
+            || owner.states.attack.lock().await.shot_in_flight(fight.actor)
+        {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        TestResult::Ok(())
+    };
+    tokio::select! {
+        shot = tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, shot) => shot
+            .map_err(|_| format!("no shot left the bow, {left} arrows expected"))?,
+        () = owner.run_starved_swings() => Err("the scope's swing task ended".into()),
+    }
+}
+
+/// The combat tick is background work in a player's connection: it returns at once while the
+/// write connection is busy. Its shots must still be paid and hit while eight owners with a
+/// place in the queue keep the write connection busy without a gap.
 async fn crowded(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     cold(owner, fight).await?;
     let stored = stored_arrows(h).await?;
     let before = health(owner, fight).await?;
+    prove(owner).await?;
+    h.root.await_ready().await.map_err(debug)?;
+    let holder = fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
+    tokio::time::timeout(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW / 2,
+        DurabilityRoot::with_background_holder(swing(owner, fight)),
+    )
+    .await
+    .map_err(|_| "the combat tick waited for the write connection")??;
+    assert_eq!(stored_arrows(h).await?, stored, "nothing paid the shot yet");
+    drop(holder);
+    paid(h, owner, fight, stored - 1).await?;
+    let stored = stored - 1;
     let served = std::sync::atomic::AtomicU32::new(0);
     let busy = || DurabilityRoot::with_holder_owner(keep_busy(&h.root, &served));
     let shots = async {
@@ -526,7 +557,7 @@ async fn crowded(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Te
         for shot in 1..=8 {
             let others = served.load(std::sync::atomic::Ordering::Relaxed);
             DurabilityRoot::with_background_holder(swing(owner, fight)).await?;
-            assert_eq!(stored_arrows(h).await?, stored - shot, "shot {shot}");
+            paid(h, owner, fight, stored - shot).await?;
             assert!(
                 served.load(std::sync::atomic::Ordering::Relaxed) > others,
                 "the connection was not contended"

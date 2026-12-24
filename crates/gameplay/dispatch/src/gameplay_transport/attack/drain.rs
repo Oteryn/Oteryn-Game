@@ -202,6 +202,32 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static CLEAR_RANGED_TARGET_AFTER_PAYMENT: GameSessionId;
 }
 
+/// Swings the combat tick could not make, reported to the owner of their scope.
+#[derive(Debug, Default)]
+pub(super) struct StarvedSwings {
+    /// The time of the reporting pass, when it had one of its own.
+    now: std::sync::Mutex<Option<SemanticTimeMicros>>,
+    wake: tokio::sync::Notify,
+}
+
+impl StarvedSwings {
+    fn report(&self, now: Option<SemanticTimeMicros>) {
+        *self
+            .now
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = now;
+        self.wake.notify_one();
+    }
+
+    async fn reported(&self) -> Option<SemanticTimeMicros> {
+        self.wake.notified().await;
+        *self
+            .now
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 type AttackOwners<'a> = (
     tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
     tokio::sync::MutexGuard<'a, ChannelSpellStates>,
@@ -252,50 +278,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     async fn drain_auto_attacks_at_time(&self, now: Option<SemanticTimeMicros>) {
         let mut starved = false;
-        let ((), busy) = crate::gameplay_transport::observe_parking(Box::pin(
-            self.auto_attack_turn(now, &mut starved),
-        ))
-        .await;
-        let served = starved && self.fire_starved_swings(now).await;
-        if !served && let Some(busy) = busy {
-            crate::gameplay_transport::flag_busy(busy);
+        Box::pin(self.auto_attack_turn(now, &mut starved)).await;
+        if starved {
+            // The combat tick runs in a player's connection, which answers nothing meanwhile.
+            // The scope's owner waits for the write connection instead of this pass.
+            let swings = Arc::clone(&self.states.attack.lock().await.starved);
+            swings.report(now);
         }
     }
 
-    /// Repeats the pass for the swings that found the write connection busy, now with a place
-    /// in its queue. The combat tick is background work and may take none, so on a busy channel
-    /// its single attempt loses to the waiting owners every time and an arrow never leaves the
-    /// bow. The wait holds neither the lane nor a guard and is bounded by the command window.
-    /// One waiter serves the whole Channel: a pass runs every attacker that is due.
-    async fn fire_starved_swings(&self, now: Option<SemanticTimeMicros>) -> bool {
+    /// Makes the swings that found the write connection busy, now with a place in its queue.
+    /// The combat tick is background work and may take none, so on a busy channel its single
+    /// attempt loses to the waiting owners every time and an arrow never leaves the bow. One
+    /// owner per scope: a pass runs every attacker that is due. Runs until it is dropped.
+    pub(in crate::gameplay_transport) async fn run_starved_swings(&self) {
+        let swings = Arc::clone(&self.states.attack.lock().await.starved);
+        loop {
+            let now = swings.reported().await;
+            self.fire_starved_swings(now).await;
+        }
+    }
+
+    /// The wait holds neither the lane nor a guard and is bounded by the command window. Swings
+    /// that are still due after it are reported by the next combat tick.
+    async fn fire_starved_swings(&self, now: Option<SemanticTimeMicros>) {
         use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_RETRY_FLOOR};
-        let waiting = Arc::clone(&self.states.attack.lock().await.starved_turn);
-        let Ok(_waiting) = waiting.try_lock_owned() else {
-            return false;
-        };
         crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async move {
             let deadline = Instant::now() + COMMAND_HOLDER_WINDOW;
             let Some(_place) = self.root.holder_waiter_by(deadline) else {
-                return false;
+                return;
             };
             loop {
                 let earliest = Instant::now() + HOLDER_RETRY_FLOOR;
                 if !self.root.wait_holder_turn(earliest, deadline).await
                     || Instant::now() >= deadline
                 {
-                    return false;
+                    return;
                 }
                 let mut starved = false;
-                crate::gameplay_transport::observe_parking(Box::pin(
-                    self.auto_attack_turn(now, &mut starved),
-                ))
-                .await;
+                self.auto_attack_turn(now, &mut starved).await;
                 if !starved {
-                    return true;
+                    return;
                 }
             }
         }))
-        .await
+        .await;
     }
 
     /// One pass. `starved` tells that a due swing was not made because the write connection was
