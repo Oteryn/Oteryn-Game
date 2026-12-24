@@ -46,7 +46,8 @@ fn regional_npcs_are_loaded_at_every_qualified_source_anchor() -> TestResult {
         "../../../content-schema/npc-authoring/regional_placements.json"
     ))?;
     // q115 train 2 adds Cheaty, Emilie, Gruffy, Smaralda and The Draccoon (402 before).
-    assert_eq!(selection.placements.len(), 407);
+    // The content comparison adds Quill on floor 8.
+    assert_eq!(selection.placements.len(), 408);
     let mainland: MainlandContacts = serde_json::from_str(include_str!(
         "../../../content-schema/npc-authoring/mainland_contacts.json"
     ))?;

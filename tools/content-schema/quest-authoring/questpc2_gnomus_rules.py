@@ -58,7 +58,9 @@ def outputs(root):
                                     (2, 'ge', [149, 150], '147-155')):
         rules.append(rule(f'report-{count}', 'ordnance', reply, [
             dict(kind='set_now_plus', track=PREFIX + cooldown, value=72000),
-            dict(kind='give_item', item='oteryn:item.tibia.i27654', count=count),
+            # The jar does not stack, so the bonus jar is its own item.
+            *[dict(kind='give_item', item='oteryn:item.tibia.i27654', count=1)
+              for _ in range(count)],
             dict(kind='add', track=PREFIX + 'gnomes/points', value=count),
             write(mission, 3), topic(1),
         ], [guard(mission, 'eq', 2), guard('gnomes/gnomes_count', 'ge', 5),

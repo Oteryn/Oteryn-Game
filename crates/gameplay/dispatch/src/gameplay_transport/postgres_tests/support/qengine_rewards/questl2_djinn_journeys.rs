@@ -446,8 +446,9 @@ pub(super) async fn black_bert(
                 y: 31677,
                 floor: -15,
             },
-            item: "oteryn:item.tibia.i3035".into(),
-            count: 40,
+            // Crystal coins: 40,000 gold, the client capture price.
+            item: "oteryn:item.tibia.i3043".into(),
+            count: 4,
         },
         192,
         true,
@@ -469,7 +470,7 @@ pub(super) async fn black_bert(
     )
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(bought, 1, "exactly 4,000 gold buys one Dust of Arthei");
+    assert_eq!(bought, 1, "exactly 40,000 gold buys one Dust of Arthei");
     Ok(())
 }
 

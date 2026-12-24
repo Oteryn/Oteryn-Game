@@ -43,8 +43,11 @@ impl PlayerCounter {
     pub const fn value(self) -> u8 {
         self.value
     }
-    pub fn pulse(&mut self, maximum: u8, megalomania_present: bool) -> Pulse {
-        if !megalomania_present {
+    /// `boss_present`: the source's own boss is alive. A Symbol of Hatred names Goshnar's
+    /// Hatred and a Megalomania form names Goshnar's Megalomania (Crystal e4b2ee1f
+    /// `lib/quests/soul_war.lua:1404-1418`).
+    pub fn pulse(&mut self, maximum: u8, boss_present: bool) -> Pulse {
+        if !boss_present {
             return Pulse {
                 icon: self.reset(),
                 ..Pulse::default()
@@ -148,9 +151,8 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn srx3_torment_source_ignored_hatred_name_requires_literal_megalomania()
+    fn srx3_torment_without_the_source_boss_resets_and_at_maximum_only_warns()
     -> Result<(), &'static str> {
-        // Source signature has4args; Symbol's fifth "Goshnar's Hatred" is ignored.
         let mut counter = PlayerCounter::from_current(20).ok_or("source counter")?;
         let pulse = counter.pulse(30, false);
         assert_eq!(counter.value(), 0);

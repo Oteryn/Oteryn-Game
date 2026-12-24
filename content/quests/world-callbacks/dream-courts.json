@@ -86,6 +86,94 @@
           "count": 1
         }
       }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/nexus-gateway-entry",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33618,
+            "y": 32546,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 22761
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32723,
+        "y": 32270,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 2,
+          "maximum": 2147483647,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Connect all three gateways to restore the circle of energy sustaining this nexus.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/movements_access_teleports.lua:2-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/movements_access_teleports.lua:87-116"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dream-courts/nexus-gateway-return",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32720,
+            "y": 32270,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 22761
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33618,
+        "y": 32544,
+        "floor": -13
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/haunted_house/questline",
+          "minimum": 2,
+          "maximum": 2147483647,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "Connect all three gateways to restore the circle of energy sustaining this nexus.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/movements_access_teleports.lua:2-15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/movements_access_teleports.lua:87-116"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      }
     }
   ]
 }

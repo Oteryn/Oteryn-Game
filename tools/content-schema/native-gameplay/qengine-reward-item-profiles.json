@@ -14198,7 +14198,7 @@
             },
             "duration": {
               "state": "KNOWN",
-              "value": 480000
+              "value": 450000
             },
             "stop_duration": {
               "state": "KNOWN",

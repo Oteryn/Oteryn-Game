@@ -933,7 +933,7 @@
     }
   ],
   "schema": "SRX3_SOUL_WAR_ORDERED_DEATH_EVENTS/v1",
-  "source_definitions_sha256": "7845a938897e25a2afecc21311a3076067061daebd1e2cfe782c64389b65016e",
+  "source_definitions_sha256": "92c13e2bf719a7255349a4a0b3eb7089b0423474446c268e3a8b60806d47cda5",
   "source_repository": "zimbadev/crystalserver",
   "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
   "sources": [

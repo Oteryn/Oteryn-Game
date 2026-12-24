@@ -66,6 +66,8 @@ const PACKAGE_CONTACTS: &[(&str, (u16, u16, i8), Direction)] = &[
     ("oteryn:npc.normod", (33550, 31939, -14), Direction::North),
     ("oteryn:npc.paolo", (32159, 32965, -7), Direction::North),
     ("oteryn:npc.peremin", (33550, 31963, -14), Direction::North),
+    // Crystal 201189f8 world-npc.xml:2585; the content comparison adds this cell.
+    ("oteryn:npc.quill", (32541, 32519, -8), Direction::North),
 ];
 
 #[test]

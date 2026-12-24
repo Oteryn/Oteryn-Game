@@ -6258,8 +6258,8 @@
       "experience_min": 100,
       "minimum_level": 50,
       "nonexclusive_count": 162,
-      "normal_three_slot_capacity": false,
-      "runtime_available_count": 26,
+      "normal_three_slot_capacity": true,
+      "runtime_available_count": 28,
       "runtime_unsettleable_count": 0,
       "tier": 2
     },

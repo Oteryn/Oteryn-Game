@@ -8,6 +8,10 @@ ROOTTHINGS = ("rootthing_amber_shaper", "rootthing_nutshell")
 # Crystal 201189f8 data/scripts/lib/shops.lua:1-156, the SupplyShopConfigTable that
 # Battlemart opens, lists no exercise wraps; the Canary capture does.
 CRYSTAL_ABSENT_OFFERS = {"battlemart": frozenset({50293, 50294, 50295})}
+# cael.lua:34-35 names the dragon statue and throne kits but gives the ids of the built
+# furniture, which cannot be carried. The client capture item-cyclopedia-capture-1 has the
+# kits as 10216 and 10288; construction_kits.lua:48-50 builds the furniture from them.
+KIT_OFFERS = {"cael": {10212: 10216, 10286: 10288}}
 # Crystal 201189f8 poor_soul.lua:19 drops corpse 33891, "some mortal essence"
 # (items.xml:63498), which is no container. Crystal puts none of the
 # poor_soul.lua:69-86 loot into it.
@@ -57,7 +61,11 @@ def install(root, package):
         if service not in npc["services"]:
             npc["services"].append(service)
         offers = [
-            dict(item=item(i), direction=shop["direction"], unit_price=price)
+            dict(
+                item=item(KIT_OFFERS.get(name, {}).get(i, i)),
+                direction=shop["direction"],
+                unit_price=price,
+            )
             for i, price in shop["prices"]
             if i not in CRYSTAL_ABSENT_OFFERS.get(name, ())
         ]

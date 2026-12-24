@@ -250,10 +250,8 @@ pub(super) async fn exercise_source(
         assert_eq!(snapshot.get(&look).copied(), Some(1));
     }
     let charm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i9041' AND lifecycle=1").fetch_one(&h.pool).await?;
-    assert_eq!(
-        charm, 1,
-        "the source checks this charm without consuming it"
-    );
+    // Crystal 86818a4 data-global/npc/palimuth.lua: removeItem(9041, 1).
+    assert_eq!(charm, 0, "Palimuth takes the crest with the addon");
     Ok(())
 }
 

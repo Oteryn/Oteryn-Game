@@ -234,6 +234,9 @@ def complete_world_project(
             from w4_content import install as install_w4
 
             install_w4(repo_root, staging_root)
+            from creature_reference_corrections import install as install_corrections
+
+            install_corrections(repo_root, staging_root)
             install_walk_profiles(repo_root, staging_root)
             sort_staged_definitions(repo_root, staging_root)
             refresh(repo_root, staging_root)

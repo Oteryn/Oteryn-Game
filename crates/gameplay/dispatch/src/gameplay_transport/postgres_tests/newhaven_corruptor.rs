@@ -170,7 +170,8 @@ fn scenario(
                 // Pick an actual actor occurrence with an ordinary Brass Armor
                 // roll. Probabilities stay untouched; the special set must not
                 // replace that independently caused output on the retry. The
-                // event case selects a base gold miss that200% loot restores.
+                // event case selects a base health potion miss that 200% loot restores;
+                // gold always drops, so it has no miss.
                 // Knight also rolls a real mushroom for the native take route.
                 let reward = native
                     .reward_table()
@@ -180,6 +181,8 @@ fn scenario(
                     .loot_table_ref
                     .as_ref()
                     .ok_or("Corruptor ordinary loot table reference")?;
+                let mut doubled = reward.loot_table.clone();
+                oteryn_gameplay_items::loot_plan::apply_configured_loot_rate(&mut doubled, 200);
                 let mut witness = None;
                 for generation in 1..=20_000 {
                     let death = oteryn_gameplay_items::loot_plan::LootPlanDeathKey::new(
@@ -196,7 +199,7 @@ fn scenario(
                     )
                     .map_err(debug)?;
                     let selected = if double_loot {
-                        "oteryn:item.tibia.i3031"
+                        "oteryn:item.tibia.i7618"
                     } else {
                         "oteryn:item.tibia.i3359"
                     };
@@ -208,7 +211,17 @@ fn scenario(
                         .entries
                         .iter()
                         .any(|entry| entry.item.production_key == "oteryn:item.tibia.i3723");
-                    if present != double_loot && (!fail_commit || mushroom) {
+                    let restored = !double_loot
+                        || oteryn_gameplay_items::loot_plan::plan_creature_loot(
+                            death,
+                            loot_table_ref,
+                            &doubled,
+                        )
+                        .map_err(debug)?
+                        .entries
+                        .iter()
+                        .any(|entry| entry.item.production_key == selected);
+                    if present != double_loot && restored && (!fail_commit || mushroom) {
                         witness = Some(generation);
                         break;
                     }
@@ -501,8 +514,8 @@ fn scenario(
         }
         if double_loot {
             assert!(
-                actual.iter().any(|key| key == "oteryn:item.tibia.i3031"),
-                "the real200% event restores the selected ordinary gold miss"
+                actual.iter().any(|key| key == "oteryn:item.tibia.i7618"),
+                "the real 200% event restores the selected ordinary potion miss"
             );
         }
         if fail_commit {

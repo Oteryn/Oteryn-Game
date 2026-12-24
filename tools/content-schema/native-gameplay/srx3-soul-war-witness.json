@@ -11957,7 +11957,7 @@
                       "key": "oteryn:ability.creature.monk_s_apparition.attack-2",
                       "revision": "definition-r1"
                     },
-                    "chance_ppm": 310000,
+                    "chance_ppm": 260000,
                     "interval_ms": 3000
                   },
                   {
@@ -11966,7 +11966,7 @@
                       "key": "oteryn:ability.spell.ice_chain",
                       "revision": "definition-r1"
                     },
-                    "chance_ppm": 370000,
+                    "chance_ppm": 340000,
                     "interval_ms": 9500,
                     "magnitude": {
                       "maximum": 1300,
@@ -11980,8 +11980,8 @@
                       "key": "oteryn:ability.creature.monk_s_apparition.attack-4",
                       "revision": "definition-r1"
                     },
-                    "chance_ppm": 550000,
-                    "interval_ms": 4000
+                    "chance_ppm": 520000,
+                    "interval_ms": 5000
                   },
                   {
                     "ability": {
@@ -11989,8 +11989,8 @@
                       "key": "oteryn:ability.creature.monk_s_apparition.attack-5",
                       "revision": "definition-r1"
                     },
-                    "chance_ppm": 230000,
-                    "interval_ms": 3000
+                    "chance_ppm": 140000,
+                    "interval_ms": 4000
                   },
                   {
                     "ability": {
@@ -12331,7 +12331,7 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 850,
+                "maximum": 900,
                 "minimum": 0
               }
             },
@@ -12346,8 +12346,8 @@
               "kind": "Formula",
               "profile": {
                 "formula": "Range",
-                "maximum": 1300,
-                "minimum": 1080
+                "maximum": 1000,
+                "minimum": 840
               }
             },
             "target": {
@@ -12377,7 +12377,7 @@
               "profile": {
                 "formula": "Range",
                 "maximum": 1400,
-                "minimum": 1250
+                "minimum": 1100
               }
             },
             "target": {
@@ -12695,7 +12695,7 @@
                   "key": "oteryn:ability.creature.monk_s_apparition.attack-2",
                   "revision": "definition-r1"
                 },
-                "chance_ppm": 310000,
+                "chance_ppm": 260000,
                 "interval_ms": 3000
               },
               {
@@ -12704,7 +12704,7 @@
                   "key": "oteryn:ability.spell.ice_chain",
                   "revision": "definition-r1"
                 },
-                "chance_ppm": 370000,
+                "chance_ppm": 340000,
                 "interval_ms": 9500,
                 "magnitude": {
                   "maximum": 1300,
@@ -12718,8 +12718,8 @@
                   "key": "oteryn:ability.creature.monk_s_apparition.attack-4",
                   "revision": "definition-r1"
                 },
-                "chance_ppm": 550000,
-                "interval_ms": 4000
+                "chance_ppm": 520000,
+                "interval_ms": 5000
               },
               {
                 "ability": {
@@ -12727,8 +12727,8 @@
                   "key": "oteryn:ability.creature.monk_s_apparition.attack-5",
                   "revision": "definition-r1"
                 },
-                "chance_ppm": 230000,
-                "interval_ms": 3000
+                "chance_ppm": 140000,
+                "interval_ms": 4000
               },
               {
                 "ability": {
@@ -24427,8 +24427,8 @@
                       "key": "oteryn:ability.spell.extended_holy_chain",
                       "revision": "definition-r1"
                     },
-                    "chance_ppm": 590000,
-                    "interval_ms": 10000,
+                    "chance_ppm": 300000,
+                    "interval_ms": 15000,
                     "magnitude": {
                       "maximum": 700,
                       "minimum": 400
@@ -25204,8 +25204,8 @@
                   "key": "oteryn:ability.spell.extended_holy_chain",
                   "revision": "definition-r1"
                 },
-                "chance_ppm": 590000,
-                "interval_ms": 10000,
+                "chance_ppm": 300000,
+                "interval_ms": 15000,
                 "magnitude": {
                   "maximum": 700,
                   "minimum": 400
@@ -47214,10 +47214,52 @@
                 },
                 "resistances": [
                   {
+                    "damage_type": "death",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 15
+                    }
+                  },
+                  {
+                    "damage_type": "earth",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 10
+                    }
+                  },
+                  {
                     "damage_type": "energy",
                     "percent": {
                       "denominator": 1,
                       "numerator": 80
+                    }
+                  },
+                  {
+                    "damage_type": "fire",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 25
+                    }
+                  },
+                  {
+                    "damage_type": "holy",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 0
+                    }
+                  },
+                  {
+                    "damage_type": "ice",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 25
+                    }
+                  },
+                  {
+                    "damage_type": "physical",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 10
                     }
                   }
                 ],
@@ -47735,10 +47777,52 @@
             },
             "resistances": [
               {
+                "damage_type": "death",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 15
+                }
+              },
+              {
+                "damage_type": "earth",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 10
+                }
+              },
+              {
                 "damage_type": "energy",
                 "percent": {
                   "denominator": 1,
                   "numerator": 80
+                }
+              },
+              {
+                "damage_type": "fire",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 25
+                }
+              },
+              {
+                "damage_type": "holy",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 0
+                }
+              },
+              {
+                "damage_type": "ice",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 25
+                }
+              },
+              {
+                "damage_type": "physical",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 10
                 }
               }
             ],
@@ -51113,5 +51197,5 @@
       }
     }
   ],
-  "source_definitions_sha256": "7845a938897e25a2afecc21311a3076067061daebd1e2cfe782c64389b65016e"
+  "source_definitions_sha256": "92c13e2bf719a7255349a4a0b3eb7089b0423474446c268e3a8b60806d47cda5"
 }

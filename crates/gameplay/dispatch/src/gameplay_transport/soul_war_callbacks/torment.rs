@@ -33,7 +33,7 @@ pub(in crate::gameplay_transport) struct PreparedPulse {
     binding: Binding,
     source: ExactActorRef,
     maximum: u8,
-    megalomania_present: bool,
+    boss_present: bool,
     now: u64,
     targets: Vec<(ExactActorRef, GameSessionId)>,
 }
@@ -56,6 +56,13 @@ impl PreparedPulse {
         }
         let key = source_actor(runtime, native, source)?;
         let (maximum, center, _) = source_parameters(&key)?;
+        // Each source names its own boss (Crystal e4b2ee1f `lib/quests/soul_war.lua:1418`).
+        let boss_present = if key == "oteryn:creature.symbol_of_hatred" {
+            runtime.soul_war_hatred_name_present()
+        } else {
+            runtime.soul_war_megalomania_name_present()
+        }
+        .ok()?;
         let targets = runtime
             .positioned_melee_census()
             .ok()?
@@ -76,7 +83,7 @@ impl PreparedPulse {
             binding: binding(runtime),
             source,
             maximum,
-            megalomania_present: runtime.soul_war_megalomania_name_present().ok()?,
+            boss_present,
             now,
             targets,
         })
@@ -100,8 +107,8 @@ impl PreparedPulse {
     pub(in crate::gameplay_transport) fn maximum(&self) -> u8 {
         self.maximum
     }
-    pub(in crate::gameplay_transport) fn megalomania_present(&self) -> bool {
-        self.megalomania_present
+    pub(in crate::gameplay_transport) fn boss_present(&self) -> bool {
+        self.boss_present
     }
     pub(in crate::gameplay_transport) fn now(&self) -> u64 {
         self.now

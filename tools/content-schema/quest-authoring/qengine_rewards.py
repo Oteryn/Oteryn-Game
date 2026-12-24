@@ -1351,8 +1351,11 @@ def build():
         callbacks[-1]["sources"].append(
             f"https://tibia.fandom.com/index.php?curid={page}&oldid={revision}"
         )
-        # The captured NPC checks possession and retains the original crest.
-        callbacks[-1]["present"] = [{"item": "oteryn:item.tibia.i9041", "count": 1}]
+        # Palimuth takes the crest with the addon (Crystal 86818a4).
+        callbacks[-1]["sources"].append(
+            "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
+        )
+        callbacks[-1]["take"] = [{"item": "oteryn:item.tibia.i9041", "count": 1}]
         offers.append(
             {
                 "npc": "oteryn:npc.palimuth",
@@ -5531,6 +5534,8 @@ def build():
         for row in bert_shop
         if "buy" in row
     }
+    # The client capture (item-cyclopedia-capture-1) outranks Crystal's prices.
+    prices |= {"oteryn:item.tibia.i8720": 40000, "oteryn:item.tibia.i8774": 1500}
     stock_keys = prices.keys() | {"oteryn:item.tibia.i125", "oteryn:item.tibia.i11329"}
     retained = [
         row | {"unit_price": prices.get(row["item"]["key"], row["unit_price"])}

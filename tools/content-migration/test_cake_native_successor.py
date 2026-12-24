@@ -67,7 +67,9 @@ class CakeNativeSuccessorTests(unittest.TestCase):
         table, = [r for r in loot['tables'] if r['identity'] == binding['loot']]
         self.assertEqual(table['algorithm'], 'IndependentBernoulliPpm')
         self.assertEqual(table['entries'][0]['item']['key'], 'oteryn:item.tibia.i12143')
-        self.assertEqual(table['entries'][0]['probability_ppm'], 500000)
+        # TibiaWiki Loot Statistics:Cake Golem (202/202 kills), installed by
+        # creature_reference_corrections.
+        self.assertEqual(table['entries'][0]['probability_ppm'], 1000000)
         prior_loot = json.loads((importer.ROOT / 'tools/content-schema/native-gameplay/loot-tables.json').read_bytes())
         for field, key in [('creature_loot', 'creature'), ('tables', 'identity')]:
             retained = {json.dumps(r[key],sort_keys=True):r for r in loot[field]}

@@ -239,15 +239,17 @@ mod tests {
     }
 
     #[test]
-    fn regional_merchants_charge_the_pinned_crystal_prices() {
+    fn regional_merchants_charge_the_pinned_prices() {
         let model = model();
         let book = NpcTalkBook::from_model(&model);
         for (npc, item, price) in [
-            ("oteryn:npc.allen", "oteryn:item.tibia.i32477", 40),
-            ("oteryn:npc.bezil", "oteryn:item.tibia.i3308", 6),
-            ("oteryn:npc.iwar", "oteryn:item.tibia.i32481", 40),
-            ("oteryn:npc.nydala", "oteryn:item.tibia.i32490", 40),
-            ("oteryn:npc.ukea", "oteryn:item.tibia.i32486", 40),
+            // Bed halves: TibiaWiki item pages (`npcprice`). Machete: client capture
+            // item-cyclopedia-capture-1.
+            ("oteryn:npc.allen", "oteryn:item.tibia.i32477", 20),
+            ("oteryn:npc.bezil", "oteryn:item.tibia.i3308", 35),
+            ("oteryn:npc.iwar", "oteryn:item.tibia.i32481", 100),
+            ("oteryn:npc.nydala", "oteryn:item.tibia.i32490", 100),
+            ("oteryn:npc.ukea", "oteryn:item.tibia.i32486", 20),
         ] {
             let offer = book
                 .get(npc)

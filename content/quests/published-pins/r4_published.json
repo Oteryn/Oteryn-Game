@@ -1728,11 +1728,12 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.what_a_foolish_quest",
-      "current": "f3d6ef6be52ec3bd40680814d024066fa4d9d7ac675b75fe733b82c492dadb1d",
+      "current": "dccf0c79eb2f72d3c4b275f5e73b23b3bad8a94c25b86c668a2d03d0ea9ceb6f",
       "previous": [
-        "aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850"
+        "aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850",
+        "f3d6ef6be52ec3bd40680814d024066fa4d9d7ac675b75fe733b82c492dadb1d"
       ],
-      "note": "q115 train 6 pie writers; measured with quest_definition_hashes on staging 831da7fd (active) and on 8c78f7e402, the staging definition before train 6."
+      "note": "The special flask replaces the plain one for the quara ink. Measured with quest_definition_hashes on f6a74b03 (active); the previous rows are staging 831da7fd (train 6 pie writers) and 8c78f7e402 before it."
     },
     {
       "kind": "gameplay",
@@ -1742,6 +1743,15 @@
         "d21eef22e4c7b552a7d527c7a4fd423d3469cfe20caf6c255e8ac660d4bfe19b"
       ],
       "note": "The burn callback declares the initial value of its track."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "current": "f9a20365d15bb67d04499035fdb559c0081d9b553aaa1dd4bab3090cfa8720cc",
+      "previous": [
+        "330419a7c9cfbd002f00c488bca49027efedec3350602862f29401a4f6f523c3"
+      ],
+      "note": "Palimuth takes the Yalaharian crest and grants the side's achievement on the spoken route. Measured with quest_definition_hashes on bca4431b."
     },
     {
       "kind": "native_gameplay",
@@ -2608,14 +2618,15 @@
     {
       "kind": "daily",
       "quest": "oteryn:quest.dangerous_depths_quest",
-      "current": "1f206ab405b56a5c5bf53cd78dd1759399a4eefecc03b396812a00e7ea7f2110",
+      "current": "7223be0b04bcd846a2976f7f562fb8abceb9b22ca05c059fd01c7abcad9a6070",
       "previous": [
         "0e54cafb1c5ad445756bf3046d5e08a0f3f081cf0d73672908e927cc795a6e87",
         "b19e1d3f99ecdaf123501f7ba3a54ca184be811b7e4e6a9f8c6f3307f32a0acb",
         "7fa750757e1538451eef088596b846c0bd4369b78b40a0c57efdbcb047ee6830",
-        "44415f9239f0ff9b90d2b9b99436c4bcd8a8b53c9dc12bcc00bf849d6d275863"
+        "44415f9239f0ff9b90d2b9b99436c4bcd8a8b53c9dc12bcc00bf849d6d275863",
+        "1f206ab405b56a5c5bf53cd78dd1759399a4eefecc03b396812a00e7ea7f2110"
       ],
-      "note": "The Gnomus ordnance escort adds its tracks after the daily pin."
+      "note": "The Gnomus ordnance escort adds its tracks after the daily pin. The Gnomus dialogue then gives the bonus jar as its own reward item; tracks and the NPC snapshot are unchanged. Measured with quest_definition_hashes on this change and on origin/staging 7ee4cba151."
     },
     {
       "kind": "daily",
@@ -2773,7 +2784,7 @@
     {
       "kind": "daily_npc",
       "quest": "oteryn:quest.dangerous_depths_quest",
-      "active": "1f206ab405b56a5c5bf53cd78dd1759399a4eefecc03b396812a00e7ea7f2110",
+      "active": "7223be0b04bcd846a2976f7f562fb8abceb9b22ca05c059fd01c7abcad9a6070",
       "current_npc": "e5858e053f87e18aff3b8719ad1e6631264aa546ce702be8a27dd36e9ec9c8ea",
       "previous": "b40749d3d6b71955c959b55b17a6041183beb23d80ac97e6ce96a5997ea25722",
       "added_tracks": []

@@ -179,6 +179,11 @@ def bind_definitions(root: Path, generated: dict[str, bytes], *, drome_combat=Fa
             key = "oteryn:creature." + override["creature"]
             native_profiles[key][override["field"]] = canonical_profiles[key][override["field"]]
     explicit_reference_levels(creatures)
+    if drome_combat:
+        # Only the final binding has every admitted cohort and Crystal schedule slot.
+        from creature_reference_corrections import install_native
+
+        install_native(root, creatures)
     bind_attack_definitions(root, creatures)
     bind_nibblemaw_wave(root, creatures)
     if drome_combat:
