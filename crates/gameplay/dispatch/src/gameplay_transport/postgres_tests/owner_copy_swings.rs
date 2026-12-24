@@ -268,6 +268,39 @@ async fn warm(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     Ok(())
 }
 
+/// Swings without one weapon refresh: a dropped copy keeps the last weapon, a changed one ends
+/// it before the next swing.
+async fn held_weapon(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    use crate::gameplay_transport::owner_copy::{Part, Whose};
+    let copies = &owner.states.owner_copies;
+    let drained = async |owner: &mut Owner<'_, '_, '_>| -> TestResult<u64> {
+        let before = health(owner, fight).await?;
+        owner.clock_origin -= Duration::from_secs(3);
+        owner.drain_auto_attacks_at(owner.owner_now()).await;
+        Ok(before.saturating_sub(health(owner, fight).await?))
+    };
+    copies.drop_part(Whose::Session(fight.session), Part::Commanded);
+    let mut dealt = 0;
+    for _ in 0..8 {
+        dealt += drained(owner).await?;
+    }
+    assert!(dealt > 0, "swings without a refresh for 24 s");
+    // Another writer changes the worn equipment and names nothing.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_character_equipment_state SET revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    prove(owner).await?;
+    for _ in 0..8 {
+        assert_eq!(drained(owner).await?, 0, "no swing with the old weapon");
+    }
+    swing(owner, fight).await?;
+    warm(owner, fight).await
+}
+
 async fn melee(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     let Fight { actor, session, .. } = fight;
     let catalogue = ProductionProficiencyCatalogue::embedded().ok_or("proficiency catalogue")?;
@@ -328,6 +361,7 @@ async fn melee(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Test
             .any(|item| item.item_instance_id == id(90))
     );
     warm(owner, fight).await?;
+    held_weapon(h, owner, fight).await?;
 
     // Weapon proficiency: kills train the live track, and the saver stores it.
     {

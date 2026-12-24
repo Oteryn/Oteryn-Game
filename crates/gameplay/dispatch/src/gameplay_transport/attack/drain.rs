@@ -601,6 +601,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(SemanticTimeMicros::from_micros(at)),
             );
         }
+        let copies = &self.states.owner_copies;
         for (actor, session) in attackers {
             if attack.pending_pvp.iter().any(|hit| hit.actor == actor)
                 || attack.shot_in_flight(actor)
@@ -679,21 +680,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let state_before = entry.state.clone();
             let ordinal_before = entry.next_ordinal;
-            let mut selected =
-                match select_swing_result(entry, &runtime, &states, room, digest, now, constants) {
-                    Ok(selected) => selected,
-                    Err(reason) => {
-                        if !matches!(reason, swing_skip::Reason::Cooldown)
-                            && let Some((target, command)) = state_before.held_target_lineage()
-                            && state_before
-                                .next_due(constants.attack_interval_micros())
-                                .is_none_or(|due| now >= due)
-                        {
-                            swing_skip::report(entry.actor, target, command, reason);
-                        }
-                        continue;
+            // Without a proof of the scope for too long no weapon is trusted, but none is
+            // forgotten: the next proof lets the swings go on.
+            entry.settle_weapon(copies);
+            let selection = if copies.holds() {
+                Err(swing_skip::Reason::WeaponUnavailable)
+            } else {
+                select_swing_result(entry, &runtime, &states, room, digest, now, constants)
+            };
+            let mut selected = match selection {
+                Ok(selected) => selected,
+                Err(reason) => {
+                    if !matches!(reason, swing_skip::Reason::Cooldown)
+                        && let Some((target, command)) = state_before.held_target_lineage()
+                        && state_before
+                            .next_due(constants.attack_interval_micros())
+                            .is_none_or(|due| now >= due)
+                    {
+                        swing_skip::report(entry.actor, target, command, reason);
                     }
-                };
+                    continue;
+                }
+            };
             // The selected swing already owns the current weapon. Read its current
             // selections as for spell casts; no reward survives a weapon change.
             if let Some(catalogue) = &self.proficiency_catalogue
@@ -802,6 +810,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let current_modes = attack.expert_modes(actor, session);
                 let entry = &mut attack.entries[index];
+                entry.settle_weapon(copies);
                 if entry.state != state_before
                     || entry.next_ordinal != ordinal_before
                     || entry.weapon_epoch != epoch
@@ -902,6 +911,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 let entry = &mut attack.entries[index];
+                entry.settle_weapon(copies);
                 if entry.state != state_before
                     || entry.next_ordinal != ordinal_before
                     || entry.weapon_epoch != epoch
@@ -1085,6 +1095,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let current_modes = attack.expert_modes(actor, session);
                     let entry = &mut attack.entries[index];
                     // Nothing is spent yet: a swing that moved meanwhile is selected again.
+                    entry.settle_weapon(copies);
                     if entry.state != state_before
                         || entry.next_ordinal != ordinal_before
                         || entry.weapon_epoch != epoch
@@ -3322,17 +3333,15 @@ fn select_swing_result(
     {
         return Err(Reason::SpellPending);
     }
-    // ATTACK-2: a swing waits for a swing weapon read under this pin within one attack
-    // interval; the attacker's own connection refreshes it (`refresh_attack_weapon`).
+    // ATTACK-2: a swing waits for a swing weapon read under this pin. Its age says nothing:
+    // the caller forgot it when its equipment moved (`ActorAttack::settle_weapon`), and the
+    // attacker's own connection reads the next one (`refresh_attack_weapon`).
     let weapon = entry
         .weapon
         .as_ref()
         .filter(|facts| {
             facts.content_digest == digest
                 && facts.matches_level(Some(player.character_facts().level))
-                && now
-                    .elapsed_since(facts.read_at)
-                    .is_ok_and(|age| age <= constants.attack_interval_micros())
         })
         .cloned()
         .ok_or(Reason::WeaponUnavailable)?;

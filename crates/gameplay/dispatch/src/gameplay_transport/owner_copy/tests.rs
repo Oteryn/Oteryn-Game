@@ -911,3 +911,75 @@ async fn guild_emblems_follow_the_wars_of_both_guilds() {
         "a viewed Character is not known"
     );
 }
+
+/// The equipment a swing weapon was taken from outlives a dropped copy, but not a change.
+#[tokio::test(start_paused = true)]
+async fn the_swing_equipment_moves_with_a_change_and_not_with_a_drop() {
+    let tag = session(1);
+    let read = |copies: &OwnerCopies| {
+        let mark = copies.gear_of(copies.note(tag)).expect("mark");
+        assert_eq!(copies.gear_state(tag, mark), GearState::Watched);
+        mark
+    };
+    // Commands, hits and another writer that names no row leave it to the stamps.
+    let copies = armed(10);
+    let mark = read(&copies);
+    for (revision, part) in [(1, Part::Commanded), (2, Part::All), (3, Part::Pvp)] {
+        copies.drop_part(Whose::Session(tag), part);
+        tokio::time::advance(READ_EVERY).await;
+        prove(
+            &copies,
+            vec![WatchedSession {
+                external_revision: revision,
+                ..armed_row(10)
+            }],
+        );
+        assert_eq!(copies.gear_state(tag, mark), GearState::Watched);
+        assert_eq!(swing(&copies), (false, false, false, false));
+    }
+    // The proof finds what no writer named, although a command dropped the copies since the
+    // round began.
+    for row in [
+        armed_row(9),
+        WatchedSession {
+            worn: Some("other".into()),
+            ..armed_row(10)
+        },
+    ] {
+        let copies = armed(10);
+        let mark = read(&copies);
+        tokio::time::advance(READ_EVERY).await;
+        let round = copies.begin_round();
+        copies.drop_part(Whose::Session(tag), Part::Commanded);
+        copies.settle(&round, &watch(OwnerStanding::Held, vec![row]));
+        assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+    }
+    // A named change needs no proof, and another reading of the equipment is one too.
+    for part in [Part::Worn, Part::Quiver] {
+        let copies = armed(10);
+        let mark = read(&copies);
+        drop(copies.writing(Whose::Session(tag), part));
+        assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+    }
+    let copies = armed(10);
+    let mark = read(&copies);
+    arm(&copies, copies.note(tag), 10);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Watched);
+    arm(&copies, copies.note(tag), 9);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+    copies.forget(tag);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+}
+
+/// Without a proof nothing watches the equipment, but a writer of this channel still ends it.
+#[tokio::test(start_paused = true)]
+async fn an_unproven_channel_still_knows_its_own_equipment_changes() {
+    let copies = OwnerCopies::default();
+    let tag = session(1);
+    let mark = copies.gear(tag).expect("mark");
+    assert_eq!(copies.gear_state(tag, mark), GearState::Unwatched);
+    copies.drop_part(Whose::Session(tag), Part::Commanded);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Unwatched);
+    copies.drop_part(Whose::Character(id(1)), Part::Worn);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+}
