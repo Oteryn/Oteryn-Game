@@ -356,6 +356,7 @@ pub(super) async fn acquire(
                 before + u64::from(quantity) * u64::from(offer.count),
             )
             .await?;
+            npc_lookup::say_goodbye(client, actor).await?;
             return Ok(());
         }
     }

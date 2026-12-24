@@ -5251,6 +5251,7 @@ async fn acquire_inner(
             )
             .await?;
         }
+        super::npc_lookup::say_goodbye(client, actor).await?;
         return Ok(reference);
     }
     // Try the starter's actual loot route once before declaring an unmet item
