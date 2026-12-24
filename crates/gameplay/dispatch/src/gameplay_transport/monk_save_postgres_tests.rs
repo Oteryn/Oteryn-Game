@@ -100,6 +100,8 @@ pub async fn maintain_authority_ready<
 }
 
 thread_local! {
+    /// Admit with the stored vocation, level and skills instead of the fixture defaults.
+    static ADMIT_DURABLE_CAST_FACTS: Cell<bool> = const { Cell::new(false) };
     static HOST_NOW: Cell<Option<i64>> = const { Cell::new(None) };
     static SAVES: Cell<usize> = const { Cell::new(0) };
     static NOT_EXPIRED: Cell<usize> = const { Cell::new(0) };
@@ -337,7 +339,7 @@ impl Dependencies {
             CastFactsLoad, load_character_cast_facts,
         };
 
-        let facts = if q115_rookie_mission02_fixtures::ADMIT_DURABLE_CAST_FACTS.get()
+        let facts = if ADMIT_DURABLE_CAST_FACTS.get()
             && let Ok(Some(fence)) = owner.current_quest_fence(session).await
             && let CastFactsLoad::Ready { facts, .. } =
                 load_character_cast_facts(owner.root, owner.character, fence.character_id).await

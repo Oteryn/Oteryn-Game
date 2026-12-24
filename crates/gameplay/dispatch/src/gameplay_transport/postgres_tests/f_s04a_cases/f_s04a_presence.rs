@@ -248,13 +248,22 @@ async fn exercise(h: &Harness) -> TestResult {
                     publish_hint(&relay, target_id, status == Status::Online).await?;
                     let observed = next_presence(&mut watcher, status).await?;
                     assert!(!observed.announce);
-                    let rows = observer_root
-                        .read_current_vip_presence(
-                            &observer_authority,
-                            &node,
-                            observer_admitted.item_fence.ok_or("observer item fence")?,
-                        )
-                        .await?;
+                    // The observer's own cadence shares this holder: a busy one is asked again.
+                    let rows = loop {
+                        match observer_root
+                            .read_current_vip_presence(
+                                &observer_authority,
+                                &node,
+                                observer_admitted.item_fence.ok_or("observer item fence")?,
+                            )
+                            .await
+                        {
+                            Err(error) if error.is_holder_unavailable() => {
+                                tokio::time::sleep(Duration::from_millis(20)).await;
+                            }
+                            rows => break rows?,
+                        }
+                    };
                     assert_eq!(rows[0].status, status);
                     if status == Status::Offline {
                         assert_eq!((observed.confirmed_for_ms, observed.channel), (0, None));

@@ -293,7 +293,7 @@ class SharedDetailsGeneration(unittest.TestCase):
                     quote("Jorge", currency_object_type_id=3031),
                 ],
             },
-            # No native profile: Kiru's new shop leaves it out.
+            # CAPTURE_SHOP_LEFT_OUT: Kiru's new shop leaves it out.
             53168: {"id": 53168, "npc_buy_from": [quote("Kiru")]},
         }
         declarations = [
@@ -321,6 +321,27 @@ class SharedDetailsGeneration(unittest.TestCase):
         self.assertEqual(
             [[r["key"] for r in d["services"]] for d in declarations[:3]],
             [[], [], ["oteryn:service.trade.kiru"]],
+        )
+
+    def test_older_shop_takes_the_storm_arrow_quote(self):
+        # A package built from its predecessor must sell what the tracked one sells.
+        ref = {"family": "Item", "revision": "definition-r1"}
+        identities = {i: {**ref, "key": f"oteryn:item.tibia.i{i}"} for i in (3447, 53168)}
+        shop = "oteryn:service.trade.willard"
+        arrow = {"item": identities[3447], "direction": "SellToPlayer", "unit_price": 3}
+        declarations = [
+            {
+                "kind": "NPC",
+                "identity": {"key": "oteryn:npc.willard"},
+                "services": [{"key": shop}],
+            },
+            {"kind": "Service", "identity": {"key": shop}, "offers": [arrow]},
+        ]
+        rows = {53168: {"id": 53168, "npc_buy_from": [{"npc": "Willard", "price": 45}]}}
+        cyclopedia.apply_trades(declarations, rows, identities, cyclopedia.Counter())
+        self.assertEqual(
+            {o["item"]["key"]: o["unit_price"] for o in declarations[1]["offers"]},
+            {"oteryn:item.tibia.i3447": 3, "oteryn:item.tibia.i53168": 45},
         )
 
     def test_capture_shop_holds_reach_the_importer(self):

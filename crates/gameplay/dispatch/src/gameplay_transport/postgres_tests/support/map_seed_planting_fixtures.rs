@@ -1,25 +1,17 @@
-use tokio::io::AsyncWriteExt;
 use super::fixture::debug;
+use tokio::io::AsyncWriteExt;
 
 use super::TestResult;
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, IDLE_LIVENESS,
-    serve_admitted,
+    AdmittedSession, ConnectionEnd, IDLE_LIVENESS, serve_admitted,
 };
 
 use oteryn_protocol_oteryn::item_view::*;
 
-// Direct connections have no node maintenance task. Service demand from a
-// bounded pass that retired its holder before the next fixture pass.
-pub(super) async fn maintain_ready(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
-    if owner.root.has_ready_demand() {
-        owner.root.maintain_ready_once().await.map_err(debug)?;
-    }
-    Ok(())
-}
+pub(super) use super::corpse_loot_fixtures::maintain_ready;
 
 // Preserve the existing wire probe controls while varying only its target tile.
 #[allow(clippy::too_many_arguments)]

@@ -14,6 +14,10 @@ use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
 
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
+
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 // Canary's Steel Helmet Quest coin chest, not an injected entry-room claim.
@@ -439,8 +443,7 @@ pub(super) async fn wire_use_targets_retained(
         let mut results = Vec::new();
         for &(command_id, target) in commands {
             if admitted.runtime_actor.is_some() {
-                super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted)
-                    .await?;
+                wait_for_world_action(owner, admitted).await?;
             }
             let payload =
                 oteryn_protocol_oteryn::world_object::encode_use_intent(target).map_err(debug)?;
@@ -767,6 +770,27 @@ pub(super) fn scenario_with_definition_ready_claim(
                 assert_eq!(counts, (0, 0, 0));
             }
         }
+        // The Shattered Isles is a Premium quest: without a current entitlement the writer
+        // refuses the claim's transition for good.
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        let premium = SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation.clone()),
+            Some(harness.root.clone()),
+        );
+        if quest {
+            harness.root.await_ready().await.map_err(debug)?;
+            harness
+                .root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await
+                .map_err(debug)?;
+        }
         // The second USE is a new command on the live connection. Rebuild the owner
         // for the replay so no Foundation command-result cache can satisfy it.
         for (commands, expected) in [
@@ -790,6 +814,10 @@ pub(super) fn scenario_with_definition_ready_claim(
                 oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                     .map_err(debug)?;
             owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+            if quest {
+                owner.premium_coordinator = Some(&premium);
+                owner.admit_premium(id(40), admitted.game_session_id);
+            }
             owner.admit_quest_session(&admitted).await;
             assert_eq!(
                 wire_uses(&owner, admitted, commands, &target)
@@ -807,42 +835,12 @@ pub(super) fn scenario_with_definition_ready_claim(
             assert_eq!(bag.entries[0].item.quantity, quantity);
             assert_eq!(bag.entries[0].item.definition.production_key, reward);
             if quest {
-                let quest_copy = || -> TestResult<(Option<i64>, bool)> {
-                    let sessions = owner.states.quest_sessions.lock().map_err(debug)?;
-                    let session = sessions
-                        .get(&admitted.game_session_id)
-                        .ok_or("refreshed quest copy")?;
-                    let copy = session.copy.as_ref().ok_or("refreshed quest copy")?;
-                    Ok((
-                        copy.tracks().get(track).copied(),
-                        session.retry_at.is_some(),
-                    ))
-                };
-                let (mut value, mut retry_pending) = quest_copy()?;
-                if value.is_none() && retry_pending {
-                    // A busy holder deferred the obligation to the owner cadence, which this
-                    // fixture does not run: take its one due retry.
-                    harness.root.await_ready().await?;
-                    owner.recover_quest_session(admitted.game_session_id).await;
-                    (value, retry_pending) = quest_copy()?;
-                }
-                // Name the failed step of the post-mint refresh, only when the assert fails.
-                let mut refresh = String::new();
-                if value != Some(1) {
-                    let observed = owner
-                        .observed_quest_fence(admitted.game_session_id)
-                        .await
-                        .map(|current| current.is_some());
-                    let durable = harness
-                        .root
-                        .read_character_quest_state(&authority, fence.character_id)
-                        .await
-                        .map(|state| state.tracks().get(track).copied());
-                    refresh = format!(
-                        "retry_pending={retry_pending} observed_fence={observed:?} durable={durable:?}"
-                    );
-                }
-                assert_eq!(value, Some(1), "{refresh}");
+                let sessions = owner.states.quest_sessions.lock().map_err(debug)?;
+                let copy = sessions
+                    .get(&admitted.game_session_id)
+                    .and_then(|session| session.copy.as_ref())
+                    .ok_or("refreshed quest copy")?;
+                assert_eq!(copy.tracks().get(track), Some(&1));
             }
         }
         if quest {
@@ -866,4 +864,30 @@ pub(super) fn scenario_with_definition_ready_claim(
         drop(seal);
         harness.cleanup().await
     })
+}
+
+/// Wait for the live admission condition, rather than a guessed wall-clock sleep.
+pub(super) async fn wait_for_world_action(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("source actor")?;
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let delay = {
+                let gate = owner
+                    .states
+                    .world_gate
+                    .lock()
+                    .map_err(|_| "world action gate")?;
+                gate.equip_delay(actor, 0, owner.clock_origin.elapsed())
+            };
+            let Some(delay) = delay else {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            };
+            tokio::time::sleep(delay).await;
+        }
+    })
+    .await??;
+    Ok(())
 }

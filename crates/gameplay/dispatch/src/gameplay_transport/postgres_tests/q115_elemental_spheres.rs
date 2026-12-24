@@ -224,7 +224,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::BlockedTransport) {
         seed_transport(h, paid).await?;
         // The machine routes by the vocation of the live spell state.
-        super::q115_rookie_mission02_fixtures::ADMIT_DURABLE_CAST_FACTS.set(true);
+        super::ADMIT_DURABLE_CAST_FACTS.set(true);
         deps.initialize(&owner).await;
         // Without this capability the wire reports NotPossible as Rejected.
         let offered = [OfferedCapability {

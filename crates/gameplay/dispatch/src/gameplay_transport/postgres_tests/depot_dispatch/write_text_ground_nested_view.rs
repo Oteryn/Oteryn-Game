@@ -21,28 +21,26 @@ pub(super) async fn exercise(
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let fence = admitted.item_fence.ok_or("fence")?;
     assert_eq!(
-        owner
-            .move_loop_item(
-                actor,
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    command_id: 900,
-                    item_fence: Some(fence),
-                },
-                LoopMove {
-                    item: ItemKey::Instance(root),
-                    count: None,
-                    target: LoopTarget::Ground(
-                        oteryn_protocol_oteryn::item_view::WorldTilePosition {
-                            x: 7,
-                            y: 0,
-                            floor: -7,
-                        }
-                    ),
-                    slot: None,
-                }
-            )
-            .await,
+        settled_loop_move(
+            owner,
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 900,
+                item_fence: Some(fence),
+            },
+            LoopMove {
+                item: ItemKey::Instance(root),
+                count: None,
+                target: LoopTarget::Ground(oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                    x: 7,
+                    y: 0,
+                    floor: -7,
+                }),
+                slot: None,
+            }
+        )
+        .await,
         LoopMoveResult::Committed,
     );
     // The production loop still refuses populated drops. Only the external

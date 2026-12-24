@@ -302,6 +302,26 @@ async fn warm(owner: &mut ComposedFreshAdmission<'_, '_, '_>, deps: &Dependencie
     assert_eq!(connection_step(owner, deps, West).await, (true, 0));
     // Too early after the last step.
     assert_eq!(connection_step(owner, deps, West).await, (false, 0));
+
+    // A USE that moves the actor, such as a ladder, takes the PvP copy too, so a busy holder
+    // does not refuse it.
+    let (actor, session) = (deps.actor, deps.admitted.game_session_id);
+    owner.root.await_ready().await.map_err(debug)?;
+    let held =
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
+    assert_eq!(
+        observe_passes(owner.refresh_pvp_locks_for_use(actor, session)).await,
+        (true, 0)
+    );
+    drop(held);
+    owner.root.await_ready().await.map_err(debug)?;
+    // Without the copy it reads the stored row.
+    owner
+        .states
+        .owner_copies
+        .drop_part(Whose::Session(session), Part::Pvp);
+    let (refreshed, passes) = observe_passes(owner.refresh_pvp_locks_for_use(actor, session)).await;
+    assert!(refreshed && passes > 0);
     Ok(())
 }
 

@@ -48,7 +48,7 @@ pub(super) async fn loot_letter(
         .next()
         .ok_or_else(|| format!("{creature}: lethal auto-attack materialized no corpse"))?;
     assert_eq!(corpse.item.production_key, "oteryn:item.tibia.i6007");
-    let looted = super::l6_tomb_native_fixtures::collect_loot(
+    let looted = super::corpse_loot_fixtures::collect_loot(
         owner,
         admitted,
         h,

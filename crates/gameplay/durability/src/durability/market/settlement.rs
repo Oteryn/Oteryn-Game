@@ -24,6 +24,7 @@ use tokio::time::Instant;
 /// reaches its ten-second frame deadline.
 pub const MARKET_REQUEST_BUDGET: Duration = Duration::from_secs(8);
 
+#[derive(Clone)]
 pub struct MarketMutation {
     pub command: CommandRef,
     pub request: MarketRequest,

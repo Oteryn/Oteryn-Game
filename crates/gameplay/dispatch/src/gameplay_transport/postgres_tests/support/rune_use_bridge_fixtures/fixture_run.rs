@@ -354,7 +354,7 @@ pub(super) async fn run_fixture(
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
     if case.uses_closed_sudden_death() {
-        super::super::qengine_rewards_fixtures::into_bag(&owner, &admitted, id(71), id(72), 8000).await?;
+        super::super::corpse_loot_fixtures::into_bag(&owner, &admitted, id(71), id(72), 8000).await?;
     }
     if case.uses_closed_sudden_death()
         || matches!(

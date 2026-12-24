@@ -82,7 +82,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(UseDisposition::Rejected);
         }
         // An unreadable fence or PvP row proves no fight deadline (LOGOUT_INTENT's own rule).
-        if !self.refresh_pvp_locks(actor, session).await {
+        if !self.refresh_pvp_locks_for_use(actor, session).await {
             return Err(UseDisposition::Rejected);
         }
         let Some(zones) = self.logout_zones(actor).await else {

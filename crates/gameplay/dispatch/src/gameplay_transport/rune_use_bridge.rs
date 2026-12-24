@@ -859,9 +859,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.ensure_source_map_initialized().await {
             return None;
         }
+        // Like a spoken cast, the rune waits for a busy holder before its access is decided.
+        let access_budget = super::AdmissionRetryBudget::for_initial_read(self.root);
         let access = self
-            .refresh_and_apply_spell_access(actor, command.game_session_id)
+            .refresh_and_apply_spell_access_with_budget(
+                actor,
+                command.game_session_id,
+                Some(&access_budget),
+            )
             .await;
+        drop(access_budget);
         match self
             .cast_rune_item(
                 actor,
