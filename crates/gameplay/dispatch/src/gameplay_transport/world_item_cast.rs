@@ -35,6 +35,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
+use tokio::sync::MutexGuard;
 
 #[derive(Debug)]
 pub struct PreparedWorldItemCast {
@@ -798,7 +799,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         reconcile_only: bool,
         lane: Option<&mut SpellLanePermit>,
     ) -> NativeCastDispatch {
-        use super::super::spell_access_facts::load_owned_cast_facts_in_transaction;
+        use super::super::spell_access_facts::{
+            qualify_owned_cast_read, read_owned_cast_facts_in_transaction,
+        };
         use crate::foundation::CommandId;
         let Some((spell, active_spell)) = self.spells.source_indexed(intent.spell) else {
             return NativeCastDispatch::NotApplicable;
@@ -999,9 +1002,20 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // await. Deadline cancellation cannot discard the original occurrence:
         // before the commit window it stays in the context, after it the window
         // parks it in the lane.
-        let mut context = (self, access, writer, Some((runtime, states, objects)), None);
+        // §1.5: the caster's rows are read without the Channel guards; the guarded span takes them
+        // again and proves the owner.
+        drop(objects);
+        drop(states);
+        drop(runtime);
+        let guards: Option<(
+            MutexGuard<'_, ChannelRuntimeV1>,
+            MutexGuard<'_, ChannelSpellStates>,
+            MutexGuard<'_, crate::world_runtime::LocalObjectRuntime>,
+        )> = None;
+        let mut context = (self, access, writer, guards, None);
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
             let (owner,access,writer,guards,cooldown)=ctx;
+            let owner=*owner;
             let (permit,pending)=writer.parts();
             let active=owner.active_generation.ok_or(DurabilityError::Unavailable)?;
             let content=active.native_gameplay().ok_or(DurabilityError::Unavailable)?;
@@ -1013,6 +1027,25 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut tx=items::begin_spell_owner_transaction(holder,deadline).await?;
             let authority=items::assert_spell_item_authority_in_transaction(&mut tx,permit,owner.root,owner.character,
                 owner.holder,&item_fence,command,content.source_digest()).await.map_err(|_|DurabilityError::Unavailable)?;
+            let read=read_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
+                command,active).await.map_err(|_|DurabilityError::Unavailable)?;
+            let has_attacked_creature=if spell.aggressive && spell.range_tiles.is_some_and(|range| range > 0) {
+                owner.states.attack.lock().await.combat_state(actor,session,owner.owner_now()).target.is_some()
+            } else { false };
+            let skull_allows=super::super::pvp_live::skull_allows_spell(
+                &mut tx,&authority,spell,has_attacked_creature).await;
+            let original_fence=pending.as_ref().map_or(fence,|attempt|attempt.fence);
+            let reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
+                &mut tx,&authority,&original_fence,&item_fence).await?;
+            let (runtime,states,objects)=owner.lock_spell_cast_owners(true).await;
+            let objects=objects.ok_or(DurabilityError::Unavailable)?;
+            if !runtime.owner_fence().is_ok_and(|scope|scope.is_current_for_scope(
+                item_fence.runtime_scope,item_fence.scope_ownership_generation))
+                || runtime.player_control_facts(actor,session).is_err()
+                || runtime.content_pin().server_artifact_digest()!=content.source_digest() {
+                return Err(DurabilityError::Unavailable);
+            }
+            *guards=Some((runtime,states,objects));
             // S (§1.1): the guarded span, through the staged installation and the verdict.
             let verdict={
                 let (runtime,states,objects)=match guards.as_mut(){
@@ -1023,13 +1056,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 // The cast and its access snapshot share one preparation time. An access
                 // read crossing expiry cannot admit a command that was still cooling.
                 let now=owner.owner_now();
-                let owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
-                    command,runtime,actor,state,active,*access,now.get()).await.map_err(|_|DurabilityError::Unavailable)?;
-                let has_attacked_creature=if spell.aggressive && spell.range_tiles.is_some_and(|range| range > 0) {
-                    owner.states.attack.lock().await.combat_state(actor,session,owner.owner_now()).target.is_some()
-                } else { false };
-                let skull_allows=super::super::pvp_live::skull_allows_spell(
-                    &mut tx,&authority,spell,has_attacked_creature).await;
+                let owned=qualify_owned_cast_read(&read,command,&item_fence,runtime,actor,state,active,
+                    *access,now.get()).map_err(|_|DurabilityError::Unavailable)?;
+                // The caster may have died while its rows were read.
+                let skull_allows=skull_allows && !(pending.is_none() && states.is_dead(actor));
                 if pending.is_none(){
                     if !skull_allows {
                         Box::pin(super::native_combat_cast::refusal_on_live_transaction(&mut tx)).await?;
@@ -1061,8 +1091,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     *pending=Some(prepared);
                 }
                 let attempt=pending.as_mut().ok_or(DurabilityError::Unavailable)?;
-                let reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
-                    &mut tx,&authority,&attempt.fence,&item_fence).await?;
                 if states.get(runtime,actor,session)!=Some(&attempt.before)
                     || runtime.read_actor_position(actor).map_err(|_|DurabilityError::Unavailable)?!=attempt.position
                     || !current_facts_match(attempt,&owned,reconnect.as_ref())
