@@ -7215,29 +7215,10 @@ async fn grant_adventurers_stone(clients: &SeamClients<'_>) -> TestResult {
         )
         .await
     };
-    let premium = grant_forge_premium(clients, &seed).await;
     super::full_e2ef5::player_logout(&mut seed).await?;
     granted?;
-    premium?;
     drop(seed);
     wait_character_released(clients, 0).await
-}
-
-/// Only a Premium character earns Dust, and no gameplay in this run earns Premium.
-async fn grant_forge_premium(clients: &SeamClients<'_>, seed: &DevClientSession) -> TestResult {
-    character_prep::declare_seeded(
-        "P19",
-        "Premium",
-        "Dust drops only for Premium characters; every Dust is earned in combat",
-    );
-    request_fixture_control_at(
-        pvp_fixture::control_socket_env(clients.world),
-        uuid_text(seed.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        "premium".to_owned(),
-    )
-    .await?;
-    Ok(())
 }
 
 /// The open cells next to `at` where a Forge creature may stand.
