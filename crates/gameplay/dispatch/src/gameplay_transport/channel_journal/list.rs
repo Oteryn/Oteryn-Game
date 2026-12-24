@@ -950,7 +950,8 @@ impl List {
         let (mut keys, mut items, mut count) = (GroupKeys::default(), 0, 0);
         for entry in self.waiting.iter().take(limit) {
             if let Change::Item(item) = &entry.change {
-                if items_alone {
+                // The saver takes the spell lane for it, so it is a save of its own.
+                if items_alone || item.lane.is_some() {
                     return count.max(1);
                 }
                 if items == self.group_items || !keys.add(item) {

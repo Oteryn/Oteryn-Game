@@ -4,6 +4,10 @@
 //!
 //! A save, with or without item actions, takes its locks in this order:
 //!
+//! 0. the spell lane of the Channel, in memory, and only for an item action that asked for it
+//!    ([`QueuedItem::alone_under`]). Then a connection that is free at once, never a wait for one
+//!    (`pass::run_items`). Such an action is the whole save, so the lane is never held for a
+//!    group. The ordinary writers of the Ground and of corpses begin the same way;
 //! 1. the shared advisory lock of the audit activation, with item actions only
 //!    (`begin_type2_transaction`);
 //! 2. the recovery gate: a shared advisory lock, then its row `FOR SHARE`;
@@ -15,6 +19,11 @@
 //! 7. the batch: sessions, Character roots, progression, then its other tables, each in Character
 //!    order. It comes last because only then is it known how many item actions, and so which plain
 //!    entries, the save holds. No item writer reads what a batch changes.
+//!
+//! 0 stands before all others for everybody, because a transaction that is open only tries the
+//! lane and never waits for it. The owner of a list takes no `RevisionSlot` for a save under the
+//! lane, since commands ask for a slot while they hold it. Nothing that holds the lane waits for a
+//! save: who must see one waits before he takes the lane, or stands back.
 //!
 //! The ordinary item writers, admission and logout take 1, 2, 3 and 5 in the same order and never
 //! 4, which belongs to the saver of the scope alone. An exclusive recovery successor takes 2 and
@@ -40,6 +49,7 @@ use super::super::item_mint_audit::Type2Transaction;
 use super::super::item_queue::{QueuedItem, QueuedItemError, QueuedWriteContext};
 use super::super::item_transfer::CurrentCharacterItemFence;
 use super::super::runtime_scope_assignment::{NodeIncarnationProof, assignment_scope_key};
+use super::super::spell_owner_commit::SpellLanePermit;
 use super::super::{DurabilityError, DurabilityRoot, SqlxFailureClass};
 use super::pass::{self, PassOutcome};
 use super::write::{Stop, Stopped, uuid, write_batch};
@@ -224,8 +234,9 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             })
             .await
         } else {
-            pass::run_items(self.root, deadline, move |tx| {
-                Box::pin(async move { sending.group(tx).await })
+            let lane = save.items.iter().find_map(|item| item.lane.as_ref());
+            pass::run_items(self.root, lane, deadline, move |tx, lane| {
+                Box::pin(async move { sending.group(tx, lane.as_ref()).await })
             })
             .await
         };
@@ -347,7 +358,11 @@ impl Sending {
 
     /// The item actions, each with its own proofs, and then the batch of what stands beside them.
     /// Every action that is written is complete, so the save may end behind any of them.
-    async fn group(&self, tx: &mut Type2Transaction<'_>) -> Written {
+    async fn group(
+        &self,
+        tx: &mut Type2Transaction<'_>,
+        lane: Option<&Arc<SpellLanePermit>>,
+    ) -> Written {
         let locked = match self.begin(tx).await? {
             Begun::Already(saved) => return Ok((true, saved)),
             Begun::Locked(locked) => locked,
@@ -355,7 +370,7 @@ impl Sending {
         let mut shorter = None;
         for (index, item) in self.save.items.iter().enumerate() {
             self.writing.store(FIRST_ITEM + index, Ordering::Relaxed);
-            self.item(tx, item).await?;
+            self.item(tx, item, lane).await?;
             prove(tx).await?;
             let written = index + 1;
             if written < self.save.items.len() && locked.elapsed() >= GROUP_TIME {
@@ -393,6 +408,7 @@ impl Sending {
         &self,
         tx: &mut Type2Transaction<'_>,
         item: &QueuedItem,
+        lane: Option<&Arc<SpellLanePermit>>,
     ) -> Result<(), DurabilityError> {
         let refuse = |reason| {
             self.stop.set(Stopped::Refused(SaveRefusal {
@@ -408,6 +424,7 @@ impl Sending {
             recovery: self.recovery.clone(),
             node: self.node.clone(),
             fence,
+            lane: lane.cloned(),
         };
         match item.write.write(tx, &context).await {
             Ok(()) => Ok(()),

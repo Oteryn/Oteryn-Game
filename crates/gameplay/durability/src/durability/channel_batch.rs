@@ -511,6 +511,9 @@ impl ChannelSave {
                 .as_ref()
                 .is_none_or(|batch| (batch.scope, batch.generation) == owner && batch.valid())
             && self.items.len() <= MAX_GROUP_ITEMS
+            // The spell lane is held for one item action and nothing beside it.
+            && (self.items.iter().all(|item| item.lane.is_none())
+                || (self.items.len() == 1 && self.batch.is_none()))
             && self
                 .items
                 .iter()

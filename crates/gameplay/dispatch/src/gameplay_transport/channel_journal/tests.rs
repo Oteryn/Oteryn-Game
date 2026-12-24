@@ -17,6 +17,7 @@ use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_queue::{
     QueuedFuture, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
 };
+use crate::durability::spell_owner_commit::SpellLane;
 use crate::foundation::{ChannelId, GameSessionId, WorldId};
 use oteryn_foundation::CancellationToken;
 use oteryn_simulation_determinism::{ExactI64, RoundingMode};
@@ -221,6 +222,7 @@ fn item(number: u8, actor: u8, touches: &[u8]) -> QueuedItem {
         generation: generation(),
         touches: touches.iter().map(|seed| id(*seed)).collect(),
         keys: touches.iter().map(|seed| id(*seed)).collect(),
+        lane: None,
         write: Arc::new(NoStatements),
     }
 }
@@ -1194,6 +1196,56 @@ async fn a_group_changes_nothing_twice() {
     worn(7, A, 62).expect("worn");
     beside(&journal, &store, &owner, seconds(6)).await;
     assert_eq!(store.with(|durable| durable.groups.clone()), [2, 1]);
+}
+
+/// The saver holds the spell lane for one action only. What stands beside it in the list goes out
+/// in saves of its own, in the same order, and in the same round.
+#[tokio::test(start_paused = true)]
+async fn an_action_under_the_spell_lane_is_saved_alone() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let mut memory = Memory::new();
+    load(&journal, A);
+    let lane = SpellLane::for_scope(scope());
+    let loot = |number, stack| {
+        let from = journal.carried(session(A)).expect("loaded");
+        let taken = item(number, A, &[stack]).alone_under(lane.clone());
+        journal.record_item(taken, &from, inventory(u16::from(number)))
+    };
+    act(&journal, 1, A, &[50]).expect("potion");
+    act(&journal, 2, A, &[51]).expect("rune");
+    loot(3, 52).expect("loot");
+    loot(4, 53).expect("loot");
+    memory.kill(&journal, &[A, B], 1).expect("kill");
+    act(&journal, 5, A, &[54]).expect("potion");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    store.with(|durable| {
+        assert_eq!(durable.items, (1..=5).map(id).collect::<Vec<_>>());
+        assert_eq!(durable.groups, [2, 1, 1, 1]);
+        assert_eq!(durable.sends, 4);
+    });
+}
+
+/// A command asks for a revision slot while it holds the lane. So the saver never asks for the
+/// lane while it has a slot, or both would wait for ever.
+#[tokio::test(start_paused = true)]
+async fn an_action_under_the_spell_lane_needs_no_revision_slot() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    load(&journal, A);
+    let from = journal.carried(session(A)).expect("loaded");
+    let taken = item(1, A, &[50]).alone_under(SpellLane::for_scope(scope()));
+    journal
+        .record_item(taken, &from, inventory(1))
+        .expect("loot");
+    let _held = sequencer.acquire(session(A).character).await;
+    tokio::select! {
+        biased;
+        end = journal.run(&store, &owner, &sequencer, &shutdown) => {
+            unreachable!("the saver ended with {end:?}")
+        }
+        () = seconds(6) => {}
+    }
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
 }
 
 /// One member of a group is refused. What came before it and what shares nothing with it is saved.

@@ -236,6 +236,11 @@ impl ChannelJournal {
 /// other writers of a Character wait in the same queue, and none of them holds two slots out of
 /// this order. `Err` names the Character whose slot was not free by `deadline`: a caller that holds
 /// it while it waits in `commit_first` waits for this save, so this must not wait for ever.
+///
+/// An action under the spell lane goes without. A command may ask for a slot while it holds the
+/// lane, so a saver that has the slot and asks for the lane could wait for it for ever. No such
+/// action moves the Character's revision, and the writer that commits it at once takes no slot
+/// either.
 async fn revision_slots(
     save: &ChannelSave,
     sequencer: &CharacterRevisionSequencer,
@@ -248,7 +253,12 @@ async fn revision_slots(
         .flat_map(|batch| &batch.characters)
         .filter(|save| save.experience.is_some() || save.training.is_some())
         .map(|save| save.session.character)
-        .chain(save.items.iter().map(|item| item.session.character))
+        .chain(
+            save.items
+                .iter()
+                .filter(|item| item.lane.is_none())
+                .map(|item| item.session.character),
+        )
         .collect();
     for character in characters {
         let slot = tokio::time::timeout_at(deadline, sequencer.acquire(character)).await;

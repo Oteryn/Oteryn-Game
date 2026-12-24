@@ -12,6 +12,7 @@ use super::channel_batch::SaveSession;
 use super::item_mint_audit::Type2Transaction;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
+use super::spell_owner_commit::{SpellLane, SpellLanePermit};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use std::collections::BTreeSet;
@@ -47,6 +48,9 @@ pub struct QueuedWriteContext {
     pub node: NodeIncarnationProof,
     /// The session of the action with its present connection.
     pub fence: CurrentCharacterItemFence,
+    /// The spell lane of the Channel, for an action that asked for it. Taken before BEGIN and
+    /// kept until the transaction has ended.
+    pub lane: Option<Arc<SpellLanePermit>>,
 }
 
 pub type QueuedFuture<'t> = Pin<Box<dyn Future<Output = Result<(), QueuedItemError>> + Send + 't>>;
@@ -65,7 +69,7 @@ pub trait QueuedItemWrite: fmt::Debug + Send + Sync {
 }
 
 /// One entry of the list.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct QueuedItem {
     /// The transaction id of the action, which its receipt carries.
     pub id: [u8; 16],
@@ -77,7 +81,23 @@ pub struct QueuedItem {
     pub touches: Vec<[u8; 16]>,
     /// What no other action of the same physical transaction may touch, see [`GroupKeys`].
     pub keys: Vec<[u8; 16]>,
+    /// The spell lane that the action needs. Such an action is a save of its own.
+    pub lane: Option<SpellLane>,
     pub write: Arc<dyn QueuedItemWrite>,
+}
+
+impl fmt::Debug for QueuedItem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("QueuedItem")
+            .field("id", &self.id)
+            .field("session", &self.session)
+            .field("touches", &self.touches)
+            .field("keys", &self.keys)
+            .field("alone", &self.lane.is_some())
+            .field("write", &self.write)
+            .finish_non_exhaustive()
+    }
 }
 
 impl QueuedItem {
@@ -96,6 +116,7 @@ impl QueuedItem {
             generation: fence.scope_ownership_generation,
             keys: touches.clone(),
             touches,
+            lane: None,
             write,
         }
     }
@@ -121,6 +142,18 @@ impl QueuedItem {
     #[must_use]
     pub fn sorting_a_container(mut self) -> Self {
         self.keys.push(SORT_KEY);
+        self
+    }
+}
+
+impl QueuedItem {
+    /// The action changes a row of the Ground or of a corpse. Their owner lock (advisory key 33)
+    /// is only taken under the spell lane of the Channel, so the saver takes `lane` for this
+    /// action. It is never held for a group: the action is saved alone, and the players wait for
+    /// the lane as long as for one action that commits by itself.
+    #[must_use]
+    pub fn alone_under(mut self, lane: SpellLane) -> Self {
+        self.lane = Some(lane);
         self
     }
 }
