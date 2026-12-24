@@ -214,7 +214,7 @@ pub(super) async fn run(
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
     row!(travel locker, "E07", E07, storage, clients, world, npcs, spawns);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
-    row!("S03", S03, guild);
+    row!(travel locker, "S03", S03, guild, clients, world, npcs, spawns);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
     if crate::node::qualification_operator_uid().is_some() {
@@ -2122,21 +2122,548 @@ async fn party(
     result
 }
 
-async fn guild(row: &mut Row, client: &mut DevClientSession) -> TestResult {
-    use oteryn_dev_client::client_runtime::guild as runtime;
-    let reply = runtime::send(
-        client.session_mut(),
-        &runtime::GuildCommand::Query(runtime::guild::GuildQuery::Own),
+/// The name of the guild the S03 row founds.
+const GUILD_NAME: &str = "Economy Row Guard";
+const GUILD_MOTD: &str = "E2EF4 message of the day";
+/// Personal bank gold the leader puts into the guild bank, and what is taken out again.
+const GUILD_DEPOSIT: u64 = 10;
+const GUILD_WITHDRAWAL: u64 = 4;
+
+async fn guild(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult {
+    let mut peer = keep_alive(client, connect_character(clients, 0x88, 0)).await?;
+    let journey = guild_journey(row, client, &mut peer, clients, world, npcs, spawns).await;
+    // The peer leaves before the leader disbands, whatever the journey proved.
+    let left = clear_guild(&mut peer).await;
+    let disbanded = keep_alive(&mut peer, clear_guild(client)).await;
+    let (result, reply, attempts, timeout) =
+        keep_alive(client, fixture_logout_retrying_busy(&mut peer)).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("guild peer cleanup: {reply}; attempts={attempts}; busy_timed_out={timeout}; journey={journey:?}").into());
+    }
+    journey?;
+    left?;
+    disbanded
+}
+
+async fn guild_journey(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
+
+    // An earlier row can leave either character in a guild.
+    clear_guild(client).await?;
+    clear_guild(peer).await?;
+    let leader_name = own_name(client)?;
+    let peer_name = own_name(peer)?;
+    let founded = guild_act(
+        client,
+        "guild: found",
+        GuildCommand::Intent(wire::GuildIntent::Found {
+            name: GUILD_NAME.into(),
+        }),
     )
     .await?;
-    // Only an answered query reaches the missing MOTD route; a failed one stays FAIL.
-    row.missing_server = verdict::guild_motd_missing(&reply);
-    // Native GuildIntent has membership/rank writers but no MOTD writer. Reading
-    // GuildSummary.message cannot prove an update. Keep every other gap visible too.
-    evidence(
-        "E2EF4_MISSING S03 motd source:crates/protocol-oteryn/src/guild.rs:17 native-GuildIntent-has-no-MOTD-write",
+    let guild = founded.guild;
+    let summary = guild_summary(client, "guild").await?;
+    if summary.guild != guild
+        || summary.name != GUILD_NAME
+        || summary.revision != 1
+        || summary.own_rank != 1
+        || summary.ranks != ["Leader", "Vice Leader", "Member"]
+    {
+        return Err(format!("guild: founded summary differs: {summary:?}").into());
+    }
+    guild_act(
+        client,
+        "guild: invite",
+        GuildCommand::Intent(wire::GuildIntent::Invite {
+            guild,
+            name: peer_name.clone(),
+        }),
+    )
+    .await?;
+    guild_act(
+        peer,
+        "guild: join",
+        GuildCommand::Intent(wire::GuildIntent::Join { guild }),
+    )
+    .await?;
+    let member = guild_roster(client, guild, &leader_name, &peer_name, 3).await?;
+    let joined = guild_summary(peer, "guild").await?;
+    if joined.guild != guild || joined.own_rank != 3 || joined.revision != 3 {
+        return Err(format!("guild: joined summary differs: {joined:?}").into());
+    }
+    row.pass(
+        "guild",
+        "founded-invited-joined-with-exact-summary-revision-and-roster",
     );
-    Err(format!("guild-query={reply:?};guild/ranks/chat/bank/wars/relog assertions unfinished;MOTD-write-unavailable").into())
+
+    // Each part reports its own gap, so a refused promotion does not hide the others.
+    let mut result = Ok(());
+    for part in [
+        guild_ranks(row, client, peer, guild, member, &leader_name, &peer_name).await,
+        guild_motd(row, client, peer, guild).await,
+        guild_chat(row, client, peer, guild, &leader_name, &peer_name).await,
+        guild_bank(row, client, peer, clients, world, npcs, spawns, guild).await,
+        guild_relog(row, client, peer, clients, guild).await,
+    ] {
+        if let Err(error) = part {
+            evidence(&format!("E2EF4_GAP S03 {error}"));
+            result = result.and(Err(error));
+        }
+    }
+    result?;
+    // A declaration needs an active opponent, and a guild becomes active only with four vice
+    // leaders on separate Premium accounts; the row has two accounts.
+    Err("wars: need an active opposing guild with four Premium vice leaders and the row has two accounts; source:crates/gameplay/durability/src/durability/guild_war.rs:176;crates/gameplay/domain/src/domain/guild.rs:12".into())
+}
+
+/// Renames the vice rank, then promotes the member to it and demotes him again.
+async fn guild_ranks(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    guild: [u8; 16],
+    member: [u8; 16],
+    leader_name: &str,
+    peer_name: &str,
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
+
+    let mut summary = guild_summary(client, "ranks").await?;
+    let names = ["Leader", "Deputy", "Member"].map(String::from).to_vec();
+    guild_act(
+        client,
+        "ranks: rename",
+        GuildCommand::SetMessage(wire::GuildTextIntent {
+            guild,
+            expected_revision: summary.revision,
+            edit: wire::GuildTextEdit::RankName {
+                level: 2,
+                names: names.clone(),
+            },
+        }),
+    )
+    .await?;
+    let renamed = guild_summary(peer, "ranks").await?;
+    if renamed.ranks != names || renamed.revision != summary.revision + 1 {
+        return Err(format!("ranks: rename not visible to the member: {renamed:?}").into());
+    }
+    summary = renamed;
+    for level in [2, 3] {
+        guild_act(
+            client,
+            "ranks: set rank (11 = target account is not Premium; source:crates/gameplay/durability/src/durability/guild/rank_mutation.rs:92)",
+            GuildCommand::Intent(wire::GuildIntent::SetRank {
+                guild,
+                character: member,
+                level,
+                expected_revision: summary.revision,
+            }),
+        )
+        .await?;
+        guild_roster(client, guild, leader_name, peer_name, level).await?;
+        let changed = guild_summary(peer, "ranks").await?;
+        if changed.own_rank != level || changed.revision != summary.revision + 1 {
+            return Err(format!("ranks: expected rank {level}, observed {changed:?}").into());
+        }
+        summary = changed;
+    }
+    row.pass("ranks", "rename-promotion-and-demotion-read-by-both-members");
+    Ok(())
+}
+
+async fn guild_motd(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    guild: [u8; 16],
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
+
+    let before = guild_summary(client, "motd").await?;
+    guild_act(
+        client,
+        "motd: write",
+        GuildCommand::SetMessage(wire::GuildTextIntent {
+            guild,
+            expected_revision: before.revision,
+            edit: wire::GuildTextEdit::Message(GUILD_MOTD.into()),
+        }),
+    )
+    .await?;
+    for reader in [client, peer] {
+        let after = guild_summary(reader, "motd").await?;
+        if after.message != GUILD_MOTD || after.revision != before.revision + 1 {
+            return Err(format!("motd: written message not read back: {after:?}").into());
+        }
+    }
+    row.pass("motd", "exact-message-and-revision-read-by-both-members");
+    Ok(())
+}
+
+async fn guild_chat(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    guild: [u8; 16],
+    leader_name: &str,
+    peer_name: &str,
+) -> TestResult {
+    for (from_leader, name, text) in [
+        (true, leader_name, "E2EF4 guild leader line"),
+        (false, peer_name, "E2EF4 guild member line"),
+    ] {
+        let speaker = if from_leader { &mut *client } else { &mut *peer };
+        let rank = guild_summary(speaker, "chat").await?.own_rank;
+        let sent = speaker
+            .chat(&oteryn_dev_client::ChatIntent::Guild { text: text.into() })
+            .await?;
+        if sent.disposition != oteryn_dev_client::ChatDisposition::Ok {
+            return Err(format!("chat: {name} refused: {sent:?}").into());
+        }
+        for listener in [&mut *client, &mut *peer] {
+            wait_guild_line(listener, guild, rank, name, text).await?;
+        }
+    }
+    row.pass("chat", "guild-line-both-ways-with-exact-speaker-and-rank");
+    Ok(())
+}
+
+async fn wait_guild_line(
+    client: &mut DevClientSession,
+    guild: [u8; 16],
+    rank: u8,
+    name: &str,
+    text: &str,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if client.chat_log().is_some_and(|log| {
+            log.lines().any(|line| {
+                matches!(line, oteryn_dev_client::ChatLine::Guild(line)
+                    if line.guild_id == guild && line.rank == rank
+                        && line.speaker_name == name && line.text == text)
+            })
+        }) {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("chat: a member did not receive {text:?} from {name}").into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "earning the deposited gold needs the whole world context"
+)]
+async fn guild_bank(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    guild: [u8; 16],
+) -> TestResult {
+    use super::full_row_e06::bank_balance;
+    use oteryn_protocol_oteryn::guild_bank::GuildBankAction;
+
+    keep_alive(
+        peer,
+        fund_market(client, clients, world, npcs, spawns, GUILD_DEPOSIT),
+    )
+    .await
+    .map_err(|error| format!("bank: {error}"))?;
+    let own = bank_balance(clients, 1).await?;
+    let held = GUILD_DEPOSIT - GUILD_WITHDRAWAL;
+    for (action, own_after, guild_after) in [
+        (
+            GuildBankAction::Deposit(GUILD_DEPOSIT),
+            own.checked_sub(GUILD_DEPOSIT),
+            GUILD_DEPOSIT,
+        ),
+        (
+            GuildBankAction::Withdraw(GUILD_WITHDRAWAL),
+            own.checked_sub(held),
+            held,
+        ),
+    ] {
+        let label = format!("bank: {action:?}");
+        let reply = guild_bank_act(client, guild, action).await?;
+        let stored = bank_balance(clients, 1).await?;
+        if reply.code != 1
+            || Some(reply.bank_balance) != own_after
+            || reply.guild_balance != guild_after
+            || Some(stored) != own_after
+        {
+            return Err(format!("{label}: expected own={own_after:?} guild={guild_after}, observed stored={stored} {reply:?}").into());
+        }
+    }
+    // A plain member may not withdraw (code 2) and the refusal moves nothing.
+    let refused = guild_bank_act(peer, guild, GuildBankAction::Withdraw(1)).await?;
+    if refused.code != 2 {
+        return Err(format!("bank: member withdrawal was not refused: {refused:?}").into());
+    }
+    let ledger = guild_bank_ledger(client, guild).await?;
+    let mut entries: Vec<_> = ledger
+        .entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.ordinal,
+                (entry.kind, entry.amount, entry.before, entry.after),
+            )
+        })
+        .collect();
+    entries.sort_unstable();
+    if ledger.guild_balance != held
+        || !entries.iter().map(|(_, entry)| *entry).eq([
+            (1, GUILD_DEPOSIT, 0, GUILD_DEPOSIT),
+            (2, GUILD_WITHDRAWAL, GUILD_DEPOSIT, held),
+        ])
+    {
+        return Err(format!("bank: ledger differs from the two movements: {ledger:?}").into());
+    }
+    row.pass(
+        "bank",
+        "exact-deposit-withdrawal-ledger-and-member-refusal",
+    );
+    Ok(())
+}
+
+async fn guild_relog(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    guild: [u8; 16],
+) -> TestResult {
+    use oteryn_protocol_oteryn::chat::guild_room::GuildRoomState;
+
+    if !["motd", "bank"].iter().all(|step| row.passed.contains(step)) {
+        return Err("relog-guild-bank: need the written message and the guild bank gold".into());
+    }
+    let summary = guild_summary(client, "relog-guild-bank").await?;
+    let ledger = guild_bank_ledger(client, guild).await?;
+    keep_alive(peer, relog(client, clients)).await?;
+    let fresh = guild_summary(client, "relog-guild-bank").await?;
+    let fresh_ledger = guild_bank_ledger(client, guild).await?;
+    if fresh != summary || fresh_ledger != ledger {
+        return Err(format!("relog-guild-bank: {summary:?}/{ledger:?} became {fresh:?}/{fresh_ledger:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let room = client.chat_log().map(|log| log.guild_room().clone());
+        if matches!(&room, Some(GuildRoomState::Member { guild_id, rank: 1, motd })
+            if *guild_id == guild && motd == GUILD_MOTD)
+        {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(
+                format!("relog-guild-bank: guild room lacks the message: {room:?}").into(),
+            );
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    }
+    row.pass(
+        "relog-guild-bank",
+        "fresh-session-same-guild-ledger-balance-and-room-message",
+    );
+    Ok(())
+}
+
+fn own_name(client: &DevClientSession) -> TestResult<String> {
+    let entities = client.world_entities().ok_or("world entities missing")?;
+    entities
+        .iter()
+        .find(|entity| entity.entity.identity == *entities.own_identity())
+        .and_then(|entity| entity.display_name.as_ref())
+        .ok_or("own display name missing")?
+        .as_str()
+        .map(str::to_owned)
+        .map_err(|error| format!("invalid display name: {error:?}").into())
+}
+
+/// Sends one guild edit and requires its committed receipt (code 1).
+async fn guild_act(
+    client: &mut DevClientSession,
+    step: &str,
+    command: oteryn_dev_client::client_runtime::guild::GuildCommand,
+) -> TestResult<oteryn_dev_client::client_runtime::guild::guild::GuildIntentResult> {
+    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply};
+    match runtime::send(client.session_mut(), &command).await? {
+        GuildReply::Intent {
+            status: CommandStatus::Accepted,
+            result: Some(result),
+        } if result.code == 1 => Ok(result),
+        reply => Err(format!("{step} refused: {reply:?}").into()),
+    }
+}
+
+async fn own_guild(
+    client: &mut DevClientSession,
+) -> TestResult<Option<oteryn_dev_client::client_runtime::guild::guild::GuildSummary>> {
+    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply, guild as wire};
+    let query = runtime::GuildCommand::Query(wire::GuildQuery::Own);
+    match runtime::send(client.session_mut(), &query).await? {
+        GuildReply::Query {
+            status: CommandStatus::Accepted,
+            result: Some(wire::GuildQueryResult::Own(summary)),
+        } => Ok(summary),
+        reply => Err(format!("own guild query refused: {reply:?}").into()),
+    }
+}
+
+async fn guild_summary(
+    client: &mut DevClientSession,
+    step: &str,
+) -> TestResult<oteryn_dev_client::client_runtime::guild::guild::GuildSummary> {
+    own_guild(client)
+        .await?
+        .ok_or_else(|| format!("{step}: own guild summary is absent").into())
+}
+
+/// Requires exactly the leader and the member at `rank`; returns the member's character id.
+async fn guild_roster(
+    client: &mut DevClientSession,
+    guild: [u8; 16],
+    leader_name: &str,
+    peer_name: &str,
+    rank: u8,
+) -> TestResult<[u8; 16]> {
+    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply, guild as wire};
+    let query = runtime::GuildCommand::Query(wire::GuildQuery::Roster { guild, after: None });
+    let reply = runtime::send(client.session_mut(), &query).await?;
+    if let GuildReply::Query {
+        status: CommandStatus::Accepted,
+        result: Some(wire::GuildQueryResult::Roster { members, .. }),
+    } = &reply
+        && members.len() == 2
+        && members
+            .iter()
+            .any(|member| member.name == leader_name && member.level == 1)
+        && let Some(member) = members
+            .iter()
+            .find(|member| member.name == peer_name && member.level == rank)
+    {
+        return Ok(member.character);
+    }
+    Err(format!("guild roster lacks {leader_name} at rank 1 or {peer_name} at rank {rank}: {reply:?}").into())
+}
+
+async fn guild_bank_act(
+    client: &mut DevClientSession,
+    guild: [u8; 16],
+    action: oteryn_protocol_oteryn::guild_bank::GuildBankAction,
+) -> TestResult<oteryn_protocol_oteryn::guild_bank::GuildBankReply> {
+    use oteryn_protocol_oteryn::guild_bank as wire;
+    let payload = wire::encode_guild_bank_intent(&wire::GuildBankIntent { guild, action })
+        .map_err(|error| format!("bank: intent input: {error:?}"))?;
+    guild_bank_command(client, wire::COMMAND_TYPE_GUILD_BANK_INTENT, &payload).await
+}
+
+/// The guild balance and the newest ledger page.
+async fn guild_bank_ledger(
+    client: &mut DevClientSession,
+    guild: [u8; 16],
+) -> TestResult<oteryn_protocol_oteryn::guild_bank::GuildBankReply> {
+    use oteryn_protocol_oteryn::guild_bank as wire;
+    let payload = wire::encode_guild_bank_query(&wire::GuildBankQuery {
+        guild: Some(guild),
+        before: None,
+        after_claim: None,
+    })
+    .map_err(|error| format!("bank: query input: {error:?}"))?;
+    let reply = guild_bank_command(client, wire::COMMAND_TYPE_GUILD_BANK_QUERY, &payload).await?;
+    if reply.code != 1 {
+        return Err(format!("bank: ledger query refused: {reply:?}").into());
+    }
+    Ok(reply)
+}
+
+async fn guild_bank_command(
+    client: &mut DevClientSession,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<oteryn_protocol_oteryn::guild_bank::GuildBankReply> {
+    use oteryn_protocol_oteryn::guild_bank as wire;
+    let reply = client
+        .session_mut()
+        .gated_command(wire::CAPABILITY_GUILD_BANK_V1, kind, payload)
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("bank: command status {:?}", reply.status).into());
+    }
+    wire::decode_guild_bank_reply(&reply.payload)
+        .map_err(|error| format!("bank: reply decode: {error:?}").into())
+}
+
+/// Takes the character out of any guild: a leader empties the guild bank and disbands the guild,
+/// a member leaves. Returns once the server no longer reports a membership.
+async fn clear_guild(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
+    use oteryn_protocol_oteryn::guild_bank::GuildBankAction;
+
+    let Some(summary) = own_guild(client).await? else {
+        return Ok(());
+    };
+    if summary.own_rank == 1 {
+        let held = guild_bank_ledger(client, summary.guild).await?.guild_balance;
+        if held > 0 {
+            let reply =
+                guild_bank_act(client, summary.guild, GuildBankAction::Withdraw(held)).await?;
+            if reply.code != 1 || reply.guild_balance != 0 {
+                return Err(format!("guild cleanup: withdrawal refused: {reply:?}").into());
+            }
+        }
+        let reply = guild_bank_act(
+            client,
+            summary.guild,
+            GuildBankAction::Disband(summary.name.clone()),
+        )
+        .await?;
+        if reply.code != 1 {
+            return Err(format!("guild cleanup: disband refused: {reply:?}").into());
+        }
+    } else {
+        guild_act(
+            client,
+            "guild cleanup: leave",
+            GuildCommand::Intent(wire::GuildIntent::Leave {
+                guild: summary.guild,
+            }),
+        )
+        .await?;
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while own_guild(client).await?.is_some() {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("guild cleanup: still a member of {}", summary.name).into());
+        }
+        client.service_liveness(Duration::from_millis(200)).await?;
+        client.take_events();
+    }
+    Ok(())
 }
 
 async fn logout(
