@@ -42,7 +42,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     super::character_prep::declare_seeded("P21.client", "item-3264", "carried_imbuable_item");
     let mut seed = connect_character(clients, 0x46, 1).await?;
     super::character_prep::grant_items(&seed, &[(3264, 1)]).await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     let mut client = connect_character(clients, 0x46, 1).await?;
     if !client

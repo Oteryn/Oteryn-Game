@@ -635,7 +635,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // The rod leg uses a distinct Character and its own earned purchase and XP.
     let mut seed = connect_character(clients, 0xc4, 0).await?;
     character_prep::grant_items(&seed, &[(3035, 5)]).await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     let mut client = connect_character(clients, 0xc6, 0).await?;
     require_eligible_druid(&mut client).await?;

@@ -953,7 +953,7 @@ async fn seed_talisman_price(clients: &SeamClients<'_>) -> TestResult {
     );
     let mut seed = connect_character(clients, 0xd4, 0).await?;
     character_prep::grant_items(&seed, &[(3035, 50)]).await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     Ok(())
 }
 

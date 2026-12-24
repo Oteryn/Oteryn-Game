@@ -46,7 +46,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     );
     let mut seed = connect_character(clients, 0x34, 0).await?;
     character_prep::grant_item(&seed, 3031, 100).await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     let mut client = connect_character(clients, 0x34, 0).await?;
     let refs = coin_refs()?;

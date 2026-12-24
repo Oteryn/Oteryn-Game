@@ -305,7 +305,7 @@ pub(super) async fn connect_world_with_items(
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let mut seed = connect_world(clients, tag).await?;
     grant_items(&seed, items).await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     connect_world(clients, tag).await
 }
