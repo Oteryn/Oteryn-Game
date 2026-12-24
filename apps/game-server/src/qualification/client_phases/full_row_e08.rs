@@ -152,20 +152,50 @@ pub(super) fn restored(client: &DevClientSession, deposited: ItemEntry) -> bool 
         })
 }
 
+/// One depot command as a player gives it. The server names a committed move without a page when
+/// the page read after it met a busy durable holder, so the player opens the box again.
 pub(super) async fn depot_intent(
+    client: &mut DevClientSession,
+    intent: depot::DepotIntent,
+) -> TestResult<depot::DepotReply> {
+    let mut reply = depot_command(client, intent).await?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    while reply.outcome == depot::DepotOutcome::Moved
+        && reply.town.is_none()
+        && tokio::time::Instant::now() < until
+    {
+        client.service_liveness(Duration::from_millis(250)).await?;
+        let page = depot_command(
+            client,
+            depot::DepotIntent {
+                action: depot::DepotAction::Browse,
+                ..intent
+            },
+        )
+        .await?;
+        if page.outcome == depot::DepotOutcome::Opened {
+            reply = depot::DepotReply {
+                outcome: depot::DepotOutcome::Moved,
+                ..page
+            };
+        }
+    }
+    Ok(reply)
+}
+
+async fn depot_command(
     client: &mut DevClientSession,
     intent: depot::DepotIntent,
 ) -> TestResult<depot::DepotReply> {
     let payload =
         depot::encode_depot_intent(intent).map_err(|error| format!("depot-encode:{error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(
-            depot::CAPABILITY_DEPOT_V1,
-            depot::COMMAND_TYPE_DEPOT_INTENT,
-            &payload,
-        )
-        .await?;
+    let response = super::character_prep::command_unless_busy(
+        client,
+        depot::CAPABILITY_DEPOT_V1,
+        depot::COMMAND_TYPE_DEPOT_INTENT,
+        &payload,
+    )
+    .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("depot-status:{:?}", response.status).into());
     }
