@@ -623,16 +623,27 @@ async fn inspect_timer(
         npc: None,
     })
     .map_err(|error| format!("ring timer intent: {error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(
-            timed::CAPABILITY_TIMED_ITEM_V1,
-            timed::COMMAND_TYPE_TIMED_ITEM_INTENT,
-            &payload,
-        )
-        .await?;
-    let result = timed::decode_timed_item_result(&response.payload)
-        .map_err(|error| format!("ring timer result: {error:?}"))?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    // A busy server refuses the read: look at the ring again.
+    let (response, result) = loop {
+        let response = client
+            .session_mut()
+            .gated_command(
+                timed::CAPABILITY_TIMED_ITEM_V1,
+                timed::COMMAND_TYPE_TIMED_ITEM_INTENT,
+                &payload,
+            )
+            .await?;
+        let result = timed::decode_timed_item_result(&response.payload)
+            .map_err(|error| format!("ring timer result: {error:?}"))?;
+        if result.disposition != timed::TimedDisposition::Rejected
+            || tokio::time::Instant::now() >= deadline
+        {
+            break (response, result);
+        }
+        evidence(&format!("E2EF3_TIMER refused look repeated revision={revision}"));
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if response.status != CommandStatus::Accepted
         || result.disposition != timed::TimedDisposition::Ok
     {

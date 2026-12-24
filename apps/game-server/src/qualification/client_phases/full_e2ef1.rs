@@ -1475,7 +1475,6 @@ mod e2ef1 {
         deadline: tokio::time::Instant,
     ) -> TestResult {
         let at = client.world_spatial().actor_position;
-        let here = tile(at)?;
         let creatures: Vec<_> = client
             .world_entities()
             .map(|entities| {
@@ -1494,15 +1493,27 @@ mod e2ef1 {
                 client.actor_vitals()
             ));
         }
-        let resting_tile = |cell| is_logout_rest_tile(world, cell);
-        if !resting_tile(here) {
-            let path = route(world, here, resting_tile)
+        let mut attempt = 1;
+        loop {
+            let from = tile(client.world_spatial().actor_position)?;
+            // Any resting tile serves; one that a wandering NPC or a player stands on does not.
+            let occupied = full_e2ef3::occupied_tiles(client);
+            let resting_tile = |cell| is_logout_rest_tile(world, cell) && !occupied.contains(&cell);
+            if is_logout_rest_tile(world, from) {
+                break;
+            }
+            let path = route(world, from, resting_tile)
                 .ok_or("no reachable protection zone that admits logout")?;
             evidence(&format!(
-                "E2EF1_LEAVE_FIGHT from={at:?} steps={}",
+                "E2EF1_LEAVE_FIGHT from={from:?} steps={} attempt={attempt}",
                 path.len()
             ));
-            walk(client, world, &path).await?;
+            match walk(client, world, &path).await {
+                Ok(_) => break,
+                Err(error) if attempt >= 3 => return Err(error),
+                Err(error) => evidence(&format!("E2EF1_LEAVE_FIGHT repeated after={error}")),
+            }
+            attempt += 1;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("M05 fight cleanup exceeded the logout deadline".into());

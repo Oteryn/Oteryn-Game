@@ -5359,14 +5359,23 @@ async fn imbue_request(
     item: ItemHandle,
     action: imbues::ImbuementAction,
 ) -> TestResult<imbues::ImbuementReply> {
-    let response = oteryn_dev_client::client_runtime::imbue::send(
-        client.session_mut(),
-        &oteryn_dev_client::client_runtime::imbue::ImbueCommand(imbues::ImbuementRequest {
-            item,
-            action,
-        }),
-    )
-    .await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    // A busy server refuses the command and changes nothing: ask the shrine again.
+    let response = loop {
+        let response = oteryn_dev_client::client_runtime::imbue::send(
+            client.session_mut(),
+            &oteryn_dev_client::client_runtime::imbue::ImbueCommand(imbues::ImbuementRequest {
+                item,
+                action,
+            }),
+        )
+        .await?;
+        if response.status != CommandStatus::Rejected || tokio::time::Instant::now() >= deadline {
+            break response;
+        }
+        evidence(&format!("E2EF7_IMBUE refused {action:?} repeated"));
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if response.status != CommandStatus::Accepted {
         return Err(format!("imbuement command refused:{response:?}").into());
     }
