@@ -247,6 +247,14 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     deps.initialize(&owner).await;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
+    // As a real first login does: without its track the logout saves no final position, and the
+    // successor would return to the last place a quest step saved.
+    assert!(owner.track_restored(
+        admitted.game_session_id,
+        admitted.runtime_actor.ok_or("journey actor")?,
+        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+        fence,
+    ));
 
     // Equipment from outside the quest. The essence supply stays on the floor until MOVE.
     for (serial, item) in [(60, 3595), (61, 5467), (62, 6299)] {

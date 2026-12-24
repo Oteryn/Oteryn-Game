@@ -11,6 +11,7 @@ use crate::gameplay_transport::{
     connection::{
         AdmittedSession, ConnectionEnd, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
     },
+    fixture_checkout,
     tcp_tls::{read_frame, write_frame},
 };
 use oteryn_foundation::CancellationToken;
@@ -100,7 +101,14 @@ fn private_messages_postgres_cross_node_wire_delivery_replay_and_world_boundary(
                         let channel = channel_name(&crate::durability::guild_chat_fixture::uuid(id(42))).map_err(debug)?;
                         let mut audit = sqlx::postgres::PgListener::connect_with(&h.pool).await?;
                         audit.listen(&channel).await?;
+                        // A line sent while the holder is busy waits for it instead of being refused.
+                        let holder = fixture_checkout(h.root.checkout_semantic_pass()).map_err(debug)?;
+                        let busy = tokio::spawn(holder.run(|_, _| Box::pin(async {
+                            tokio::time::sleep(Duration::from_millis(60)).await;
+                            Ok(())
+                        })));
                         command(&owner, &mut admitted, ChatDisposition::Ok).await?;
+                        busy.await?.map_err(debug)?;
                         let notification = audit.recv().await?;
                         assert_ne!(notification.payload(), "barrier");
                         // The accepted command and its replay must produce exactly one encrypted notification.
@@ -117,7 +125,13 @@ fn private_messages_postgres_cross_node_wire_delivery_replay_and_world_boundary(
                         assert!(target.chat_next_bound(second.admitted, &mut 64).await.is_none());
                         for intent in [ChatIntent::Guild { text: "Guild across channels".into() },
                                        ChatIntent::Party { text: "Party across channels".into() }] {
+                            let holder = fixture_checkout(h.root.checkout_semantic_pass()).map_err(debug)?;
+                            let busy = tokio::spawn(holder.run(|_, _| Box::pin(async {
+                                tokio::time::sleep(Duration::from_millis(60)).await;
+                                Ok(())
+                            })));
                             command_intent(&owner, &mut admitted, &intent, ChatDisposition::Ok).await?;
+                            busy.await?.map_err(debug)?;
                             assert_ne!(audit.recv().await?.payload(), "barrier");
                             let line = tokio::time::timeout(Duration::from_secs(10), async {
                                 loop {

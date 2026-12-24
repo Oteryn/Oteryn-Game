@@ -107,11 +107,27 @@ pub(super) async fn commit_after_runtime_observation(
         crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(_)));
     let runtime_publication =
         AdmissionAuthorityPublicationV1::prepare(&runtime_source, now).map_err(debug)?;
-    harness
-        .root
-        .publish_runtime_readiness(&harness.node, &runtime_publication)
-        .await
-        .map_err(debug)?;
+    // As the node does at boot: the publication is idempotent, so a stalled database that left
+    // its outcome unknown is asked again within the root's recovery window.
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    loop {
+        match harness
+            .root
+            .publish_runtime_readiness(&harness.node, &runtime_publication)
+            .await
+        {
+            Err(crate::durability::runtime_scope_assignment::AssignmentError::Unavailable(_))
+                if tokio::time::Instant::now() < deadline =>
+            {
+                harness.root.request_ready();
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            published => {
+                published.map_err(debug)?;
+                break;
+            }
+        }
+    }
     // Runtime publication may block under concurrent PostgreSQL load. Observe
     // Platform security/signing only afterwards: their existing five-second
     // decision deadline must cover admission, not runtime setup work.

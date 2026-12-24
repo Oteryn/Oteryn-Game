@@ -11,8 +11,6 @@ lethal hit; it does not wait for the settlement. The settlement that follows
 commits the death receipt under the same occurrence, which commands 664 and
 6331 then return. The delta precedes the respawn, and the respawn follows the
 committed receipt, so a client queries the receipt only after the respawn.
-(Proposed wording: until it is accepted, field 8 is defined as the occurrence
-of the already committed receipt.)
 A Tibiadrome defeat uses the fresh runtime occurrence with UUID version bits
 set to 8. The receipt path accepts only UUIDv7 occurrences, so a Tibiadrome
 id cannot identify a death receipt. The live cadence publishes a pending

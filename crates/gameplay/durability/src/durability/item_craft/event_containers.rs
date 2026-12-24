@@ -25,7 +25,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_type2_transaction(holder, deadline).await?;
+            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             super::super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             let source: Option<(Vec<u8>, bool, bool)> = sqlx::query_as(
                 "SELECT uuid_send(source_item_instance_id), \
@@ -41,8 +41,9 @@ impl DurabilityRoot {
             .bind(BLUE_PRESENT_RECIPE)
             .bind(REWARD_BAG_INSTANCE_INTENT_TAG)
             .bind(RED_CHRISTMAS_BUNDLE_RECIPE)
-            .fetch_optional(&mut **tx).await?;
-            tx.commit(deadline).await?;
+            .fetch_optional(&mut *tx).await?;
+            // A proven read: a holder refused later in the same USE can still be repeated.
+            super::super::db::commit_semantic_read(tx, deadline).await?;
             match source {
                 Some((value,true,true)) => Ok(Some(EventContainerReplaySource::LegacyBluePresent(value.try_into().map_err(|_| DurabilityError::InvalidStoredState)?))),
                 Some((_, true,false)) => Ok(Some(EventContainerReplaySource::InstanceTagged)),

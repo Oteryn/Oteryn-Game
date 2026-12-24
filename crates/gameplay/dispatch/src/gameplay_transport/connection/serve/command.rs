@@ -698,6 +698,10 @@ fn park_refused_route(
         Ok(Dispatch::Highscores(
             crate::gameplay_transport::highscores::HighscoresReply::Rejected,
         )) => true,
+        // A view that could not be read is `STALE`, and so is one that is gone.
+        Ok(Dispatch::ContainerView(wire::container_tree::ContainerViewOutcome::Stale, None)) => {
+            true
+        }
         // A USE owner reports a refused lane or read as a receipt it could not read, and the
         // legacy owners report every failure as a write that may have been issued. The checks
         // below decide that from the passes this attempt really made.

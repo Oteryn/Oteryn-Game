@@ -250,7 +250,7 @@ fn scenario_with_client(
                     assert!(states.player_death(&runtime, actor, session).is_some());
                 }
                 let mut death_revision = None;
-                let mut event_id = None;
+                let mut event_id: Option<[u8; 16]> = None;
                 loop {
                     let frame = read_frame(&mut client).await?;
                     let envelope = decode_wire_envelope(&frame).map_err(debug)?;

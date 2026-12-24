@@ -493,7 +493,7 @@ const INVENTORY: &[Worker] = &[
         name: "edit guest",
         owner: "edit_guest",
         source: "crates/gameplay/durability/src/durability/guild_chat/guests.rs",
-        line: 149,
+        line: 151,
         case: None,
         finding: "",
     },
