@@ -169,6 +169,9 @@ fn rest_route(client: &DevClientSession, world: &BundleWorld) -> TestResult<Vec<
     .ok_or_else(|| "no legitimate route to a protection zone that admits logout".into())
 }
 
+/// The server warns this long before a replacement appears (`SPAWN_WARNING_MICROS`).
+const SPAWN_WARNING_MS: u64 = 4_200;
+
 fn spawn_visible(observer: TilePos, spawn: TilePos) -> bool {
     let position = |at: TilePos| {
         VisibilityPosition::new(i32::from(at.x), i32::from(at.y), -i16::from(at.floor)).ok()
@@ -480,7 +483,10 @@ async fn spawn_journey(
     progress.pass("leave-interest", outside);
     // Keep answering liveness while the interval runs out; a bare sleep lets
     // the server drop the session as unresponsive.
-    let until = tokio::time::Instant::now() + Duration::from_millis(u64::from(respawn_ms) + 1_000);
+    // The spawn warning runs after the interval. Coming back during it draws a
+    // neighbour onto the spawn tile, and an occupied tile postpones the replacement.
+    let until = tokio::time::Instant::now()
+        + Duration::from_millis(u64::from(respawn_ms) + SPAWN_WARNING_MS + 1_000);
     verdict::Harness::global().bounded_wait(until, "bounded-observation");
     while tokio::time::Instant::now() < until {
         client.service_liveness(Duration::from_millis(500)).await?;
