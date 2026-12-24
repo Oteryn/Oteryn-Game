@@ -249,10 +249,13 @@ def client_objects(root):
 def market_facts(root):
     """Map each Crystal market Item to whether it is its own ware.
 
-    A filled or worn variant trades under another Item id: the butterfly kits
-    4865 and 4866 under 4863, the plant samples 4869 and 4870 under 4867, the
-    recorded resonance crystal 7315 under 7242 and the depth galea 14258 under
-    13995. Such a variant is known not to be a ware itself.
+    The Global client trades 18 variants under another Item id, so they are
+    known not to be wares themselves: the filled butterfly kits 4865 and 4866
+    (4863), the filled plant containers 4869 and 4870 (4867), the resonance
+    crystal 7315 (7242), the depth galea 14258 (13995), the chest 2480 (2472),
+    the enchanted staff 3321 (3289), the party trumpet 6573 (6572), the
+    rainbow shields 8078 to 8081 (8077), the dracoyle statue 9040 (9035), the
+    tools 9595, 9597 and 9599 (9594, 9596, 9598) and the bucket 12722 (12819).
     """
     market = json.loads((root / CRYSTAL_MARKET).read_bytes())
     if market["donor"]["revision"] != CRYSTAL:

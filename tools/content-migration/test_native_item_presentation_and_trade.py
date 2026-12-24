@@ -50,7 +50,10 @@ class NativeItemConsumerFacts(unittest.TestCase):
 
     def test_filled_and_worn_variants_trade_under_another_item(self):
         market = facts.market_facts(facts.ROOT)
-        for identifier in (4865, 4866, 4869, 4870, 7315, 14258):
+        for identifier in (
+            2480, 3321, 4865, 4866, 4869, 4870, 6573, 7315, 8078,
+            8079, 8080, 8081, 9040, 9595, 9597, 9599, 12722, 14258,
+        ):
             with self.subTest(identifier=identifier):
                 key = f"{facts.PREFIX}{identifier}"
                 self.assertIs(market[key], False)
