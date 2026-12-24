@@ -2873,7 +2873,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         }
     }
     /// Answers a cast which could not reach its owner write. Contention refuses a fresh
-    /// foreground cast. Any other error, and every retained original, keeps its command.
+    /// foreground cast or rune. A refused rune also flags the busy holder, so its command
+    /// repeats within its window. Any other error, and every retained original, keeps its command.
     pub(in crate::gameplay_transport) async fn settle_unreached_cast(
         &self,
         caller: CastCaller,
@@ -2883,12 +2884,39 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         command: CommandRef,
         native: &NativeGameplayState,
     ) -> NativeCastDispatch {
-        if caller == CastCaller::Foreground && is_cast_contention(error) {
-            return self
+        if caller != CastCaller::Reconcile && is_cast_contention(error) {
+            let settled = self
                 .refuse_unstarted_native_cast(exit, actor, command, native)
                 .await;
+            if caller == CastCaller::Rune
+                && matches!(settled, NativeCastDispatch::Outcome(_))
+                && let CharacterAuthorityError::Unavailable(error) = error
+            {
+                crate::gameplay_transport::flag_checkout_ref(error);
+            }
+            return settled;
         }
         caller.keep_pending(exit, authority_error_token(error))
+    }
+    /// [`Self::settle_unreached_cast`] for a rune step before the cast itself.
+    pub(in crate::gameplay_transport) async fn settle_unreached_rune(
+        &self,
+        exit: &'static str,
+        error: &CharacterAuthorityError,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+    ) -> NativeCastDispatch {
+        let (Some(native), Ok(command)) = (
+            self.active_generation
+                .and_then(|active| active.native_gameplay()),
+            crate::foundation::CommandId::new(command_id),
+        ) else {
+            return CastCaller::Rune.keep_pending(exit, authority_error_token(error));
+        };
+        let command = CommandRef::new(session, command);
+        self.settle_unreached_cast(CastCaller::Rune, exit, error, actor, command, native)
+            .await
     }
     /// A failed read can refuse a fresh cast, but an original cast may
     /// already have a retained attempt or a committed result to replay.
@@ -2962,14 +2990,15 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let mut permit = match self.spell_lane_permit().await {
             Ok(permit) => permit,
             Err(error) => {
-                return CastCaller::Rune
-                    .keep_pending("rune_lane", authority_error_token(&error.into()));
+                return self
+                    .settle_unreached_rune("rune_lane", &error.into(), actor, session, command_id)
+                    .await;
             }
         };
         let mut rune = *rune;
         if rune.expected_state_revision == 0 {
             rune.expected_state_revision = match self
-                .current_legacy_rune_revision(&permit, session, command_id, &rune, &legacy)
+                .current_legacy_rune_revision(&permit, actor, session, command_id, &rune, &legacy)
                 .await
             {
                 Ok(revision) => revision,
