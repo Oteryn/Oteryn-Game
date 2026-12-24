@@ -340,7 +340,7 @@ fn move_and_heal_ragiaz(
         let maximum = u64::try_from(policy.maximum_health).unwrap_or(0);
         runtime.commit_source_creature_heal_batch(
             runtime.content_pin().server_artifact_digest(),
-            &[(ragiaz, RAGIAZ.into(), amount, maximum)],
+            &[(ragiaz, RAGIAZ.into(), maximum, amount)],
         )
     });
     if let Err(error) = healed {
