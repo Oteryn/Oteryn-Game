@@ -42,7 +42,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CommandId::new(command.command_id).ok()?,
         );
         let (journal, saved) = self.journal_of(&fence)?;
-        let bound = bound_corpse_for_key(&self.runtime.lock().await, corpse)?
+        let bound = bound_corpse_for_key(&*self.runtime.lock().await, corpse)?
             .item
             .item_instance_id;
         let deadline = Instant::now() + SAVED_WITHIN;

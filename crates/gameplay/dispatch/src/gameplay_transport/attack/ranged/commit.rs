@@ -155,7 +155,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(_) if window.commit_called() => ShotPayment::Unknown,
                 Err(_) if refused.is_some() => {
-                    writing.never_ran();
+                    if let Some(writing) = writing {
+                        writing.never_ran();
+                    }
                     ShotPayment::Refused
                 }
                 Err(_) => ShotPayment::Refused,

@@ -47,7 +47,7 @@ fn sources<'a>(
 /// runs after the guards are released. A cast its owner refuses is left out, as
 /// the database turn drops it.
 pub(in crate::gameplay_transport) fn capture(
-    runtime: &ChannelRuntimeV1,
+    runtime: &mut ChannelRuntimeV1,
     room: &QualifiedNativeEntryRoom,
     native: &NativeGameplayState,
     proposals: &[ProfileAbilityProposal],
@@ -59,6 +59,7 @@ pub(in crate::gameplay_transport) fn capture(
     let (Ok(stamp), Ok(fence)) = (runtime.issue_owner_work(), runtime.owner_fence()) else {
         return Vec::new();
     };
+    let runtime = &*runtime;
     sources
         .into_iter()
         .filter_map(|(creature, proposal)| {

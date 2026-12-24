@@ -181,7 +181,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         }
         let Some(permit) = permit else {
             return self
-                .commit_npc_walk_from_facts(map, native, (actor, expected), &steps, &facts?)
+                .commit_npc_walk_from_facts(
+                    map,
+                    native,
+                    (actor, expected),
+                    &steps,
+                    facts.as_deref()?,
+                )
                 .await;
         };
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {

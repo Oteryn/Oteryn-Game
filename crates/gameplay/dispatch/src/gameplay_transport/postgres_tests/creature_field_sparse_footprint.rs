@@ -307,9 +307,9 @@ async fn exercise(harness: &Harness, cast: Cast) -> TestResult {
     if cast != Cast::Database {
         // The turn copies its cast, twice here: a repeat of one occurrence must not
         // write again. Its guards end before the write.
-        let capture = || {
+        let mut capture = || {
             source_items::capture(
-                &runtime,
+                &mut runtime,
                 &deps.room,
                 native,
                 std::slice::from_ref(&proposal),

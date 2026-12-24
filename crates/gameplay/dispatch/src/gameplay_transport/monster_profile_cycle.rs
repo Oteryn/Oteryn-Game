@@ -1,5 +1,8 @@
 //! Channel composition: current Item/Map reads, one native think and synchronous summons.
-use super::{ComposedFreshAdmission, actor_spell::ChannelSpellStates, attack::ChannelAttackStates};
+use super::{
+    CheckoutOutcome, ComposedFreshAdmission, actor_spell::ChannelSpellStates,
+    attack::ChannelAttackStates,
+};
 use crate::ai_think::summon_plan::summon_path::NativeMonsterThinkRead;
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::foundation::ChannelRuntimeV1;
@@ -389,7 +392,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Leave part of the command window for the foreground owner to recover
             // a holder retired while the background profile transaction was blocked.
             let deadline = tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW / 2;
-            use super::CheckoutOutcome;
             let pass = match self
                 .root
                 .checkout_background_semantic_pass_by(deadline)
