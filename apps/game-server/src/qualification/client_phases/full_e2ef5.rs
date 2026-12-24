@@ -373,13 +373,45 @@ pub(super) fn own_reference(client: &DevClientSession) -> TestResult<u32> {
 }
 
 // Consume validated pushed frames, retaining only this connection's exact own actor.
+/// Watches the vitals frames for one exact cast cost. Regeneration has frames of its own, so the
+/// cost is the difference between two successive frames, not from a value read before the cast.
+struct ManaDebit {
+    last: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    cost: u32,
+    seen: bool,
+    trail: Vec<u32>,
+}
+impl ManaDebit {
+    fn new(last: oteryn_protocol_oteryn::actor_spell::ActorVitals, cost: u32) -> Self {
+        Self {
+            last,
+            cost,
+            seen: false,
+            trail: vec![last.mana],
+        }
+    }
+    fn observe(&mut self, next: oteryn_protocol_oteryn::actor_spell::ActorVitals) {
+        self.seen |=
+            self.last.mana.checked_sub(self.cost) == Some(next.mana) && self.last.soul == next.soul;
+        if self.trail.len() < 16 && self.trail.last() != Some(&next.mana) {
+            self.trail.push(next.mana);
+        }
+        self.last = next;
+    }
+}
 fn observe(
     client: &mut DevClientSession,
     appearance_sequence: &mut u64,
     messages: &mut Vec<String>,
+    mut debit: Option<&mut ManaDebit>,
 ) -> TestResult {
     for event in client.take_events() {
         match event {
+            SessionEvent::ActorVitals(delta) => {
+                if let Some(debit) = debit.as_deref_mut() {
+                    debit.observe(delta.value);
+                }
+            }
             SessionEvent::Appearance(delta) => {
                 *appearance_sequence = delta.server_sequence;
             }
@@ -401,8 +433,18 @@ async fn pump(
     appearance_sequence: &mut u64,
     messages: &mut Vec<String>,
 ) -> TestResult {
+    pump_watching(client, appearance_sequence, messages, None).await
+}
+
+/// [`pump`] that also shows every vitals frame it consumes to `debit`.
+async fn pump_watching(
+    client: &mut DevClientSession,
+    appearance_sequence: &mut u64,
+    messages: &mut Vec<String>,
+    debit: Option<&mut ManaDebit>,
+) -> TestResult {
     client.service_liveness(Duration::from_millis(50)).await?;
-    observe(client, appearance_sequence, messages)
+    observe(client, appearance_sequence, messages, debit)
 }
 
 async fn illusion(
@@ -459,11 +501,12 @@ async fn illusion(
         return Err("C17c baseline already has rat appearance; cast would be unproven".into());
     }
     let player_level = prepare_spell_access(client, spell).await?;
+    client.take_events();
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C17c own vitals absent")?;
-    client.take_events();
+    let mut debit = ManaDebit::new(before, mana);
     let cast_started = tokio::time::Instant::now();
     let cast = say(client, words).await?;
     if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
@@ -476,18 +519,32 @@ async fn illusion(
     let mut appearance_sequence = 0;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        observe(client, &mut appearance_sequence, &mut messages)?;
-        if client.actor_vitals().is_some_and(|after| {
-            before.mana.checked_sub(mana) == Some(after.mana) && after.soul == before.soul
-        }) && own_reference(client)? != binding.appearance_ref
+        observe(
+            client,
+            &mut appearance_sequence,
+            &mut messages,
+            Some(&mut debit),
+        )?;
+        if debit.seen
+            && own_reference(client)? != binding.appearance_ref
             && appearance_sequence > cast.result_server_sequence
         {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("C17c cast lacks exact mana debit and rat appearance frames".into());
+            return Err(format!(
+                "C17c cast lacks exact mana debit and rat appearance frames: mana={:?} cost={mana} debit={} appearance_sequence={appearance_sequence} cast_sequence={}",
+                debit.trail, debit.seen, cast.result_server_sequence
+            )
+            .into());
         }
-        pump(client, &mut appearance_sequence, &mut messages).await?;
+        pump_watching(
+            client,
+            &mut appearance_sequence,
+            &mut messages,
+            Some(&mut debit),
+        )
+        .await?;
     }
     row.pass("cast-rat", cast.result_server_sequence);
     let active_reference = own_reference(client)?;
@@ -505,7 +562,7 @@ async fn illusion(
         pump(client, &mut appearance_sequence, &mut messages).await?;
     }
     messages.clear();
-    observe(client, &mut appearance_sequence, &mut messages)?;
+    observe(client, &mut appearance_sequence, &mut messages, None)?;
     messages.clear();
     let before_negative = client
         .actor_vitals()
@@ -605,7 +662,7 @@ async fn refuse_illusion(
     let mut appearance_sequence = 0;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        observe(client, &mut appearance_sequence, &mut messages)?;
+        observe(client, &mut appearance_sequence, &mut messages, None)?;
         if messages.iter().any(|message| message == expected_feedback) {
             break;
         }
@@ -657,8 +714,10 @@ fn corridor(world: &BundleWorld, from: TilePos) -> Option<Vec<TilePos>> {
     None
 }
 
-// Time actual server STEP deltas of automatic walking. Client retries/sleeps
-// never determine the cadence. Every intermediate tile must arrive in order.
+// Read the step duration the server commits with each automatic-walk step. Frame
+// arrival times are not a speed: a busy runner delays or batches frames. Every
+// intermediate tile must still arrive in order, and the whole leg must take at
+// least the committed time.
 async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestResult<Duration> {
     let basis = spatial_basis::current(client)?;
     let (&from, rest) = cells.split_first().ok_or("C17a empty speed corridor")?;
@@ -666,7 +725,12 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
     if tile(client.world_spatial().actor_position)? != from {
         return Err("C17a speed trial starts on wrong tile".into());
     }
+    let own = *client
+        .world_entities()
+        .ok_or("C17a entities absent")?
+        .own_identity();
     client.take_events();
+    let started = tokio::time::Instant::now();
     let result = client
         .session_mut()
         .target_walk(ActorPosition {
@@ -680,10 +744,24 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
     }
     let mut positions = rest.iter();
     let mut previous = from;
-    let mut times = Vec::new();
+    let mut durations = Vec::new();
+    let mut translation = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         for event in client.take_events() {
+            if let SessionEvent::WorldSpatialEntities(delta) = &event {
+                let entries = delta.value.update.iter().chain(&delta.value.enter);
+                for motion in entries
+                    .filter(|entry| entry.entity.identity == own)
+                    .filter_map(|entry| entry.motion)
+                {
+                    let revision = Some(motion.translation_revision);
+                    if motion.step_duration_ms > 0 && revision > translation {
+                        translation = revision;
+                        durations.push(motion.step_duration_ms);
+                    }
+                }
+            }
             let observed = match event {
                 SessionEvent::WorldSpatial(delta) => Some(delta.value.actor_position),
                 SessionEvent::WorldSpatialEntities(delta) => Some(delta.value.actor_position),
@@ -698,7 +776,6 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
                     return Err("C17a automatic walk deviated from fixed corridor".into());
                 }
                 previous = at;
-                times.push(tokio::time::Instant::now());
             }
         }
         if previous == to {
@@ -709,22 +786,19 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
         }
         client.service_liveness(Duration::from_millis(5)).await?;
     }
-    // Ignore command-to-first-step latency. Reject batched/jittery observations
-    // instead of interpreting socket scheduling as an increase in player speed.
-    let mut intervals: Vec<_> = times
-        .windows(2)
-        .map(|pair| pair[1].duration_since(pair[0]))
-        .collect();
-    intervals.sort();
-    let first = *intervals.first().ok_or("C17a too few movement frames")?;
-    let last = *intervals.last().ok_or("C17a too few movement frames")?;
-    if first < Duration::from_millis(50) || last.saturating_sub(first) > Duration::from_millis(25) {
-        return Err(format!(
-            "C17a network jitter/batched frames prevent a speed assertion: sorted intervals={intervals:?}"
-        )
-        .into());
+    // The corridor has one ground speed, so every step has the same duration.
+    let &last = durations.last().ok_or("C17a too few movement frames")?;
+    if durations.len() + 1 < cells.len() || durations.iter().any(|duration| *duration != last) {
+        return Err(
+            format!("C17a steps lack one committed duration: durations={durations:?}").into(),
+        );
     }
-    Ok(intervals[intervals.len() / 2])
+    let duration = Duration::from_millis(last.into());
+    let paced = duration * u32::try_from(cells.len().saturating_sub(2))?;
+    if started.elapsed() + Duration::from_millis(25) < paced {
+        return Err("C17a automatic walk outran its committed step duration".into());
+    }
+    Ok(duration)
 }
 async fn cadence(client: &mut DevClientSession, cells: &[TilePos]) -> TestResult<Duration> {
     let outward = cadence_leg(client, cells).await?;
@@ -799,11 +873,12 @@ async fn cast_support(
             format!("C17a {words} requires an unimplemented player teacher journey").into(),
         );
     }
+    let player_level = level(client).await?;
+    client.take_events();
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C17a caster vitals absent")?;
-    let player_level = level(client).await?;
     let cast = say(client, words).await?;
     if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
         return Err(format!("C17a player cast {words} refused: {:?}; observed_level={player_level} required_level={} observed_mana={} cost={:?} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/composed_admission/spells.rs:225", cast.disposition, spell.level, before.mana, spell.mana, spell.vocations, spell.premium).into());
@@ -811,15 +886,23 @@ async fn cast_support(
     let crate::spell::ManaCost::Fixed(mana) = spell.mana else {
         return Err("C17a non-fixed mana cost".into());
     };
+    let mut debit = ManaDebit::new(before, mana);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if client.actor_vitals().is_some_and(|after| {
-            before.mana.checked_sub(mana) == Some(after.mana) && after.soul == before.soul
-        }) {
+        for event in client.take_events() {
+            if let SessionEvent::ActorVitals(delta) = event {
+                debit.observe(delta.value);
+            }
+        }
+        if debit.seen {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("C17a support cast has no exact mana debit frame".into());
+            return Err(format!(
+                "C17a support cast has no exact mana debit frame: mana={:?} cost={mana}",
+                debit.trail
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
@@ -1168,8 +1251,8 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
     for (id, _, _) in rows {
         character_prep::declare_seeded(
             id,
-            "open-pvp-world,level-100-sorcerer,bank-gold",
-            "level, vocation and opening gold are fixtures; every rune is bought and cast by the player",
+            "open-pvp-world,level-100-sorcerer,bank-gold,carried-runes",
+            "level, vocation, gold and the runes are fixtures: no reachable vendor sells them; the player casts every rune",
         );
     }
     let fixture = match PvpWorld::prepared(clients, "E2EF5", &[ADVENTURER, RUNE_CASTER]).await {
@@ -1187,7 +1270,7 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         let watch = row.0.watch();
         let result: TestResult = async {
             let _row = watch.enter();
-            let mut client = admit_row(clients, tag, 1).await?;
+            let mut client = admit_with_runes(clients, tag, id).await?;
             let mut peer_cancelled = false;
             let mut completed = false;
             let deadline = format!("{id} 240s journey deadline; remaining actions unproven");
@@ -1218,6 +1301,39 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
     }
 }
 
+/// Runes granted to the caster of a rune row, two of each.
+const GRANTED_RUNES: u32 = 2;
+
+/// Admits the caster with its declared runes, then again so that the served snapshot has them.
+async fn admit_with_runes(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    row: &str,
+) -> TestResult<DevClientSession> {
+    let runes: &[(u32, u32)] = if row == "C16b" {
+        &[(3165, GRANTED_RUNES)]
+    } else {
+        &[(3180, GRANTED_RUNES), (3156, GRANTED_RUNES)]
+    };
+    let mut seed = admit_row(clients, tag, 1).await?;
+    let socket = pvp_fixture::control_socket_env(clients.world);
+    let granted = character_prep::grant_items_at(socket, &seed, runes).await;
+    player_logout(&mut seed).await?;
+    granted?;
+    drop(seed);
+    admit_row(clients, tag, 1).await
+}
+
+/// The carried rune of a fixture grant, as the served inventory shows it.
+fn granted_rune(client: &DevClientSession, id: u32) -> TestResult<(std::num::NonZeroU32, u64)> {
+    let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
+    let carried = rune_quantity(client, reference)?;
+    if carried < u64::from(GRANTED_RUNES) {
+        return Err(format!("rune {id} fixture grant not served: carried={carried}").into());
+    }
+    Ok((reference, client.last_server_sequence()))
+}
+
 /// Brings the character back to the protection zone around the town start and logs it out. A
 /// journey can end below the town, so the way back also uses ladders. Any protection-zone tile
 /// beside the start will do: an NPC can stand on the start tile itself.
@@ -1242,8 +1358,10 @@ pub(super) async fn rune_cleanup(client: &mut DevClientSession, world: &BundleWo
     }
     .await;
     let close = player_logout(client).await;
-    travel?;
-    close
+    match (travel, close) {
+        (Err(travel), Err(close)) => Err(format!("{travel}; {close}").into()),
+        (travel, close) => travel.and(close),
+    }
 }
 
 // An independently admitted observer must answer native liveness while the
@@ -1252,9 +1370,29 @@ pub(super) async fn with_observer_liveness<T>(
     observer: &mut DevClientSession,
     operation: impl std::future::Future<Output = TestResult<T>>,
 ) -> TestResult<T> {
+    observe_liveness(observer, true, operation).await
+}
+
+// The same for a player whose pushed evidence nobody reads: a long walk in a busy street
+// pushes more deltas than the session queues, and an undrained queue ends that session.
+pub(super) async fn with_idle_observer<T>(
+    observer: &mut DevClientSession,
+    operation: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
+    observe_liveness(observer, false, operation).await
+}
+
+async fn observe_liveness<T>(
+    observer: &mut DevClientSession,
+    keep_events: bool,
+    operation: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
     let mut operation = std::pin::pin!(operation);
     let mut completed = None;
     loop {
+        if !keep_events {
+            observer.take_events();
+        }
         let mut service = std::pin::pin!(observer.service_liveness(Duration::from_millis(50)));
         let serviced = std::future::poll_fn(|context| {
             if completed.is_none()
@@ -1294,8 +1432,43 @@ pub(super) async fn player_logout(client: &mut DevClientSession) -> TestResult {
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("player logout still refused after combat wait: {reply:?}").into());
         }
+        if matches!(reply.result, Some(LogoutResult::InFight { .. })) {
+            fight_adjacent_creature(client).await?;
+        }
         client.service_liveness(Duration::from_millis(250)).await?;
     }
+}
+
+/// Each hit of an adjacent monster renews the fight that refuses the logout, so a character
+/// that waits beside one is never released. Fight it, as a player would.
+async fn fight_adjacent_creature(client: &mut DevClientSession) -> TestResult {
+    let at = client.world_spatial().actor_position;
+    let adjacent = client.world_entities().and_then(|entities| {
+        entities
+            .others()
+            .find(|entry| {
+                entry.kind == oteryn_dev_client::EntityKind::Creature
+                    && entry.position.floor == at.floor
+                    && entry
+                        .position
+                        .x
+                        .abs_diff(at.x)
+                        .max(entry.position.y.abs_diff(at.y))
+                        <= 1
+            })
+            .map(|entry| entry.entity)
+    });
+    let targeted = client
+        .session_mut()
+        .combat_state()
+        .and_then(|state| state.target);
+    if let Some(creature) = adjacent
+        && targeted != Some(creature)
+    {
+        let reply = client.session_mut().attack_target(Some(&creature)).await?;
+        evidence(&format!("FIXTURE_LOGOUT fighting={creature:?} reply={:?}", reply.disposition));
+    }
+    Ok(())
 }
 
 fn rune_quantity(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestResult<u64> {
@@ -1766,7 +1939,7 @@ async fn paralyze(
     let spell = book
         .rune(3165)
         .ok_or("C16b Paralyze rune not in pinned spell book")?;
-    let (reference, sequence) = acquire_rune(client, world, 3165).await?;
+    let (reference, sequence) = granted_rune(client, 3165)?;
     row.pass("acquire-paralyze", sequence);
     row.pass(
         "illegal-floor-no-cost",
@@ -1777,7 +1950,7 @@ async fn paralyze(
     let result: TestResult = tokio::time::timeout(Duration::from_secs(140), async {
         let path = route(world, tile(peer.world_spatial().actor_position)?, |at| rune_corridor(world, at).is_some())
             .ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
-        with_observer_liveness(client, walk(&mut peer, world, &path)).await?;
+        with_idle_observer(client, walk(&mut peer, world, &path)).await?;
         let cells = rune_corridor(world, tile(peer.world_spatial().actor_position)?)
             .ok_or("C16b target corridor vanished")?;
         let caster_path = route(world, tile(client.world_spatial().actor_position)?, |at|
@@ -1785,7 +1958,7 @@ async fn paralyze(
                 && at.x.abs_diff(cells[0].x).max(at.y.abs_diff(cells[0].y)) <= 3
                 && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone()))
             .ok_or("C16b caster cannot approach the independent target")?;
-        with_observer_liveness(&mut peer, walk(client, world, &caster_path)).await?;
+        with_idle_observer(&mut peer, walk(client, world, &caster_path)).await?;
         let target_level = level(&mut peer).await?;
         let ground = world.ground_speed(cells[0]);
         let baseline = with_observer_liveness(client, cadence_leg(&mut peer, &cells)).await?;
@@ -1794,7 +1967,7 @@ async fn paralyze(
         }
         let back = route(world, tile(peer.world_spatial().actor_position)?, |at| at == cells[0])
             .ok_or("C16b target cannot return to speed trial start")?;
-        with_observer_liveness(client, walk(&mut peer, world, &back)).await?;
+        with_idle_observer(client, walk(&mut peer, world, &back)).await?;
         row.pass("target-baseline", peer.last_server_sequence());
         client.service_liveness(Duration::from_millis(50)).await?;
         let target = peer.world_entities().and_then(|entities|
@@ -1827,7 +2000,7 @@ async fn paralyze(
             return Err("C16b paralysis failed to expire to the original target speed".into());
         }
         row.pass("target-expiry", peer.last_server_sequence());
-        row.pass("fresh-admission-rune-custody", with_observer_liveness(&mut peer,
+        row.pass("fresh-admission-rune-custody", with_idle_observer(&mut peer,
             rune_rejoin(client, clients, 0xb2, &[(reference, remaining)])).await?);
         Ok(())
     }).await.map_err(|_| {
@@ -1835,7 +2008,7 @@ async fn paralyze(
         "C16b independent-target journey exceeded 140s"
     })?;
     // The second character is restored/closed even when a positive cast fails.
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut peer, world)).await;
+    let cleanup = with_idle_observer(client, rune_cleanup(&mut peer, world)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP C16b peer cleanup: {error}"));
     }
@@ -1946,7 +2119,7 @@ async fn barriers(
             provisioning::item_reference(&index, ids[0])?,
             provisioning::item_reference(&index, ids[1])?,
         ];
-        let (reference, sequence) = acquire_rune(client, world, id).await?;
+        let (reference, sequence) = granted_rune(client, id)?;
         row.pass(acquire, sequence);
         row.pass(refusal, illegal_floor(client, reference).await?);
         let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
@@ -2356,20 +2529,13 @@ async fn select_monster(
         chase: ChaseMode::Stand,
         secure: true,
     };
-    if client
-        .session_mut()
-        .set_fight_modes(&modes)
-        .await?
-        .disposition
-        != AttackIntentDisposition::Ok
-        || client
-            .session_mut()
-            .attack_target(target.as_ref())
-            .await?
-            .disposition
-            != AttackIntentDisposition::Ok
-    {
-        return Err("ordinary attack target/modes refused".into());
+    let set = client.session_mut().set_fight_modes(&modes).await?;
+    if set.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("ordinary attack modes refused: {set:?}").into());
+    }
+    let attack = client.session_mut().attack_target(target.as_ref()).await?;
+    if attack.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("ordinary attack target refused: {attack:?}").into());
     }
     client.service_liveness(Duration::from_millis(25)).await?;
     if client
@@ -2390,47 +2556,54 @@ async fn orient(
     target: oteryn_dev_client::EntityRef,
     toward: bool,
 ) -> TestResult<ActorPosition> {
-    let basis = spatial_basis::current(client)?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(position) = orient_once(client, world, target, toward, until).await? {
+            return Ok(position);
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err("monster moved while observing native TURN".into());
+        }
+    }
+}
+
+/// `None` when the target left the compared position before the turn was observed.
+async fn orient_once(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    target: oteryn_dev_client::EntityRef,
+    toward: bool,
+    until: tokio::time::Instant,
+) -> TestResult<Option<ActorPosition>> {
     use oteryn_protocol_oteryn::target_move as wire;
-    let target_at = creature(client, target)?.position;
-    let from = tile(client.world_spatial().actor_position)?;
-    let here = actor_position(from, basis);
-    if here
-        .x
-        .abs_diff(target_at.x)
-        .max(here.y.abs_diff(target_at.y))
-        <= 1
-    {
-        let direction = [
-            StepDirection::North,
-            StepDirection::East,
-            StepDirection::South,
-            StepDirection::West,
-        ]
-        .into_iter()
-        .find(|direction| {
-            destination(world, from, *direction).is_some_and(|next| {
-                let next = actor_position(next, basis);
-                next.floor == here.floor
-                    && next
-                        .x
-                        .abs_diff(target_at.x)
-                        .max(next.y.abs_diff(target_at.y))
-                        == 2
-            })
-        })
-        .ok_or("no ordinary retreat STEP to isolate spell from melee damage")?;
-        walk(client, world, &[direction]).await?;
-    }
-    let here = client.world_spatial().actor_position;
-    let dx = target_at.x - here.x;
-    let dy = target_at.y - here.y;
-    if here.floor != target_at.floor
-        || !(2..=3).contains(&dx.abs().max(dy.abs()))
-        || (dx != 0 && dy != 0)
-    {
-        return Err("directional comparison needs an isolated axial target at range 2..3".into());
-    }
+    // The target moves: take a fresh axial tile until it stands at range 2..3.
+    let (here, target_at) = loop {
+        let target_at = creature(client, target)?.position;
+        let here = client.world_spatial().actor_position;
+        let (dx, dy) = (target_at.x - here.x, target_at.y - here.y);
+        if here.floor == target_at.floor
+            && (2..=3).contains(&dx.abs().max(dy.abs()))
+            && (dx == 0 || dy == 0)
+        {
+            break (here, target_at);
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err(
+                "directional comparison needs an isolated axial target at range 2..3".into(),
+            );
+        }
+        let victim = tile(target_at)?;
+        let path = route(world, tile(here)?, |at| {
+            let (x, y) = (at.x.abs_diff(victim.x), at.y.abs_diff(victim.y));
+            at.floor == victim.floor && (2..=3).contains(&x.max(y)) && (x == 0 || y == 0)
+        });
+        // One step at a time: the next one starts from the target's new tile.
+        if let Some(&direction) = path.as_deref().and_then(|path| path.first()) {
+            client.step(direction).await?;
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    };
+    let (dx, dy) = (target_at.x - here.x, target_at.y - here.y);
     let forward = if dx > 0 {
         StepDirection::East
     } else if dx < 0 {
@@ -2466,9 +2639,11 @@ async fn orient(
     if result.status != CommandStatus::Accepted
         || result.payload != [8, 1]
         || client.world_spatial().actor_position != here
-        || creature(client, target)?.position != target_at
     {
         return Err("native TURN refused or changed the directional comparison positions".into());
+    }
+    if creature(client, target)?.position != target_at {
+        return Ok(None);
     }
     let own = own_entity(client)?;
     let until = tokio::time::Instant::now() + Duration::from_secs(2);
@@ -2482,10 +2657,7 @@ async fn orient(
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
-    if creature(client, target)?.position != target_at {
-        return Err("monster moved while observing native TURN".into());
-    }
-    Ok(target_at)
+    Ok((creature(client, target)?.position == target_at).then_some(target_at))
 }
 
 async fn aim_observation(
@@ -2523,9 +2695,7 @@ async fn aim_observation(
         }
         if let Ok(entry) = creature(client, target) {
             if entry.position != expected_position {
-                return Err(
-                    "directional comparison monster moved before outcome observation".into(),
-                );
+                return Err("monster moved before the comparison outcome was observed".into());
             }
             if !expect_hit && hp(&entry)? != health {
                 return Err("facing-away comparison changed monster HP".into());
@@ -2548,26 +2718,36 @@ async fn aim_observation(
     }
 }
 
-/// Handles of the items in both hands.
-fn held_items(client: &DevClientSession) -> TestResult<Vec<oteryn_protocol_oteryn::item_view::ItemHandle>> {
-    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+/// Handles of the items worn in `slots`.
+fn held_items(
+    client: &DevClientSession,
+    slots: &[oteryn_protocol_oteryn::item_view::EquipmentSlot],
+) -> TestResult<Vec<oteryn_protocol_oteryn::item_view::ItemHandle>> {
     Ok(client
         .inventory()
-        .ok_or("inventory absent while emptying the hands")?
+        .ok_or("inventory absent while taking items off")?
         .equipment
         .iter()
-        .filter(|entry| matches!(entry.slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand))
+        .filter(|entry| slots.contains(&entry.slot))
         .map(|entry| entry.item.handle)
         .collect())
 }
 
-/// Moves the hand items of the starter kit into the main backpack. The move result can arrive
+/// Moves the worn items of the starter kit into the main backpack. The move result can arrive
 /// before the inventory delta, and a move can give the other hand item a new handle. So each
 /// move waits until fewer items are held and then reads the handles again.
 async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    unequip(client, &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand]).await
+}
+
+async fn unequip(
+    client: &mut DevClientSession,
+    slots: &[oteryn_protocol_oteryn::item_view::EquipmentSlot],
+) -> TestResult {
     use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
     loop {
-        let held = held_items(client)?;
+        let held = held_items(client, slots)?;
         let Some(&source) = held.first() else {
             return Ok(());
         };
@@ -2575,14 +2755,74 @@ async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
             .move_item(&ItemMoveIntent { source, destination: ItemMoveDestination::MainBackpack })
             .await?;
         if moved.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("hand item could not be put into the backpack: {moved:?}").into());
+            return Err(format!("worn item could not be put into the backpack: {moved:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while held_items(client)?.len() >= held.len() {
+        while held_items(client, slots)?.len() >= held.len() {
             if tokio::time::Instant::now() >= deadline {
-                return Err(format!("moved hand item is still held: {source:?}").into());
+                return Err(format!("moved item is still worn: {source:?}").into());
             }
             client.service_liveness(Duration::from_millis(20)).await?;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AimCast {
+    toward: bool,
+    selected: bool,
+    aim: (oteryn_protocol_oteryn::actor_spell::SpellTarget, bool),
+    expect_hit: bool,
+}
+
+/// One directional cast against a target that stands still. A target that walked away while the
+/// cast was watched compares nothing, so the same cast is made again; a hit or a miss that
+/// contradicts the expectation is never repeated.
+async fn aim_comparison(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    book: &crate::spell::SpellBook,
+    words: &str,
+    target: &mut oteryn_dev_client::EntityRef,
+    cast: AimCast,
+) -> TestResult<u64> {
+    let spell = book.spoken(words).ok_or("compared spell absent")?.spell;
+    let mut moves = 0;
+    loop {
+        spell_ready(client, spell).await?;
+        // A killed target is replaced through the same real spawn/player route.
+        if creature(client, *target).is_err() {
+            select_monster(client, None).await?;
+            *target = rat(client, world).await?.entity;
+        }
+        let position = orient(client, world, *target, cast.toward).await?;
+        if cast.selected
+            && let Err(error) = select_monster(client, Some(*target)).await
+        {
+            // The held attack can kill the target between two casts, just before the client
+            // sees it leave. Only then is the comparison made again, on the next target.
+            client.service_liveness(Duration::from_millis(500)).await?;
+            if moves < 5 && creature(client, *target).is_err() {
+                moves += 1;
+                evidence(&format!(
+                    "C18a comparison repeated: target died attempt={moves}"
+                ));
+                continue;
+            }
+            return Err(error);
+        }
+        let health = hp(&creature(client, *target)?)?;
+        client.take_events();
+        let before = client.last_server_sequence();
+        player_spell(client, book, words, cast.aim.0, cast.aim.1).await?;
+        match aim_observation(client, *target, position, health, cast.expect_hit, before).await {
+            Err(error) if moves < 5 && error.to_string().starts_with("monster moved") => {
+                moves += 1;
+                evidence(&format!(
+                    "C18a comparison repeated: {error} attempt={moves}"
+                ));
+            }
+            result => return result,
         }
     }
 }
@@ -2607,48 +2847,57 @@ async fn directional_aim(
     // No equipped weapon: a held attack target must not introduce automatic
     // ranged/melee damage into the spell-only observation interval.
     unequip_hands(client).await?;
-    let target = rat(client, world).await?.entity;
-    spell_ready(client, spell).await?;
+    let mut target = rat(client, world).await?.entity;
     select_monster(client, None).await?;
-    let position = orient(client, world, target, false).await?;
-    select_monster(client, Some(target)).await?;
-    let health = hp(&creature(client, target)?)?;
-    client.take_events();
-    let before_cast = client.last_server_sequence();
-    let _cast = player_spell(client, book, words, SpellTarget::None, false).await?;
-    row.pass(
-        "facing-away-misses",
-        aim_observation(client, target, position, health, false, before_cast).await?,
-    );
-    spell_ready(client, spell).await?;
+    let missed = aim_comparison(
+        client,
+        world,
+        book,
+        words,
+        &mut target,
+        AimCast {
+            toward: false,
+            selected: true,
+            aim: (SpellTarget::None, false),
+            expect_hit: false,
+        },
+    )
+    .await?;
+    row.pass("facing-away-misses", missed);
     // Hold the same selected target and wrong facing, changing the cast's
     // explicit target/aim. ACTOR_COMBAT_STATE proves the exact selection.
-    let position = orient(client, world, target, false).await?;
-    select_monster(client, Some(target)).await?;
-    let health = hp(&creature(client, target)?)?;
-    client.take_events();
-    let before_cast = client.last_server_sequence();
-    let _cast = player_spell(client, book, words, SpellTarget::AttackTarget, true).await?;
-    let hit = aim_observation(client, target, position, health, true, before_cast).await;
+    let hit = aim_comparison(
+        client,
+        world,
+        book,
+        words,
+        &mut target,
+        AimCast {
+            toward: false,
+            selected: true,
+            aim: (SpellTarget::AttackTarget, true),
+            expect_hit: true,
+        },
+    )
+    .await;
     let stop = select_monster(client, None).await;
     row.pass("selected-target-hit", hit?);
     stop?;
-    spell_ready(client, spell).await?;
-    // A killed target is replaced through the same real spawn/player route.
-    let target = if creature(client, target).is_ok() {
-        target
-    } else {
-        rat(client, world).await?.entity
-    };
-    let position = orient(client, world, target, true).await?;
-    let health = hp(&creature(client, target)?)?;
-    client.take_events();
-    let before_cast = client.last_server_sequence();
-    let _cast = player_spell(client, book, words, SpellTarget::None, false).await?;
-    row.pass(
-        "facing-forward-hit",
-        aim_observation(client, target, position, health, true, before_cast).await?,
-    );
+    let hit = aim_comparison(
+        client,
+        world,
+        book,
+        words,
+        &mut target,
+        AimCast {
+            toward: true,
+            selected: false,
+            aim: (SpellTarget::None, false),
+            expect_hit: true,
+        },
+    )
+    .await?;
+    row.pass("facing-forward-hit", hit);
     spell_ready(client, spell).await?;
     let before = client
         .actor_vitals()
@@ -2800,6 +3049,15 @@ async fn challenge(
     world: &BundleWorld,
     peer_cancelled: &mut bool,
 ) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    const BLOCKING: [EquipmentSlot; 6] = [
+        EquipmentSlot::RightHand,
+        EquipmentSlot::LeftHand,
+        EquipmentSlot::Head,
+        EquipmentSlot::Armor,
+        EquipmentSlot::Legs,
+        EquipmentSlot::Feet,
+    ];
     let basis = spatial_basis::current(client)?;
     use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
     let book = native_spell_book()?;
@@ -2822,10 +3080,10 @@ async fn challenge(
     let duration = challenge_duration(spell)?;
     let mut peer = admit_row(clients, 0xc5, 1).await?;
     let result = tokio::time::timeout(Duration::from_secs(130), async {
-        // A shield or weapon blocks most swings of a rat; the row needs hits that land.
-        with_observer_liveness(&mut peer, unequip_hands(client)).await?;
-        with_observer_liveness(client, unequip_hands(&mut peer)).await?;
-        let monster = with_observer_liveness(client, rat(&mut peer, world))
+        // A shield, a weapon or armor blocks most swings of a rat; the row needs hits that land.
+        with_idle_observer(&mut peer, unequip(client, &BLOCKING)).await?;
+        with_idle_observer(client, unequip(&mut peer, &BLOCKING)).await?;
+        let monster = with_idle_observer(client, rat(&mut peer, world))
             .await?
             .entity;
         row.pass(
@@ -2855,8 +3113,8 @@ async fn challenge(
         .ok_or_else(|| format!(
             "C17d no player route to Challenge range from={from:?} rat={target_at:?} victim={victim_at:?}"
         ))?;
-        with_observer_liveness(&mut peer, walk_town_actions(client, world, &path)).await?;
-        with_observer_liveness(&mut peer, spell_ready(client, spell)).await?;
+        with_idle_observer(&mut peer, walk_town_actions(client, world, &path)).await?;
+        with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
         monster_hit(&mut peer, client, monster, 10).await?;
@@ -2941,7 +3199,7 @@ async fn challenge(
                     .is_some_and(|tile| !tile.protection_zone())
         })
         .ok_or("C17d no ordinary same-floor retreat within monster perception after expiry")?;
-        with_observer_liveness(&mut peer, walk(client, world, &retreat)).await?;
+        with_idle_observer(&mut peer, walk(client, world, &retreat)).await?;
         let expiry = monster_hit(&mut peer, client, monster, 30).await?;
         let monster_at = creature(client, monster)?.position;
         let caster_at = client.world_spatial().actor_position;
@@ -2964,14 +3222,14 @@ async fn challenge(
             );
         }
         row.pass("expiry-normal-targeting", expiry);
-        with_observer_liveness(&mut peer, combat_rejoin(row, client, clients, world, 0xc6)).await
+        with_idle_observer(&mut peer, combat_rejoin(row, client, clients, world, 0xc6)).await
     })
     .await
     .map_err(|_| {
         *peer_cancelled = true;
         "C17d 130s peer journey deadline; required actions unproven"
     })?;
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut peer, world)).await;
+    let cleanup = with_idle_observer(client, rune_cleanup(&mut peer, world)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP C17d peer cleanup: {error}"));
     }
@@ -3166,6 +3424,29 @@ const ACQUIRE_ACTIONS: &[&str] = &[
     "death-fresh-admission",
 ];
 
+/// Admits a fixture that can walk to TOWN. A death in an earlier row, whose verdict is already
+/// recorded, leaves the character at a temple without a town route.
+async fn admit_in_town(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    tag: u8,
+    character: usize,
+) -> TestResult<DevClientSession> {
+    let mut client = admit_row(clients, tag, character).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    if from == TOWN || route(world, from, |at| at == TOWN).is_some() {
+        return Ok(client);
+    }
+    evidence(&format!(
+        "E2EF5_RETURN_RESET index={character} from={from:?} cause=no-town-route"
+    ));
+    let basis = spatial_basis::current(&mut client)?;
+    logout(&mut client).await?;
+    drop(client);
+    reset_fixture_position(clients, character, actor_position(TOWN, basis)).await?;
+    admit_row(clients, tag ^ 0x20, character).await
+}
+
 async fn companion_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
     for (id, actions, tag) in [
         ("C13", SUMMON_ACTIONS, 0xd0),
@@ -3175,7 +3456,7 @@ async fn companion_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         let watch = row.0.watch();
         let result: TestResult = async {
             let _row = watch.enter();
-            let mut client = admit_row(clients, tag, 1).await?;
+            let mut client = admit_in_town(clients, world, tag, 1).await?;
             let mut completed = false;
             let deadline =
                 format!("{id}: 600s companion journey deadline; required actions unproven");
@@ -3410,6 +3691,8 @@ async fn companion_behavior(
         }
         let owner = client.world_spatial().actor_position;
         let entry = creature(client, owned)?;
+        // The walk itself may already have consumed the companion's step events.
+        followed |= entry.position != start;
         if followed
             && entry.position.floor == owner.floor
             && entry
@@ -3631,7 +3914,7 @@ async fn companion_logout(
             },
         )
         .ok_or("companion observer cannot reach logout site")?;
-        with_observer_liveness(client, walk(&mut observer, world, &path)).await?;
+        with_idle_observer(client, walk(&mut observer, world, &path)).await?;
         for entity in owned {
             creature(&observer, *entity)?;
         }
@@ -3693,7 +3976,7 @@ async fn companion_logout(
         Ok((returned, removal))
     }
     .await;
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut observer, world)).await;
+    let cleanup = with_idle_observer(client, rune_cleanup(&mut observer, world)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP companion observer cleanup: {error}"));
     }
@@ -3983,7 +4266,7 @@ async fn companion_owner_death(
             }
         }
     }.await;
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut observer, world)).await;
+    let cleanup = with_idle_observer(client, rune_cleanup(&mut observer, world)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP death observer cleanup: {error}"));
     }

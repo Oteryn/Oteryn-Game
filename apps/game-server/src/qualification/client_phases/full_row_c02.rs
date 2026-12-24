@@ -216,22 +216,17 @@ async fn buy(
         })
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let (seller, path) = npcs
-        .npcs
-        .iter()
-        .filter(|n| sellers.contains(&n.key))
-        .filter_map(|n| {
+    let sellers: Vec<_> = npcs.npcs.iter().filter(|n| sellers.contains(&n.key)).collect();
+    let (seller, path) = town_actions::nearest_town_goal(world, here, |at| {
+        sellers.iter().copied().find(|n| {
             // Reachable at two tiles, the seller stays in talk range while it wanders.
             let approach = npc::TALK_RANGE_TILES - if n.key == "oteryn:npc.xodet" { 2 } else { 0 };
-            rat_followup_route(world, here, |at| {
-                n.placements.iter().any(|p| {
-                    p.floor == at.floor
-                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
-                })
+            n.placements.iter().any(|p| {
+                p.floor == at.floor
+                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
             })
-            .map(|p| (n, p))
         })
-        .min_by_key(|(_, p)| p.len())
+    })
         .ok_or_else(|| format!("reachable-seller-absent:item={id}"))?;
     walk_town_actions(client, world, &path).await?;
     let actor = npc_lookup::live_npc(client, world, seller).await?;
@@ -640,7 +635,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // The rod leg uses a distinct Character and its own earned purchase and XP.
     let mut seed = connect_character(clients, 0xc4, 0).await?;
     character_prep::grant_items(&seed, &[(3035, 5)]).await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     let mut client = connect_character(clients, 0xc6, 0).await?;
     require_eligible_druid(&mut client).await?;

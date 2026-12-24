@@ -110,6 +110,29 @@ pub(super) async fn dedicated_slots(
     Ok((accounts, characters))
 }
 
+/// Read the session until `found` names the awaited state, instead of reading it once.
+/// `found` also gets the events that arrived since its last call.
+pub(super) async fn await_state<T>(
+    client: &mut oteryn_dev_client::DevClientSession,
+    what: &str,
+    mut found: impl FnMut(
+        &mut oteryn_dev_client::DevClientSession,
+        Vec<oteryn_dev_client::SessionEvent>,
+    ) -> Option<T>,
+) -> TestResult<T> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = client.take_events();
+        if let Some(value) = found(client, events) {
+            return Ok(value);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{what} not observed within 5s").into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
 pub(super) async fn grant_item(
     client: &oteryn_dev_client::DevClientSession,
     id: u32,
@@ -122,6 +145,15 @@ pub(super) async fn grant_items(
     client: &oteryn_dev_client::DevClientSession,
     items: &[(u32, u32)],
 ) -> TestResult {
+    grant_items_at("NODE_BOOT_CONTROL_SOCKET", client, items).await
+}
+
+/// The same grant through the node that serves the character's own World.
+pub(super) async fn grant_items_at(
+    socket_env: &str,
+    client: &oteryn_dev_client::DevClientSession,
+    items: &[(u32, u32)],
+) -> TestResult {
     let mut items = items.to_vec();
     items.sort_unstable_by_key(|&(id, _)| id);
     let selections = items
@@ -129,7 +161,8 @@ pub(super) async fn grant_items(
         .map(|(id, count)| format!("{id}:{count}"))
         .collect::<Vec<_>>()
         .join(",");
-    request_fixture_control(
+    request_fixture_control_at(
+        socket_env,
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--items",
         selections,
@@ -144,6 +177,84 @@ pub(super) async fn grant_items(
     Ok(())
 }
 
+/// Give the named backpack Items of a logged-out character a forge tier. No control command
+/// grants one, and the ordinary forge route costs more than any row budget.
+pub(super) async fn seed_released_tier(
+    clients: &SeamClients<'_>,
+    index: usize,
+    ids: &[u32],
+    tier: i16,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let keys: Vec<_> = ids
+        .iter()
+        .map(|id| format!("oteryn:item.tibia.i{id}"))
+        .collect();
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let seeded = sqlx::query(
+        "INSERT INTO game_item_tiers(item_instance_id,tier)
+         SELECT i.item_instance_id,$4 FROM game_item_container_slots s
+         JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND i.definition_production_key=ANY($3)",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(&keys)
+    .bind(tier)
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() != u64::try_from(ids.len())? {
+        return Err(format!("forge tier seeded on {} of {ids:?}", seeded.rows_affected()).into());
+    }
+    tx.commit().await?;
+    database.close().await?;
+    Ok(())
+}
+
+/// Give one Item in the backpack of a released character a fresh Powerful Strike (Critical Hit)
+/// imbuement, as [`seed_released_tier`] does for a forge tier. The caller declares it.
+pub(super) async fn seed_released_strike(
+    clients: &SeamClients<'_>,
+    index: usize,
+    id: u32,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let seeded = sqlx::query(
+        "INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,
+             imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id)
+         SELECT i.item_instance_id,0,0,'oteryn:imbuement.strike',$4,3,72000000,
+             game_character_uuid_v7(),game_character_uuid_v7()
+         FROM game_item_container_slots s
+         JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND i.definition_production_key=$3",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(format!("oteryn:item.tibia.i{id}"))
+    .bind(oteryn_gameplay_items::imbuement::IMBUEMENT_CATALOGUE_REVISION)
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() != 1 {
+        return Err(format!("strike seeded on {} of item {id}", seeded.rows_affected()).into());
+    }
+    tx.commit().await?;
+    database.close().await?;
+    Ok(())
+}
+
 /// Grant declared Items to the row character, then re-admit it so that the served snapshot
 /// carries them.
 pub(super) async fn connect_world_with_items(
@@ -153,7 +264,7 @@ pub(super) async fn connect_world_with_items(
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let mut seed = connect_world(clients, tag).await?;
     grant_items(&seed, items).await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     connect_world(clients, tag).await
 }

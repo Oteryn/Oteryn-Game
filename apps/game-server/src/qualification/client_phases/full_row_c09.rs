@@ -129,6 +129,8 @@ async fn wait_quantity(
 
 // The pinned Frodo behavior wanders two tiles from his authored placement.
 const FRODO_WANDER_RADIUS: u16 = 2;
+/// The served delay between two portions of food.
+const FOOD_USE_DELAY: Duration = Duration::from_millis(200);
 
 fn meat_seller_at(
     entity: &oteryn_dev_client::WorldSpatialEntity,
@@ -502,6 +504,10 @@ async fn prove_full_stomach(client: &mut DevClientSession, meat: NonZeroU32) -> 
                 client.service_liveness(Duration::from_millis(250)).await?;
                 client.take_events();
             }
+            // A busy durable holder; nothing was eaten, so the player tries again.
+            UseDisposition::Rejected if quantity(client, meat)? == before => {
+                client.service_liveness(Duration::from_millis(250)).await?;
+            }
             _ => return Err(format!("need=Full-without-debit;observed={used:?}").into()),
         }
         if tokio::time::Instant::now() >= deadline {
@@ -554,6 +560,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or("bought meat handle absent")?;
     let before_use = quantity(&client, meat)?;
     client.take_events();
+    let mut meal_sent = tokio::time::Instant::now();
     let used = client.use_item(handle).await?;
     if used.disposition != UseDisposition::Committed {
         return Err(format!("food USE reply={used:?}").into());
@@ -563,9 +570,41 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "food-stack-debit",
         (used.disposition, before_use, before_use - 1),
     );
-    let refused_inventory = quantity(&client, meat)?;
-    let refused_vitals = client.actor_vitals().copied();
-    let refused = client.use_item(handle).await?;
+    // A busy durable holder answers Rejected and changes nothing; the player eats again. A reply
+    // that took longer than the 200 ms use delay lets the next portion through; the player then
+    // eats once more. The refusal the row proves is still Exhausted, with the same stack and
+    // vitals, and a second portion inside the delay still fails it.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut late_portions = 0;
+    let (refused, refused_inventory, refused_vitals) = loop {
+        let before = quantity(&client, meat)?;
+        let vitals = client.actor_vitals().copied();
+        let sent = tokio::time::Instant::now();
+        let refused = client.use_item(handle).await?;
+        let waited = meal_sent.elapsed();
+        let again = tokio::time::Instant::now() < deadline;
+        if again
+            && late_portions < 3
+            && refused.disposition == UseDisposition::Committed
+            && waited >= FOOD_USE_DELAY
+        {
+            wait_quantity(&mut client, meat, before - 1).await?;
+            late_portions += 1;
+            meal_sent = sent;
+            evidence(&format!(
+                "C09_FOOD portion after the use delay: waited_ms={}",
+                waited.as_millis()
+            ));
+        } else if again
+            && refused.disposition == UseDisposition::Rejected
+            && quantity(&client, meat)? == before
+        {
+            evidence(&format!("C09_FOOD busy use repeated: {refused:?}"));
+            client.service_liveness(Duration::from_millis(50)).await?;
+        } else {
+            break (refused, before, vitals);
+        }
+    };
     food_remaining(&mut client, Some(refused.result_server_sequence)).await?;
     if refused.status != CommandStatus::Accepted
         || refused.disposition != UseDisposition::Exhausted

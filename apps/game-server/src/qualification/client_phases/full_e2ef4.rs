@@ -280,6 +280,9 @@ async fn recover_primary(
     Ok(())
 }
 
+/// The last finished row failed, so its character may stand anywhere, in a fight or dead.
+static ROW_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// An earlier row's death leaves the character dead or at its home temple, beyond any town
 /// route. That row's verdict is already recorded, so stage the entry tile for this one.
 async fn restage_lost_primary(
@@ -292,14 +295,16 @@ async fn restage_lost_primary(
         return Ok(());
     };
     let from = tile(active.world_spatial().actor_position)?;
-    let dead = active
-        .actor_vitals()
-        .is_some_and(|vitals| vitals.health == 0);
-    if !dead && town_return_route(world, from).is_some() {
+    let vitals = active.actor_vitals().copied();
+    let dead =
+        vitals.is_some_and(|vitals| vitals.health == 0 || vitals.death_occurrence_id.is_some());
+    // The client can miss its own death for as long as the server cannot settle it.
+    let after_failure = ROW_FAILED.swap(false, std::sync::atomic::Ordering::Relaxed);
+    if !dead && !after_failure && town_return_route(world, from).is_some() {
         return Ok(());
     }
     evidence(&format!(
-        "E2EF4_OBSERVATION {row} restage=entry-tile from={from:?} dead={dead}"
+        "E2EF4_OBSERVATION {row} restage=entry-tile from={from:?} dead={dead} after_failure={after_failure} vitals={vitals:?}"
     ));
     let entry = spatial_basis::current(active)?.position(TOWN);
     // The server can refuse a dead character's logout; closing the connection releases it too.
@@ -394,8 +399,10 @@ async fn f4_walk_to(
     goal: impl Fn(TilePos) -> bool,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
+    // Stay in this town: the temple teleports reach another town's nearer depot, where the
+    // later rows have no spawn route.
     let path = find_route(from, goal, |at, direction| {
-        destination(world, at, direction)
+        destination(world, at, direction).filter(|next| map_journey::in_town(*next, from))
     })
     .map_err(|visited| {
         format!("F4 {purpose}: no route from {from:?} in {visited} reachable World tiles")
@@ -1191,6 +1198,33 @@ async fn trade(
             "logout-race",
             format!("accept={:?} logout={:?} both-inventories-exact", accept.result, logout.result),
         );
+
+        // Both custodies must survive a fresh session, not only the live projections.
+        keep_alive(&mut peer, relog(client, clients)).await?;
+        let observed = inventory_units(client)?;
+        if observed != main {
+            return Err(format!("relog-custody: inventory={observed:?}, expected={main:?}").into());
+        }
+        let old = peer.join_snapshot().game_session_id;
+        let (result, cleanup, _, _) =
+            keep_alive(client, super::logout_once(&mut peer)).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err(format!("relog-custody: peer logout refused: {cleanup}").into());
+        }
+        peer_logged_out = true;
+        peer = keep_alive(client, connect_character(clients, 0x81, 0)).await?;
+        peer_logged_out = false;
+        let observed = inventory_units(&peer)?;
+        if peer.join_snapshot().game_session_id == old || observed != other {
+            return Err(format!(
+                "relog-custody: peer inventory={observed:?}, expected={other:?}"
+            )
+            .into());
+        }
+        row.pass(
+            "relog-custody",
+            "both-fresh-sessions-carry-the-exact-exchanged-inventories",
+        );
         Ok(())
     }
     .await;
@@ -1478,6 +1512,70 @@ async fn market(
     journey
 }
 
+/// A carried item whose market book the server opens, with its market client id. Leaves the
+/// seller at a depot locker.
+async fn marketable_leaf(
+    seller: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult<(oteryn_protocol_oteryn::item_view::ItemEntry, u32)> {
+    use oteryn_protocol_oteryn::market::MarketRequest;
+
+    let definitions = provisioning::item_index()?;
+    let mut refused = BTreeMap::new();
+    for creature in [
+        None,
+        Some("oteryn:creature.rat"),
+        Some("oteryn:creature.poison_spider"),
+    ] {
+        if let Some(creature) = creature {
+            travel_to_spawn(seller, world, spawns, creature).await?;
+            creature_sweep::restore_fixture_health(seller).await?;
+            client_hunt::hunt(seller).await?;
+        }
+        locker(seller, world).await?;
+        let carried = seller
+            .inventory()
+            .ok_or("accept: seller inventory absent")?
+            .entries
+            .clone();
+        for item in carried {
+            let definition = item.item_definition_ref.get();
+            let Some(client_id) = definitions
+                .definition_at(item.item_definition_ref)
+                .and_then(|(key, _)| key.strip_prefix("oteryn:item.tibia.i"))
+                .and_then(|id| id.parse().ok())
+            else {
+                continue;
+            };
+            if refused.contains_key(&definition) {
+                continue;
+            }
+            let book = super::full_row_e06::command(
+                seller,
+                MarketRequest {
+                    action: 2,
+                    definition,
+                    offer: [0; 16],
+                    amount: 0,
+                    price: 0,
+                    anonymous: false,
+                    page: 0,
+                },
+            )
+            .await?;
+            if book.code == 1 {
+                return Ok((item, client_id));
+            }
+            refused.insert(definition, (client_id, book.code));
+        }
+    }
+    Err(format!(
+        "accept: no marketable carried item after both hunts; refused definition=(client id, code): {refused:?}"
+    )
+    .into())
+}
+
 async fn market_settle(
     row: &mut Row,
     buyer: &mut DevClientSession,
@@ -1491,16 +1589,7 @@ async fn market_settle(
     use super::full_row_e09::{depot_search, inbox};
     use oteryn_protocol_oteryn::{depot, market::MarketRequest};
 
-    let item = keep_alive(buyer, acquire_leaf(seller, world, spawns, None)).await?;
-    keep_alive(buyer, locker(seller, world)).await?;
-    let definitions = provisioning::item_index()?;
-    let (key, _) = definitions
-        .definition_at(item.item_definition_ref)
-        .ok_or("accept: seller item definition is absent from served index")?;
-    let client_id = key
-        .strip_prefix("oteryn:item.tibia.i")
-        .ok_or("accept: seller item has no market client id")?
-        .parse()?;
+    let (item, client_id) = keep_alive(buyer, marketable_leaf(seller, world, spawns)).await?;
     let definition = item.item_definition_ref.get();
     let market_request = |action, definition, offer, amount, price| MarketRequest {
         action,
@@ -1511,14 +1600,6 @@ async fn market_settle(
         anonymous: false,
         page: 0,
     };
-    let book = command(seller, market_request(2, definition, [0; 16], 0, 0)).await?;
-    if book.code != 1 {
-        return Err(format!(
-            "accept: seller leaf market book refused code={}; need marketable carried item",
-            book.code
-        )
-        .into());
-    }
     let opened = depot_intent(
         seller,
         depot::DepotIntent {
@@ -1584,6 +1665,40 @@ async fn market_settle(
         return Err("history: exact settled unit missing from a participant's history".into());
     }
     row.pass("history", "both-histories-contain-exact-settled-offer");
+
+    // The settlement must be what two fresh sessions read, not only this pair's projections.
+    keep_alive(seller, relog(buyer, clients)).await?;
+    let old = seller.join_snapshot().game_session_id;
+    let (result, reply, _, _) = keep_alive(buyer, super::logout_once(seller)).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("relog-settlement: seller logout refused: {reply}").into());
+    }
+    *seller = keep_alive(buyer, connect_character(clients, 0x87, 0)).await?;
+    if seller.join_snapshot().game_session_id == old {
+        return Err("relog-settlement: the seller kept the old session".into());
+    }
+    let delivered = inbox(&depot_search(buyer, client_id).await?);
+    let balances = (
+        bank_balance(clients, 0).await?,
+        bank_balance(clients, 1).await?,
+    );
+    let buyer_history = command(buyer, history_request).await?;
+    let seller_history = command(seller, history_request).await?;
+    if delivered != after
+        || balances != (paid, charged)
+        || !settled_offer(&buyer_history, quote.offer, definition)
+        || !settled_offer(&seller_history, quote.offer, definition)
+    {
+        return Err(format!(
+            "relog-settlement: inbox={after}->{delivered} banks=({paid}, {charged})->{balances:?} buyer={:?} seller={:?}",
+            buyer_history.code, seller_history.code
+        )
+        .into());
+    }
+    row.pass(
+        "relog-settlement",
+        "fresh-sessions-read-the-delivered-unit-exact-balances-and-both-histories",
+    );
     Ok(())
 }
 
@@ -1708,6 +1823,8 @@ async fn storage(
         .ok_or("no carried stack of at least two units for chosen-count withdrawal")?;
     let carried = inventory_units(client)?;
     let before: u64 = panel.rows.iter().map(|r| u64::from(r.quantity)).sum();
+    // The window's inventory sync fills this list; a handle outside it is not a request.
+    panel.carried = vec![item];
     let command =
         ui::request(&mut panel, ui::Intent::Stow(item.handle)).ok_or("stash stow input")?;
     let reply = runtime::send(client.session_mut(), &command).await?;
@@ -2213,6 +2330,12 @@ async fn guild_journey(
     // An earlier row can leave either character in a guild.
     clear_guild(client).await?;
     clear_guild(peer).await?;
+    character_prep::declare_seeded(
+        "S03.full",
+        "Premium for the guild leader",
+        "founding needs current Premium, which no gameplay in this run earns",
+    );
+    keep_alive(peer, character_prep::grant_premium(client)).await?;
     let leader_name = own_name(client)?;
     let peer_name = own_name(peer)?;
     let founded = guild_act(
@@ -3235,6 +3358,10 @@ async fn finish_row(
     row: Row,
     result: TestResult,
 ) {
+    if let Err(error) = &result {
+        evidence(&format!("E2EF4_GAP row-error {error}"));
+        ROW_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     if let Some(primary) = client.as_ref() {
         *previous = Some(primary.join_snapshot().game_session_id);
     }

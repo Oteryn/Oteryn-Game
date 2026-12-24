@@ -170,13 +170,16 @@ fn mark_prepared(member: &Member) {
 /// Each node serves one World (`node/config.rs` `ScopeConfig`); the Open PvP World's node has
 /// its own root-only control socket (`stage_scenarios.sh` `pvp_world_ready`).
 pub(super) fn control_socket(world: [u8; 16]) -> TestResult<String> {
+    Ok(required(control_socket_env(world))?)
+}
+
+pub(super) fn control_socket_env(world: [u8; 16]) -> &'static str {
     let pvp = std::env::var("NODE_BOOT_PVP_WORLD_ID")
         .ok()
         .and_then(|world| crate::node::uuid_bytes(&world));
-    let socket = if pvp == Some(world) {
+    if pvp == Some(world) {
         "NODE_BOOT_PVP_CONTROL_SOCKET"
     } else {
         "NODE_BOOT_CONTROL_SOCKET"
-    };
-    Ok(required(socket)?)
+    }
 }

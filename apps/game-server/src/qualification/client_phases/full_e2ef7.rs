@@ -2627,7 +2627,7 @@ async fn light_journey(
                 .ok_or("missing authored personal-light spell")
         })?;
     let mut player = client_row_w20b::connect_player_caster(
-        clients, required_level, premium_required, W20B_LEVEL_BUDGET,
+        clients, required_level, premium_required,
     ).await?;
     let world = qualification_world(clients)?;
     let from = tile(player.world_spatial().actor_position)?;
@@ -3242,15 +3242,24 @@ async fn party_spell_journey(
         (caster, sessions[0], saved[0], caster_start),
         (peer, sessions[1], saved[1], peer_start),
     ] {
-        if client.join_snapshot().game_session_id == previous
-            || client.actor_vitals().copied() != Some(expected)
-            || tile(client.world_spatial().actor_position)? != position
-            || !party_request(client, None).await?.members.is_empty()
-        {
-            return Err(
-                "party fresh admission lost paid mana/position or retained membership/session"
-                    .into(),
-            );
+        let new_session = client.join_snapshot().game_session_id != previous;
+        let vitals = client.actor_vitals().copied();
+        let at = tile(client.world_spatial().actor_position)?;
+        let members = party_request(client, None).await?.members.len();
+        // Natural regeneration can add a tick around the logout; a forgotten payment would give
+        // back at least one whole charge.
+        let kept = vitals.is_some_and(|now| {
+            now.max_health == expected.max_health
+                && now.max_mana == expected.max_mana
+                && now.health >= expected.health
+                && now.mana >= expected.mana
+                && now.mana - expected.mana < charge
+        });
+        if !new_session || !kept || at != position || members != 0 {
+            return Err(format!(
+                "party fresh admission lost paid mana/position or retained membership/session: new_session={new_session} vitals={vitals:?} saved={expected:?} at={at:?} start={position:?} members={members}"
+            )
+            .into());
         }
     }
     gate.pass("fresh-admission-mana");
@@ -5462,13 +5471,27 @@ async fn imbuement_journey(
 ) -> TestResult {
     *connection = Some(connect_character(clients, 0xf6, 1).await?);
     let client = connection.as_mut().ok_or("imbuement admission absent")?;
-    // The fees and materials below total about 150,000 gold, far past the rat hunt.
+    // The fees below total about 150,000 gold, far past the rat hunt, and the materials drop
+    // only from creatures outside the town window.
+    let mut grants = BTreeMap::from([(3043, 16)]);
+    for tier in [1, 2] {
+        let recipe = oteryn_gameplay_items::imbuement::imbuement_recipe(1, tier)
+            .ok_or("Strike recipe absent")?;
+        for &(key, count) in recipe.materials {
+            let id: u32 = key
+                .strip_prefix("oteryn:item.tibia.i")
+                .ok_or("imbuement material definition")?
+                .parse()?;
+            *grants.entry(id).or_insert(0) += count;
+        }
+    }
+    let grants: Vec<_> = grants.into_iter().collect();
     character_prep::declare_seeded(
         "P21",
-        "16 carried crystal coins",
-        "imbuement fees and materials cost about 150,000 gold",
+        &format!("carried crystal coins and Strike materials {grants:?}"),
+        "imbuement fees cost about 150,000 gold and no reachable vendor sells the materials",
     );
-    character_prep::grant_items(client, &[(3043, 16)]).await?;
+    character_prep::grant_items(client, &grants).await?;
     fresh_player(client, clients, 1).await?;
     let definitions = provisioning::item_index()?;
     let input = native_input()?;
@@ -6192,9 +6215,16 @@ async fn pvp_walk(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
+    let mut end = tile(a.position)?;
     for &direction in path {
+        end = destination(world, end, direction).ok_or("PvP route leaves the map")?;
+    }
+    let mut path: std::collections::VecDeque<_> = path.iter().copied().collect();
+    let mut held = BTreeSet::new();
+    while let Some(direction) = path.pop_front() {
         let before = tile(a.position)?;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let started = tokio::time::Instant::now();
+        let deadline = started + Duration::from_secs(5);
         loop {
             let result = a.step(direction).await?;
             if result.disposition == StepDisposition::Moved {
@@ -6207,6 +6237,18 @@ async fn pvp_walk(
                 if Some(actual) != expected {
                     return Err(format!("PvP real STEP endpoint mismatch: before={before:?} direction={direction:?} expected={expected:?} actual={actual:?}").into());
                 }
+                break;
+            }
+            // A standing Player or creature keeps the tile: walk around it, as a player does.
+            if result.disposition == StepDisposition::Blocked
+                && started.elapsed() >= Duration::from_secs(2)
+                && let Some(next) = destination(world, before, direction)
+                && next != end
+                && held.insert(next)
+                && let Some(around) =
+                    route_avoiding(world, before, |at| at == end, |at| !held.contains(&at))
+            {
+                path = around.into();
                 break;
             }
             // A passing Player or creature can hold the tile for a moment.
@@ -6993,6 +7035,22 @@ async fn forge_row(clients: &SeamClients<'_>) {
     row.finish(&result);
 }
 
+/// The server accepts a forge command only within one tile of an Exaltation Forge.
+fn near_forge(world: &BundleWorld, at: TilePos) -> bool {
+    use oteryn_protocol_oteryn::forge_world_open::FORGE_ITEM_TYPE_IDS;
+    (at.x.saturating_sub(1)..=at.x.saturating_add(1)).any(|x| {
+        (at.y.saturating_sub(1)..=at.y.saturating_add(1)).any(|y| {
+            world.base().tile(x, y, at.floor).is_some_and(|cell| {
+                cell.ids().iter().any(|&id| {
+                    FORGE_ITEM_TYPE_IDS
+                        .iter()
+                        .any(|&forge| u32::from(forge) == id)
+                })
+            })
+        })
+    })
+}
+
 pub(super) fn forge_next_step(
     world: &BundleWorld,
     from: TilePos,
@@ -7043,6 +7101,12 @@ impl ForgeClient {
             .filter(|e| e.item_definition_ref == definition)
             .map(|e| u64::from(e.count.get()))
             .sum()
+    }
+    async fn walk_to_forge(&mut self, world: &BundleWorld) -> TestResult {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+        self.walk(world, deadline, |at| near_forge(world, at))
+            .await
+            .map_err(|error| format!("walk to the Exaltation Forge: {error}").into())
     }
     async fn walk(
         &mut self,
@@ -7603,6 +7667,7 @@ async fn forge_journey(
         ordinal = ordinal
             .checked_add(1)
             .ok_or("forge baseline budget exhausted")?;
+        client.walk_to_forge(world).await?;
         let before = client.slivers(sliver);
         let value = client
             .forge(
@@ -7647,6 +7712,7 @@ async fn forge_journey(
         ordinal = ordinal
             .checked_add(1)
             .ok_or("forge hunt occurrence budget exhausted")?;
+        client.walk_to_forge(world).await?;
         let before = client.slivers(sliver);
         let value = client
             .forge(
@@ -7690,6 +7756,7 @@ async fn forge_journey(
     ordinal = ordinal
         .checked_add(1)
         .ok_or("forge operation budget exhausted")?;
+    client.walk_to_forge(world).await?;
     let before = client.slivers(sliver);
     let value = client
         .forge(
@@ -7798,6 +7865,28 @@ impl ForgeClient {
 #[cfg(test)]
 mod forge_tests {
     use super::*;
+    #[test]
+    fn forge_journey_has_a_town_route_to_an_exaltation_forge() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                let (world, _, _) =
+                    compiled_town_bundle().map_err(|error| error.to_string())?;
+                let path = forge_next_step(
+                    &world,
+                    TOWN,
+                    |at| near_forge(&world, at),
+                    &[],
+                    &BTreeSet::new(),
+                );
+                path.map(|_| ())
+                    .ok_or_else(|| "no town route to an Exaltation Forge".into())
+            })?
+            .join()
+            .map_err(|_| "forge route check panicked")??;
+        Ok(())
+    }
+
     #[test]
     fn forge_intervals_follow_stacks_and_saturate_at_cap() -> TestResult {
         assert_eq!(forge_dust_interval((0, 59), 5, 100)?, (5, 74));
