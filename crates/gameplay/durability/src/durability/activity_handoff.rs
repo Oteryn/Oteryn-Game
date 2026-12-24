@@ -311,7 +311,8 @@ impl ActivityHandoffOwner {
         let node = node.clone();
         let mut premium = premium;
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut premium, move |holder, deadline, premium| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -439,7 +440,8 @@ impl ActivityHandoffOwner {
         let root = self.root.clone();
         let node = node.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
