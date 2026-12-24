@@ -961,7 +961,7 @@ async fn verify_rune_use(
         // Base power 150, level 50 and magic level 18 give 121..=189 death damage.
         assert_eq!(
             i64::try_from(damage)?,
-            reference_draw(owner, actor, session, command.command_id, 121, 189)?
+            reference_damage(owner, actor, session, command.command_id, 121, 189)?
         );
         assert_eq!(
             decoy_health,
@@ -1041,7 +1041,7 @@ async fn verify_rune_use(
     // Level 50 and magic level 18 give truncated bounds 87 and 147 without overheal.
     assert_eq!(
         i64::from(healed.1.health - before.1.health),
-        reference_draw(owner, actor, session, command.command_id, 87, 147)?,
+        reference_draw(owner, actor, session, command.command_id, 0, (87, 147))?,
     );
     assert_eq!(
         (healed.1.mana, healed.1.soul),
@@ -1277,7 +1277,7 @@ async fn verify_framed_cast(
             // Crystal 201189f8 data/scripts/runes/sudden_death.lua:6-11,24-33.
             assert_eq!(
                 500 - i64::try_from(health)?,
-                reference_draw(owner, actor, session, first, 121, 189)?
+                reference_damage(owner, actor, session, first, 121, 189)?
             );
             assert_eq!(quantity(h, SUDDEN_DEATH).await?, 2);
             assert_eq!(after.1, before.1);
@@ -1286,7 +1286,7 @@ async fn verify_framed_cast(
             // Crystal 201189f8 data/scripts/runes/intense_healing_rune.lua:8-11,51-56.
             assert_eq!(
                 i64::from(after.1.health - before.1.health),
-                reference_draw(owner, actor, session, first, 87, 147)?,
+                reference_draw(owner, actor, session, first, 0, (87, 147))?,
             );
             assert_eq!((after.1.mana, after.1.soul), (before.1.mana, before.1.soul));
             assert_eq!(quantity(h, HEALING_RUNE).await?, 0);
@@ -1462,8 +1462,8 @@ fn reference_draw(
     actor: crate::foundation::ExactActorRef,
     session: crate::foundation::GameSessionId,
     command: u64,
-    minimum: i64,
-    maximum: i64,
+    ordinal: u64,
+    (minimum, maximum): (i64, i64),
 ) -> TestResult<i64> {
     use crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes;
     use oteryn_simulation_determinism::{
@@ -1479,8 +1479,28 @@ fn reference_draw(
     let occurrence =
         DecisionOccurrenceId::from_bytes(cast_occurrence_bytes(actor, session, command));
     let sample =
-        deterministic_decision_u64(&stream, occurrence, "spell.cast.draw", 0).map_err(debug)?;
+        deterministic_decision_u64(&stream, occurrence, "spell.cast.draw", ordinal)
+            .map_err(debug)?;
     Ok(crate::spell::uniform_draw(sample, minimum, maximum))
+}
+
+/// A damage cast draws its magnitude first and its critical roll second. The caster wears no
+/// offence, so only the intrinsic 5% chance of 10% extra damage applies; which casts reach it
+/// follows the content digest.
+fn reference_damage(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    command: u64,
+    minimum: i64,
+    maximum: i64,
+) -> TestResult<i64> {
+    let raw = reference_draw(owner, actor, session, command, 0, (minimum, maximum))?;
+    let roll = reference_draw(owner, actor, session, command, 1, (1, 10_000))?;
+    Ok(i64::from(
+        oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence::default()
+            .critical(u32::try_from(raw)?, u64::try_from(roll)?),
+    ))
 }
 
 async fn receipt_count(h: &Harness) -> TestResult<i64> {

@@ -19,11 +19,12 @@ pub(super) fn select_nominal_sliver_miss(
         item: sliver.item.clone(),
         min_count: 3,
         max_count: 3,
-        probability_ppm: Some(1_000_000),
+        // One ppm below certainty: a full chance takes no factor and never misses.
+        probability_ppm: Some(999_999),
         details: Default::default(),
     });
     // Reuse the first carrier slot until the real activation-spawn incarnation
-    // has an occurrence whose ordinary 100% sliver entry would miss.
+    // has an occurrence whose nearly certain ordinary sliver entry would miss.
     let position = crate::foundation::MovementLocalPosition { x: 1, y: 11, floor: -7 };
     for _ in 0..2048 {
         let probe = runtime.admit_pinned_test_creature(position).map_err(debug)?;
