@@ -917,8 +917,17 @@ mod tests {
     #[test]
     fn every_service_of_the_catalogue_can_be_delivered_refused_and_refunded() -> Result<(), String>
     {
-        let revision = super::super::active_catalogue_revision();
-        let document = platform_document(revision).ok_or("active catalogue")?;
+        let active = super::super::active_catalogue_revision();
+        // An order bought before a catalogue switch is delivered after it.
+        let selling: Vec<_> = super::super::platform_documents()
+            .filter(|(_, document)| {
+                document["offers"]
+                    .as_array()
+                    .is_some_and(|offers| offers.iter().any(sold_as_service))
+            })
+            .collect();
+        assert!(selling.iter().any(|(revision, _)| *revision == active));
+        assert!(selling.iter().any(|(revision, _)| *revision != active));
         let encode = |intent: &ServiceIntent, code: ServiceCode| {
             crate::native_admission_source::store::service::receipt(
                 "oteryn-game/store-consumer",
@@ -929,14 +938,16 @@ mod tests {
             )
             .map_err(|error| format!("{code:?}: {error:?}"))
         };
-        let mut services = 0;
-        for offer in document["offers"].as_array().ok_or("offers")? {
+        for (revision, offer) in selling.iter().flat_map(|(revision, document)| {
+            let offers = document["offers"].as_array().into_iter().flatten();
+            offers.map(move |offer| (*revision, offer))
+        }) {
             let units = offer["units"].as_array().ok_or("units")?;
             if units.iter().all(|unit| unit["unit_kind"] != "SERVICE") {
                 continue;
             }
-            services += 1;
             let key = offer["offer_key"].as_str().ok_or("offer key")?;
+            assert!(super::super::service_session::sold(revision, key), "{key}");
             let grant = units[0]["grant_key"].as_str().ok_or("grant key")?;
             let price = offer["unit_price"].as_str().ok_or("price")?;
             let intent = ServiceIntent::decode(deliver_intent(revision, key, grant).as_bytes())
@@ -958,7 +969,6 @@ mod tests {
                 encode(&intent, code).map_err(|error| format!("{key}: {error}"))?;
             }
         }
-        assert!(services > 0);
         // A refund names the delivery and not the offer.
         let refund = ServiceIntent::decode(REFUND.as_bytes()).map_err(|e| format!("{e:?}"))?;
         for code in [ServiceCode::Ok, ServiceCode::LineAlreadyClaimed] {

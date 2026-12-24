@@ -117,7 +117,17 @@ fn old_revision() -> TestResult<String> {
     let documents: Vec<String> = serde_json::from_str(include_str!(
         "../../../../../../rulesets/economy/store/platform-predecessors.json"
     ))?;
-    Ok(sha256(documents.last().ok_or("predecessor")?.as_bytes()))
+    for document in documents.iter().rev() {
+        let parsed: serde_json::Value = serde_json::from_str(document)?;
+        let offers = parsed["offers"].as_array().ok_or("offers")?;
+        if offers.iter().any(|row| {
+            row["offer_key"] == wire::CHARACTER_NAME_CHANGE_OFFER
+                && row["units"][0]["unit_kind"] == "COSMETIC"
+        }) {
+            return Ok(sha256(document.as_bytes()));
+        }
+    }
+    Err("no catalogue before the services".into())
 }
 
 /// What the journal binds of a plain purchase.

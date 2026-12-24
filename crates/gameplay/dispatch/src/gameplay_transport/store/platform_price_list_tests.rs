@@ -130,6 +130,37 @@ fn active_platform_import_covers_every_dispatch_quote() -> TestResult {
     Ok(())
 }
 
+/// Premium Time is sold on the web only. Platform lists it in the shared document, and
+/// Game neither quotes nor sells it. Every listed length fits the registration of a
+/// delivery (`receipt_outbox::register_premium_delivery`).
+#[test]
+fn premium_time_is_listed_for_platform_and_never_sold_by_game() -> TestResult {
+    let revision = super::active_catalogue_revision();
+    let document = super::platform_document(revision).ok_or("active catalogue")?;
+    let mut lengths = BTreeSet::new();
+    for offer in document["offers"].as_array().ok_or("offers")? {
+        let units = offer["units"].as_array().ok_or("units")?;
+        if units.iter().all(|unit| unit["unit_kind"] != "PREMIUM_TIME") {
+            continue;
+        }
+        let key = offer["offer_key"].as_str().ok_or("offer key")?;
+        let [unit] = units.as_slice() else {
+            return Err(format!("{key} is not one unit").into());
+        };
+        let days = unit["quantity"].as_u64().ok_or("days")?;
+        assert_eq!(key, format!("premium-{days}d"));
+        assert_eq!(unit["product_id"], "oteryn.premium_time");
+        assert_eq!(unit["grant_key"], "premium_time");
+        assert!((1..=366).contains(&days), "{key}");
+        lengths.insert(days);
+        assert_eq!(super::platform_unit_kind(revision, key), None, "{key}");
+        let catalogue = super::catalogue_for_key(key).ok_or("dispatch catalogue")?;
+        assert!(catalogue.rules.offer(key).is_none(), "{key}");
+    }
+    assert_eq!(lengths, BTreeSet::from([30, 90, 180, 360]));
+    Ok(())
+}
+
 #[test]
 fn platform_s5_schema_pins_offer_key_and_currency() -> TestResult {
     let schema: serde_json::Value = serde_json::from_str(include_str!(
