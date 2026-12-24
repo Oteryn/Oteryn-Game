@@ -3447,6 +3447,8 @@ async fn companion_behavior(
         }
         let owner = client.world_spatial().actor_position;
         let entry = creature(client, owned)?;
+        // The walk itself may already have consumed the companion's step events.
+        followed |= entry.position != start;
         if followed
             && entry.position.floor == owner.floor
             && entry
