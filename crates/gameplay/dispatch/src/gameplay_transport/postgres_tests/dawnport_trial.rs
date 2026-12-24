@@ -214,10 +214,15 @@ async fn step(
     move_to_trial_tile(owner, actor, session, direction, x).await?;
     // STEP can acknowledge the translation while its callback is still pending.
     let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
-    assert!(
-        within_operation(deadline, owner.settle_step_publications(actor, session)).await?,
-        "committed STEP publication settles at x {x}"
-    );
+    // A callback whose read met a busy database stays pending for the next drain.
+    while !within_operation(deadline, owner.settle_step_publications(actor, session)).await? {
+        assert!(
+            owner.states.step_publications.contains(actor, session)
+                && tokio::time::Instant::now() < deadline,
+            "committed STEP publication settles at x {x}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     trial_vocations(owner, h, actor, session).await
 }
 
