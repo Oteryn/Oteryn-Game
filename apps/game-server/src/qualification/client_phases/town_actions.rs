@@ -267,7 +267,9 @@ pub(super) async fn use_town_action(
             && result.disposition == UseDisposition::NotPossible
             && tokio::time::Instant::now() < landing_until
         {
-            evidence(&format!("town_route landing_blocked object={object:?} landing={after:?}"));
+            evidence(&format!(
+                "town_route landing_blocked object={object:?} landing={after:?}"
+            ));
             client.service_liveness(Duration::from_secs(1)).await?;
             result = client.use_object(&placement, revision).await?;
         }
