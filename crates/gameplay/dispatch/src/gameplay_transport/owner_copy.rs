@@ -150,6 +150,8 @@ struct Entry {
     drops: u64,
     identity: Option<OwnerIdentity>,
     ended: u8,
+    /// The external revision of the last proof read that judged this entry.
+    external: Option<u64>,
     /// A full Cyclopedia landing has committed in this session.
     discovery_settled: bool,
     worn: Option<Worn>,
@@ -167,6 +169,7 @@ impl Entry {
             drops,
             identity: None,
             ended: 0,
+            external: None,
             discovery_settled: false,
             worn: None,
             quiver: None,
@@ -629,8 +632,17 @@ fn compare(entry: &mut Entry, noted: u64, found: &WatchedSession, drops: u64) {
     } else {
         0
     };
-    if entry.drops != noted || entry.identity.is_none() {
+    if entry.drops != noted {
         return;
+    }
+    let external = entry.external.replace(found.external_revision);
+    if entry.identity.is_none() {
+        return;
+    }
+    if external.is_some_and(|seen| seen != found.external_revision) {
+        // A writer outside the channel changed this Character and does not say which rows.
+        entry.drops = drops;
+        entry.clear(Part::All);
     }
     if found.identity != entry.identity {
         entry.drops = drops;

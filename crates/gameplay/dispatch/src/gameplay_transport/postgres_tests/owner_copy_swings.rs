@@ -132,7 +132,7 @@ fn scenario(case: Case) -> TestResult {
                 Case::Melee => melee(&h, &mut owner, fight).await,
                 Case::Quiver => quiver(&h, &mut owner, fight).await,
                 Case::Crowded => crowded(&h, &mut owner, fight).await,
-                Case::Wand => wand(&mut owner, fight).await,
+                Case::Wand => wand(&h, &mut owner, fight).await,
             };
             drop(owner);
             drop(authority);
@@ -402,8 +402,23 @@ async fn seed_bounty(
     Ok(())
 }
 
-async fn wand(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+async fn wand(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     cold(owner, fight).await?;
+    warm(owner, fight).await?;
+    // A writer outside the channel names no row. The next proof, once per second, drops all.
+    let mut tx = h.pool.begin().await?;
+    let character = crate::foundation::CharacterId::decode(fight.fence.character_id.as_bytes())
+        .map_err(debug)?;
+    let raised =
+        crate::durability::session_end::raise_external_revision(&mut tx, character).await?;
+    assert_eq!(raised, 1);
+    tx.commit().await?;
+    prove(owner).await?;
+    assert!(owner.states.owner_copies.swing(fight.session).is_none());
+    assert!(
+        swing(owner, fight).await?.0 > 0,
+        "the copies are read again"
+    );
     warm(owner, fight).await
 }
 

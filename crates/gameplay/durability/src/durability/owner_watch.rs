@@ -72,6 +72,8 @@ pub struct WatchedSession {
     pub pvp_revision: Option<u64>,
     /// The occurrence of the last Cyclopedia write; absent without a row.
     pub discovery: Option<String>,
+    /// Raised by every writer outside the channel; zero while none has written.
+    pub external_revision: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,6 +200,7 @@ const WATCH: &str = concat!(
             AND c.lease_generation = s.character_lease_generation \
             AND c.holder_game_session_id = s.game_session_id) AS here, \
       worn.stamp AS worn, p.revision::text AS pvp, d.occurrence::text AS discovery, \
+      x.external_revision::text AS external, \
       quiver.entries AS quiver, proficiency.stamp AS proficiency, ",
     talisman_stamp!("s.character_id", "$8"),
     " AS talisman \
@@ -208,6 +211,7 @@ const WATCH: &str = concat!(
     LEFT JOIN game_durability_reconnect_sessions s ON s.game_session_id = asked.id \
     LEFT JOIN game_character_pvp_state p ON p.character_id = s.character_id \
     LEFT JOIN game_character_cyclopedia d ON d.character_id = s.character_id \
+    LEFT JOIN game_character_external_revisions x ON x.character_id = s.character_id \
     LEFT JOIN LATERAL (SELECT e.revision::text \
         || ':' || slots.stamp || ':' || imbued.stamp AS stamp \
       FROM game_character_equipment_state e \
@@ -320,6 +324,7 @@ fn watched(row: &sqlx::postgres::PgRow) -> Result<Option<WatchedSession>, Durabi
         talisman: row.try_get("talisman")?,
         pvp_revision: number(row.try_get("pvp")?)?,
         discovery: row.try_get("discovery")?,
+        external_revision: number(row.try_get("external")?)?.unwrap_or(0),
     }))
 }
 

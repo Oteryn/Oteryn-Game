@@ -102,6 +102,7 @@ fn stored(tag: u8) -> WatchedSession {
         talisman: None,
         pvp_revision: Some(1),
         discovery: None,
+        external_revision: 0,
     }
 }
 
@@ -197,6 +198,67 @@ async fn another_connection_or_an_inactive_session_drops_everything() {
     prove(&copies, vec![row]);
     assert_eq!(kept(&copies, 1), (false, false, false));
     assert!(!copies.session_ended(session(1)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_raised_external_revision_drops_every_copy_once() {
+    let row = |external_revision| WatchedSession {
+        external_revision,
+        ..armed_row(10)
+    };
+    let copies = armed(10);
+    // The first sight only records the value: the copies were read after it.
+    prove(&copies, vec![row(4)]);
+    assert_eq!(swing(&copies), (true, true, true, true));
+    prove(&copies, vec![row(5)]);
+    assert_eq!(swing(&copies), (false, false, false, false));
+    assert_eq!(kept(&copies, 1), (false, false, false));
+    fill(&copies, 1);
+    arm(&copies, copies.note(session(1)), 10);
+    prove(&copies, vec![row(5)]);
+    assert_eq!(swing(&copies), (true, true, true, true));
+    assert_eq!(kept(&copies, 1), (true, true, true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outside_change_during_a_newer_read_is_judged_by_the_next_proof() {
+    let row = |external_revision| WatchedSession {
+        external_revision,
+        ..stored(1)
+    };
+    let copies = filled(1);
+    prove(&copies, vec![row(1)]);
+    let round = copies.begin_round();
+    copies.drop_part(Whose::Session(session(1)), Part::Pvp);
+    copies.settle(&round, &watch(OwnerStanding::Held, vec![row(2)]));
+    assert_eq!(kept(&copies, 1), (true, true, false));
+    prove(&copies, vec![row(2)]);
+    assert_eq!(kept(&copies, 1), (false, false, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_relogin_never_sees_the_copies_of_the_old_session() {
+    let copies = armed(10);
+    let late = copies.note(session(1));
+    prove(
+        &copies,
+        vec![WatchedSession {
+            ended: true,
+            identity: None,
+            ..armed_row(10)
+        }],
+    );
+    let next = session(2);
+    let note = copies.note(next);
+    assert_eq!(kept(&copies, 2), (false, false, false));
+    assert!(copies.swing(next).is_none());
+    // A read of the old session that ends now reaches neither session.
+    arm(&copies, late, 10);
+    assert!(copies.swing(next).is_none());
+    assert_eq!(swing(&copies), (false, false, false, false));
+    // The old values are refused under the new session's own note, too.
+    arm(&copies, note, 10);
+    assert!(copies.swing(next).is_none());
 }
 
 #[tokio::test(start_paused = true)]
