@@ -439,8 +439,7 @@ pub(super) async fn wire_use_targets_retained(
         let mut results = Vec::new();
         for &(command_id, target) in commands {
             if admitted.runtime_actor.is_some() {
-                super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted)
-                    .await?;
+                wait_for_world_action(owner, admitted).await?;
             }
             let payload =
                 oteryn_protocol_oteryn::world_object::encode_use_intent(target).map_err(debug)?;
@@ -866,4 +865,30 @@ pub(super) fn scenario_with_definition_ready_claim(
         drop(seal);
         harness.cleanup().await
     })
+}
+
+/// Wait for the live admission condition, rather than a guessed wall-clock sleep.
+pub(super) async fn wait_for_world_action(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("source actor")?;
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let delay = {
+                let gate = owner
+                    .states
+                    .world_gate
+                    .lock()
+                    .map_err(|_| "world action gate")?;
+                gate.equip_delay(actor, 0, owner.clock_origin.elapsed())
+            };
+            let Some(delay) = delay else {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            };
+            tokio::time::sleep(delay).await;
+        }
+    })
+    .await??;
+    Ok(())
 }

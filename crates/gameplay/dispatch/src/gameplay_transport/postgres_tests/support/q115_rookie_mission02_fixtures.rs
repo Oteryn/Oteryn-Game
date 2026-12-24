@@ -10,11 +10,6 @@ use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePus
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
-use std::cell::Cell;
-
-thread_local! {
-    pub(super) static ADMIT_DURABLE_CAST_FACTS: Cell<bool> = const { Cell::new(false) };
-}
 
 /// The first barn stone pile of `q115-rookie-guard.json`.
 pub(super) const NAME: &str = "rookie-stone-pile-1";
@@ -25,7 +20,7 @@ pub(super) fn scenario(case: &'static str) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run(case, move || {
         // The common callback fixture seeds the real level-five progression row.
         // Initialize at that level because the live level-up owner only raises levels.
-        ADMIT_DURABLE_CAST_FACTS.set(true);
+        super::ADMIT_DURABLE_CAST_FACTS.set(true);
         let callback = super::quest_world_callbacks_fixtures::callback(NAME)?;
         let position = callback
             .selector

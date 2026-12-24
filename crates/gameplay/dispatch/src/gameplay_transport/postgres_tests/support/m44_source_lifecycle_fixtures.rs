@@ -1,5 +1,6 @@
-use oteryn_gameplay_world::map::view::MapFacts;
 use super::fixture::{Harness, debug};
+pub(super) use super::quest_callbacks_fixtures::wait_for_world_action;
+use oteryn_gameplay_world::map::view::MapFacts;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
@@ -20,7 +21,9 @@ pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
     curos: bool,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    use super::l6_world_pickups_fixtures::{ExpectedTile, NativeCrop, native_scene_with_appearances};
+    use super::l6_world_pickups_fixtures::{
+        ExpectedTile, NativeCrop, native_scene_with_appearances,
+    };
     let mut crops = vec![NativeCrop {
         bytes: include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -154,32 +157,6 @@ pub(super) async fn commit_through_barrier(
     Ok((result, due))
 }
 
-/// Wait for the live admission condition, rather than a guessed wall-clock sleep.
-pub(super) async fn wait_for_world_action(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
-) -> TestResult {
-    let actor = admitted.runtime_actor.ok_or("source actor")?;
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
-        loop {
-            let delay = {
-                let gate = owner
-                    .states
-                    .world_gate
-                    .lock()
-                    .map_err(|_| "world action gate")?;
-                gate.equip_delay(actor, 0, owner.clock_origin.elapsed())
-            };
-            let Some(delay) = delay else {
-                return Ok::<_, Box<dyn std::error::Error>>(());
-            };
-            tokio::time::sleep(delay).await;
-        }
-    })
-    .await??;
-    Ok(())
-}
-
 pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -209,7 +186,8 @@ pub(super) async fn exercise(
     )
     .await?;
     assert_eq!(map.facts.object_revision(key), 1);
-    let replay = super::quest_world_callbacks_fixtures::wire(owner, admitted, 1, 2, use_payload).await?;
+    let replay =
+        super::quest_world_callbacks_fixtures::wire(owner, admitted, 1, 2, use_payload).await?;
     assert_eq!(result, replay);
     assert_eq!(map.facts.next_movement_decay_time(), Some(due));
     owner
@@ -217,7 +195,8 @@ pub(super) async fn exercise(
         .test_owner_time
         .store(7_000_001, std::sync::atomic::Ordering::Relaxed);
     wait_for_world_action(owner, admitted).await?;
-    let busy = super::quest_world_callbacks_fixtures::wire(owner, admitted, 2, 2, payload(1)?).await?;
+    let busy =
+        super::quest_world_callbacks_fixtures::wire(owner, admitted, 2, 2, payload(1)?).await?;
     assert_eq!(
         oteryn_protocol_oteryn::world_object::decode_use_result(&busy).map_err(debug)?,
         UseDisposition::NothingToUse
