@@ -944,6 +944,7 @@ assignment_report_args() { :; }
 psql_admin() {
     case "$(cat)" in
         "PREPARE node_boot_christmas"*) echo 1 ;;
+        "PREPARE node_boot_seasonal_raid"*) echo true ;;
         "PREPARE node_boot_world_epoch"*) printf 'f\nf\n' ;;
         "SELECT EXISTS ("*) echo t ;;
         "SELECT count(*)"*) echo 1 ;;
@@ -971,6 +972,7 @@ sleep() { :; }
                 "await_log",
                 "assert_ready_activation",
                 "soulpit_instance_enabled",
+                "retire_seasonal_raid",
                 "node_complete_assignment",
             )
         )
