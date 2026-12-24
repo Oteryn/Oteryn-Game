@@ -145,8 +145,7 @@ pub(super) async fn finish(
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
     world: &crate::map::boot::BundleWorld,
-    pema: EntityRef,
-    at: MovementLocalPosition,
+    (pema, at): (EntityRef, MovementLocalPosition),
     log: &LoadedQuestLog,
 ) -> TestResult {
     {
