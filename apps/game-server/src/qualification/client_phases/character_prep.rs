@@ -145,6 +145,15 @@ pub(super) async fn grant_items(
     client: &oteryn_dev_client::DevClientSession,
     items: &[(u32, u32)],
 ) -> TestResult {
+    grant_items_at("NODE_BOOT_CONTROL_SOCKET", client, items).await
+}
+
+/// The same grant through the node that serves the character's own World.
+pub(super) async fn grant_items_at(
+    socket_env: &str,
+    client: &oteryn_dev_client::DevClientSession,
+    items: &[(u32, u32)],
+) -> TestResult {
     let mut items = items.to_vec();
     items.sort_unstable_by_key(|&(id, _)| id);
     let selections = items
@@ -152,7 +161,8 @@ pub(super) async fn grant_items(
         .map(|(id, count)| format!("{id}:{count}"))
         .collect::<Vec<_>>()
         .join(",");
-    request_fixture_control(
+    request_fixture_control_at(
+        socket_env,
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--items",
         selections,

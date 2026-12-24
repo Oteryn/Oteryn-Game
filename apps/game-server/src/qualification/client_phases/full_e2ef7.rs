@@ -2627,7 +2627,7 @@ async fn light_journey(
                 .ok_or("missing authored personal-light spell")
         })?;
     let mut player = client_row_w20b::connect_player_caster(
-        clients, required_level, premium_required, W20B_LEVEL_BUDGET,
+        clients, required_level, premium_required,
     ).await?;
     let world = qualification_world(clients)?;
     let from = tile(player.world_spatial().actor_position)?;
@@ -5471,13 +5471,27 @@ async fn imbuement_journey(
 ) -> TestResult {
     *connection = Some(connect_character(clients, 0xf6, 1).await?);
     let client = connection.as_mut().ok_or("imbuement admission absent")?;
-    // The fees and materials below total about 150,000 gold, far past the rat hunt.
+    // The fees below total about 150,000 gold, far past the rat hunt, and the materials drop
+    // only from creatures outside the town window.
+    let mut grants = BTreeMap::from([(3043, 16)]);
+    for tier in [1, 2] {
+        let recipe = oteryn_gameplay_items::imbuement::imbuement_recipe(1, tier)
+            .ok_or("Strike recipe absent")?;
+        for &(key, count) in recipe.materials {
+            let id: u32 = key
+                .strip_prefix("oteryn:item.tibia.i")
+                .ok_or("imbuement material definition")?
+                .parse()?;
+            *grants.entry(id).or_insert(0) += count;
+        }
+    }
+    let grants: Vec<_> = grants.into_iter().collect();
     character_prep::declare_seeded(
         "P21",
-        "16 carried crystal coins",
-        "imbuement fees and materials cost about 150,000 gold",
+        &format!("carried crystal coins and Strike materials {grants:?}"),
+        "imbuement fees cost about 150,000 gold and no reachable vendor sells the materials",
     );
-    character_prep::grant_items(client, &[(3043, 16)]).await?;
+    character_prep::grant_items(client, &grants).await?;
     fresh_player(client, clients, 1).await?;
     let definitions = provisioning::item_index()?;
     let input = native_input()?;

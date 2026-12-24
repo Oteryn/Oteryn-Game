@@ -1251,8 +1251,8 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
     for (id, _, _) in rows {
         character_prep::declare_seeded(
             id,
-            "open-pvp-world,level-100-sorcerer,bank-gold",
-            "level, vocation and opening gold are fixtures; every rune is bought and cast by the player",
+            "open-pvp-world,level-100-sorcerer,bank-gold,carried-runes",
+            "level, vocation, gold and the runes are fixtures: no reachable vendor sells them; the player casts every rune",
         );
     }
     let fixture = match PvpWorld::prepared(clients, "E2EF5", &[ADVENTURER, RUNE_CASTER]).await {
@@ -1270,7 +1270,7 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         let watch = row.0.watch();
         let result: TestResult = async {
             let _row = watch.enter();
-            let mut client = admit_row(clients, tag, 1).await?;
+            let mut client = admit_with_runes(clients, tag, id).await?;
             let mut peer_cancelled = false;
             let mut completed = false;
             let deadline = format!("{id} 240s journey deadline; remaining actions unproven");
@@ -1299,6 +1299,39 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         .await;
         row.finish(result);
     }
+}
+
+/// Runes granted to the caster of a rune row, two of each.
+const GRANTED_RUNES: u32 = 2;
+
+/// Admits the caster with its declared runes, then again so that the served snapshot has them.
+async fn admit_with_runes(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    row: &str,
+) -> TestResult<DevClientSession> {
+    let runes: &[(u32, u32)] = if row == "C16b" {
+        &[(3165, GRANTED_RUNES)]
+    } else {
+        &[(3180, GRANTED_RUNES), (3156, GRANTED_RUNES)]
+    };
+    let mut seed = admit_row(clients, tag, 1).await?;
+    let socket = pvp_fixture::control_socket_env(clients.world);
+    let granted = character_prep::grant_items_at(socket, &seed, runes).await;
+    player_logout(&mut seed).await?;
+    granted?;
+    drop(seed);
+    admit_row(clients, tag, 1).await
+}
+
+/// The carried rune of a fixture grant, as the served inventory shows it.
+fn granted_rune(client: &DevClientSession, id: u32) -> TestResult<(std::num::NonZeroU32, u64)> {
+    let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
+    let carried = rune_quantity(client, reference)?;
+    if carried < u64::from(GRANTED_RUNES) {
+        return Err(format!("rune {id} fixture grant not served: carried={carried}").into());
+    }
+    Ok((reference, client.last_server_sequence()))
 }
 
 /// Brings the character back to the protection zone around the town start and logs it out. A
@@ -1906,7 +1939,7 @@ async fn paralyze(
     let spell = book
         .rune(3165)
         .ok_or("C16b Paralyze rune not in pinned spell book")?;
-    let (reference, sequence) = acquire_rune(client, world, 3165).await?;
+    let (reference, sequence) = granted_rune(client, 3165)?;
     row.pass("acquire-paralyze", sequence);
     row.pass(
         "illegal-floor-no-cost",
@@ -2086,7 +2119,7 @@ async fn barriers(
             provisioning::item_reference(&index, ids[0])?,
             provisioning::item_reference(&index, ids[1])?,
         ];
-        let (reference, sequence) = acquire_rune(client, world, id).await?;
+        let (reference, sequence) = granted_rune(client, id)?;
         row.pass(acquire, sequence);
         row.pass(refusal, illegal_floor(client, reference).await?);
         let path = route(world, tile(client.world_spatial().actor_position)?, |at| {

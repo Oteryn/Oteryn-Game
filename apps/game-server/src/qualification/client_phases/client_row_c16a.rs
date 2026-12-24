@@ -1,18 +1,7 @@
 //! C16a client capture: real rune USE replies publish raw domain-17 map payloads.
 use super::*;
-use oteryn_dev_client::{DevClientSession, SessionEvent};
-use std::collections::BTreeSet;
+use oteryn_dev_client::DevClientSession;
 
-fn rune_quantity(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestResult<u64> {
-    Ok(client
-        .inventory()
-        .ok_or("native inventory absent")?
-        .entries
-        .iter()
-        .filter(|entry| entry.item_definition_ref == reference)
-        .map(|entry| u64::from(entry.count.get()))
-        .sum())
-}
 fn rune_handle(
     client: &DevClientSession,
     reference: std::num::NonZeroU32,
@@ -27,153 +16,6 @@ fn rune_handle(
         })
         .map(|entry| entry.handle)
         .ok_or_else(|| format!("no carried rune handle for definition {reference}").into())
-}
-
-// Content selects a real seller and navigation target. Neither source data nor an
-// accepted trade receipt proves acquisition: require the subsequent inventory frame.
-async fn acquire_rune(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    id: u32,
-) -> TestResult<(std::num::NonZeroU32, u64)> {
-    use oteryn_dev_client::client_runtime::npc_shop as runtime;
-    use oteryn_protocol_oteryn::npc_service as wire;
-    let index = provisioning::item_index()?;
-    let reference = provisioning::item_reference(&index, id)?;
-    let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
-    let item_key = format!("oteryn:item.tibia.i{id}");
-    let sellers: BTreeSet<_> = trades["records"]
-        .as_array()
-        .ok_or("trade records absent")?
-        .iter()
-        .filter_map(|record| {
-            let declaration = &record["declaration"];
-            declaration["offers"]
-                .as_array()?
-                .iter()
-                .any(|offer| {
-                    offer["direction"] == "SellToPlayer" && offer["item"]["key"] == item_key
-                })
-                .then(|| declaration["identity"]["key"].as_str())
-                .flatten()
-                .and_then(|key| key.strip_prefix("oteryn:service.trade."))
-                .map(|name| format!("oteryn:npc.{name}"))
-        })
-        .collect();
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
-    let here = tile(client.world_spatial().actor_position)?;
-    let selected = metadata
-        .npcs
-        .npcs
-        .iter()
-        .filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            route(world, here, |at| {
-                npc.placements
-                    .iter()
-                    .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
-            })
-            .map(|path| (npc, path))
-        })
-        .min_by_key(|(_, path)| path.len());
-    let Some((npc, path)) = selected else {
-        let balances = runtime::balances(client.session_mut()).await?;
-        return Err(format!("rune {id} acquisition blocked: no player-walk route within the admitted town window to a compiled-world seller; eligible_sellers={sellers:?}; observed_balances={balances:?}; carried_quantity={}; no item mint or remote vendor interaction; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", rune_quantity(client, reference)?).into());
-    };
-    walk(client, world, &path).await?;
-    let actor = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == oteryn_dev_client::EntityKind::Npc
-                    && npc.placements.iter().any(|p| {
-                        entity.position.x == i32::from(p.x)
-                            && entity.position.y == i32::from(p.y)
-                            && entity.position.floor == -i16::from(p.floor)
-                    })
-            })
-        })
-        .map(|entry| entry.entity)
-        .ok_or("rune vendor not visible at compiled placement")?;
-    for text in ["hi", "trade"] {
-        let reply = runtime::talk(
-            client.session_mut(),
-            &wire::NpcTalkIntent {
-                npc_actor: actor,
-                text: text.into(),
-            },
-        )
-        .await?;
-        if reply != wire::NpcIntentDisposition::Ok {
-            return Err(format!("rune {id} vendor {} {text} refused: {reply:?}", npc.key).into());
-        }
-    }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
-    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
-        .map_err(|error| format!("rune shop decode: {error:?}"))?;
-    let (offer_index, offer) = window
-        .offers
-        .iter()
-        .enumerate()
-        .find(|(_, offer)| {
-            offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()
-        })
-        .ok_or_else(|| format!("rune {id} not offered by live vendor {}", npc.key))?;
-    let before = rune_quantity(client, reference)?;
-    let balances = runtime::balances(client.session_mut()).await?;
-    client.take_events();
-    let reply = runtime::buy(
-        client.session_mut(),
-        &wire::NpcTradeIntent {
-            npc_actor: actor,
-            catalogue_revision: window.open.ok_or("rune shop closed")?.1,
-            offer_index: u32::try_from(offer_index)?,
-            side: offer.side,
-            quantity: 2,
-            expected_unit_price: offer.unit_price,
-        },
-    )
-    .await?;
-    if reply != wire::NpcIntentDisposition::Ok {
-        return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity=2 unit_price={} observed_balances={balances:?} carried_quantity={before}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
-    }
-    let expected = before
-        .checked_add(u64::from(offer.count) * 2)
-        .ok_or("rune quantity overflow")?;
-    let sequence = inventory_quantity(client, reference, expected).await?;
-    Ok((reference, sequence))
-}
-
-async fn inventory_quantity(
-    client: &mut DevClientSession,
-    reference: std::num::NonZeroU32,
-    expected: u64,
-) -> TestResult<u64> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        for event in client.take_events() {
-            if let SessionEvent::Inventory(delta) = event
-                && delta
-                    .value
-                    .entries
-                    .iter()
-                    .filter(|entry| entry.item_definition_ref == reference)
-                    .map(|entry| u64::from(entry.count.get()))
-                    .sum::<u64>()
-                    == expected
-            {
-                return Ok(delta.server_sequence);
-            }
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("rune inventory frame missing: definition={reference} expected={expected} observed={}", rune_quantity(client, reference)?).into());
-        }
-        client.service_liveness(Duration::from_millis(20)).await?;
-    }
 }
 
 async fn rune_use(
@@ -294,7 +136,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
     };
     let result: TestResult = verdict::observe(async {
         let path = Path::new(&directory);
-        let mut client = connect_world(clients, 0xc1).await?;
+        character_prep::declare_seeded(
+            "C16a.client",
+            "carried-runes",
+            "no reachable vendor sells Magic Wall or Wild Growth runes",
+        );
+        let mut client =
+            character_prep::connect_world_with_items(clients, 0xc1, &[(3180, 2), (3156, 2)])
+                .await?;
+        let index = provisioning::item_index()?;
         let snapshot = client
             .session_mut()
             .gated_snapshot(oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW)
@@ -311,7 +161,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
                 .map_err(|error| format!("C16a client snapshot decode: {error:?}"))?;
         let mut expected = String::new();
         for (rune_id, stem) in [(3180, "wall"), (3156, "growth")] {
-            let reference = acquire_rune(&mut client, world, rune_id).await?.0;
+            let reference = provisioning::item_reference(&index, rune_id)?;
             let path_to_site = route(world, tile(client.world_spatial().actor_position)?, |at| {
                 rune_corridor(world, at).is_some()
             })

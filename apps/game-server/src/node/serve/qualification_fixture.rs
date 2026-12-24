@@ -117,6 +117,7 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         #[cfg(feature = "qualification-spawn")]
         "w09-aid-audit" => Some(("sorcerer", 300, true)),
         "w10-primal" => Some(("knight", 1000, false)),
+        "w20b-sorcerer" => Some(("sorcerer", 26, true)),
         #[cfg(feature = "qualification-spawn")]
         "q_w13" => Some(("knight", crate::qualification_w13::W13_HUNTER_LEVEL, true)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),

@@ -17,6 +17,34 @@ fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
     }
 }
 
+/// One step towards `at`: along the longer axis, or the other one when that tile is blocked.
+async fn step_towards(
+    client: &mut oteryn_dev_client::DevClientSession,
+    at: ActorPosition,
+) -> TestResult {
+    let from = client.world_spatial().actor_position;
+    let vertical = (from.y != at.y).then_some(if at.y < from.y {
+        StepDirection::North
+    } else {
+        StepDirection::South
+    });
+    let horizontal = (from.x != at.x).then_some(if at.x < from.x {
+        StepDirection::West
+    } else {
+        StepDirection::East
+    });
+    let mut directions = [vertical, horizontal];
+    if from.x.abs_diff(at.x) > from.y.abs_diff(at.y) {
+        directions.reverse();
+    }
+    for direction in directions.into_iter().flatten() {
+        if client.step_retrying(direction).await?.disposition == StepDisposition::Moved {
+            return Ok(());
+        }
+    }
+    Err(format!("hunt corpse unreachable: actor={from:?} corpse={at:?}").into())
+}
+
 pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
     hunt_with_loot(client, None).await
 }
@@ -168,7 +196,15 @@ pub(super) async fn hunt_with_loot(
     }
     report_progress("hunt-corpse-observed");
     let handle = corpse_handle(corpse.detail)?;
-    let used = client.use_item(handle).await?;
+    let mut used = client.use_item(handle).await?;
+    // The target can die a tile away from the attacker, out of reach of the USE.
+    for _ in 0..3 {
+        if used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::TooFar {
+            break;
+        }
+        step_towards(client, corpse.position).await?;
+        used = client.use_item(handle).await?;
+    }
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
