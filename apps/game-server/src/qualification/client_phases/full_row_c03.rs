@@ -3,45 +3,77 @@
 //! projection alone: a projection only says an effect may occur, so a zero projection means the
 //! player holds no source and the step FAILs naming what is needed.
 //!
+//! A bootstrap knight and sorcerer of this row alone get their build and gear from the declared
+//! seeded fixture; every hit, effect and vital is then produced by ordinary play.
+//!
 //! Confirm fresh admission, then observe the following steps.
-//! 1. `tabs`: request the native Offence and Defence tabs; require revisioned projections.
-//! 2. `baseline`: attack a live compiled-world monster; require attributed player hits, monster
-//!    hits on the player, and an idle vitals regeneration rate to compare against.
-//! 3. `critical`: a hit the server marks as critical while the critical projection is positive;
-//!    the attributed frames carry no such mark yet, so the step fails naming it.
-//! 4. `leech`: attacker health and mana rise beyond the idle regeneration while hitting.
-//! 5. `reflect`: a monster hits the player and the same decision damages that monster without a
-//!    player hit.
-//! 6. `cleave`: a second adjacent monster takes player damage after one target command.
-//! 7. `perfect-shot`: a hit at the projected distance that the server marks as a perfect shot.
-//! 8. `fatal`: a hit the server marks as fatal while the onslaught projection is positive.
+//! 1. `tabs`: request the native Offence and Defence tabs; require revisioned projections and
+//!    no projection from the starter equipment.
+//! 2. `baseline`: attack a live monster with the starter axe; require attributed player hits and
+//!    monster hits on the player.
+//! 3. `critical`: a hit whose tile the server marks with the critical effect while the equipped
+//!    axe (its Critical Hit imbuement is seeded) projects a critical chance and extra damage.
+//! 4. `leech`: attacker health and mana rise beyond the rate observed without attacking, with
+//!    the health attributed by the server.
+//! 5. `reflect`: a monster hits the player, who does not attack, and takes the projected damage.
+//! 6. `cleave`: a second monster beside the target takes player damage after one target command.
+//! 7. `perfect-shot`: every wand hit at the projected distance carries the server's perfect-shot
+//!    mark and at least its bonus; a hit one tile closer carries none.
+//! 8. `fatal`: a hit whose tile the server marks with the fatal effect while the equipped tiered
+//!    axe projects onslaught.
 //! 9. `refusal-relog`: self-target is refused with no damage; after logout and fresh admission the
 //!    tabs and equipment are unchanged.
 
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, SessionEvent};
+use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::analyser::{
     AnalyserDamageSource, AnalyserFact, AnalyserImpact, CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1,
 };
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatIntent, ChatSpeechMode};
 use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, combat};
+use oteryn_protocol_oteryn::damage_element::DamageElement;
 use oteryn_protocol_oteryn::inventory_capacity::{
     CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
 };
 use oteryn_protocol_oteryn::item_view as items;
-use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationValueKind};
-use oteryn_protocol_oteryn::world_spatial_entities::{EntityDetail, WorldSpatialEntity};
-use std::collections::{BTreeMap, BTreeSet};
+use oteryn_protocol_oteryn::presentation::{
+    CAPABILITY_PERFECT_SHOT_PRESENTATION_V1, PresentationEventKind, PresentationValueKind,
+};
+use std::collections::BTreeMap;
 
 use combat::CombatStat as Stat;
 
 const STEPS: [&str; 10] = [
-    "admission", "tabs", "baseline", "critical", "leech", "reflect", "cleave", "perfect-shot", "fatal", "refusal-relog",
+    "admission",
+    "tabs",
+    "baseline",
+    "critical",
+    "leech",
+    "reflect",
+    "cleave",
+    "perfect-shot",
+    "fatal",
+    "refusal-relog",
 ];
-const FIGHT_SECONDS: u64 = 25;
-/// The server marks these hits (critical effect 173, fatal effect 230, the perfect-shot text),
-/// but this row neither grants the gear that produces them nor asserts those marks yet.
-const UNMARKED: &str = "needed=marking-gear-and-assertion-of-the-server-hit-marks;source=crates/gameplay/dispatch/src/gameplay_transport/attack/equipped_offence.rs:157";
+/// Crystal 201189f8 src/utils/utils_definitions.hpp:141,195.
+const CRITICAL_EFFECT: u32 = 173;
+const FATAL_EFFECT: u32 = 230;
+/// The server publishes a hit and its effect from one swing.
+const SAME_SWING: Duration = Duration::from_millis(500);
+
+/// Melee only, 5700 health: outlives the baseline and still hurts a level-650 knight.
+const BRAWLER: &str = "oteryn:creature.fleshslicer";
+/// A million health and no speed: it stays on the tile the geometry steps need.
+const STATIONARY: &str = "oteryn:creature.training_machine";
+
+const SOULBITER: u32 = 34_084;
+const ELDRITCH_GREATAXE: u32 = 36_661;
+const ELDRITCH_WAND: u32 = 36_668;
+const SPIRITTHORN_ARMOR: u32 = 39_147;
+const SPIRITTHORN_HELMET: u32 = 39_148;
+/// Fatal chance 9.05 % a swing; both axes are class 4, whose tier limit this is.
+const TIER: i16 = 10;
 
 struct Row {
     started: std::time::Instant,
@@ -51,18 +83,28 @@ struct Row {
 
 impl Row {
     fn new() -> Self {
-        Self { started: std::time::Instant::now(), passed: Vec::new(), failures: Vec::new() }
+        Self {
+            started: std::time::Instant::now(),
+            passed: Vec::new(),
+            failures: Vec::new(),
+        }
     }
 
     fn pass(&mut self, step: &'static str, observed: impl std::fmt::Debug) {
-        if STEPS.contains(&step) && !self.passed.contains(&step) && !self.failures.iter().any(|(s, _)| *s == step) {
+        if STEPS.contains(&step)
+            && !self.passed.contains(&step)
+            && !self.failures.iter().any(|(s, _)| *s == step)
+        {
             self.passed.push(step);
             evidence(&format!("C03_CHECK {step} PASS observed={observed:?}"));
         }
     }
 
     fn fail(&mut self, step: &'static str, observed: impl std::fmt::Display) {
-        if STEPS.contains(&step) && !self.passed.contains(&step) && !self.failures.iter().any(|(s, _)| *s == step) {
+        if STEPS.contains(&step)
+            && !self.passed.contains(&step)
+            && !self.failures.iter().any(|(s, _)| *s == step)
+        {
             verdict::record_assertion(step);
             let observed = observed.to_string();
             evidence(&format!("C03_CHECK {step} FAIL observed={observed}"));
@@ -77,7 +119,11 @@ impl Row {
     fn finish(mut self, result: TestResult) {
         if let Err(error) = result {
             verdict::record_error(error.as_ref());
-            match STEPS.iter().copied().find(|s| !self.passed.contains(s) && !self.failures.iter().any(|(f, _)| f == s)) {
+            match STEPS
+                .iter()
+                .copied()
+                .find(|s| !self.passed.contains(s) && !self.failures.iter().any(|(f, _)| f == s))
+            {
                 Some(step) => self.fail(step, error),
                 // An error after every step was judged (the final logout, say) still fails the row.
                 None => {
@@ -90,7 +136,11 @@ impl Row {
         let detail = if self.complete() {
             String::new()
         } else {
-            let failed: Vec<String> = self.failures.iter().map(|(step, why)| format!("{step}:{}", token(why))).collect();
+            let failed: Vec<String> = self
+                .failures
+                .iter()
+                .map(|(step, why)| format!("{step}:{}", token(why)))
+                .collect();
             let missing: Vec<_> = STEPS
                 .iter()
                 .filter(|s| !self.passed.contains(s) && !self.failures.iter().any(|(f, _)| f == *s))
@@ -118,13 +168,24 @@ impl Row {
 fn token(value: &str) -> String {
     value
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || "-_.:/<>=;,".contains(c) { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "-_.:/<>=;,".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect()
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
-    let result = match verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(&mut row, clients))).await {
+    let result = match verdict::indexed_timeout(
+        Duration::from_secs(420),
+        verdict::observe(journey(&mut row, clients)),
+    )
+    .await
+    {
         Ok(result) => result,
         Err(_) => Err("journey-timeout-420s-without-server-reply".into()),
     };
@@ -161,7 +222,10 @@ struct Stats {
 
 impl Stats {
     async fn read(client: &mut DevClientSession) -> TestResult<Self> {
-        Ok(Self { offence: tab(client, CharacterTab::Offence).await?, defence: tab(client, CharacterTab::Defence).await? })
+        Ok(Self {
+            offence: tab(client, CharacterTab::Offence).await?,
+            defence: tab(client, CharacterTab::Defence).await?,
+        })
     }
 
     fn off(&self, key: Stat) -> i64 {
@@ -173,16 +237,39 @@ impl Stats {
     }
 
     fn perfect_shots(&self) -> Vec<(u32, i64)> {
-        [Stat::PerfectShot1, Stat::PerfectShot2, Stat::PerfectShot3, Stat::PerfectShot4, Stat::PerfectShot5, Stat::PerfectShot6, Stat::PerfectShot7]
-            .into_iter()
-            .zip(1_u32..)
-            .filter_map(|(key, distance)| self.offence.get(key).filter(|v| *v > 0).map(|v| (distance, v)))
-            .collect()
+        [
+            Stat::PerfectShot1,
+            Stat::PerfectShot2,
+            Stat::PerfectShot3,
+            Stat::PerfectShot4,
+            Stat::PerfectShot5,
+            Stat::PerfectShot6,
+            Stat::PerfectShot7,
+        ]
+        .into_iter()
+        .zip(1_u32..)
+        .filter_map(|(key, distance)| {
+            self.offence
+                .get(key)
+                .filter(|v| *v > 0)
+                .map(|v| (distance, v))
+        })
+        .collect()
     }
 
-    /// The equipment-sourced offence projections that a clean baseline requires to be zero.
-    fn offence_sources(&self) -> i64 {
-        [Stat::CriticalChance, Stat::LifeLeech, Stat::ManaLeech, Stat::Onslaught, Stat::Cleave].iter().map(|k| self.off(*k)).sum::<i64>()
+    /// The offence and reflection projections that only equipment gives.
+    fn gear_sources(&self) -> i64 {
+        [
+            Stat::CriticalChanceEquipment,
+            Stat::CriticalDamageEquipment,
+            Stat::LifeLeech,
+            Stat::ManaLeech,
+            Stat::Onslaught,
+            Stat::Cleave,
+        ]
+        .iter()
+        .map(|k| self.off(*k))
+        .sum::<i64>()
             + self.perfect_shots().len() as i64
             + self.def(Stat::PhysicalReflection)
     }
@@ -232,30 +319,14 @@ fn custody(client: &DevClientSession) -> TestResult<Custody> {
 }
 
 fn own(client: &DevClientSession) -> TestResult<EntityRef> {
-    let entities = client.world_entities().ok_or("own-entity-snapshot-missing")?;
+    let entities = client
+        .world_entities()
+        .ok_or("own-entity-snapshot-missing")?;
     entities
         .iter()
         .find(|entry| entry.entity.identity == *entities.own_identity())
         .map(|entry| entry.entity)
         .ok_or_else(|| "own-entity-missing".into())
-}
-
-fn monsters_near(client: &DevClientSession, within: i32) -> Vec<EntityRef> {
-    let at = client.world_spatial().actor_position;
-    client
-        .world_entities()
-        .map(|entities| {
-            entities
-                .iter()
-                .filter(|e| {
-                    e.kind == EntityKind::Creature
-                        && e.position.floor == at.floor
-                        && e.position.x.abs_diff(at.x).max(e.position.y.abs_diff(at.y)) <= within as u32
-                })
-                .map(|e| e.entity)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 fn outside_protection(world: &BundleWorld, at: TilePos) -> bool {
@@ -265,296 +336,333 @@ fn outside_protection(world: &BundleWorld, at: TilePos) -> bool {
         .is_some_and(|ground| !ground.protection_zone())
 }
 
-struct CombatCreatures {
-    keys: BTreeSet<String>,
-    names: BTreeSet<String>,
+/// An ordinary walkable field tile a spawned creature can take.
+fn open(world: &BundleWorld, at: TilePos) -> bool {
+    outside_protection(world, at)
+        && world.enterable(at)
+        && full_e2ef3::route_available(at)
+        && !world.floors().contains(at)
+        && world.floors().teleport(at).is_none()
 }
 
-impl CombatCreatures {
-    fn authored() -> TestResult<Self> {
-        use crate::content::native_gameplay::CreatureProfilesDocument;
-        use crate::content::ProjectV2AuthoringProfileData::{Behavior, Creature};
-
-        let source: CreatureProfilesDocument = serde_json::from_str(include_str!(
-            "../../../../../content/creatures/definitions/spell-native-profiles.json"
-        ))?;
-        let mut eligible = Self { keys: BTreeSet::new(), names: BTreeSet::new() };
-        for record in source.records {
-            let Some(behavior) = record.behavior else { continue };
-            let (Creature(creature), Behavior(behavior)) = (record.profile.data, behavior.data) else { continue };
-            let Some(details) = creature.details else { continue };
-            if details.flags.attackable && behavior.targeting.hostile
-                && behavior.targeting.can_target && record.monster_melee.is_some()
-            {
-                eligible.keys.insert(record.profile.target.key);
-                eligible.names.insert(details.display_name);
-            }
-        }
-        Ok(eligible)
-    }
-
-    fn includes_live(&self, entity: &WorldSpatialEntity) -> bool {
-        entity.kind == EntityKind::Creature
-            && entity.display_name.is_some_and(|name| {
-                name.as_str().is_ok_and(|name| self.names.contains(name))
-            })
-            && matches!(entity.detail, EntityDetail::Actor { health_percent, .. }
-                | EntityDetail::ActorWithIcons { health_percent, .. } if health_percent > 0)
-    }
+fn shifted(at: TilePos, dx: i16, dy: i16) -> Option<TilePos> {
+    Some(TilePos {
+        x: at.x.checked_add_signed(dx)?,
+        y: at.y.checked_add_signed(dy)?,
+        floor: at.floor,
+    })
 }
 
-fn baseline_route(
-    world: &BundleWorld,
-    from: TilePos,
-    spawns: &oteryn_world_bundle::spawn::Table,
-    creatures: &CombatCreatures,
-    available: impl Fn(TilePos) -> bool,
-    searched: &[TilePos],
-) -> Option<Vec<StepDirection>> {
-    let mut approaches = BTreeSet::new();
-    for (spawn, key) in full_e2ef3::ordinary_spawn_points(spawns) {
-        if !creatures.keys.contains(key) || !outside_protection(world, spawn) {
-            continue;
-        }
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                if let (Some(x), Some(y)) = (
-                    spawn.x.checked_add_signed(dx),
-                    spawn.y.checked_add_signed(dy),
-                ) {
-                    let at = TilePos { x, y, ..spawn };
-                    if at != spawn
-                        && outside_protection(world, at)
-                        && !searched.iter().any(|prior| {
-                            prior.floor == at.floor
-                                && prior.x.abs_diff(at.x).max(prior.y.abs_diff(at.y)) <= 8
-                        })
-                    {
-                        approaches.insert(at);
-                    }
-                }
-            }
-        }
-    }
-    // The compiled town includes reachable underground floors beyond the
-    // shared two-floor radius. Search its finite movement graph.
-    find_route(
-        from,
-        |at| approaches.contains(&at) && available(at),
-        |at, direction| destination(world, at, direction).filter(|next| available(*next)),
-    )
-    .ok()
+/// The nearest reachable tile whose eight neighbours are open.
+fn arena(world: &BundleWorld, from: TilePos) -> Option<TilePos> {
+    nearest(world, from, |at| {
+        (-1..=1)
+            .all(|dx| (-1..=1).all(|dy| shifted(at, dx, dy).is_some_and(|cell| open(world, cell))))
+    })
 }
 
-async fn reachable_monster(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
-    creatures: &CombatCreatures,
-) -> TestResult<EntityRef> {
-    let mut searched = Vec::new();
-    for _ in 0..3 {
+/// The nearest reachable tile with `range` open tiles north of it, out of sight of the arena.
+fn lane(world: &BundleWorld, from: TilePos, range: i16, arena: TilePos) -> Option<TilePos> {
+    nearest(world, from, |at| {
+        at.x.abs_diff(arena.x).max(at.y.abs_diff(arena.y)) >= 20
+            && (0..=range).all(|step| shifted(at, 0, -step).is_some_and(|cell| open(world, cell)))
+    })
+}
+
+fn nearest(world: &BundleWorld, from: TilePos, goal: impl Fn(TilePos) -> bool) -> Option<TilePos> {
+    let path = route_avoiding(world, from, goal, full_e2ef3::route_available)?;
+    path.into_iter()
+        .try_fold(from, |at, direction| destination(world, at, direction))
+}
+
+/// Walk to an exact tile around the bodies in view; a refused step plans again from where it left
+/// the player.
+async fn go(client: &mut DevClientSession, world: &BundleWorld, goal: TilePos) -> TestResult {
+    let mut refused = None;
+    for _ in 0..4 {
         let from = tile(client.world_spatial().actor_position)?;
+        if from == goal {
+            return Ok(());
+        }
         let occupied = full_e2ef3::occupied_tiles(client);
-        let path = baseline_route(
+        let path = route_avoiding(
             world,
             from,
-            spawns,
-            creatures,
+            |at| at == goal,
             |at| full_e2ef3::route_available(at) && !occupied.contains(&at),
-            &searched,
-        )
-        .ok_or_else(|| format!("no reachable compiled monster approach from {from:?}; prior approaches={searched:?}"))?;
-        walk(client, world, &path).await?;
-        searched.push(tile(client.world_spatial().actor_position)?);
-        if let Some(target) = visible_monster(client, world, creatures).await? {
-            return Ok(target);
+        );
+        match path {
+            Some(path) => {
+                refused = walk(client, world, &path)
+                    .await
+                    .err()
+                    .map(|error| error.to_string())
+            }
+            None => refused = Some(format!("no route from {from:?}")),
         }
+        client.service_liveness(Duration::from_millis(500)).await?;
     }
-    Err(format!("no live adjacent spawn at compiled approaches {searched:?}").into())
+    if tile(client.world_spatial().actor_position)? == goal {
+        return Ok(());
+    }
+    Err(format!("did not reach {goal:?}: {}", refused.unwrap_or_default()).into())
 }
 
-fn live_approach_route(
-    world: &BundleWorld,
-    from: TilePos,
-    target: TilePos,
-    occupied: &BTreeSet<TilePos>,
-) -> Option<Vec<StepDirection>> {
-    route_avoiding(
-        world,
-        from,
-        |cell| {
-            cell != target
-                && cell.floor == target.floor
-                && outside_protection(world, cell)
-                && cell.x.abs_diff(target.x).max(cell.y.abs_diff(target.y)) <= 1
-        },
-        |cell| full_e2ef3::route_available(cell) && cell != target && !occupied.contains(&cell),
-    )
+/// Place one creature on the tile north of the player, the first one the fixture tries, and wait
+/// until the client sees it there.
+async fn spawn_north(client: &mut DevClientSession, key: &str) -> TestResult<EntityRef> {
+    let at = shifted(tile(client.world_spatial().actor_position)?, 0, -1).ok_or("spawn tile")?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let answer = loop {
+        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+        match request_spawn(session, key.to_owned()).await {
+            Ok(answer) => break answer,
+            Err(error) if tokio::time::Instant::now() >= deadline => {
+                return Err(format!("{key} fixture spawn at {at:?}: {error}").into());
+            }
+            Err(_) => client.service_liveness(Duration::from_secs(1)).await?,
+        }
+    };
+    let entity = parse_spawned_entity(&answer)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=C03.full creature={key} tile={at:?} entity={entity:?}"
+    ));
+    let seen = character_prep::await_state(client, "spawned C03 creature", |client, _| {
+        let view = client.world_entities()?;
+        view.get(&entity).map(|entry| entry.position)
+    })
+    .await?;
+    // A creature with speed may already have stepped; the machines stay where they were put.
+    if key == STATIONARY && tile(seen)? != at {
+        return Err(format!("{key} stands at {seen:?}; needed={at:?}").into());
+    }
+    Ok(entity)
 }
 
-async fn visible_monster(
+/// Equip a carried item and wait until the inventory shows it worn.
+async fn equip(client: &mut DevClientSession, id: u32) -> TestResult {
+    let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
+    // A move built on an inventory the server has just replaced answers Stale and moves nothing:
+    // read the new projection and equip from it. Every other refusal is final.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let reply = loop {
+        let reply = provisioning::equip_prepared(client, reference).await?;
+        if reply.outcome != items::ItemMoveOutcome::Stale || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        evidence(&format!("C03_EQUIP item={id} stale move repeated"));
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
+    if reply.status != CommandStatus::Accepted || reply.outcome != items::ItemMoveOutcome::Moved {
+        return Err(format!("equip item={id} observed={reply:?}").into());
+    }
+    character_prep::await_state(client, "equipped C03 item", |client, _| {
+        client
+            .inventory()
+            .is_some_and(|inv| {
+                inv.equipment
+                    .iter()
+                    .any(|e| e.item.item_definition_ref == reference)
+            })
+            .then_some(())
+    })
+    .await
+}
+
+/// Read the tabs until `ready` holds; the last ones read are judged by the caller.
+async fn projected(
     client: &mut DevClientSession,
-    world: &BundleWorld,
-    creatures: &CombatCreatures,
-) -> TestResult<Option<EntityRef>> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(7);
-    while tokio::time::Instant::now() < deadline {
-        let here = tile(client.world_spatial().actor_position)?;
-        if outside_protection(world, here) {
-            let target = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|entities| entities.others())
-                .filter(|entity| creatures.includes_live(entity))
-                .filter_map(|entity| {
-                    let at = tile(entity.position).ok()?;
-                    (here.floor == at.floor && outside_protection(world, at)).then_some((
-                        entity.entity,
-                        at,
-                        here.x.abs_diff(at.x).max(here.y.abs_diff(at.y)),
-                    ))
-                })
-                .min_by_key(|(_, _, distance)| *distance);
-            if let Some((entity, at, distance)) = target {
-                if distance <= 1 {
-                    return Ok(Some(entity));
-                }
-                let occupied = full_e2ef3::occupied_tiles(client);
-                let path = live_approach_route(world, here, at, &occupied);
-                if let Some(direction) = path.and_then(|path| path.first().copied()) {
-                    walk(client, world, &[direction]).await?;
-                }
-            }
+    ready: impl Fn(&Stats) -> bool,
+) -> TestResult<Stats> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let stats = Stats::read(client).await?;
+        if ready(&stats) || tokio::time::Instant::now() >= deadline {
+            return Ok(stats);
         }
-        client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        client.service_liveness(Duration::from_millis(250)).await?;
     }
-    Ok(None)
 }
 
-/// One attributed ValueText observation: decision ordinal, target, attacker, value.
-type Seen = (u32, EntityRef, Option<EntityRef>, u64);
+#[derive(Debug, Clone, Copy)]
+struct Hit {
+    at: tokio::time::Instant,
+    position: ActorPosition,
+    target: EntityRef,
+    value: u64,
+    perfect: bool,
+}
 
+/// What the server attributed to the player during one watched stretch.
 #[derive(Default)]
-struct BaselineHits {
+struct Watch {
+    /// Damage texts of the player's hits on others.
+    hits: Vec<Hit>,
+    /// Magic effects: when, where, which.
+    effects: Vec<(tokio::time::Instant, ActorPosition, u32)>,
+    self_damage: Vec<u64>,
+    /// Analyser: damage the player dealt by attacking.
     outgoing: Vec<u64>,
+    /// Analyser: damage without an element of its own, which a reflection deals.
+    reflected: Vec<u64>,
+    healed: u64,
+    /// Analyser: hits of the watched monster on the player.
     taken: usize,
-}
-
-impl BaselineHits {
-    fn collect(&mut self, event: &SessionEvent, target: EntityRef) {
-        let SessionEvent::AnalyserAttributedFacts(delta) = event else { return };
-        for entry in &delta.value {
-            match &entry.fact {
-                AnalyserFact::Impact(AnalyserImpact::Damage { value, .. }) => {
-                    self.outgoing.push(u64::from(value.get()));
-                }
-                AnalyserFact::DamageInput { source: AnalyserDamageSource::Creature(_), .. }
-                    if entry.attacker == Some(target) =>
-                {
-                    self.taken += 1;
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
-#[derive(Default)]
-struct Fight {
-    seen: Vec<Seen>,
-    baseline: BaselineHits,
     health_up: u64,
     mana_up: u64,
     seconds: f64,
-    flank: Option<EntityRef>,
 }
 
-impl Fight {
-    fn own_hits(&self, me: EntityRef) -> Vec<u64> {
-        self.seen.iter().filter(|(_, t, a, _)| *a == Some(me) && *t != me).map(|s| s.3).collect()
-    }
-}
-
-fn collect(event: &SessionEvent, out: &mut Vec<Seen>) {
-    let SessionEvent::Presentation(delta) = event else { return };
-    for e in &delta.value {
-        if let PresentationEventKind::ValueText { kind, target, attacker, primary, .. } = &e.kind
-            && matches!(kind, PresentationValueKind::DamageDealt | PresentationValueKind::DamageReceived | PresentationValueKind::DamageOthers)
-            && primary.value > 0
-        {
-            out.push((e.decision_ordinal, *target, *attacker, primary.value));
+impl Watch {
+    fn collect(
+        &mut self,
+        event: &SessionEvent,
+        me: EntityRef,
+        monster: EntityRef,
+        at: tokio::time::Instant,
+    ) {
+        match event {
+            SessionEvent::Presentation(delta) => {
+                for event in &delta.value {
+                    match &event.kind {
+                        PresentationEventKind::ValueText {
+                            kind:
+                                PresentationValueKind::DamageDealt
+                                | PresentationValueKind::DamageReceived
+                                | PresentationValueKind::DamageOthers,
+                            target,
+                            attacker,
+                            primary,
+                            position,
+                            perfect_shot,
+                            ..
+                        } if primary.value > 0 && *attacker == Some(me) => {
+                            if *target == me {
+                                self.self_damage.push(primary.value);
+                            } else {
+                                self.hits.push(Hit {
+                                    at,
+                                    position: *position,
+                                    target: *target,
+                                    value: primary.value,
+                                    perfect: *perfect_shot,
+                                });
+                            }
+                        }
+                        PresentationEventKind::MagicEffect {
+                            position,
+                            effect_id,
+                            ..
+                        } => {
+                            self.effects.push((at, *position, *effect_id));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            SessionEvent::AnalyserAttributedFacts(delta) => {
+                for entry in &delta.value {
+                    match &entry.fact {
+                        AnalyserFact::Impact(AnalyserImpact::Damage {
+                            value,
+                            element: DamageElement::Untyped,
+                        }) => {
+                            self.reflected.push(u64::from(value.get()));
+                        }
+                        AnalyserFact::Impact(AnalyserImpact::Damage { value, .. }) => {
+                            self.outgoing.push(u64::from(value.get()));
+                        }
+                        AnalyserFact::Impact(AnalyserImpact::Healing(value)) => {
+                            self.healed += u64::from(value.get());
+                        }
+                        AnalyserFact::DamageInput {
+                            source: AnalyserDamageSource::Creature(_),
+                            ..
+                        } if entry.attacker == Some(monster) => {
+                            self.taken += 1;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
         }
     }
-}
 
-/// Idle regeneration: no attack, vitals polled for the window; returns (health/s, mana/s).
-async fn idle_rate(client: &mut DevClientSession, seconds: u64) -> TestResult<(f64, f64)> {
-    let first = *client.actor_vitals().ok_or("vitals-absent")?;
-    let (mut hp, mut mp, mut last) = (0_u64, 0_u64, first);
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
-    while tokio::time::Instant::now() < deadline {
-        client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
-        let now = *client.actor_vitals().ok_or("vitals-absent")?;
-        hp += u64::from(now.health.saturating_sub(last.health));
-        mp += u64::from(now.mana.saturating_sub(last.mana));
-        last = now;
+    /// The player's hits whose tile the server marked with `effect` in the same swing.
+    fn marked(&self, effect: u32) -> Vec<u64> {
+        self.hits
+            .iter()
+            .filter(|hit| {
+                self.effects.iter().any(|(at, position, id)| {
+                    *id == effect
+                        && *position == hit.position
+                        && at.max(&hit.at).duration_since(*at.min(&hit.at)) <= SAME_SWING
+                })
+            })
+            .map(|hit| hit.value)
+            .collect()
     }
-    Ok((hp as f64 / seconds as f64, mp as f64 / seconds as f64))
+
+    fn on(&self, target: EntityRef) -> Vec<u64> {
+        self.hits
+            .iter()
+            .filter(|hit| hit.target == target)
+            .map(|hit| hit.value)
+            .collect()
+    }
 }
 
-#[derive(Clone, Copy)]
-enum FightEvidence {
-    Baseline,
-    Presentation,
-}
-
-async fn fight(
+/// Watch the session until `done`, the time limit or the monster's end.
+async fn watch(
     client: &mut DevClientSession,
-    target: EntityRef,
-    seconds: u64,
-    hits_wanted: usize,
-    evidence_source: FightEvidence,
-) -> TestResult<Fight> {
+    monster: EntityRef,
+    limit: Duration,
+    done: impl Fn(&Watch) -> bool,
+) -> TestResult<Watch> {
     let me = own(client)?;
     client.take_events();
-    let reply = client.session_mut().attack_target(Some(&target)).await?;
-    if reply.disposition != AttackIntentDisposition::Ok {
-        return Err(format!("attack-target-reply:{reply:?}").into());
-    }
-    let mut log = Fight { flank: monsters_near(client, 1).into_iter().find(|m| *m != target), ..Fight::default() };
+    let mut log = Watch::default();
     let began = tokio::time::Instant::now();
     let mut last = *client.actor_vitals().ok_or("vitals-absent")?;
-    let mut hits = 0;
-    while began.elapsed() < Duration::from_secs(seconds) && hits < hits_wanted {
+    let mut settled = None;
+    loop {
         client.service_liveness(Duration::from_millis(50)).await?;
+        let at = tokio::time::Instant::now();
         let now = *client.actor_vitals().ok_or("vitals-absent")?;
         log.health_up += u64::from(now.health.saturating_sub(last.health));
         log.mana_up += u64::from(now.mana.saturating_sub(last.mana));
         last = now;
         for event in client.take_events() {
-            match evidence_source {
-                FightEvidence::Baseline => log.baseline.collect(&event, target),
-                FightEvidence::Presentation => collect(&event, &mut log.seen),
-            }
+            log.collect(&event, me, monster, at);
         }
-        hits = match evidence_source {
-            FightEvidence::Baseline => log.baseline.outgoing.len(),
-            FightEvidence::Presentation => log.own_hits(me).len(),
-        };
-        if log.flank.is_none() {
-            log.flank = monsters_near(client, 1).into_iter().find(|m| *m != target);
-        }
-        if client
+        let gone = client
             .world_entities()
-            .is_some_and(|entities| entities.get(&target).is_none())
-        {
+            .is_some_and(|entities| entities.get(&monster).is_none());
+        if settled.is_none() && (gone || began.elapsed() >= limit || done(&log)) {
+            // The effect of the last hit may follow in the next frame.
+            settled = Some(at + SAME_SWING);
+        }
+        if settled.is_some_and(|until| at >= until) {
             break;
         }
     }
     log.seconds = began.elapsed().as_secs_f64();
+    Ok(log)
+}
+
+async fn fight(
+    client: &mut DevClientSession,
+    target: EntityRef,
+    limit: Duration,
+    done: impl Fn(&Watch) -> bool,
+) -> TestResult<Watch> {
+    let reply = client.session_mut().attack_target(Some(&target)).await?;
+    if reply.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("attack-target-reply:{reply:?}").into());
+    }
+    let log = watch(client, target, limit, done).await?;
     let stop = client.session_mut().attack_target(None).await?;
     if stop.disposition != AttackIntentDisposition::Ok {
         return Err(format!("attack-stop-reply:{stop:?}").into());
@@ -562,65 +670,25 @@ async fn fight(
     Ok(log)
 }
 
-/// Equipment entries as (slot, definition) so they can be restored exactly.
-fn worn(client: &DevClientSession) -> Vec<(items::EquipmentSlot, std::num::NonZeroU32)> {
-    client
-        .inventory()
-        .map(|inv| inv.equipment.iter().map(|e| (e.slot, e.item.item_definition_ref)).collect())
-        .unwrap_or_default()
-}
-
-async fn settle(client: &mut DevClientSession, what: &str, ready: impl Fn(&DevClientSession) -> bool) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while !ready(client) {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("no inventory delta for {what}").into());
-        }
-        client.service_liveness(Duration::from_millis(25)).await?;
-        client.take_events();
+/// Spend mana so that a mana gain can show.
+async fn spend_mana(client: &mut DevClientSession) -> TestResult {
+    let full = client.actor_vitals().ok_or("vitals-absent")?.max_mana;
+    let cast = client
+        .chat(&ChatIntent::Say {
+            mode: ChatSpeechMode::Say,
+            text: "exura ico".into(),
+        })
+        .await?;
+    if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
+        return Err(format!("exura ico observed={cast:?}").into());
     }
-    Ok(())
-}
-
-async fn move_to_backpack(client: &mut DevClientSession, slot: items::EquipmentSlot) -> TestResult {
-    let handle = client
-        .inventory()
-        .and_then(|inv| inv.equipment.iter().find(|e| e.slot == slot))
-        .map(|e| e.item.handle)
-        .ok_or("equipment slot already empty")?;
-    let moved = client.move_item(&items::ItemMoveIntent { source: handle, destination: items::ItemMoveDestination::MainBackpack }).await?;
-    if moved.outcome != items::ItemMoveOutcome::Moved {
-        return Err(format!("unequip ITEM_MOVE reply={moved:?}").into());
-    }
-    settle(client, "unequip", |c| !c.inventory().is_some_and(|inv| inv.equipment.iter().any(|e| e.slot == slot))).await
-}
-
-async fn restore(client: &mut DevClientSession, slot: items::EquipmentSlot, definition: std::num::NonZeroU32) -> TestResult {
-    let handle = client
-        .inventory()
-        .and_then(|inv| inv.entries.iter().find(|e| e.item_definition_ref == definition))
-        .map(|e| e.handle)
-        .ok_or("stripped item not carried")?;
-    let moved = client.move_item(&items::ItemMoveIntent { source: handle, destination: items::ItemMoveDestination::Equipment(slot) }).await?;
-    if moved.outcome != items::ItemMoveOutcome::Moved {
-        return Err(format!("re-equip ITEM_MOVE reply={moved:?}").into());
-    }
-    settle(client, "re-equip", |c| c.inventory().is_some_and(|inv| inv.equipment.iter().any(|e| e.slot == slot && e.item.item_definition_ref == definition))).await
-}
-
-/// Strip worn items one at a time until every offence source projection reads zero; returns the
-/// stripped items and whether the clean state was reached (imbuements cannot be stripped).
-async fn strip(client: &mut DevClientSession) -> TestResult<(Vec<(items::EquipmentSlot, std::num::NonZeroU32)>, bool)> {
-    let mut stripped = Vec::new();
-    for (slot, definition) in worn(client) {
-        if Stats::read(client).await?.offence_sources() == 0 {
-            break;
-        }
-        move_to_backpack(client, slot).await?;
-        stripped.push((slot, definition));
-    }
-    let clean = Stats::read(client).await?.offence_sources() == 0;
-    Ok((stripped, clean))
+    character_prep::await_state(client, "spent mana", |client, _| {
+        client
+            .actor_vitals()
+            .is_some_and(|vitals| vitals.mana < full)
+            .then_some(())
+    })
+    .await
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
@@ -638,184 +706,412 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 }
 
 fn needed(stat: &str, projection: i64) -> String {
-    format!("needed=player-obtainable-source-of-{stat};projection={projection};observed-after-ordinary-admission-and-no-equipment-or-imbuement-route-taken")
+    format!("needed=equipped-source-of-{stat};projection={projection}")
 }
+
+struct Town {
+    world: &'static BundleWorld,
+    arena: TilePos,
+    lane: TilePos,
+}
+
+/// Perfect shot range of the eldritch wand, from the served projection's own oracle: the Global
+/// Cyclopedia capture (items.jsonl rows 4297-4298), 65 extra damage at four tiles.
+const SHOT_RANGE: i16 = 4;
+const SHOT_BONUS: u64 = 65;
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let mut client = connect_world(clients, 0xc3).await?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    let arena = arena(world, TOWN).ok_or("C03 needs a reachable open field")?;
+    let lane = lane(world, TOWN, SHOT_RANGE, arena).ok_or("C03 needs a reachable open lane")?;
+    let town = Town { world, arena, lane };
+    let (knight, shot) = tokio::join!(knight(row, clients, &town), sorcerer(clients, &town));
+    match shot {
+        Ok(observed) => row.pass("perfect-shot", observed),
+        Err(error) => row.fail("perfect-shot", error),
+    }
+    knight
+}
+
+/// The two characters are this row's own; the shared pair stays as it is.
+async fn prepared<'a>(
+    clients: &SeamClients<'a>,
+    (accounts, characters): (&'a [String], &'a [[u8; 16]]),
+    (level, profile): (u32, &'static str),
+    gear: &[(u32, u32)],
+) -> TestResult<(SeamClients<'a>, DevClientSession)> {
+    let clients = SeamClients {
+        accounts,
+        characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        "C03.full",
+        &format!("{profile}-level-{level};items={gear:?}"),
+        "equipment of these levels and rarities exceeds the row budget",
+    );
+    character_prep::prepare_build(&clients, 1, level, profile).await?;
+    let client = character_prep::connect_world_with_items(&clients, 0xc3, gear).await?;
+    Ok((clients, client))
+}
+
+async fn sorcerer(clients: &SeamClients<'_>, town: &Town) -> TestResult<(Vec<Hit>, u64)> {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C03_SORCERER_ACCOUNT")]).await?;
+    let (clients, mut client) = prepared(
+        clients,
+        (&accounts, &characters),
+        (300, "w09-aid-audit"),
+        &[(ELDRITCH_WAND, 1)],
+    )
+    .await?;
+    let result = shoot(&mut client, town).await;
+    let left = full_row_s15b::retreat_and_logout(&mut client, town.world).await;
+    drop(client);
+    let observed = result?;
+    left?;
+    wait_character_released(&clients, 1).await?;
+    Ok(observed)
+}
+
+async fn shoot(client: &mut DevClientSession, town: &Town) -> TestResult<(Vec<Hit>, u64)> {
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_PERFECT_SHOT_PRESENTATION_V1)
+    {
+        return Err("perfect-shot presentation capability absent".into());
+    }
+    equip(client, ELDRITCH_WAND).await?;
+    let stats = projected(client, |stats| !stats.perfect_shots().is_empty()).await?;
+    let expected = (u32::try_from(SHOT_RANGE)?, i64::try_from(SHOT_BONUS)?);
+    if stats.perfect_shots() != [expected] {
+        return Err(format!(
+            "projected={:?} expected={expected:?}",
+            stats.perfect_shots()
+        )
+        .into());
+    }
+    let below = shifted(town.lane, 0, 1 - SHOT_RANGE).ok_or("lane end")?;
+    go(client, town.world, below).await?;
+    let target = spawn_north(client, STATIONARY).await?;
+    go(client, town.world, town.lane).await?;
+    let far = fight(client, target, Duration::from_secs(20), |log| {
+        log.on(target).len() >= 3
+    })
+    .await?;
+    let marked = far
+        .hits
+        .iter()
+        .filter(|hit| hit.target == target)
+        .all(|hit| hit.perfect && hit.value >= SHOT_BONUS);
+    if far.on(target).len() < 3 || !marked {
+        return Err(format!(
+            "distance={SHOT_RANGE};hits={:?};needed=3-hits-all-marked-with-the-bonus",
+            far.hits
+        )
+        .into());
+    }
+    walk(client, town.world, &[StepDirection::North]).await?;
+    let near = fight(client, target, Duration::from_secs(20), |log| {
+        !log.on(target).is_empty()
+    })
+    .await?;
+    match near.hits.iter().find(|hit| hit.target == target) {
+        Some(hit) if !hit.perfect => Ok((far.hits, hit.value)),
+        other => Err(format!("one tile closer observed={other:?};needed=an-unmarked-hit").into()),
+    }
+}
+
+async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C03_KNIGHT_ACCOUNT")]).await?;
+    let gear = [
+        (SOULBITER, 1),
+        (ELDRITCH_GREATAXE, 1),
+        (SPIRITTHORN_ARMOR, 1),
+        (SPIRITTHORN_HELMET, 1),
+    ];
+    let (clients, mut seed) = prepared(
+        clients,
+        (&accounts, &characters),
+        (650, "p04-task-board"),
+        &gear,
+    )
+    .await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    character_prep::seed_released_tier(&clients, 1, &[SOULBITER, ELDRITCH_GREATAXE], TIER).await?;
+    character_prep::declare_seeded(
+        "C03.full",
+        "forge-tier-10-axes",
+        "a tier-10 forge needs ten tiers of class-4 items, dust and slivers",
+    );
+    character_prep::seed_released_strike(&clients, 1, ELDRITCH_GREATAXE).await?;
+    character_prep::declare_seeded(
+        "C03.full",
+        "powerful-strike-on-the-greataxe",
+        "no knight weapon with an own critical bonus has a native profile",
+    );
+    let mut client = connect_world(&clients, 0xc3).await?;
     let first_session = client.join_snapshot().game_session_id;
     row.pass("admission", first_session);
+    let worn = match brawl(row, &mut client, town).await {
+        Ok(worn) => worn,
+        Err(error) => {
+            // A character left in a fight would hold its session beyond this row.
+            if let Err(left) = full_row_s15b::retreat_and_logout(&mut client, town.world).await {
+                evidence(&format!("FIXTURE_CLEANUP row=C03.full logout={left}"));
+            }
+            return Err(error);
+        }
+    };
+
+    // refusal and durability.
     let me = own(&client)?;
+    let before_vitals = *client.actor_vitals().ok_or("vitals-absent")?;
+    client.take_events();
+    let refusal = client.session_mut().attack_target(Some(&me)).await?;
+    client.service_liveness(Duration::from_millis(300)).await?;
+    let mut after_refusal = Watch::default();
+    for event in client.take_events() {
+        after_refusal.collect(&event, me, me, tokio::time::Instant::now());
+    }
+    let self_damage = after_refusal.self_damage;
+    let inventory = custody(&client)?;
+    full_row_s15b::retreat_and_logout(&mut client, town.world).await?;
+    drop(client);
+    let mut fresh = connect_world(&clients, 0xc4).await?;
+    let after = Stats::read(&mut fresh).await?;
+    let durable = fresh.join_snapshot().game_session_id != first_session
+        && custody(&fresh)? == inventory
+        && after.same(&worn)
+        && after.offence.equipment_revision == worn.offence.equipment_revision
+        && after.defence.equipment_revision == worn.defence.equipment_revision;
+    if refusal.disposition != AttackIntentDisposition::Ok && self_damage.is_empty() && durable {
+        row.pass("refusal-relog", (refusal, before_vitals.health));
+    } else {
+        row.fail(
+            "refusal-relog",
+            format!("self-target-reply={refusal:?};self-damage={self_damage:?};durable={durable}"),
+        );
+    }
+    logout(&mut fresh).await?;
+    drop(fresh);
+    wait_character_released(&clients, 1).await
+}
 
-    let with = Stats::read(&mut client).await?;
-    row.pass("tabs", (with.offence.character_revision, with.offence.equipment_revision, with.defence.equipment_revision));
-
-    // Clean baseline: the same fight with every strippable source out of the equipment.
-    let (stripped, clean) = if with.offence_sources() > 0 { strip(&mut client).await? } else { (Vec::new(), true) };
-    let (idle_hp, idle_mp) = idle_rate(&mut client, 8).await?;
-    if !client.selected_capabilities().contains(&CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1) {
+/// Every melee step; returns the projections of the equipment worn at the end.
+async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> TestResult<Stats> {
+    let starter = Stats::read(client).await?;
+    if starter.gear_sources() != 0 {
+        row.fail(
+            "tabs",
+            format!(
+                "starter equipment already projects {}",
+                starter.gear_sources()
+            ),
+        );
+        return Err("needed=clean-starter-equipment".into());
+    }
+    row.pass(
+        "tabs",
+        (
+            starter.offence.character_revision,
+            starter.offence.equipment_revision,
+            starter.defence.equipment_revision,
+        ),
+    );
+    if !client
+        .selected_capabilities()
+        .contains(&CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1)
+    {
         return Err("C03 baseline requires negotiated Analyser hit attribution".into());
     }
-    let creatures = CombatCreatures::authored()?;
-    let mut base_hits = Vec::new();
-    let mut base_taken = 0;
-    for _ in 0..3 {
-        let target = reachable_monster(&mut client, world, &metadata.spawns, &creatures).await?;
-        let base = fight(&mut client, target, FIGHT_SECONDS, 12, FightEvidence::Baseline).await?;
-        base_hits.extend(base.baseline.outgoing);
-        base_taken += base.baseline.taken;
-        if base_hits.len() >= 6 && base_taken > 0 {
-            break;
-        }
-    }
-    for (slot, definition) in &stripped {
-        restore(&mut client, *slot, *definition).await?;
-    }
-    let after_restore = Stats::read(&mut client).await?;
-    if !after_restore.same(&with) {
-        return Err("re-equipping the stripped items did not restore the projections".into());
-    }
-    if base_hits.len() >= 6 && base_taken > 0 {
-        row.pass("baseline", (&base_hits, base_taken, idle_hp, idle_mp, clean));
+
+    go(client, town.world, town.arena).await?;
+    let brawler = spawn_north(client, BRAWLER).await?;
+    let base = fight(client, brawler, Duration::from_secs(35), |log| {
+        log.outgoing.len() >= 6 && log.taken > 0
+    })
+    .await?;
+    if base.outgoing.len() >= 6 && base.taken > 0 {
+        row.pass("baseline", (&base.outgoing, base.taken));
     } else {
-        row.fail("baseline", format!("attributed-player-hits={};monster-hits-on-player={base_taken};needed>=6-and>=1", base_hits.len()));
+        row.fail(
+            "baseline",
+            format!(
+                "attributed-player-hits={};monster-hits-on-player={};needed>=6-and>=1",
+                base.outgoing.len(),
+                base.taken
+            ),
+        );
     }
-    let base_max = base_hits.iter().copied().max().unwrap_or(0);
 
-    let engaged = reachable_monster(&mut client, world, &metadata.spawns, &creatures).await?;
-    let hunt = fight(&mut client, engaged, FIGHT_SECONDS * 2, 40, FightEvidence::Presentation).await?;
-    let hits = hunt.own_hits(me);
-
-    // critical: a hit marked critical by the server while the projection is positive.
-    let (chance, damage) = (with.off(Stat::CriticalChance), with.off(Stat::CriticalDamage));
-    if chance <= 0 || damage <= 0 {
-        row.fail("critical", needed("critical-chance-and-damage", chance.min(damage)));
-    } else if !clean {
-        row.fail("critical", "needed=clean-non-critical-baseline;a-source-that-cannot-be-unequipped-remains");
+    // reflect: the player does not attack, so any damage it deals is reflected.
+    equip(client, SPIRITTHORN_ARMOR).await?;
+    equip(client, SPIRITTHORN_HELMET).await?;
+    spend_mana(client).await?;
+    let reflection = projected(client, |stats| stats.def(Stat::PhysicalReflection) > 0)
+        .await?
+        .def(Stat::PhysicalReflection);
+    let idle = watch(client, brawler, Duration::from_secs(15), |_| false).await?;
+    if reflection <= 0 {
+        row.fail("reflect", needed("physical-reflection", reflection));
+    } else if idle.taken > 0
+        && idle.outgoing.is_empty()
+        && idle
+            .reflected
+            .iter()
+            .any(|value| i64::try_from(*value) == Ok(reflection))
+    {
+        row.pass("reflect", (reflection, idle.taken, &idle.reflected));
     } else {
-        // A hit above a sampled clean maximum can still be an ordinary roll; only a server mark
-        // on the hit itself separates a critical from ordinary damage.
-        row.fail("critical", format!("{UNMARKED};clean-max={base_max};hunt-max={:?}", hits.iter().max()));
+        row.fail(
+            "reflect",
+            format!(
+                "projection={reflection};monster-hits-on-player={};reflected={:?};own-hits={:?}",
+                idle.taken, idle.reflected, idle.outgoing
+            ),
+        );
     }
 
-    // leech: attacker vitals must rise beyond idle regeneration, with the expected leech non-zero.
-    let (life, mana) = (with.off(Stat::LifeLeech), with.off(Stat::ManaLeech));
-    let dealt: u64 = hits.iter().sum();
-    let vitals = *client.actor_vitals().ok_or("vitals-absent")?;
+    // leech: attacker vitals rise beyond the rate just watched without attacking.
+    equip(client, SOULBITER).await?;
+    let sharp = projected(client, |stats| {
+        stats.off(Stat::LifeLeech) > 0 && stats.off(Stat::OnslaughtEquipment) > 0
+    })
+    .await?;
+    let (life, mana) = (sharp.off(Stat::LifeLeech), sharp.off(Stat::ManaLeech));
+    let mut fatal = sharp.off(Stat::OnslaughtEquipment);
+    let drain = fight(client, brawler, Duration::from_secs(40), |log| {
+        log.outgoing.len() >= 15
+    })
+    .await?;
+    let dealt: u64 = drain.outgoing.iter().sum();
+    let owed = |ppm: i64| dealt.saturating_mul(u64::try_from(ppm).unwrap_or(0)) / 1_000_000;
+    let (idle_hp, idle_mp) = (
+        idle.health_up as f64 / idle.seconds,
+        idle.mana_up as f64 / idle.seconds,
+    );
     if life <= 0 || mana <= 0 {
         row.fail(
             "leech",
             format!("needed=both-leech-sources;life={life};mana={mana}"),
         );
+    } else if owed(life) >= 1
+        && owed(mana) >= 1
+        && drain.healed > 0
+        && drain.health_up as f64 > idle_hp * drain.seconds
+        && drain.mana_up as f64 > idle_mp * drain.seconds
+    {
+        row.pass(
+            "leech",
+            (
+                life,
+                mana,
+                drain.healed,
+                drain.health_up,
+                drain.mana_up,
+                idle_hp,
+                idle_mp,
+            ),
+        );
     } else {
-        let life_ok = life > 0
-            && dealt.saturating_mul(life as u64) / 1_000_000 >= 1
-            && hunt.health_up as f64 > idle_hp * hunt.seconds;
-        let mana_ok = mana > 0
-            && dealt.saturating_mul(mana as u64) / 1_000_000 >= 1
-            && hunt.mana_up as f64 > idle_mp * hunt.seconds;
-        if life_ok && mana_ok {
-            row.pass(
-                "leech",
-                (life, mana, hunt.health_up, hunt.mana_up, idle_hp, idle_mp),
-            );
-        } else {
-            row.fail("leech", format!(
-                "life-projection={life} health-up={} idle={:.2}/s;mana-projection={mana} mana-up={} idle={:.2}/s;dealt={dealt};vitals={vitals:?}",
-                hunt.health_up, idle_hp, hunt.mana_up, idle_mp
-            ));
-        }
+        row.fail("leech", format!(
+            "life-projection={life} healed={} health-up={} idle={idle_hp:.2}/s;mana-projection={mana} mana-up={} idle={idle_mp:.2}/s;dealt={dealt};seconds={:.1}",
+            drain.healed, drain.health_up, drain.mana_up, drain.seconds
+        ));
     }
+    let mut fatal_hits = drain.marked(FATAL_EFFECT);
 
-    // reflect: a monster hits the player and the same decision damages that monster, not by the player.
-    let reflection = with.def(Stat::PhysicalReflection);
-    if reflection <= 0 {
-        row.fail("reflect", needed("physical-reflection", reflection));
-    } else {
-        let reflected = hunt.seen.iter().any(|(ordinal, victim, attacker, _)| {
-            *victim != me
-                && *attacker != Some(me)
-                && hunt.seen.iter().any(|(o, t, a, _)| o == ordinal && *t == me && *a == Some(*victim))
-        });
-        let taken = hunt.seen.iter().filter(|s| s.1 == me).count();
-        if reflected {
-            row.pass("reflect", (reflection, taken));
-        } else {
-            row.fail("reflect", format!("projection={reflection};monster-hits-on-player={taken};no reflected damage on an attacking monster"));
-        }
+    // cleave: the greataxe also strikes the tile beside its target.
+    equip(client, ELDRITCH_GREATAXE).await?;
+    let wide = projected(client, |stats| {
+        stats.off(Stat::Cleave) > 0 && stats.off(Stat::OnslaughtEquipment) > 0
+    })
+    .await?;
+    let cleave = wide.off(Stat::Cleave);
+    fatal = fatal.min(wide.off(Stat::OnslaughtEquipment));
+    if client
+        .world_entities()
+        .is_some_and(|view| view.get(&brawler).is_some())
+    {
+        // Its tile is needed, and it would keep hitting the player.
+        fight(client, brawler, Duration::from_secs(60), |_| false).await?;
     }
-
-    // cleave: a second adjacent monster takes player damage after one target command.
-    let cleave = with.off(Stat::Cleave);
+    // Side by side: the flank north of the arena centre, the target north of the tile east of it.
+    go(client, town.world, town.arena).await?;
+    let flank = spawn_north(client, STATIONARY).await?;
+    let east = shifted(town.arena, 1, 0).ok_or("arena east")?;
+    go(client, town.world, east).await?;
+    let target = spawn_north(client, STATIONARY).await?;
+    let sweep = fight(client, target, Duration::from_secs(100), |log| {
+        !log.on(flank).is_empty() && !(fatal_hits.is_empty() && log.marked(FATAL_EFFECT).is_empty())
+    })
+    .await?;
     if cleave <= 0 {
         row.fail("cleave", needed("cleave", cleave));
-    } else if let Some(flank) = hunt.flank {
-        let second: Vec<u64> = hunt.seen.iter().filter(|(_, t, a, _)| *t == flank && *a == Some(me)).map(|s| s.3).collect();
-        if second.is_empty() {
-            row.fail("cleave", format!("projection={cleave};second-monster-adjacent-but-took-no-player-damage"));
-        } else {
-            row.pass("cleave", (cleave, second));
-        }
+    } else if sweep.on(target).is_empty() || sweep.on(flank).is_empty() {
+        row.fail(
+            "cleave",
+            format!(
+                "projection={cleave};target-hits={:?};flank-hits={:?}",
+                sweep.on(target),
+                sweep.on(flank)
+            ),
+        );
     } else {
-        row.fail("cleave", format!("projection={cleave};needed=second-monster-adjacent-to-the-target"));
+        row.pass("cleave", (cleave, sweep.on(flank)));
     }
-
-    // perfect shot: a hit at the projected distance marked as a perfect shot.
-    let shots = with.perfect_shots();
-    if shots.is_empty() {
-        row.fail("perfect-shot", needed("perfect-shot", 0));
-    } else if let Some((distance, bonus)) = shots.iter().copied().find(|(d, _)| *d == 1) {
-        // An ordinary hit can exceed the flat bonus, so the lowest hit proves nothing on its own.
-        let floor = hits.iter().copied().min().unwrap_or(0);
-        row.fail("perfect-shot", format!("{UNMARKED};distance={distance};bonus={bonus};lowest-hit={floor}"));
-    } else {
-        row.fail("perfect-shot", format!("projected={shots:?};needed=ranged-attack-at-the-projected-distance-that-this-adjacent-fight-cannot-produce"));
-    }
-
-    // fatal: a hit marked fatal by the server while the onslaught projection is positive.
-    let fatal = with.off(Stat::OnslaughtEquipment);
+    let swings = drain.outgoing.len() + sweep.on(target).len();
+    fatal_hits.extend(sweep.marked(FATAL_EFFECT));
     if fatal <= 0 {
         row.fail("fatal", needed("onslaught-from-a-tiered-weapon", fatal));
-    } else if !clean {
-        row.fail("fatal", "needed=clean-baseline;a-source-that-cannot-be-unequipped-remains");
+    } else if fatal_hits.is_empty() {
+        row.fail(
+            "fatal",
+            format!("projection={fatal};hits={swings};no-hit-marked-with-effect-{FATAL_EFFECT}"),
+        );
     } else {
-        row.fail("fatal", format!("{UNMARKED};projection={fatal};clean-max={base_max};hunt-max={:?}", hits.iter().max()));
+        row.pass("fatal", (fatal, swings, &fatal_hits));
     }
 
-    // refusal and durability.
-    let before_vitals = *client.actor_vitals().ok_or("vitals-absent")?;
-    let refusal = client.session_mut().attack_target(Some(&me)).await?;
-    client.service_liveness(Duration::from_millis(300)).await?;
-    let self_damage: Vec<_> = client
-        .take_events()
-        .iter()
-        .fold(Vec::new(), |mut seen, e| {
-            collect(e, &mut seen);
-            seen
-        })
-        .into_iter()
-        .filter(|s| s.1 == me && s.2 == Some(me))
-        .collect();
-    let inventory = custody(&client)?;
-    full_row_s15b::retreat_and_logout(&mut client, world).await?;
-    drop(client);
-    let mut fresh = connect_world(clients, 0xc4).await?;
-    let after = Stats::read(&mut fresh).await?;
-    let durable = fresh.join_snapshot().game_session_id != first_session
-        && custody(&fresh)? == inventory
-        && after.same(&after_restore)
-        && after.offence.equipment_revision == after_restore.offence.equipment_revision
-        && after.defence.equipment_revision == after_restore.defence.equipment_revision;
-    if refusal.disposition != AttackIntentDisposition::Ok && self_damage.is_empty() && durable {
-        row.pass("refusal-relog", (refusal, before_vitals.health));
+    // critical: the player's innate chance exists without gear, so the equipment part must show.
+    // The greataxe worn for the cleave carries the Critical Hit imbuement.
+    let worn = projected(client, |stats| stats.off(Stat::CriticalChanceEquipment) > 0).await?;
+    let (chance, damage) = (
+        worn.off(Stat::CriticalChanceEquipment),
+        worn.off(Stat::CriticalDamageEquipment),
+    );
+    let sharp = fight(client, target, Duration::from_secs(80), |log| {
+        !log.marked(CRITICAL_EFFECT).is_empty()
+    })
+    .await?;
+    let marked = sharp.marked(CRITICAL_EFFECT);
+    if chance <= 0 || damage <= 0 {
+        row.fail(
+            "critical",
+            needed("critical-chance-and-damage", chance.min(damage)),
+        );
+    } else if marked.is_empty() {
+        row.fail(
+            "critical",
+            format!(
+                "projection={chance}/{damage};hits={};no-hit-marked-with-effect-{CRITICAL_EFFECT}",
+                sharp.on(target).len()
+            ),
+        );
     } else {
-        row.fail("refusal-relog", format!("self-target-reply={refusal:?};self-damage={self_damage:?};durable={durable}"));
+        row.pass("critical", (chance, damage, sharp.on(target).len(), marked));
     }
-    logout(&mut fresh).await
+    Stats::read(client).await
 }
 
 // Capacity varies with committed build and weight. Derive it independently from
@@ -972,17 +1268,31 @@ mod tests {
     }
 
     #[test]
-    fn baseline_counts_outgoing_damage_and_hits_from_the_exact_creature() {
+    fn a_watch_separates_attacks_reflections_and_the_exact_monster() {
         use oteryn_dev_client::AppliedDelta;
-        use oteryn_protocol_oteryn::{analyser::AttributedFact, damage_element::DamageElement};
+        use oteryn_protocol_oteryn::analyser::AttributedFact;
         use std::num::NonZeroU32;
 
-        let target = EntityRef { identity: [1; 16], generation: 1 };
-        let another_generation = EntityRef { generation: 2, ..target };
-        let damage = AnalyserFact::Impact(AnalyserImpact::Damage {
-            value: NonZeroU32::MIN,
-            element: DamageElement::Physical,
-        });
+        let me = EntityRef {
+            identity: [9; 16],
+            generation: 1,
+        };
+        let target = EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let another_generation = EntityRef {
+            generation: 2,
+            ..target
+        };
+        let damage = |element| AttributedFact {
+            fact: AnalyserFact::Impact(AnalyserImpact::Damage {
+                value: NonZeroU32::MIN,
+                element,
+            }),
+            attacker: None,
+            charm: None,
+        };
         let incoming = |attacker| AttributedFact {
             fact: AnalyserFact::DamageInput {
                 value: NonZeroU32::MIN,
@@ -997,30 +1307,63 @@ mod tests {
             base_revision: 0,
             new_revision: 1,
             value: vec![
-                AttributedFact { fact: damage, attacker: None, charm: None },
+                damage(DamageElement::Physical),
+                damage(DamageElement::Untyped),
                 incoming(Some(target)),
                 incoming(Some(another_generation)),
                 incoming(None),
             ],
         });
 
-        let mut baseline = BaselineHits::default();
-        baseline.collect(&event, target);
-        assert_eq!(baseline.outgoing, [1]);
-        assert_eq!(baseline.taken, 1);
+        let mut watch = Watch::default();
+        watch.collect(&event, me, target, tokio::time::Instant::now());
+        assert_eq!(watch.outgoing, [1]);
+        assert_eq!(watch.reflected, [1]);
+        assert_eq!(watch.taken, 1);
     }
 
     #[test]
-    fn baseline_route_reaches_compiled_town_spawn() -> TestResult {
+    fn a_mark_belongs_to_a_hit_on_its_tile_in_the_same_swing() {
+        let now = tokio::time::Instant::now();
+        let position = ActorPosition {
+            x: 5,
+            y: 5,
+            floor: 7,
+        };
+        let hit = |value, position, at| Hit {
+            at,
+            position,
+            target: EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            },
+            value,
+            perfect: false,
+        };
+        let watch = Watch {
+            hits: vec![
+                hit(1, position, now),
+                hit(2, ActorPosition { x: 6, ..position }, now),
+                hit(3, position, now + Duration::from_secs(2)),
+            ],
+            effects: vec![(now, position, CRITICAL_EFFECT)],
+            ..Watch::default()
+        };
+        assert_eq!(watch.marked(CRITICAL_EFFECT), [1]);
+        assert!(watch.marked(FATAL_EFFECT).is_empty());
+    }
+
+    #[test]
+    fn the_compiled_town_reaches_an_arena_and_a_lane() -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
-            .spawn(|| check_compiled_town_route().map_err(|error| error.to_string()))?
+            .spawn(|| check_compiled_town().map_err(|error| error.to_string()))?
             .join()
             .map_err(|_| "compiled town route test thread panicked")??;
         Ok(())
     }
 
-    fn check_compiled_town_route() -> TestResult {
+    fn check_compiled_town() -> TestResult {
         use oteryn_world_bundle_compiler::{bundle::BuildClass, compile, source};
 
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -1047,7 +1390,6 @@ mod tests {
             families: &project.families,
         };
         let compiled = compile::compile(&input, &registry)?;
-        let metadata = oteryn_world_bundle::bundle::visit(&compiled.bytes, |_, _| Ok(()))?;
         let mut pin: serde_json::Value =
             serde_json::from_slice(&std::fs::read(root.join("content/world/pins/oteryn.json"))?)?;
         pin["digest"] = compiled
@@ -1063,40 +1405,13 @@ mod tests {
             ChannelId::decode(&v7(1, 3))?,
         )?
         .bundle;
-        let creatures = CombatCreatures::authored()?;
-        assert!(!creatures.keys.contains("oteryn:creature.dog"));
-        assert!(!creatures.names.contains("Dog"));
-        assert!(creatures.keys.contains("oteryn:creature.cave_rat"));
-        let initial = baseline_route(world, TOWN, &metadata.spawns, &creatures, |_| true, &[])
-            .ok_or("C03 baseline could not reach a compiled town spawn")?;
-        let first = *initial.first().ok_or("C03 route must leave the temple")?;
-        let occupied = destination(world, TOWN, first).ok_or("C03 route has invalid first step")?;
-        let path = baseline_route(world, TOWN, &metadata.spawns, &creatures, |at| at != occupied, &[])
-            .ok_or("C03 baseline could not route around an occupied temple exit")?;
-        let mut at = TOWN;
-        for step in path {
-            at = destination(world, at, step).ok_or("C03 route has invalid step")?;
-            assert_ne!(at, occupied);
-        }
-        assert_ne!(at, TOWN);
-        let target = full_e2ef3::ordinary_spawn_points(&metadata.spawns)
-            .filter_map(|(spawn, key)| creatures.keys.contains(key).then_some(spawn))
-            .find(|spawn| {
-                spawn.floor == at.floor
-                    && at.x.abs_diff(spawn.x).max(at.y.abs_diff(spawn.y)) <= 1
-                    && outside_protection(world, *spawn)
-            })
-            .ok_or("C03 compiled route ended beside no spawn")?;
-        let open = live_approach_route(world, TOWN, target, &BTreeSet::from([target]))
-            .ok_or("C03 live approach has no route from town")?;
-        let blocked = destination(world, TOWN, *open.first().ok_or("C03 approach must move")?)
-            .ok_or("C03 approach first step invalid")?;
-        let alternate = live_approach_route(world, TOWN, target, &BTreeSet::from([target, blocked]))
-            .ok_or("C03 live approach must detour around the other actor")?;
-        let mut cell = TOWN;
-        for step in alternate {
-            cell = destination(world, cell, step).ok_or("C03 live approach step invalid")?;
-            assert_ne!(cell, blocked);
+        let arena = arena(world, TOWN).ok_or("C03 has no reachable arena")?;
+        let lane = lane(world, TOWN, SHOT_RANGE, arena).ok_or("C03 has no reachable lane")?;
+        for goal in [arena, lane] {
+            let steps = route_avoiding(world, TOWN, |at| at == goal, full_e2ef3::route_available)
+                .ok_or("C03 field unreachable")?
+                .len();
+            assert!(steps <= 120, "{goal:?} is {steps} steps from town");
         }
 
         Ok(())
@@ -1110,7 +1425,10 @@ mod tests {
         assert!(!row.complete());
         assert_eq!(
             row.failures,
-            [("admission", "fixture-release closed the connection".to_owned())]
+            [(
+                "admission",
+                "fixture-release closed the connection".to_owned()
+            )]
         );
         assert!(!row.passed.contains(&"tabs"));
     }

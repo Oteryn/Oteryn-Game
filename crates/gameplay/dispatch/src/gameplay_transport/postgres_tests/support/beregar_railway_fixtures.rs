@@ -952,7 +952,8 @@ impl Journey<'_, '_, '_, '_> {
                             protocol::decode_command_result(envelope.payload()).map_err(debug)?;
                         assert_eq!(result.command_id, command_id);
                         assert_eq!(
-                            item::decode_item_move_result(result.payload).map_err(debug)?,
+                            item::decode_item_move_result_with_equip_drop(result.payload, true)
+                                .map_err(debug)?,
                             item::ItemMoveOutcome::Moved
                         );
                         client.shutdown().await?;

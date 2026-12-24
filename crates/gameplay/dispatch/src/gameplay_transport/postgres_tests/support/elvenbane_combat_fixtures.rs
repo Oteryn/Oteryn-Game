@@ -155,6 +155,46 @@ pub(super) async fn fight_and_locate(
     heal_at_missing: u32,
     chase: ChaseMode,
 ) -> TestResult<MovementLocalPosition> {
+    assert_full_health(owner, target).await?;
+    finish_and_locate(
+        owner,
+        member,
+        target,
+        generation,
+        potion,
+        heal_at_missing,
+        chase,
+    )
+    .await
+}
+
+pub(super) async fn assert_full_health(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    target: crate::foundation::ExactActorRef,
+) -> TestResult {
+    let initial = owner
+        .runtime
+        .lock()
+        .await
+        .companion_snapshot(target)
+        .map_err(debug)?;
+    assert_eq!(
+        initial.health, initial.maximum_health,
+        "full native policy health before attacks"
+    );
+    Ok(())
+}
+
+/// [`fight_and_locate`] for a target that an earlier, interrupted fight may have wounded.
+pub(super) async fn finish_and_locate(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    member: &mut AdmittedSession,
+    target: crate::foundation::ExactActorRef,
+    generation: u64,
+    potion: &str,
+    heal_at_missing: u32,
+    chase: ChaseMode,
+) -> TestResult<MovementLocalPosition> {
     let death_position = lethal_position(
         owner,
         member,
@@ -185,6 +225,7 @@ pub(super) async fn fight_until_lethal(
     heal_at_missing: u32,
     chase: ChaseMode,
 ) -> TestResult {
+    assert_full_health(owner, target).await?;
     lethal_position(
         owner,
         member,
@@ -229,16 +270,6 @@ async fn fight_using_owner_turns(
     chase: ChaseMode,
 ) -> TestResult<MovementLocalPosition> {
     let player = member.runtime_actor.ok_or("player")?;
-    let initial = owner
-        .runtime
-        .lock()
-        .await
-        .companion_snapshot(target)
-        .map_err(debug)?;
-    assert_eq!(
-        initial.health, initial.maximum_health,
-        "full native policy health before attacks"
-    );
     super::annihilator_combat::command(
         owner,
         member,

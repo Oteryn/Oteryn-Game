@@ -402,7 +402,19 @@ async fn daily_claim(client: &mut DevClientSession, disposition: u8) -> TestResu
     use oteryn_dev_client::client_runtime::daily_reward::{
         DailyRewardCommand, DailyRewardReply, send,
     };
-    let reply = send(client.session_mut(), &DailyRewardCommand::Claim).await?;
+    // Five is "try again": the durable holder was busy and the claim wrote nothing.
+    const TRY_AGAIN: u8 = 5;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = send(client.session_mut(), &DailyRewardCommand::Claim).await?;
+        if !matches!(reply.reply,
+            Some(DailyRewardReply::Result(result)) if result.disposition == TRY_AGAIN)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     let expected_status = if disposition <= 2 {
         CommandStatus::Accepted
     } else {
@@ -1797,7 +1809,10 @@ async fn service_talk(
         text: text.into(),
     })
     .map_err(|error| format!("service talk encode: {error:?}"))?;
+    // The conversation change may be sent before or after the command's own result.
+    let sent_after = client.last_server_sequence();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut rate_limited = false;
     let reply = loop {
         let reply = client
             .session_mut()
@@ -1812,6 +1827,7 @@ async fn service_talk(
         if disposition == wire::NpcIntentDisposition::RateLimited
             && tokio::time::Instant::now() < deadline
         {
+            rate_limited = true;
             client.service_liveness(Duration::from_millis(50)).await?;
             continue;
         }
@@ -1825,11 +1841,17 @@ async fn service_talk(
         break reply;
     };
     loop {
-        let delta = client
-            .session_mut()
-            .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
-            .await?;
-        if delta.server_sequence <= reply.server_sequence {
+        let delta = tokio::time::timeout(
+            Duration::from_secs(5),
+            client
+                .session_mut()
+                .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1),
+        )
+        .await
+        .map_err(|_| {
+            format!("service talk {text}: accepted without a conversation change: {reply:?}")
+        })??;
+        if delta.server_sequence <= sent_after {
             continue;
         }
         let conversation = wire::decode_npc_conversation(&delta.payload)
@@ -1837,8 +1859,83 @@ async fn service_talk(
         if conversation.open.map(|(actor, _)| actor) != Some(npc) {
             return Err("service response belongs to another NPC".into());
         }
+        if rate_limited && conversation.lines == [SERVICE_BUSY] {
+            continue;
+        }
         return Ok(conversation.lines);
     }
+}
+
+/// `npc_command.rs` answers a read of the busy durable holder with this line, before any commit.
+const SERVICE_BUSY: &str = "I cannot check your request right now. Please try again.";
+
+/// Asks for a service and confirms its offer: the lines of the offer and of the confirmation.
+/// A confirmation that met the busy holder has used up the offer without a purchase, so the
+/// player asks again. The caller proves the ownership and the single charge.
+async fn service_confirm(
+    client: &mut DevClientSession,
+    npc: oteryn_dev_client::EntityRef,
+    request: &str,
+) -> TestResult<(Vec<String>, Vec<String>)> {
+    use oteryn_protocol_oteryn::npc_service as wire;
+    for attempt in 1..=5 {
+        let offer = service_talk(client, npc, request).await?;
+        let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+            npc_actor: npc,
+            text: "yes".into(),
+        })
+        .map_err(|error| format!("service confirmation encode: {error:?}"))?;
+        let sent_after = client.last_server_sequence();
+        let reply = client
+            .session_mut()
+            .gated_command(
+                wire::CAPABILITY_NPC_SERVICE_V1,
+                wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                &payload,
+            )
+            .await?;
+        let disposition = wire::decode_npc_intent_result(&reply.payload)
+            .map_err(|error| format!("service confirmation reply: {error:?}"))?;
+        let busy = disposition == wire::NpcIntentDisposition::RateLimited;
+        if !busy
+            && (reply.status != CommandStatus::Accepted
+                || disposition != wire::NpcIntentDisposition::Ok)
+        {
+            return Err(format!(
+                "service {request} confirmation refused: {reply:?} disposition={disposition:?}"
+            )
+            .into());
+        }
+        let lines = loop {
+            let delta = tokio::time::timeout(
+                Duration::from_secs(5),
+                client
+                    .session_mut()
+                    .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1),
+            )
+            .await
+            .map_err(|_| {
+                format!("service {request} confirmation without an answer: {reply:?}")
+            })??;
+            if delta.server_sequence <= sent_after {
+                continue;
+            }
+            let conversation = wire::decode_npc_conversation(&delta.payload)
+                .map_err(|error| format!("service conversation: {error:?}"))?;
+            if conversation.open.map(|(actor, _)| actor) != Some(npc) {
+                return Err("service response belongs to another NPC".into());
+            }
+            break conversation.lines;
+        };
+        if !busy {
+            return Ok((offer, lines));
+        }
+        evidence(&format!(
+            "E2EF6_SERVICE busy confirmation request={request} attempt={attempt} lines={lines:?}"
+        ));
+        client.service_liveness(Duration::from_millis(500)).await?;
+    }
+    Err(format!("service {request} confirmation stayed busy for five offers").into())
 }
 
 async fn purchase_service(
@@ -1850,13 +1947,12 @@ async fn purchase_service(
     success: &str,
 ) -> TestResult {
     service_talk(client, npc, greeting).await?;
-    let lines = service_talk(client, npc, request).await?;
-    if lines != [quote] {
+    let (offer, lines) = service_confirm(client, npc, request).await?;
+    if offer != [quote] {
         return Err(
-            format!("player service prerequisite blocked: {request} quote={lines:?}").into(),
+            format!("player service prerequisite blocked: {request} quote={offer:?}").into(),
         );
     }
-    let lines = service_talk(client, npc, "yes").await?;
     if lines != [success] {
         return Err(format!(
             "player service prerequisite blocked: {request} confirmed server reply={lines:?}"
@@ -2022,8 +2118,7 @@ async fn experience_loss(
                 let held = blessings(&mut client).await?;
                 if held != ["oteryn:blessing.the_wisdom_of_solitude"] { return Err(format!("blessing purchase did not change native ownership: {held:?}").into()); }
                 row.pass("blessing-purchased", &held);
-                service_talk(&mut client, npc, "The Wisdom of Solitude").await?;
-                let duplicate = service_talk(&mut client, npc, "yes").await?;
+                let (_, duplicate) = service_confirm(&mut client, npc, "The Wisdom of Solitude").await?;
                 if duplicate != ["You already have this blessing."] || blessings(&mut client).await? != held {
                     return Err(format!("duplicate blessing purchase did not refuse without ownership change: {duplicate:?}").into());
                 }
@@ -2102,10 +2197,13 @@ async fn opened_container(client: &mut DevClientSession, handle: std::num::NonZe
         .session_mut()
         .gated_command(tree::CAPABILITY_CONTAINER_TREE_V1, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &payload)
         .await?;
-    if reply.status != CommandStatus::Accepted
-        || tree::decode_container_view_result(&reply.payload).map_err(|error| format!("container open result: {error:?}"))?
-            != tree::ContainerViewOutcome::Opened
-    {
+    let outcome = tree::decode_container_view_result(&reply.payload)
+        .map_err(|error| format!("container open result: {error:?}"))?;
+    if reply.status != CommandStatus::Accepted || outcome != tree::ContainerViewOutcome::Opened {
+        evidence(&format!(
+            "E2EF6_CONTAINER handle={handle} status={:?} outcome={outcome:?}",
+            reply.status
+        ));
         return Ok(None);
     }
     loop {
@@ -2328,8 +2426,9 @@ async fn item_loss(
         let ground = ground_entries(&mut client, encounter).await?;
         let mut dropped = None;
         for entry in &ground {
-            let held = opened_container(&mut client, entry.handle).await?.unwrap_or_default();
-            dropped = held.into_iter().find(|item| item.item_definition_ref == original.item_definition_ref && item.count == original.count && item.sub_type == original.sub_type);
+            let held = opened_container(&mut client, entry.handle).await?;
+            evidence(&format!("E2EF6_GROUND C20b entry={entry:?} opened={held:?}"));
+            dropped = held.unwrap_or_default().into_iter().find(|item| item.item_definition_ref == original.item_definition_ref && item.count == original.count && item.sub_type == original.sub_type);
             if dropped.is_some() { break; }
         }
         let bag = dropped.ok_or_else(|| format!("lost original backpack is in no container on the death tile: {ground:?}"))?;
@@ -2495,11 +2594,10 @@ async fn buy_blessing(
     let quote = blessing_offer(client, service).await?;
     let price = blessing_price(progress(client).await?.1, service.2);
     let gold = total_gold(client).await?;
-    let lines = service_talk(client, npc, service.1).await?;
-    if lines != [quote] {
-        return Err(format!("blessing quote unavailable for {}: {lines:?}", service.2).into());
+    let (offer, lines) = service_confirm(client, npc, service.1).await?;
+    if offer != [quote] {
+        return Err(format!("blessing quote unavailable for {}: {offer:?}", service.2).into());
     }
-    let lines = service_talk(client, npc, "yes").await?;
     if lines != ["You have received the blessing."] {
         return Err(format!(
             "blessing player prerequisite/purchase blocked: {} server={lines:?}",
@@ -2538,8 +2636,7 @@ async fn duplicate_blessing(
     let held = blessings(client).await?;
     let owned = holdings(client).await?;
     service_talk(client, npc, "hi").await?;
-    service_talk(client, npc, service.1).await?;
-    let lines = service_talk(client, npc, "yes").await?;
+    let (_, lines) = service_confirm(client, npc, service.1).await?;
     if lines != ["You already have this blessing."] || blessings(client).await? != held {
         return Err(format!(
             "duplicate {} was not refused unchanged: {lines:?}",
@@ -2720,12 +2817,17 @@ async fn observed_pvp_death(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut damaged = false;
     let mut player_hit = false;
-    let mut last_attack = String::new();
+    let mut lowest = hp;
+    // A player selects the target once; the swings follow without another command. The target is
+    // selected again only to survive a lost selection.
+    let mut attack = attacker.session_mut().attack_target(Some(&target)).await?;
+    let mut selected = tokio::time::Instant::now();
     loop {
         verdict::Harness::global().bounded_wait(deadline, "pvp-death");
-        let attack = attacker.session_mut().attack_target(Some(&target)).await?;
-        last_attack.clear();
-        last_attack.push_str(&format!("{attack:?}"));
+        if selected.elapsed() >= Duration::from_secs(5) {
+            attack = attacker.session_mut().attack_target(Some(&target)).await?;
+            selected = tokio::time::Instant::now();
+        }
         victim.service_liveness(Duration::from_millis(50)).await?;
         attacker.service_liveness(Duration::from_millis(50)).await?;
         if victim.world_entities().is_some_and(|view| {
@@ -2740,6 +2842,7 @@ async fn observed_pvp_death(
                     damaged |= attack.status == CommandStatus::Accepted
                         && attack.disposition == attack::AttackIntentDisposition::Ok
                         && delta.value.health < hp;
+                    lowest = lowest.min(delta.value.health);
                 }
                 SessionEvent::Presentation(delta) => {
                     use oteryn_protocol_oteryn::presentation::{
@@ -2780,7 +2883,7 @@ async fn observed_pvp_death(
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("PvP player prerequisite/encounter blocked: required both level>=8, Open policy, legal damage and lethal hit; incoming_damage={damaged} matching_player_damage_frame={player_hit} last={last_attack} victim_build={before:?}").into());
+            return Err(format!("PvP player prerequisite/encounter blocked: required both level>=8, Open policy, legal damage and lethal hit; incoming_damage={damaged} matching_player_damage_frame={player_hit} hp={hp} lowest={lowest} last={attack:?} victim_build={before:?}").into());
         }
     }
     attacker.session_mut().attack_target(None).await?;
@@ -3012,8 +3115,7 @@ async fn blessing_services(
         if blessings(&mut client).await? != five { return Err("Henricus did not grant exactly five regular blessings".into()); }
         row.pass("henricus-complete-set", &five);
         let owned = holdings(&mut client).await?;
-        service_talk(&mut client, npc, "blessings").await?;
-        let lines = service_talk(&mut client, npc, "yes").await?;
+        let (_, lines) = service_confirm(&mut client, npc, "blessings").await?;
         if lines != ["You already have all five regular blessings."] || blessings(&mut client).await? != five { return Err(format!("Henricus duplicate not refused unchanged: {lines:?}").into()); }
         unchanged_holdings(&mut client, &owned, "Henricus duplicate charged money").await?;
         row.pass("henricus-duplicate-refused", lines);
@@ -3026,8 +3128,7 @@ async fn blessing_services(
         let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.henricus").await?;
         let owned = holdings(&mut client).await?;
         service_talk(&mut client, npc, "hi").await?;
-        service_talk(&mut client, npc, "blessings").await?;
-        let lines = service_talk(&mut client, npc, "yes").await?;
+        let (_, lines) = service_confirm(&mut client, npc, "blessings").await?;
         if lines != ["You already have a regular blessing. I can only provide the complete set."] || blessings(&mut client).await? != partial { return Err(format!("Henricus partial set not refused unchanged: {lines:?}").into()); }
         unchanged_holdings(&mut client, &owned, "Henricus partial-set refusal charged money").await?;
         row.pass("henricus-partial-refused", lines);

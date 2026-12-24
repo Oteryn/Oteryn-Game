@@ -106,7 +106,7 @@ async fn hold_until_parked(
     if let Some(first) = outlast {
         first.1.notify_one();
     }
-    Ok(pass_guards.await)
+    match pass_guards.await {}
 }
 
 fn busy_holder_scenario() -> TestResult {

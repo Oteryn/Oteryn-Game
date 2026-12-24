@@ -1415,7 +1415,12 @@ async fn enter_guild(
     if carried_count(client, definition) != 1 {
         return Err("C12 requires exactly one carried Stone".into());
     }
+    // The guard covers this USE alone: another writer may wait during the walk to the temple.
+    let window = UseWindow::open()?;
     let used = client.use_item(handle).await?;
+    if remembered.is_none() {
+        window.require_no_holder_wait("stone_")?;
+    }
     require_mechanic_acceptance(used.status, "C12 Adventurer's Stone USE")?;
     let landed = tile(client.world_spatial().actor_position)?;
     let origin = stone_origin(clients).await?;
@@ -1620,7 +1625,9 @@ async fn select_fists_damage_perks(
         use_with_position: None,
     })
     .map_err(|error| format!("C12 catalyst USE encode: {error:?}"))?;
+    let window = UseWindow::open()?;
     let reply = client.session_mut().world_context_use(&intent).await?;
+    window.require_no_holder_wait("catalyst_")?;
     require_mechanic_acceptance(reply.status, "C12 Greater Proficiency Catalyst USE")?;
     let (disposition, _) = wire::decode_use_result_with_gate(&reply.payload)
         .map_err(|error| format!("C12 catalyst USE decode: {error:?}"))?;
@@ -2490,18 +2497,13 @@ pub(super) async fn prepare_client_capture(
         ChannelId::decode(&clients.channel)?,
     )?;
     let portals = guild_portals(&read_json("content/quests/world-callbacks.json")?)?;
-    let use_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
-    let offset = std::fs::metadata(&use_log)?.len();
     enter_guild(&mut client, world, dedicated_clients, None).await?;
-    require_no_use_holder_wait(&use_log, offset, "stone_")?;
     let purchase_balance =
         acquire_pema(&mut client, world, &metadata.npcs, definition, portals).await?;
     return_to_guild(&mut client, world, dedicated_clients).await?;
     leave_guild(&mut client, world, &metadata.npcs, dedicated_clients).await?;
     let purchase_balance = buy_logout_food(&mut client, world, purchase_balance, 1).await?;
-    let offset = std::fs::metadata(&use_log)?.len();
     select_fists_damage_perks(&mut client, dedicated_clients, definition).await?;
-    require_no_use_holder_wait(&use_log, offset, "catalyst_")?;
     equip_right(&mut client, definition).await?;
 
     prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, false).await?;
@@ -2535,6 +2537,24 @@ fn use_holder_wait(log: &str) -> bool {
         let has = |wanted| line.split_ascii_whitespace().any(|field| field == wanted);
         has("module=durability") && has("event=holder_wait")
     })
+}
+
+/// The Node log written while one USE is answered.
+struct UseWindow {
+    log: std::path::PathBuf,
+    offset: u64,
+}
+
+impl UseWindow {
+    fn open() -> TestResult<Self> {
+        let log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
+        let offset = std::fs::metadata(&log)?.len();
+        Ok(Self { log, offset })
+    }
+
+    fn require_no_holder_wait(&self, purpose_prefix: &str) -> TestResult {
+        require_no_use_holder_wait(&self.log, self.offset, purpose_prefix)
+    }
 }
 
 fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) -> TestResult {
@@ -2739,10 +2759,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     ]).await?;
     client = fresh_c12_admission(client, clients).await?;
     verify_seeded_monk(&mut client).await?;
-    let use_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
-    let offset = std::fs::metadata(&use_log)?.len();
     enter_guild(&mut client, world, clients, None).await?;
-    require_no_use_holder_wait(&use_log, offset, "stone_")?;
     let purchase_balance =
         acquire_pema(&mut client, world, &metadata.npcs, definition, portals).await?;
     let acquired = carried_count(&client, definition);
@@ -2755,9 +2772,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     return_to_guild(&mut client, world, clients).await?;
     leave_guild(&mut client, world, &metadata.npcs, clients).await?;
     let purchase_balance = buy_logout_food(&mut client, world, purchase_balance, 2).await?;
-    let offset = std::fs::metadata(&use_log)?.len();
     select_fists_damage_perks(&mut client, clients, definition).await?;
-    require_no_use_holder_wait(&use_log, offset, "catalyst_")?;
     let baseline_weapon = weapon(&client)?;
     if baseline_weapon == Some(definition) {
         return Err("need=augment-off-baseline;item-50271-already-equipped".into());

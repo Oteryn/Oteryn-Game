@@ -2,6 +2,7 @@ use super::super::killing_in_the_name_of_journey_fixtures::{journal_at, relog};
 use super::*;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use std::cell::Cell;
+use std::time::Duration;
 
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
 
@@ -769,14 +770,13 @@ pub(in super::super) async fn drain_lethal(
     admitted: &AdmittedSession,
 ) -> TestResult {
     let mut outcome = owner.drain_kill_rewards(admitted.game_session_id).await;
-    for _ in 1..8 {
-        if outcome == DrainOutcome::Drained {
-            break;
-        }
-        // A deferred pass keeps the original death queued. Restore the test
-        // holder if the pass retired it, then drain that same death.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while outcome != DrainOutcome::Drained && tokio::time::Instant::now() < deadline {
+        // A deferred pass keeps the original death queued: another task can hold the holder for
+        // as long as its transaction takes. Restore the test holder if the pass retired it, then
+        // drain that same death.
         owner.root.await_ready().await?;
-        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
         outcome = owner.drain_kill_rewards(admitted.game_session_id).await;
     }
     assert_eq!(outcome, DrainOutcome::Drained);

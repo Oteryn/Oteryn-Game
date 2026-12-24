@@ -1588,12 +1588,25 @@ pub(crate) fn node_boot_spell_client_case(
 #[ignore = "requires a running node in the disposable WP5 node-boot topology"]
 fn node_boot_seam_against_running_node() -> TestResult {
     // The rows run on this thread, and one row's future can outgrow the test thread's stack.
+    on_deep_stack("node-boot-seam", || {
+        node_boot_seam().map_err(|error| format!("{error:?}"))
+    })
+}
+
+const SEAM_STACK_BYTES: usize = 64 << 20;
+
+/// Run a scenario on a thread with the same 64 MiB stack as main.rs's game-node thread.
+fn on_deep_stack(
+    name: &str,
+    scenario: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> TestResult {
     std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| node_boot_seam().map_err(|error| format!("{error:?}")))?
+        .name(name.into())
+        .stack_size(SEAM_STACK_BYTES)
+        .spawn(scenario)?
         .join()
-        .map_err(|_| "the node boot seam panicked")??;
-    Ok(())
+        .map_err(|_| format!("{name} thread panicked"))?
+        .map_err(Into::into)
 }
 
 fn node_boot_seam() -> TestResult {
@@ -1746,22 +1759,15 @@ fn server_seam_real_owners_over_tcp_tls() -> TestResult {
     // the scenario future boxed). Poll it on a dedicated thread, and run the runtime's
     // workers, with the same 64 MiB stack as main.rs's game-node thread. Wheel/atelier
     // admission (60f2542a5) outgrew the previous 8 MiB even with seam_flow boxed.
-    const SEAM_STACK_BYTES: usize = 64 << 20;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_stack_size(SEAM_STACK_BYTES)
         .build()?;
-    std::thread::Builder::new()
-        .name("server-seam-scenario".into())
-        .stack_size(SEAM_STACK_BYTES)
-        .spawn(move || {
-            runtime
-                .block_on(Box::pin(seam_flow(&accounts, &key_id, &signing)))
-                .map_err(|error| error.to_string())
-        })?
-        .join()
-        .map_err(|_| "server seam scenario thread panicked")?
-        .map_err(Into::into)
+    on_deep_stack("server-seam-scenario", move || {
+        runtime
+            .block_on(Box::pin(seam_flow(&accounts, &key_id, &signing)))
+            .map_err(|error| error.to_string())
+    })
 }
 
 async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -> TestResult {
