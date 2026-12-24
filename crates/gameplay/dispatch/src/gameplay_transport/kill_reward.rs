@@ -4208,23 +4208,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if reconciled.load(Ordering::Acquire) {
             return Ok(DrainOutcome::Drained);
         }
-        let _permit = match self.queued_spell_lane().await {
-            Ok(permit) => permit,
-            Err(error) => {
-                return error.holder_busy().map_or(
-                    Ok(self.kill_reward_deferred("boss_achievement_lane", None)),
-                    Err,
-                );
-            }
-        };
-        if reconciled.load(Ordering::Acquire) {
-            return Ok(DrainOutcome::Drained);
-        }
-        if self.states.attack.lock().await.kills().has_pending() {
-            return Ok(self.kill_reward_deferred("boss_achievement_pending_kill", None));
-        }
         let binding = self.runtime.lock().await.binding();
         for _ in 0..KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
+            // One lane turn per pass: casts and swings run between two passes, and a kill
+            // they make settles first.
+            let _permit = match self.queued_spell_lane().await {
+                Ok(permit) => permit,
+                Err(error) => {
+                    return error.holder_busy().map_or(
+                        Ok(self.kill_reward_deferred("boss_achievement_lane", None)),
+                        Err,
+                    );
+                }
+            };
+            if reconciled.load(Ordering::Acquire) {
+                return Ok(DrainOutcome::Drained);
+            }
+            if self.states.attack.lock().await.kills().has_pending() {
+                return Ok(self.kill_reward_deferred("boss_achievement_pending_kill", None));
+            }
             match self
                 .root
                 .reconcile_boss_death_achievement(
