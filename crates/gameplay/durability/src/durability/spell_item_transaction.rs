@@ -239,8 +239,7 @@ impl DurabilityRoot {
         let root = self.clone();
         let node = node.clone();
         let mut context = permit;
-        self.issue_semantic_pass_in_turn()
-            .await?
+        self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
