@@ -47,16 +47,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                     GuildGuestIntent::Send { .. } => return None,
                 };
-                let runtime = self.runtime.lock().await;
-                let fence = qualified_fence(&admitted, &runtime)?;
-                match self
-                    .root
-                    .edit_guild_chat_guest(self.character, self.holder, fence, edit)
-                    .await
-                {
-                    Ok(true) => result(ChatDisposition::Ok),
-                    Ok(false) => result(ChatDisposition::NotAllowed),
-                    Err(_) => result(ChatDisposition::ChatUnavailable),
+                let edited = retry_custody(self.root, "guild_chat_guest", || {
+                    let edit = edit.clone();
+                    async move {
+                        let runtime = self.runtime.lock().await;
+                        let Some(fence) = qualified_fence(&admitted, &runtime) else {
+                            return Ok(Err(ChatDisposition::Rejected));
+                        };
+                        custody_answer(
+                            self.root
+                                .edit_guild_chat_guest(self.character, self.holder, fence, edit)
+                                .await
+                                .map(|edited| edited.then_some(())),
+                        )
+                    }
+                })
+                .await;
+                match edited {
+                    Ok(()) => result(ChatDisposition::Ok),
+                    // `Rejected` is a lost fence: it has no answer, as below.
+                    Err(refused) => result(refused),
                 }
             }
         };
