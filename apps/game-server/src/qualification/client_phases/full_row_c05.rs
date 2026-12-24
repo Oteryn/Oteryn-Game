@@ -173,7 +173,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence(&format!("C05_CHECK {} PASS protected-no-cost", ACTIONS[3]));
 
     let old_session = target.join_snapshot().game_session_id;
-    if target.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) { return Err("fresh-admission step logout refused".into()); }
+    super::full_row_p05::logout_after_combat(&mut target).await.map_err(|error| format!("fresh-admission step logout refused: {error}"))?;
     drop(target);
     let mut target = connect_character(&target_clients, 0xc7, 0)
         .await
