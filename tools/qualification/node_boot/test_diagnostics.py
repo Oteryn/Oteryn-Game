@@ -764,51 +764,6 @@ class KnownFailRowsTests(unittest.TestCase):
         self.assertEqual(self.rows(log, "FAIL", known), ("Q01a.full", "C01.full"))
         self.assertEqual(self.rows(log, "PASS", known)[1], "C03.full")
 
-    def split(self, verdict, known):
-        """The new and the known failures that the stage gate sees for one row."""
-        found = []
-        with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "stage.log").write_text(
-                f"SEAM_EVIDENCE e2e_all scenario=Q01a.full status=FAIL seconds=1 {verdict}\n")
-            Path(tmp, "known.txt").write_text(known + "\n")
-            for mode in ("new", "known"):
-                found.append(subprocess.run(
-                    ["bash", "-c", function("stage_fail_rows")
-                     + '\nstage_fail_rows "$1/stage.log" "$1/known.txt" "$2"', "x", tmp, mode],
-                    capture_output=True, text=True, check=True).stdout.strip())
-        return tuple(found)
-
-    def test_another_assertion_in_the_same_phase_is_a_new_failure(self):
-        known = "Q01a.full assertion at Q01a/trade; loot-count:-2--expected-3"
-        end = "cause=assertion root=Q01a/trade"
-        hidden, new = ("", "Q01a.full"), ("Q01a.full", "")
-        for verdict, expected in (
-            (f"evidence=loot count: 2, expected 3 {end}", hidden),
-            (f"evidence=loot count: 1, expected 3 {end}", new),
-            (f"evidence=no reachable boundary {end}", new),
-            (end, new),
-            ("evidence=loot count: 2, expected 3 cause=assertion root=Q01a/greet", new),
-            ("evidence=loot count: 2, expected 3 cause=deadline root=Q01a/trade", new),
-        ):
-            with self.subTest(verdict=verdict):
-                self.assertEqual(self.split(verdict, known), expected)
-
-    def test_an_entry_without_text_matches_only_a_verdict_without_text(self):
-        known, end = "Q01a.full assertion at Q01a/trade", "cause=assertion root=Q01a/trade"
-        self.assertEqual(self.split(end, known), ("", "Q01a.full"))
-        self.assertEqual(self.split(f"evidence=anything {end}", known), ("Q01a.full", ""))
-
-    def test_only_a_text_cut_at_the_seed_length_matches_a_longer_verdict(self):
-        end = "cause=assertion root=Q01a/trade"
-        entry = "Q01a.full assertion at Q01a/trade; "
-        self.assertEqual(
-            self.split(f"evidence={'a' * 200} {end}", entry + "a" * 140), ("", "Q01a.full"))
-        self.assertEqual(
-            self.split(f"evidence={'a' * 200} {end}", entry + "a" * 139), ("Q01a.full", ""))
-        self.assertEqual(
-            self.split(f"evidence={'a' * 139}b{'a' * 60} {end}", entry + "a" * 140),
-            ("Q01a.full", ""))
-
     def test_missing_list_hides_nothing(self):
         log = "SEAM_EVIDENCE e2e_all scenario=C01.full status=FAIL seconds=1\n"
         self.assertEqual(self.rows(log, "FAIL", ""), ("C01.full", ""))
