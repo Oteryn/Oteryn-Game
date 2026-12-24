@@ -7,7 +7,7 @@
 use super::{
     DB_PASS_DEADLINE, DurabilityRoot, HOLDER_IDLE_TIMEOUT, HOLDER_MAX_LIFETIME,
     ROOT_TOTAL_RESIDENT_BYTES, RootResidentLedger, holder_deadline, holder_wait_forbidden,
-    note_checkout_refusal, note_holder_use, pass_issuance_deadline,
+    note_checkout_refusal, note_holder_use, pass_issuance_deadline, slot_fence,
 };
 use crate::durability::{DurabilityError, HolderBusy};
 use sqlx::pool::PoolConnection;
@@ -38,6 +38,11 @@ impl sqlx::postgres::ResourceBudget for ReadBudget {
     fn release(&self, bytes: usize) {
         self.0.release(bytes);
     }
+}
+
+/// A resident budget of its own for one pool beside the holder's.
+pub(super) fn budget(limit: usize) -> Arc<dyn sqlx::postgres::ResourceBudget> {
+    Arc::new(ReadBudget(RootResidentLedger::new(limit)))
 }
 
 pub(super) struct ReadPool {
@@ -91,9 +96,7 @@ impl DurabilityRoot {
                     .connect_options()
                     .as_ref()
                     .clone()
-                    .oteryn_wp3_resource_budget(Arc::new(ReadBudget(RootResidentLedger::new(
-                        limit,
-                    ))))
+                    .oteryn_wp3_resource_budget(budget(limit))
                     // A transaction opened here without a mode of its own cannot write either.
                     .options([("default_transaction_read_only", "on")]);
                 let (pool, maintenance) = PgPoolOptions::new()
@@ -102,11 +105,15 @@ impl DurabilityRoot {
                     .acquire_timeout(DB_PASS_DEADLINE)
                     .idle_timeout(HOLDER_IDLE_TIMEOUT)
                     .max_lifetime(HOLDER_MAX_LIFETIME)
+                    .after_connect(slot_fence::member(&self.recovery.fence))
                     .connect_lazy_with_oteryn_wp3_runtime(options, &runtime);
                 (maintenance
                     == sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>(
                     ))
-                .then_some(pool)
+                .then(|| {
+                    self.recovery.fence.register(&pool);
+                    pool
+                })
             })
             .as_ref()
             .map(Some)
@@ -191,7 +198,7 @@ impl DurabilityRoot {
     /// A read taken while the outcome of a write is unknown could show the state before a
     /// write that did commit, so it is refused until the holder is idle or replaced.
     fn require_settled_writes(&self) -> Result<(), DurabilityError> {
-        if self.recovery.writes_settled() {
+        if self.recovery.writes_settled() && self.write_lanes.settled() {
             return Ok(());
         }
         self.request_ready();

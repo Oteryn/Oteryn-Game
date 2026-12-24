@@ -181,6 +181,7 @@ pub mod world_reset;
 
 pub use admission_journal::AdmissionReconnectJournal;
 pub use db::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
+pub use db::{MAX_WRITE_CONNECTIONS, WriteSettings};
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, MAX_READ_CONNECTIONS,
     HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn,

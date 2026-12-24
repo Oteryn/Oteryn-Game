@@ -4,13 +4,14 @@
 //! shared pass names its owners instead. Its relation lock keeps out only the ordinary passes,
 //! here and on another node, and one lock per owner keeps out the passes of the same owner. Both
 //! are taken by [`super::lock_admission_relations`], so the same pass code serves both kinds.
+use super::format_trace;
 use crate::durability::DurabilityError;
 use crate::foundation::RuntimeScopeRefV1;
 use std::cell::Cell;
 use std::future::Future;
 use std::sync::Arc;
 
-/// One owner of a shared pass. The order of the variants is the order of their locks.
+/// One owner of a shared pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(in crate::durability) enum PassKey {
     Account([u8; 16]),
@@ -26,6 +27,18 @@ pub(in crate::durability) enum PassKey {
 }
 
 impl PassKey {
+    /// The account of `id`, the canonical text of its UUID.
+    pub(in crate::durability) fn account(id: &str) -> Option<Self> {
+        let mut digits = id.chars().filter(|digit| *digit != '-');
+        let mut bytes = [0_u8; 16];
+        for byte in &mut bytes {
+            let high = digits.next()?.to_digit(16)?;
+            let low = digits.next()?.to_digit(16)?;
+            *byte = u8::try_from(high * 16 + low).ok()?;
+        }
+        (digits.next().is_none() && format_trace(bytes) == id).then_some(Self::Account(bytes))
+    }
+
     pub(in crate::durability) fn scope(scope: RuntimeScopeRefV1) -> Self {
         match scope {
             RuntimeScopeRefV1::Channel {
@@ -50,7 +63,8 @@ impl PassKey {
     /// The database lock of this owner, the same one that `lock_admission_domain` takes.
     fn bucket(&self) -> Option<i64> {
         match self {
-            Self::Account(id) => Some(lock_bucket(b"account", id)),
+            // An admission record has the account as text and locks that text.
+            Self::Account(id) => Some(lock_bucket(b"account", format_trace(*id).as_bytes())),
             Self::Character(id) => Some(lock_bucket(b"character", id)),
             Self::Scope { kind, world, id } => Some(lock_bucket(
                 b"runtime",
@@ -73,8 +87,37 @@ impl PassKeys {
         Self(keys.into())
     }
 
+    pub(super) fn iter(&self) -> std::slice::Iter<'_, PassKey> {
+        self.0.iter()
+    }
+
+    pub(super) fn contains(&self, key: &PassKey) -> bool {
+        self.0.binary_search(key).is_ok()
+    }
+
+    /// A stable number of the one owner whose passes keep their order: the scope of a
+    /// background save, else the first character, else the first owner.
+    pub(super) fn home(&self, of_scope: bool) -> u64 {
+        let wanted = |key: &&PassKey| match key {
+            PassKey::Scope { .. } => of_scope,
+            PassKey::Character(_) => !of_scope,
+            PassKey::Account(_) | PassKey::Item(_) => false,
+        };
+        self.0
+            .iter()
+            .find(wanted)
+            .or_else(|| self.0.first())
+            .and_then(PassKey::bucket)
+            .map_or(0, i64::cast_unsigned)
+    }
+
+    /// The database locks in the one order that `lock_admission_domain` uses too: by the lock
+    /// itself. Two owners can share a lock, so the order of the owners would not be one order.
     fn buckets(&self) -> Vec<i64> {
-        self.0.iter().filter_map(PassKey::bucket).collect()
+        let mut buckets: Vec<i64> = self.0.iter().filter_map(PassKey::bucket).collect();
+        buckets.sort_unstable();
+        buckets.dedup();
+        buckets
     }
 }
 
@@ -106,7 +149,7 @@ tokio::task_local! {
 
 /// Runs a pass as a shared one. Only the caller that also asks the gate for a shared place may
 /// use it: the relation lock of such a pass no longer keeps out other shared passes.
-pub(super) fn shared<F: Future>(keys: PassKeys, pass: F) -> impl Future<Output = F::Output> {
+fn shared<F: Future>(keys: PassKeys, pass: F) -> impl Future<Output = F::Output> {
     SHARED_PASS.scope(
         SharedPass {
             keys,
@@ -114,6 +157,14 @@ pub(super) fn shared<F: Future>(keys: PassKeys, pass: F) -> impl Future<Output =
         },
         pass,
     )
+}
+
+/// Runs the pass as a shared one when it has owners.
+pub(super) async fn owned<F: Future>(keys: Option<PassKeys>, pass: F) -> F::Output {
+    match keys {
+        Some(keys) => shared(keys, pass).await,
+        None => pass.await,
+    }
 }
 
 /// A new transaction holds none of the locks of the one before it.
@@ -182,10 +233,32 @@ mod tests {
             ]
         );
         assert_eq!(keys.buckets().len(), 4, "an item has no database lock");
+        assert!(
+            keys.buckets().is_sorted_by(|left, right| left < right),
+            "the locks have the order in which lock_admission_domain takes them"
+        );
         assert_eq!(
             keys.buckets(),
             PassKeys::new(named.into_iter().rev()).buckets()
         );
+    }
+
+    #[test]
+    fn an_account_has_the_lock_of_its_text() {
+        let text = "00112233-4455-6677-8899-aabbccddeeff";
+        let key = PassKey::account(text);
+        assert_eq!(
+            key.as_ref().and_then(PassKey::bucket),
+            Some(lock_bucket(b"account", text.as_bytes()))
+        );
+        for other in [
+            "00112233445566778899aabbccddeeff",
+            "00112233-4455-6677-8899-AABBCCDDEEFF",
+            "00112233-4455-6677-8899-aabbccddee",
+            "",
+        ] {
+            assert_eq!(PassKey::account(other), None, "{other}");
+        }
     }
 
     #[test]

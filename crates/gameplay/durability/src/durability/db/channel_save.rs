@@ -1,8 +1,15 @@
 //! The transaction of one background save of a channel: every changed owner of its scope at once.
-use super::pass_locks::{self, PassKey, PassKeys};
+//!
+//! The unit is a consistent prefix of the ordered changes of the channel, never one character
+//! alone. An item that went from one character to another is then in one transaction for both, or
+//! its new owner is saved later than the old one. The keys always name the scope, so with several
+//! write connections all saves of one scope use one connection, in the order of their calls, and
+//! a scope with an unanswered COMMIT waits until the outcome is known. A save of one character
+//! without its scope cannot be expressed here.
+use super::pass_locks::{PassKey, PassKeys};
 use super::{
-    DurabilityRoot, HolderCommitError, begin_semantic_transaction, commit_holder_transaction,
-    holder_wait_forbidden, lock_admission_relations,
+    DurabilityRoot, HolderCommitError, LaneUse, begin_semantic_transaction,
+    commit_holder_transaction, holder_wait_forbidden, lock_admission_relations,
 };
 use crate::domain::{CharacterId, ItemInstanceId};
 use crate::durability::{DurabilityError, HolderBusy};
@@ -88,6 +95,7 @@ struct SaveRun<T, F> {
     operation: Option<F>,
     commit_sent: bool,
     committed: Option<T>,
+    synchronous_commit: bool,
 }
 
 impl DurabilityRoot {
@@ -115,7 +123,8 @@ impl DurabilityRoot {
         if holder_wait_forbidden() {
             return ChannelSaveOutcome::Refused(DurabilityError::HolderBusy(HolderBusy(())));
         }
-        let pass = match self.issue_ready_semantic_pass_by(deadline).await {
+        let issued = self.issue_owned_pass_by(keys.pass_keys(), LaneUse::Background, deadline);
+        let pass = match issued.await {
             Ok(pass) => pass,
             Err(error) => return ChannelSaveOutcome::Refused(error),
         };
@@ -123,13 +132,21 @@ impl DurabilityRoot {
             operation: Some(operation),
             commit_sent: false,
             committed: None,
+            synchronous_commit: self.background_synchronous_commit,
         };
-        let pass = pass.run_with_context(&mut run, |holder, deadline, run| {
+        let ended = pass.run_with_context(&mut run, |holder, deadline, run| {
             Box::pin(async move {
                 let Some(operation) = run.operation.take() else {
                     return Err(DurabilityError::RootTaskFailed);
                 };
                 let mut transaction = begin_semantic_transaction(holder, deadline).await?;
+                if !run.synchronous_commit {
+                    // A later durable COMMIT also writes out everything before it, so a player's
+                    // action never outlives the save it builds on.
+                    sqlx::query("SET LOCAL synchronous_commit = off")
+                        .execute(&mut *transaction)
+                        .await?;
+                }
                 lock_admission_relations(&mut transaction).await?;
                 let value = operation(&mut transaction).await?;
                 run.commit_sent = true;
@@ -146,7 +163,7 @@ impl DurabilityRoot {
                 }
             })
         });
-        let ended = pass_locks::shared(keys.pass_keys(), pass).await;
+        let ended = ended.await;
         run.outcome(ended)
     }
 }
@@ -203,6 +220,7 @@ mod tests {
             operation: None,
             commit_sent,
             committed,
+            synchronous_commit: true,
         }
         .outcome(result)
     }
