@@ -675,8 +675,23 @@ async fn refuse_illusion(
         }
         pump(client, &mut appearance_sequence, &mut messages).await?;
     }
-    if client.actor_vitals().copied() != Some(before) || own_look(client)? != *active_look {
-        return Err("C17c refused creature changed vitals or active illusion".into());
+    // Natural regeneration may raise health and mana while the feedback is awaited; a refused
+    // cast must not take anything.
+    let after = client
+        .actor_vitals()
+        .copied()
+        .ok_or("C17c refusal vitals absent")?;
+    let mut regenerated = before;
+    regenerated.health = after.health;
+    regenerated.mana = after.mana;
+    if after != regenerated || after.health < before.health || after.mana < before.mana {
+        return Err(format!(
+            "C17c refused creature changed vitals: before={before:?} after={after:?}"
+        )
+        .into());
+    }
+    if own_look(client)? != *active_look {
+        return Err("C17c refused creature changed the active illusion".into());
     }
     Ok(refused.result_server_sequence)
 }
@@ -2824,15 +2839,17 @@ async fn aim_comparison(
             && let Err(error) = select_monster(client, Some(*target)).await
         {
             // The held attack can kill the target between two casts, just before the client
-            // sees it leave. Only then is the comparison made again, on the next target.
-            let until = tokio::time::Instant::now() + Duration::from_secs(5);
-            while !dead_or_gone(client, *target) && tokio::time::Instant::now() < until {
+            // sees it leave. Only then is the comparison made again, on the next target. A busy
+            // durable holder delays the view, so the lag is printed, not judged by this row.
+            let refused = tokio::time::Instant::now();
+            while !dead_or_gone(client, *target) && refused.elapsed() < Duration::from_secs(20) {
                 client.service_liveness(Duration::from_millis(50)).await?;
             }
+            let lag_ms = refused.elapsed().as_millis();
             if moves < 5 && dead_or_gone(client, *target) {
                 moves += 1;
                 evidence(&format!(
-                    "C18a comparison repeated: target died attempt={moves}"
+                    "C18a comparison repeated: target died attempt={moves} view_lag_ms={lag_ms}"
                 ));
                 continue;
             }
