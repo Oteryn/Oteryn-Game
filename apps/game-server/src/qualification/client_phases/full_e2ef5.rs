@@ -373,13 +373,45 @@ pub(super) fn own_reference(client: &DevClientSession) -> TestResult<u32> {
 }
 
 // Consume validated pushed frames, retaining only this connection's exact own actor.
+/// Watches the vitals frames for one exact cast cost. Regeneration has frames of its own, so the
+/// cost is the difference between two successive frames, not from a value read before the cast.
+struct ManaDebit {
+    last: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    cost: u32,
+    seen: bool,
+    trail: Vec<u32>,
+}
+impl ManaDebit {
+    fn new(last: oteryn_protocol_oteryn::actor_spell::ActorVitals, cost: u32) -> Self {
+        Self {
+            last,
+            cost,
+            seen: false,
+            trail: vec![last.mana],
+        }
+    }
+    fn observe(&mut self, next: oteryn_protocol_oteryn::actor_spell::ActorVitals) {
+        self.seen |=
+            self.last.mana.checked_sub(self.cost) == Some(next.mana) && self.last.soul == next.soul;
+        if self.trail.len() < 16 && self.trail.last() != Some(&next.mana) {
+            self.trail.push(next.mana);
+        }
+        self.last = next;
+    }
+}
 fn observe(
     client: &mut DevClientSession,
     appearance_sequence: &mut u64,
     messages: &mut Vec<String>,
+    mut debit: Option<&mut ManaDebit>,
 ) -> TestResult {
     for event in client.take_events() {
         match event {
+            SessionEvent::ActorVitals(delta) => {
+                if let Some(debit) = debit.as_deref_mut() {
+                    debit.observe(delta.value);
+                }
+            }
             SessionEvent::Appearance(delta) => {
                 *appearance_sequence = delta.server_sequence;
             }
@@ -402,7 +434,7 @@ async fn pump(
     messages: &mut Vec<String>,
 ) -> TestResult {
     client.service_liveness(Duration::from_millis(50)).await?;
-    observe(client, appearance_sequence, messages)
+    observe(client, appearance_sequence, messages, None)
 }
 
 async fn illusion(
@@ -459,11 +491,12 @@ async fn illusion(
         return Err("C17c baseline already has rat appearance; cast would be unproven".into());
     }
     let player_level = prepare_spell_access(client, spell).await?;
+    client.take_events();
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C17c own vitals absent")?;
-    client.take_events();
+    let mut debit = ManaDebit::new(before, mana);
     let cast_started = tokio::time::Instant::now();
     let cast = say(client, words).await?;
     if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
@@ -476,16 +509,24 @@ async fn illusion(
     let mut appearance_sequence = 0;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        observe(client, &mut appearance_sequence, &mut messages)?;
-        if client.actor_vitals().is_some_and(|after| {
-            before.mana.checked_sub(mana) == Some(after.mana) && after.soul == before.soul
-        }) && own_reference(client)? != binding.appearance_ref
+        observe(
+            client,
+            &mut appearance_sequence,
+            &mut messages,
+            Some(&mut debit),
+        )?;
+        if debit.seen
+            && own_reference(client)? != binding.appearance_ref
             && appearance_sequence > cast.result_server_sequence
         {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("C17c cast lacks exact mana debit and rat appearance frames".into());
+            return Err(format!(
+                "C17c cast lacks exact mana debit and rat appearance frames: mana={:?} cost={mana} debit={} appearance_sequence={appearance_sequence} cast_sequence={}",
+                debit.trail, debit.seen, cast.result_server_sequence
+            )
+            .into());
         }
         pump(client, &mut appearance_sequence, &mut messages).await?;
     }
@@ -505,7 +546,7 @@ async fn illusion(
         pump(client, &mut appearance_sequence, &mut messages).await?;
     }
     messages.clear();
-    observe(client, &mut appearance_sequence, &mut messages)?;
+    observe(client, &mut appearance_sequence, &mut messages, None)?;
     messages.clear();
     let before_negative = client
         .actor_vitals()
@@ -605,7 +646,7 @@ async fn refuse_illusion(
     let mut appearance_sequence = 0;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        observe(client, &mut appearance_sequence, &mut messages)?;
+        observe(client, &mut appearance_sequence, &mut messages, None)?;
         if messages.iter().any(|message| message == expected_feedback) {
             break;
         }
@@ -816,11 +857,12 @@ async fn cast_support(
             format!("C17a {words} requires an unimplemented player teacher journey").into(),
         );
     }
+    let player_level = level(client).await?;
+    client.take_events();
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C17a caster vitals absent")?;
-    let player_level = level(client).await?;
     let cast = say(client, words).await?;
     if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
         return Err(format!("C17a player cast {words} refused: {:?}; observed_level={player_level} required_level={} observed_mana={} cost={:?} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/composed_admission/spells.rs:225", cast.disposition, spell.level, before.mana, spell.mana, spell.vocations, spell.premium).into());
@@ -828,15 +870,23 @@ async fn cast_support(
     let crate::spell::ManaCost::Fixed(mana) = spell.mana else {
         return Err("C17a non-fixed mana cost".into());
     };
+    let mut debit = ManaDebit::new(before, mana);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if client.actor_vitals().is_some_and(|after| {
-            before.mana.checked_sub(mana) == Some(after.mana) && after.soul == before.soul
-        }) {
+        for event in client.take_events() {
+            if let SessionEvent::ActorVitals(delta) = event {
+                debit.observe(delta.value);
+            }
+        }
+        if debit.seen {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("C17a support cast has no exact mana debit frame".into());
+            return Err(format!(
+                "C17a support cast has no exact mana debit frame: mana={:?} cost={mana}",
+                debit.trail
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
@@ -2583,9 +2633,7 @@ async fn aim_observation(
         }
         if let Ok(entry) = creature(client, target) {
             if entry.position != expected_position {
-                return Err(
-                    "directional comparison monster moved before outcome observation".into(),
-                );
+                return Err("monster moved before the comparison outcome was observed".into());
             }
             if !expect_hit && hp(&entry)? != health {
                 return Err("facing-away comparison changed monster HP".into());
@@ -2647,6 +2695,54 @@ async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
     }
 }
 
+#[derive(Clone, Copy)]
+struct AimCast {
+    toward: bool,
+    selected: bool,
+    aim: (oteryn_protocol_oteryn::actor_spell::SpellTarget, bool),
+    expect_hit: bool,
+}
+
+/// One directional cast against a target that stands still. A target that walked away while the
+/// cast was watched compares nothing, so the same cast is made again; a hit or a miss that
+/// contradicts the expectation is never repeated.
+async fn aim_comparison(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    book: &crate::spell::SpellBook,
+    words: &str,
+    target: &mut oteryn_dev_client::EntityRef,
+    cast: AimCast,
+) -> TestResult<u64> {
+    let spell = book.spoken(words).ok_or("compared spell absent")?.spell;
+    let mut moves = 0;
+    loop {
+        spell_ready(client, spell).await?;
+        // A killed target is replaced through the same real spawn/player route.
+        if creature(client, *target).is_err() {
+            select_monster(client, None).await?;
+            *target = rat(client, world).await?.entity;
+        }
+        let position = orient(client, world, *target, cast.toward).await?;
+        if cast.selected {
+            select_monster(client, Some(*target)).await?;
+        }
+        let health = hp(&creature(client, *target)?)?;
+        client.take_events();
+        let before = client.last_server_sequence();
+        player_spell(client, book, words, cast.aim.0, cast.aim.1).await?;
+        match aim_observation(client, *target, position, health, cast.expect_hit, before).await {
+            Err(error) if moves < 5 && error.to_string().starts_with("monster moved") => {
+                moves += 1;
+                evidence(&format!(
+                    "C18a comparison repeated: {error} attempt={moves}"
+                ));
+            }
+            result => return result,
+        }
+    }
+}
+
 async fn directional_aim(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -2667,48 +2763,57 @@ async fn directional_aim(
     // No equipped weapon: a held attack target must not introduce automatic
     // ranged/melee damage into the spell-only observation interval.
     unequip_hands(client).await?;
-    let target = rat(client, world).await?.entity;
-    spell_ready(client, spell).await?;
+    let mut target = rat(client, world).await?.entity;
     select_monster(client, None).await?;
-    let position = orient(client, world, target, false).await?;
-    select_monster(client, Some(target)).await?;
-    let health = hp(&creature(client, target)?)?;
-    client.take_events();
-    let before_cast = client.last_server_sequence();
-    let _cast = player_spell(client, book, words, SpellTarget::None, false).await?;
-    row.pass(
-        "facing-away-misses",
-        aim_observation(client, target, position, health, false, before_cast).await?,
-    );
-    spell_ready(client, spell).await?;
+    let missed = aim_comparison(
+        client,
+        world,
+        book,
+        words,
+        &mut target,
+        AimCast {
+            toward: false,
+            selected: true,
+            aim: (SpellTarget::None, false),
+            expect_hit: false,
+        },
+    )
+    .await?;
+    row.pass("facing-away-misses", missed);
     // Hold the same selected target and wrong facing, changing the cast's
     // explicit target/aim. ACTOR_COMBAT_STATE proves the exact selection.
-    let position = orient(client, world, target, false).await?;
-    select_monster(client, Some(target)).await?;
-    let health = hp(&creature(client, target)?)?;
-    client.take_events();
-    let before_cast = client.last_server_sequence();
-    let _cast = player_spell(client, book, words, SpellTarget::AttackTarget, true).await?;
-    let hit = aim_observation(client, target, position, health, true, before_cast).await;
+    let hit = aim_comparison(
+        client,
+        world,
+        book,
+        words,
+        &mut target,
+        AimCast {
+            toward: false,
+            selected: true,
+            aim: (SpellTarget::AttackTarget, true),
+            expect_hit: true,
+        },
+    )
+    .await;
     let stop = select_monster(client, None).await;
     row.pass("selected-target-hit", hit?);
     stop?;
-    spell_ready(client, spell).await?;
-    // A killed target is replaced through the same real spawn/player route.
-    let target = if creature(client, target).is_ok() {
-        target
-    } else {
-        rat(client, world).await?.entity
-    };
-    let position = orient(client, world, target, true).await?;
-    let health = hp(&creature(client, target)?)?;
-    client.take_events();
-    let before_cast = client.last_server_sequence();
-    let _cast = player_spell(client, book, words, SpellTarget::None, false).await?;
-    row.pass(
-        "facing-forward-hit",
-        aim_observation(client, target, position, health, true, before_cast).await?,
-    );
+    let hit = aim_comparison(
+        client,
+        world,
+        book,
+        words,
+        &mut target,
+        AimCast {
+            toward: true,
+            selected: false,
+            aim: (SpellTarget::None, false),
+            expect_hit: true,
+        },
+    )
+    .await?;
+    row.pass("facing-forward-hit", hit);
     spell_ready(client, spell).await?;
     let before = client
         .actor_vitals()
