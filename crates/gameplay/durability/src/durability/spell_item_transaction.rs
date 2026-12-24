@@ -1771,12 +1771,13 @@ SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::te
        i.definition_revision_ref,i.quantity,i.state_revision::text,i.minted_transaction_id::text,
        g.stack_ordinal::text,
        ARRAY[octet_length(g.spatial_position)=10 AND axes.cell_matches
-               AND (g.native_room_placement_context=$6
-                    OR (map.in_place_mint AND (g.map_revision=$4 OR map.native_map=$4)))
-               AND (g.content_revision=$5 OR retained.ordinary_drop),
+               AND (body.proven
+                    OR ((g.native_room_placement_context=$6
+                         OR (map.in_place_mint AND (g.map_revision=$4 OR map.native_map=$4)))
+                        AND (g.content_revision=$5 OR retained.ordinary_drop))),
              g.runtime_scope_ownership_generation=$11::text::numeric
                OR CASE WHEN g.runtime_scope_ownership_generation<$11::text::numeric
-                   THEN retained.ordinary_drop
+                   THEN retained.ordinary_drop OR body.proven
                        OR COALESCE(game_dragged_rat_ground_current(i.item_instance_id,g.world_id,g.channel_id,$11::text::numeric,g.stack_ordinal),false)
                        OR ($9 IS NOT NULL AND game_ordinary_corpse_drag_source(g.item_instance_id))
                    ELSE false END] AS ground_admission,
@@ -1832,7 +1833,22 @@ CROSS JOIN LATERAL (
              AND game_item_loop_map_mint_source(g.item_instance_id) AS in_place_mint
 ) map
 CROSS JOIN LATERAL (
-    SELECT CASE WHEN g.map_revision=$4 THEN g.spatial_position=$3
+    -- A player's body keeps the placement of its death receipt: the native cell, the
+    -- death's own 'map:' revision and Content, and the death occurrence as its context.
+    -- Nothing moves it, so the receipt also proves it in a later generation of its scope.
+    SELECT COALESCE(m.loot_table_family='PlayerDeath' AND m.draw_ordinal=0
+        AND m.materialized_at IS NOT NULL AND m.transaction_id=i.minted_transaction_id
+        AND m.death_world_id=g.world_id
+        AND (m.death_scope_kind,m.death_channel_id,m.death_instance_id)
+            IS NOT DISTINCT FROM (g.scope_kind,g.channel_id,g.instance_id)
+        AND m.death_scope_ownership_generation<=g.runtime_scope_ownership_generation
+        AND g.native_room_placement_context=g.corpse_ref
+        AND m.loot_table_production_key='oteryn:death.'||encode(g.corpse_ref,'hex'),false) AS proven
+) body
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN body.proven
+                  THEN g.spatial_position=$3 AND g.map_revision='map:'||substr($4::text,8)
+                WHEN g.map_revision=$4 THEN g.spatial_position=$3
                 WHEN $9 IS NOT NULL AND (g.map_revision=$10 OR $4=map.native_map)
                   THEN g.spatial_position=$9
                 ELSE false END AS cell_matches
@@ -1850,7 +1866,7 @@ LEFT JOIN LATERAL (
     JOIN game_item_audit_outbox a ON a.transaction_id=v.transaction_id
       AND a.item_instance_id=v.item_instance_id AND a.event_id=v.event_id AND a.envelope=v.envelope
     WHERE m.transaction_id=i.minted_transaction_id AND m.draw_ordinal=0
-      AND m.materialized_at IS NOT NULL AND m.loot_table_family='Item'
+      AND m.materialized_at IS NOT NULL AND (m.loot_table_family='Item' OR body.proven)
       AND i.quantity=1 AND m.death_world_id=g.world_id
       AND (((m.death_scope_kind,m.death_channel_id,m.death_instance_id)
              IS NOT DISTINCT FROM (g.scope_kind,g.channel_id,g.instance_id)
@@ -1911,8 +1927,9 @@ LEFT JOIN game_native_map_item_receipts nm ON nm.item_instance_id=i.item_instanc
 WHERE g.world_id=encode($1,'hex')::uuid AND g.scope_kind=$7
   AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid
   AND g.instance_id IS NOT DISTINCT FROM encode($8,'hex')::uuid AND i.lifecycle=1
+  -- A body of another map revision occupies no cell of this one, as in the Ground view.
   AND (octet_length(g.spatial_position)<>10 OR axes.cell_matches
-       OR (g.spatial_position=$3 OR g.spatial_position=$9)
+       OR NOT body.proven AND (g.spatial_position=$3 OR g.spatial_position=$9)
           AND g.map_revision<>$4
           AND NOT ($9 IS NOT NULL AND (g.map_revision=$10 OR $4=map.native_map)))
   -- WORLD-INTERACTION-0 section 9: fields are volatile across a channel restart. A Spite
