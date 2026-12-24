@@ -203,6 +203,14 @@ pub(super) struct ServerItemWrite<'a> {
 }
 
 impl ServerItemWrite<'_> {
+    /// The write was refused before any SQL, so every copy still states what is stored.
+    pub(super) fn never_ran(self) {
+        self.worn.never_ran();
+        if let Some(carried) = self.carried {
+            carried.left_as_known();
+        }
+    }
+
     /// See [`Writing::imbuements_debited`]. The list does not know imbuement times.
     pub(super) fn imbuements_debited(self, debits: &[ImbuementElapsed]) {
         self.worn.imbuements_debited(debits);
