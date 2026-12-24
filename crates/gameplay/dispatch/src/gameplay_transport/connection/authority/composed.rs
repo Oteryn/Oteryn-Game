@@ -1034,20 +1034,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> npc_command::NpcTalkOutcome {
         let conversations = &self.states.npc_conversations;
         let dialogue = conversations.dialogue_snapshot(command.game_session_id);
-        let mut outcome = self.vocation_talk(actor, command, intent.clone()).await;
-        // A talk that only read before the holder refused it changed nothing durable. It ends as
-        // a refusal the player can repeat, from the dialogue as it was, and not as a talk whose
-        // result is unknown, which closes the session.
-        if outcome.unknown
-            && command_write::current_write().is_not_issued()
-            && let Some(busy) = crate::durability::checkout_refusal_ended_attempt(false)
-        {
-            conversations.return_to_dialogue(command.game_session_id, dialogue);
-            outcome = npc_command::NpcReadRefusal::Durability(
-                crate::durability::DurabilityError::HolderBusy(busy),
-            )
-            .reply(&intent, command, "npc_talk");
-        }
+        let outcome = self.vocation_talk(actor, command, intent.clone()).await;
+        let mut outcome = conversations.refuse_unissued_talk(dialogue, command, &intent, outcome);
         if let Some(name) = self.states.chat.speaker_name(command.game_session_id)
             && let Some(conversation) = &mut outcome.conversation
         {
