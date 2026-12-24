@@ -412,7 +412,17 @@ async fn attack_damage(
         client.service_liveness(Duration::from_millis(40)).await?;
         for event in client.take_events() {
             if let SessionEvent::Presentation(delta) = &event {
-                shown.extend(delta.value.iter().map(|event| format!("{:?}", event.kind)));
+                shown.extend(
+                    delta
+                        .value
+                        .iter()
+                        .filter(|event| {
+                            matches!(event.kind,
+                                PresentationEventKind::ValueText { attacker: by, target: at, .. }
+                                    if by == Some(attacker) || at == victim)
+                        })
+                        .map(|event| format!("{:?}", event.kind)),
+                );
                 let excess = shown.len().saturating_sub(4);
                 shown.drain(..excess);
             }
