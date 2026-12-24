@@ -723,7 +723,22 @@ pub(super) async fn party(
     if result.disposition != party::PartyDisposition::Ok {
         return Err(format!("party status={:?};disposition={:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:105", reply.status, result.disposition).into());
     }
-    party::decode_party_result(reply.view.as_deref().ok_or("party view absent")?)
+    // The view is a second read after the committed command, and a busy server can refuse that
+    // read alone: ask for the view again, never for the command.
+    let mut view = reply.view;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while view.is_none() && tokio::time::Instant::now() < deadline {
+        evidence("mp_party_view_refused query repeated");
+        bot.client()?
+            .service_liveness(Duration::from_millis(250))
+            .await?;
+        let query = party_client::PartyCommand::query();
+        let result = party_client::send_with_receipt(bot.client()?.session_mut(), &query)
+            .await
+            .map_err(Into::into);
+        view = bot.contextualize("party-view-query", result)?.1.view;
+    }
+    party::decode_party_result(view.as_deref().ok_or("party view absent for 10 s")?)
         .map_err(|e| format!("party view:{e:?}").into())
 }
 
