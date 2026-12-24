@@ -30,7 +30,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _ = super::first(
             Box::pin(async {
                 let _ = super::first(
-                    Box::pin(self.run_source_owner_sweeps(shutdown)),
+                    Box::pin(async {
+                        let _ = super::first(
+                            Box::pin(self.run_source_owner_sweeps(shutdown)),
+                            Box::pin(async {
+                                self.run_monster_turn_facts(shutdown).await;
+                                std::future::pending().await
+                            }),
+                        )
+                        .await;
+                    }),
                     crate::durability::DurabilityRoot::with_background_holder(Box::pin(async {
                         self.run_training_checkpoints(shutdown).await;
                         std::future::pending().await
@@ -117,11 +126,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .map(|due| due.saturating_sub(now))
                     // Item deadlines use the same monotonic clock as the owner sleep.
-                    .chain(
-                        (states.next_item_deadline_pass_us != 0).then(|| {
-                            states.next_item_deadline_pass_us.saturating_sub(deadline_clock_us(self.clock_origin))
-                        }),
-                    )
+                    .chain((states.next_item_deadline_pass_us != 0).then(|| {
+                        states
+                            .next_item_deadline_pass_us
+                            .saturating_sub(deadline_clock_us(self.clock_origin))
+                    }))
                     .min()
                     .map_or(1_000_000, |remaining| {
                         // An unavailable due producer cannot cause a busy loop.

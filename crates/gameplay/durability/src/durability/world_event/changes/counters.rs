@@ -4,6 +4,7 @@ pub mod benevola;
 pub(crate) mod breach;
 mod fire_earth;
 pub(crate) mod fire_feathered;
+mod inputs;
 pub mod ordered_use;
 pub(super) mod shared_objects;
 pub(crate) mod shared_progress;
@@ -19,6 +20,8 @@ use oteryn_gameplay_world_change::counter::{
 use sqlx::Row;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
+
+pub use inputs::WorldChangeInputs;
 
 pub fn bindings() -> Result<&'static Bindings, DurabilityError> {
     static DATA: OnceLock<Result<Bindings, &'static str>> = OnceLock::new();

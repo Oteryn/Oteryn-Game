@@ -43,10 +43,10 @@ enum OmittedTimer {
     InlineCallbacks,
 }
 pub(super) use taint_five::QualifiedFifthTaint;
-pub(super) use taints::refresh as refresh_taints;
 #[cfg(test)]
 pub(super) use taints::source_player_census;
 pub(super) use taints::{QualifiedThirdTaintPolicy, third_policy as source_third_taint_policy};
+pub(super) use taints::{refresh as refresh_taints, taint_readers};
 
 #[derive(Debug)]
 struct Observed {

@@ -971,6 +971,17 @@
       "note": "A Market mutation ended without a receipt, so the connection is closed and the command is replayed after reconnect. Error is a kind token. No offer, item or Character identity."
     },
     {
+      "event": "monster_field_casts_dropped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "count",
+        "limit"
+      ],
+      "codes": [],
+      "note": "Fields that monsters cast found the queue of the Channel full and are not placed. Count is their number since the last line, limit the queue size. At most one line per Channel in 60 seconds. No player identity."
+    },
+    {
       "event": "monster_target_protection_started",
       "level": "info",
       "span": false,

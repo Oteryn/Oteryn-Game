@@ -228,12 +228,46 @@ async fn publish_sources(
     sources: &[ExactActorRef],
     now: u64,
 ) -> Result<(), crate::durability::DurabilityError> {
-    let refuse = || crate::durability::DurabilityError::Unavailable;
-    let Some(native) = active.native_gameplay() else {
+    let Some((prepared, actors)) =
+        prepare_condition_sources(active, room, runtime, states, sources)?
+    else {
         return Ok(());
     };
+    for page in actors.chunks(64) {
+        let facts =
+            crate::durability::quest_state::soul_war::read_current_soul_war_taints_in_transaction(
+                tx, root, authority, runtime, page,
+            )
+            .await?;
+        prepared.install(runtime, &facts, now)?;
+    }
+    Ok(())
+}
+
+/// The lineage sources of one field pass that are present now.
+struct ConditionSources {
+    geometry: Option<taints::Geometry>,
+    present: std::collections::BTreeMap<
+        [u8; 16],
+        (ExactActorRef, GameSessionId, crate::spell::Vocation, u64),
+    >,
+}
+
+type PresentConditionSources = Option<(ConditionSources, Vec<(ExactActorRef, GameSessionId)>)>;
+
+fn prepare_condition_sources(
+    active: &crate::content::ActiveGeneration,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    sources: &[ExactActorRef],
+) -> Result<PresentConditionSources, crate::durability::DurabilityError> {
+    let refuse = || crate::durability::DurabilityError::Unavailable;
+    let Some(native) = active.native_gameplay() else {
+        return Ok(None);
+    };
     if !qualifies_source(runtime, native) || sources.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let geometry = room
         .pinned_activity_source_room()
@@ -280,14 +314,20 @@ async fn publish_sources(
             actors.push((actor, session));
         }
     }
-    for page in actors.chunks(64) {
-        let facts =
-            crate::durability::quest_state::soul_war::read_current_soul_war_taints_in_transaction(
-                tx, root, authority, runtime, page,
-            )
-            .await?;
+    Ok(Some((ConditionSources { geometry, present }, actors)))
+}
+
+impl ConditionSources {
+    fn install(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        facts: &[crate::durability::quest_state::soul_war::CurrentSoulWarTaintFacts],
+        now: u64,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        let refuse = || crate::durability::DurabilityError::Unavailable;
         for fact in facts {
-            let &(actual, session, vocation, before_revision) = present
+            let &(actual, session, vocation, before_revision) = self
+                .present
                 .get(&fact.actor.placement_identity())
                 .ok_or_else(refuse)?;
             if actual != fact.actor || session != fact.session {
@@ -316,7 +356,7 @@ async fn publish_sources(
                 facts: SoulWarPlayerSourceFacts {
                     vocation,
                     taints: fact.count_at_use(),
-                    realm: realm(geometry, position),
+                    realm: realm(self.geometry, position),
                     before_revision,
                     origin: SoulWarPlayerSourceOrigin::Condition,
                 },
@@ -325,8 +365,30 @@ async fn publish_sources(
                 .install_current_soul_war_player_source(fact.actor, fact.session, None, now, &proof)
                 .map_err(|_| refuse())?;
         }
+        Ok(())
     }
-    Ok(())
+}
+
+/// The same proofs from the taints in memory. A player the copy lacks stops
+/// this field pass before any HP change; the next turn has the row.
+pub(in crate::gameplay_transport) fn publish_condition_sources_from_facts(
+    facts: &crate::durability::monster_turn_facts::MonsterTurnFacts,
+    active: &crate::content::ActiveGeneration,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &mut ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    sources: &[ExactActorRef],
+    now: u64,
+) -> Result<(), crate::durability::DurabilityError> {
+    let Some((prepared, actors)) =
+        prepare_condition_sources(active, room, runtime, states, sources)?
+    else {
+        return Ok(());
+    };
+    let taints = facts
+        .soul_war_taints(&actors)
+        .ok_or(crate::durability::DurabilityError::Unavailable)?;
+    prepared.install(runtime, &taints, now)
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -5,7 +5,7 @@ use crate::content::{
 use crate::creature_auto_attack::ProfileAbilityProposal;
 use crate::durability::DurabilityError;
 use crate::durability::creature_source_items::{
-    CreatureGroundReceipt, ScheduledCreatureSourceItems,
+    CapturedCreatureCast, CreatureGroundReceipt, ScheduledCreatureSourceItems,
 };
 use crate::durability::spell_item_transaction::SpellItemError;
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -17,18 +17,16 @@ pub(super) type SourceItemResults = Vec<(
     Result<CreatureGroundReceipt, SpellItemError>,
 )>;
 
-/// Called after the read-only think pass ends, while the Channel runtime is still held.
-/// Every cast opens the existing Item transaction with current recovery/assignment fencing;
-/// source occurrence receipts make a repeated proposal reconcile without another mutation.
-pub(super) async fn execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    runtime: &mut ChannelRuntimeV1,
-    room: &QualifiedNativeEntryRoom,
-    native: &NativeGameplayState,
-    permit: &SpellLanePermit,
-    proposals: &[ProfileAbilityProposal],
-) -> Result<SourceItemResults, SpellItemError> {
-    let sources = proposals
+/// Captured casts one Channel may hold before they are written.
+pub(super) const SOURCE_CASTS: usize = 1024;
+
+/// The field casts among these proposals, with the creature each belongs to.
+fn sources<'a>(
+    runtime: &ChannelRuntimeV1,
+    native: &'a NativeGameplayState,
+    proposals: &'a [ProfileAbilityProposal],
+) -> Vec<(&'a ProjectV2DefinitionRef, &'a ProfileAbilityProposal)> {
+    proposals
         .iter()
         .filter_map(|proposal| {
             let identity = runtime
@@ -42,7 +40,51 @@ pub(super) async fn execute(
             native.source_item_ability(&record.profile.target, &proposal.ability)?;
             Some((&record.profile.target, proposal))
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+/// Copy the field casts of a finished memory turn. The write that applies them
+/// runs after the guards are released. A cast its owner refuses is left out, as
+/// the database turn drops it.
+pub(in crate::gameplay_transport) fn capture(
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    native: &NativeGameplayState,
+    proposals: &[ProfileAbilityProposal],
+) -> Vec<CapturedCreatureCast> {
+    let sources = sources(runtime, native, proposals);
+    if sources.is_empty() {
+        return Vec::new();
+    }
+    let (Ok(stamp), Ok(fence)) = (runtime.issue_owner_work(), runtime.owner_fence()) else {
+        return Vec::new();
+    };
+    sources
+        .into_iter()
+        .filter_map(|(creature, proposal)| {
+            let scheduled = ScheduledCreatureSourceItems::prepare(
+                runtime, fence, stamp, native, creature, proposal,
+            )
+            .ok()?;
+            CapturedCreatureCast::capture(runtime, fence, stamp, room, native, scheduled)
+                .ok()
+                .flatten()
+        })
+        .collect()
+}
+
+/// Called after the read-only think pass ends, while the Channel runtime is still held.
+/// Every cast opens the existing Item transaction with current recovery/assignment fencing;
+/// source occurrence receipts make a repeated proposal reconcile without another mutation.
+pub(super) async fn execute(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &mut ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    native: &NativeGameplayState,
+    permit: &SpellLanePermit,
+    proposals: &[ProfileAbilityProposal],
+) -> Result<SourceItemResults, SpellItemError> {
+    let sources = sources(runtime, native, proposals);
     if sources.is_empty() {
         return Ok(Vec::new());
     }

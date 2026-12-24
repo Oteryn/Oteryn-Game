@@ -30,11 +30,61 @@ enum Case {
     Unique,
     Action,
     NoFlags,
+    /// The same step decided in memory, and what meets its write.
+    Memory(MemoryPush),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemoryPush {
+    /// Another owner has the one write connection.
+    HolderBusy,
+    /// The transport fails before COMMIT is sent: nothing was written.
+    CommitNotSent,
+    /// COMMIT succeeded and its answer never came.
+    CommitAnswerLost,
+    PickedUp,
+    MovedAway,
+    /// Taken and put back on the same tile: the same Item, a later revision.
+    PutBack,
 }
 
 #[test]
 fn monster_with_push_items_moves_movable_items_off_its_path() -> TestResult {
     run_case(async |harness| scenario(harness, Case::MoveItem).await)
+}
+
+#[test]
+fn a_push_decided_in_memory_waits_for_a_busy_connection_and_moves_the_item_once() -> TestResult {
+    memory_case(MemoryPush::HolderBusy)
+}
+
+#[test]
+fn a_push_decided_in_memory_is_written_after_a_commit_that_was_not_sent() -> TestResult {
+    memory_case(MemoryPush::CommitNotSent)
+}
+
+#[test]
+fn a_push_decided_in_memory_is_not_repeated_after_a_lost_commit_answer() -> TestResult {
+    memory_case(MemoryPush::CommitAnswerLost)
+}
+
+#[test]
+fn a_push_decided_in_memory_leaves_an_item_that_a_player_picked_up() -> TestResult {
+    memory_case(MemoryPush::PickedUp)
+}
+
+#[test]
+fn a_push_decided_in_memory_leaves_an_item_that_a_player_moved() -> TestResult {
+    memory_case(MemoryPush::MovedAway)
+}
+
+#[test]
+fn a_push_decided_in_memory_leaves_an_item_that_a_player_put_back() -> TestResult {
+    memory_case(MemoryPush::PutBack)
+}
+
+fn memory_case(push: MemoryPush) -> TestResult {
+    run_case(async move |harness| scenario(harness, Case::Memory(push)).await)
 }
 
 #[test]
@@ -365,6 +415,24 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     } else {
         None
     };
+    if let Case::Memory(push) = case {
+        let item = item.ok_or("blocker fixture")?;
+        return crate::gameplay_transport::monster_profile_cycle::with_native_ai_seed(
+            [1; 32],
+            MemoryScene {
+                harness,
+                owner: &owner,
+                player: (deps.actor, deps.admitted.game_session_id),
+                rat,
+                item,
+                start,
+                blocked,
+                landing,
+            }
+            .run(push),
+        )
+        .await;
+    }
     let extra_blocker = if peer_due_case {
         let blocker = item.as_deref().ok_or("blocker fixture")?;
         match case {
@@ -782,7 +850,8 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             | Case::Replay
             | Case::MergeStack
             | Case::NonstackableMerge
-            | Case::IncorrectStackMaximum => {
+            | Case::IncorrectStackMaximum
+            | Case::Memory(_) => {
                 unreachable!()
             }
         }
@@ -793,6 +862,324 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
         assert_eq!(after, start, "monster must stay behind the blocker");
     }
     Ok(())
+}
+
+/// Where the blocker is and how often a push of it was committed.
+#[derive(Debug, PartialEq, Eq)]
+struct Blocker {
+    receipts: i64,
+    revision: String,
+    ground: Vec<Vec<u8>>,
+    carried: i64,
+}
+
+/// The authored crate between a rat and its step, with turns from memory. Each turn
+/// uses the copy loaded before it, so a change made after the load is one that a
+/// player committed between the turn and its write.
+struct MemoryScene<'a, 'f, 's, 'o> {
+    harness: &'a Harness,
+    owner: &'a super::ComposedFreshAdmission<'f, 's, 'o>,
+    player: (
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    ),
+    rat: crate::foundation::ExactActorRef,
+    item: String,
+    start: MovementLocalPosition,
+    blocked: MovementLocalPosition,
+    landing: MovementLocalPosition,
+}
+
+impl MemoryScene<'_, '_, '_, '_> {
+    async fn run(&self, push: MemoryPush) -> TestResult {
+        use crate::durability::{with_commit_transport_loss, with_single_stalled_commit_response};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        // The first cycle admits the rat; only the turns after it run from memory.
+        self.owner.drain_monster_melee().await;
+        let unmoved = Blocker {
+            receipts: 0,
+            revision: "1".into(),
+            ground: vec![address(self.blocked)],
+            carried: 0,
+        };
+        let pushed = Blocker {
+            receipts: 1,
+            revision: "2".into(),
+            ground: vec![address(self.landing)],
+            carried: 0,
+        };
+        // Nothing can be written yet. A first copy may lack a tile of this step; the
+        // stopped turn names it and the next copy has it.
+        let held =
+            crate::gameplay_transport::fixture_checkout(self.owner.root.checkout_semantic_pass())?;
+        let due = self.step_due().await?;
+        let mut complete = false;
+        for _ in 0..4 {
+            self.load().await?;
+            self.turn().await?;
+            complete = self
+                .turn_facts()
+                .await
+                .is_some_and(|facts| !facts.has_misses());
+            if complete {
+                break;
+            }
+        }
+        assert!(complete, "the copy holds every tile of the step");
+        assert_eq!(self.blocker().await?, unmoved, "the connection is taken");
+        assert_eq!(self.step_due().await?, due, "the refused step is retained");
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+
+        self.load().await?;
+        let expected = match push {
+            MemoryPush::HolderBusy => {
+                self.turn().await?;
+                pushed
+            }
+            MemoryPush::CommitNotSent => {
+                let armed = std::sync::Arc::new(AtomicBool::new(true));
+                with_commit_transport_loss(std::sync::Arc::clone(&armed), self.turn()).await?;
+                assert!(!armed.load(Ordering::Relaxed), "the push reached COMMIT");
+                assert_eq!(self.blocker().await?, unmoved);
+                assert!(!self.settled(due).await?, "an unknown push stays open");
+                self.owner.root.await_ready().await?;
+                self.load().await?;
+                self.turn().await?;
+                pushed
+            }
+            MemoryPush::CommitAnswerLost => {
+                let (turn, stalled) = with_single_stalled_commit_response(0, self.turn()).await;
+                turn?;
+                assert!(stalled, "the push reached COMMIT");
+                assert_eq!(self.blocker().await?, pushed);
+                assert!(!self.settled(due).await?, "an unknown push stays open");
+                self.owner.root.await_ready().await?;
+                // This turn still sees the crate where it was, so it asks again.
+                self.turn().await?;
+                assert!(self.settled(due).await?, "the receipt answers the repeat");
+                pushed
+            }
+            MemoryPush::PickedUp | MemoryPush::MovedAway | MemoryPush::PutBack => {
+                let changed = self.change(push).await?;
+                assert_eq!(self.blocker().await?, changed);
+                self.turn().await?;
+                assert!(self.settled(due).await?, "the writer refused this push");
+                changed
+            }
+        };
+        assert_eq!(self.blocker().await?, expected);
+        assert_eq!(
+            expected.ground.len() + usize::try_from(expected.carried)?,
+            1
+        );
+        assert_eq!(
+            self.position().await?,
+            self.start,
+            "the Ground write precedes the step"
+        );
+        if expected.ground.first() != Some(&address(self.blocked)) {
+            self.load().await?;
+            self.turn().await?;
+            assert_eq!(self.position().await?, self.blocked, "the tile is free");
+            assert_eq!(self.blocker().await?, expected, "one push only");
+        }
+        Ok(())
+    }
+
+    async fn load(&self) -> TestResult {
+        let room = self.owner.monster_ai_room().ok_or("monster room")?;
+        let native = self
+            .owner
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or("native")?;
+        let request = {
+            let runtime = self.owner.runtime.lock().await;
+            let states = self.owner.states.spell_states.lock().await;
+            crate::durability::monster_turn_facts::MonsterTurnFactsRequest::sample(
+                &runtime,
+                self.owner.states.loop_ground.epoch(),
+                &[self.player],
+                &[],
+                states.native_profile_pass.turn_facts().as_deref(),
+            )
+            .ok_or("facts request")?
+        };
+        self.owner
+            .load_monster_turn_facts(room, native, request)
+            .await;
+        Ok(())
+    }
+
+    /// One turn at the first moment at which the step and the cycle are both due.
+    async fn turn(&self) -> TestResult {
+        let due = self.step_due().await?;
+        let cycle = self
+            .owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_monster_ai_pass_us;
+        self.owner
+            .drain_monster_melee_at(
+                oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
+                    due.max(cycle) + 100,
+                ),
+            )
+            .await;
+        Ok(())
+    }
+
+    async fn turn_facts(
+        &self,
+    ) -> Option<std::sync::Arc<crate::durability::monster_turn_facts::MonsterTurnFacts>> {
+        self.owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .native_profile_pass
+            .turn_facts()
+    }
+
+    async fn step_due(&self) -> TestResult<u64> {
+        self.owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .monster_melee
+            .creature_ai
+            .step_due_for_test(self.rat)
+            .ok_or_else(|| "the rat has a due step".into())
+    }
+
+    /// Whether the push of this step was answered, by a write or by a refusal.
+    async fn settled(&self, due_us: u64) -> TestResult<bool> {
+        let position_revision = self
+            .owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(self.rat)
+            .map_err(debug)?
+            .revision();
+        Ok(self
+            .turn_facts()
+            .await
+            .ok_or("turn facts")?
+            .resolved_pushes()
+            .contains(crate::durability::item_loop_move::MonsterGroundStep {
+                actor: self.rat,
+                position_revision,
+                due_us,
+            }))
+    }
+
+    async fn position(&self) -> TestResult<MovementLocalPosition> {
+        Ok(self
+            .owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(self.rat)
+            .map_err(debug)?
+            .position())
+    }
+
+    /// What a player's own committed command leaves, by fixture rows.
+    async fn change(&self, push: MemoryPush) -> TestResult<Blocker> {
+        use crate::durability::item_fee_burn::test_support::{BACKPACK_KEY, item as seed_item};
+        let mut changed = Blocker {
+            receipts: 0,
+            revision: "2".into(),
+            ground: Vec::new(),
+            carried: 0,
+        };
+        let mut tx = self.harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE game_item_instances SET state_revision=state_revision+1
+             WHERE item_instance_id=$1::uuid",
+        )
+        .bind(&self.item)
+        .execute(&mut *tx)
+        .await?;
+        match push {
+            MemoryPush::PickedUp => {
+                sqlx::raw_sql(sqlx::AssertSqlSafe(seed_item(
+                    72,
+                    BACKPACK_KEY,
+                    "definition-r1",
+                    1,
+                )))
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "DELETE FROM game_item_ground_locations WHERE item_instance_id=$1::uuid",
+                )
+                .bind(&self.item)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "INSERT INTO game_item_nested_entries
+                        (item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)
+                     VALUES ($1::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,encode($3,'hex')::uuid)",
+                )
+                .bind(&self.item)
+                .bind(id(42).as_slice())
+                .bind(id(72).as_slice())
+                .execute(&mut *tx)
+                .await?;
+                changed.carried = 1;
+            }
+            MemoryPush::MovedAway => {
+                let away = address(MovementLocalPosition {
+                    x: self.landing.x + 2,
+                    ..self.landing
+                });
+                sqlx::query(
+                    "UPDATE game_item_ground_locations SET spatial_position=$2
+                     WHERE item_instance_id=$1::uuid",
+                )
+                .bind(&self.item)
+                .bind(&away)
+                .execute(&mut *tx)
+                .await?;
+                changed.ground.push(away);
+            }
+            _ => changed.ground.push(address(self.blocked)),
+        }
+        tx.commit().await?;
+        Ok(changed)
+    }
+
+    async fn blocker(&self) -> TestResult<Blocker> {
+        let (receipts, revision, carried): (i64, String, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM game_monster_item_push_receipts),i.state_revision::text,
+                    (SELECT count(*) FROM game_item_nested_entries n
+                     WHERE n.item_instance_id=i.item_instance_id)
+             FROM game_item_instances i WHERE i.item_instance_id=$1::uuid AND i.lifecycle=1",
+        )
+        .bind(&self.item)
+        .fetch_one(&self.harness.pool)
+        .await?;
+        let ground = sqlx::query_scalar(
+            "SELECT spatial_position FROM game_item_ground_locations WHERE item_instance_id=$1::uuid",
+        )
+        .bind(&self.item)
+        .fetch_all(&self.harness.pool)
+        .await?;
+        Ok(Blocker {
+            receipts,
+            revision,
+            ground,
+            carried,
+        })
+    }
 }
 
 async fn qualify_adverse_push(

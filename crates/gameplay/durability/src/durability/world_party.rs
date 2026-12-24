@@ -213,7 +213,7 @@ async fn read_world_party_views(
     observe_world_party_batch(tx, world, characters.into_iter().collect()).await
 }
 
-async fn observe_world_party_batch(
+pub(super) async fn observe_world_party_batch(
     tx: &mut Transaction<'_, Postgres>,
     world: [u8; 16],
     characters: Vec<[u8; 16]>,

@@ -69,6 +69,7 @@ pub mod login_entry_state;
 pub mod login_position;
 pub mod login_reads;
 pub mod mail_text_policy;
+pub mod monster_turn_facts;
 #[allow(dead_code)]
 pub mod native_world_items;
 #[allow(dead_code)]
