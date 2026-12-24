@@ -12,4 +12,7 @@ pub use state::AnimusPanel;
 pub use view::panel_text;
 
 #[cfg(test)]
+#[path = "tests/e2e_w08.rs"]
+mod e2e_w08;
+#[cfg(test)]
 mod tests;

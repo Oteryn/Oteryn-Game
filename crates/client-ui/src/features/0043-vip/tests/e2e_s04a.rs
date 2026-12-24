@@ -29,14 +29,14 @@ fn load() -> Result<Replay, Error> {
             expected: std::fs::read_to_string(root.join("s04a-expected.txt"))?,
         });
     }
-    let view = "{\"entries\":[{\"number\":4,\"name\":\"Berenike\",\"description\":\"node-boot friend\",\"icon\":7,\"notify\":true,\"groups\":[2]}],\"groups\":[{\"number\":2,\"name\":\"Raid Team\"}]}";
+    let view = "{\"entries\":[{\"entry\":4,\"name\":\"Berenike\",\"description\":\"node-boot friend\",\"icon\":7,\"notify\":true,\"groups\":[2]}],\"groups\":[{\"group\":2,\"name\":\"Raid Team\"}]}";
     let encode = |code, revision, number, view: &str| {
         vip::encode_result(code, revision, number, 0, view).map_err(|e| format!("{e:?}"))
     };
     Ok(Replay {
         added: encode(1, 5, 4, "")?,
         listed: encode(1, 8, 0, view)?,
-        duplicate: encode(3, 8, 0, "")?,
+        duplicate: encode(3, 9, 0, "")?,
         expected:
             "name=Berenike\nentry=4\ngroup=2\nrevision=8\nadded_revision=5\nduplicate_code=3\n"
                 .into(),
@@ -87,23 +87,32 @@ fn vip_replay_add_edit_query_and_duplicate_refusal() -> Result<(), Error> {
     assert_eq!((panel.revision, panel.feedback.clone()), (revision, None));
     let view: serde_json::Value =
         serde_json::from_str(panel.view.as_deref().ok_or("view absent")?)?;
-    let item = &view["entries"][0];
-    assert_eq!(item["number"].as_u64(), Some(entry));
+    // The live list is keyed by `entry` and `group` and may hold other rows.
+    let by_number = |list: &str, key: &str, number: u64| {
+        view[list]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| row[key].as_u64() == Some(number)))
+            .ok_or_else(|| format!("{list} row {key}={number} absent"))
+    };
+    let item = by_number("entries", "entry", entry)?;
     assert_eq!(item["name"].as_str(), Some(name));
     assert_eq!(item["description"].as_str(), Some("node-boot friend"));
     assert_eq!(item["icon"].as_u64(), Some(7));
     assert_eq!(item["notify"].as_bool(), Some(true));
-    assert_eq!(item["groups"][0].as_u64(), Some(group));
-    assert_eq!(view["groups"][0]["number"].as_u64(), Some(group));
-    assert_eq!(view["groups"][0]["name"].as_str(), Some("Raid Team"));
+    assert_eq!(item["groups"], serde_json::json!([group]));
+    assert_eq!(
+        by_number("groups", "group", group)?["name"].as_str(),
+        Some("Raid Team")
+    );
     assert_eq!(Some(panel_text(&panel)), panel.view.clone());
     let listed_view = panel.view.clone();
 
-    // The duplicate Add is refused: the revision stays and the list view is not replaced.
+    // The duplicate Add is refused: its receipt still advances the list revision
+    // (`game_vip_execute`, 0163_vip.sql) and the list view is not replaced.
     assert!(request(&mut panel, Intent::Add(name.into())).is_some());
     apply_result(&mut panel, &response(&replay.duplicate)?);
     assert_eq!(value(&replay.expected, "duplicate_code")?, "3");
-    assert_eq!(panel.revision, revision);
+    assert_eq!(panel.revision, revision + 1);
     assert_eq!(
         panel.feedback.as_deref(),
         Some("Character is already listed")
