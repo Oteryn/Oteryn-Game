@@ -182,10 +182,25 @@ the outstanding prefix or after it. An exemption is named by the owning contract
 (e) logout, scope change and planned shutdown commit the outstanding order completely before authority is released;
 (f) each logical transaction keeps its own identity, receipt, audit and outbox evidence, evidence is published only after the commit, and
 no proof of one logical transaction may satisfy a guard for another in the same physical transaction;
-(g) all effects of one command, including progression paid for by an item, are committed together or not at all.
+(g) all effects of one command, including progression paid for by an item, are committed together or not at all;
+(h) the unit of a background save is a prefix of that order **across all Characters of the scope**, never the outstanding
+changes of one Character. If A drops an item and B picks it up, the save that holds B's pickup also holds A's drop, or an earlier save
+does. Saving B alone would leave the item with both after a crash. Test: `a_crash_between_two_saves_leaves_a_prefix_across_characters`;
+(i) the database enforces one location per item by itself: the deferred constraint triggers that call `game_item_location_exclusivity_guard()`
+(migrations 0025, 0035, 0076, 0128, 0151, 2807) count the nine location tables at commit and refuse a live item without exactly one
+location. They stay as they are and no save may bypass them;
+(j) an action that commits first freezes **every** Character whose stored rows it reads or changes and commits after the outstanding changes of
+all of them, both sides of a trade included. Tests: `a_trade_saves_the_pending_play_of_both_sides_first`,
+`a_trade_does_not_start_while_the_play_before_it_is_unsaved`;
+(k) a background write never overwrites a newer committed state. Experience and training compare the values they started from, position and conditions
+compare lease and age in the statement itself. A session that has ended, or whose lease was replaced, writes nothing.
+Tests: `a_save_never_covers_newer_values`, `an_ended_session_writes_nothing`;
+(l) the writer has a switch, `OTERYN_CHANNEL_SAVE_ENABLED`, **off unless its value is exactly `1`**. While it is off every mutation is
+written at once as in section 6. Test: `while_it_is_off_everything_is_written_at_once`.
 
 Never channel-batched: player trade, market, mail, Store, bank, NPC purchase and sale, houses, depot and stash, bazaar, forge,
-imbuing, NPC dice and any other operation in which value is paid for a random result. A class that no accepted contract
+imbuing, NPC dice, Character deletion, rename and World transfer, login and session fences, receipts that Platform acknowledges, and
+any other operation in which value is paid for a random result. A class that no accepted contract
 declares channel-batched is not. Section 6 applies to all of these without change. Disaster RPO remains separate.
 
 Declared with this amendment, and nothing else (stage C1, design section 8.2): XP of an ordinary kill, skill and magic

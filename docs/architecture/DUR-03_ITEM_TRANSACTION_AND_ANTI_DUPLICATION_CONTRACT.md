@@ -325,7 +325,11 @@ neither. After the commit this section applies without change.
 
 **Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** The same applies to a channel-batched
-pickup. A pickup by another Character is ordered after the drop, and both are durable or lost together.
+pickup. A pickup by another Character is ordered after the drop. A crash may leave the drop durable without the pickup, never the
+pickup without the drop, because a save is a prefix of the order of the whole scope (DUR-02 §6.1 (h)). Test:
+`a_crash_between_two_saves_leaves_a_prefix_across_characters`. Independently of the writer, `game_item_location_exclusivity_guard()` refuses at commit
+a live item that does not have exactly one location. No item mutation is channel-batched yet: stage C1 holds none, and
+design §8.3 names what must be proven first.
 
 ### 9.2 Pickup/materialization of runtime-only loot candidate
 

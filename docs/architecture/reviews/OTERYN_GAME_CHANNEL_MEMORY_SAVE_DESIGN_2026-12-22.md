@@ -3,7 +3,7 @@
 Status: **design, revision 3, review clean at `7fed4b58` with three conditions, taken over in 8.1. A0 to A2 are allocated as one train after T10.** Date: 2026-12-22.
 On 2026-12-24 the owner ordered the background saving to be built: C1 is allocated as 8.2 describes it, C2 and C3 as far as 8.3 proves them. The amendments are in the owning documents since then, marked pending review.
 Revision 1 is `8f9d5af5419f24934e45eb902882debce955bd47`, revision 2 is `fb07ca60339381a80238870adc006e1a1f77a35a`; section 10 answers
-each point of their reviews. **What an implementer needs for A0, A1 and A2 is in 8.1, for C1 in 8.2.** C2 to C4 are an outline with open findings (8.3).
+each point of their reviews. **What an implementer needs for A0, A1 and A2 is in 8.1, for C1 in 8.2.** The call sites of C1 are in 8.2.1. C2 and C3 stay commit-first; 8.3 says why, table by table.
 Code read at `b64cc301c250634d44492bf682377bf4d3fe6888` (PR #4135). It does not change any contract until
 the amendments in section 6 are accepted. It covers parts A (play does not wait for the database) and
 C (saving in batches). Part B (locks, connections, simultaneous logins) belongs to the capacity design;
@@ -86,13 +86,13 @@ moving an item from a street tile to a house tile.
 ### 1.3 Commit first, always
 
 Player trade, market, mail, Store, bank, NPC buy and sell, houses, depot and stash, forge, imbuing, NPC dice,
-bazaar, and **every other action where a player pays for a random result** (item crafting with a roll,
+bazaar, Character deletion, rename and World transfer, login and session fences, receipts that Platform acknowledges, and **every other action where a player pays for a random result** (item crafting with a roll,
 skinning, gem reveal, mystery items). Otherwise somebody who can influence a crash gets a second roll. The
 list of random actions has to be completed by reading `DU/item_craft*`, `consume_transform*` and `item_use*`
 before stage C2; until an action is on the owned list it is commit-first by the default of 1.1.
 
 The reply of a commit-first action comes after its commit, as today. What is new is only that the waiting
-list of the channel is saved before it (section 2.4).
+list of the channel is saved before it (section 2.4), for **all** Characters that take part.
 
 ### 1.4 Writers outside the channel
 
@@ -459,10 +459,25 @@ Since 2026-12-24 the texts stand in the owning documents, marked pending review.
 > (e) logout, scope change and planned shutdown commit the outstanding order completely before authority is released;
 > (f) each logical transaction keeps its own identity, receipt, audit and outbox evidence, evidence is published only after the commit, and
 > no proof of one logical transaction may satisfy a guard for another in the same physical transaction;
-> (g) all effects of one command, including progression paid for by an item, are committed together or not at all.
+> (g) all effects of one command, including progression paid for by an item, are committed together or not at all;
+> (h) the unit of a background save is a prefix of that order **across all Characters of the scope**, never the outstanding
+> changes of one Character. If A drops an item and B picks it up, the save that holds B's pickup also holds A's drop, or an earlier save
+> does. Saving B alone would leave the item with both after a crash. Test: `a_crash_between_two_saves_leaves_a_prefix_across_characters`;
+> (i) the database enforces one location per item by itself: the deferred constraint triggers that call `game_item_location_exclusivity_guard()`
+> (migrations 0025, 0035, 0076, 0128, 0151, 2807) count the nine location tables at commit and refuse a live item without exactly one
+> location. They stay as they are and no save may bypass them;
+> (j) an action that commits first freezes **every** Character whose stored rows it reads or changes and commits after the outstanding changes of
+> all of them, both sides of a trade included. Tests: `a_trade_saves_the_pending_play_of_both_sides_first`,
+> `a_trade_does_not_start_while_the_play_before_it_is_unsaved`;
+> (k) a background write never overwrites a newer committed state. Experience and training compare the values they started from, position and conditions
+> compare lease and age in the statement itself. A session that has ended, or whose lease was replaced, writes nothing.
+> Tests: `a_save_never_covers_newer_values`, `an_ended_session_writes_nothing`;
+> (l) the writer has a switch, `OTERYN_CHANNEL_SAVE_ENABLED`, **off unless its value is exactly `1`**. While it is off every mutation is
+> written at once as in section 6. Test: `while_it_is_off_everything_is_written_at_once`.
 >
 > Never channel-batched: player trade, market, mail, Store, bank, NPC purchase and sale, houses, depot and stash, bazaar, forge,
-> imbuing, NPC dice and any other operation in which value is paid for a random result. A class that no accepted contract
+> imbuing, NPC dice, Character deletion, rename and World transfer, login and session fences, receipts that Platform acknowledges, and
+> any other operation in which value is paid for a random result. A class that no accepted contract
 > declares channel-batched is not. Section 6 applies to all of these without change. Disaster RPO remains separate.
 
 ### 6.2 DUR-03
@@ -673,15 +688,85 @@ Rules:
 **What C1 gives, and what it does not.** After A0 nobody waits for XP or skill commits any more, so C1 changes no waiting time by itself. It removes one transaction per rewarded member and kill and one per training player and second,
 and builds what C2 and C3 stand on. The counter and loot transactions stay. Before C1 is allocated the ledger has to show the share of these two in the write time. If it is small, C1 is built together with C2 and C3 or not at all.
 
-### 8.3 C2 to C4: outline and open findings
+#### 8.2.1 What is built, and where play has to call it
 
-Not to be implemented from this document. Each needs its own section first, table by table like 8.2.
+Built on 2026-12-24, **not compiled and not tested yet**: `DU/channel_batch` (one transaction per save), migrations 5280 and 5281, and
+`GT/channel_journal` (list, saver, freeze, hold). It is dark: `ChannelJournal::new` gets `switched_on(env)` of `OTERYN_CHANNEL_SAVE_ENABLED`, and
+until the calls below exist nothing enters the list. While it is off, `record_*` answers `Off` and the caller writes as today, `commit_first` and
+`leave` are ready at once, and `play` is `Normal`.
 
-1. **Timed guard (C2).** The refusal of a second timed write in one physical transaction may be lifted only if that transaction has its row in `game_channel_batches`, each write is a line of that batch, and the items differ. Runtime code that is not the batch cannot insert such a row.
-2. **Protective charges (C2)** stay one write per swing and victim. Two hits on the same item in one save therefore need two runs, or a proof that covers several swings. Open.
-3. **Kill counters.** To batch them, a grouped receipt per character and race with the list of deaths is needed, and one root step for all, against `M/0019:44-60`, `M/0623` and `M/0009`. Not needed for C1.
-4. **Keys (C3)** contain every container on the path. With that, two moves inside one backpack always collide, so the first row of the table in 2.2 (52 to 93 runs) is the likely one. C3 depends on a run in one round trip or on more write connections.
-5. **Measurement.** There are no measured statement times yet; all go or stop decisions wait for them.
+The switch may be turned on only when **every** row below is done. A missing `commit_first` is the dangerous kind: the action would commit before the play it builds on.
+
+| Where | Call |
+|---|---|
+| `GT/channel_states.rs`, `ChannelSessionStates` | field `channel_journal`, made once per scope with its ownership generation |
+| `GT/serving.rs:487`, beside the position writer | `journal.run(store, owner, sequencer, shutdown)` in a background holder; `ChannelOwner` by the composed owner. When on, `run_last_position_writes` and `run_training_checkpoints` do not run. `RunEnd` other than `Off` and `Saved` ends the process with an error |
+| `ChannelOwner::collect` | `capture_last_position` (`GT/last_position/capture.rs:95`) → `record_position`; the capture half of `save_conditions_at_actor_end` (`GT/condition_persistence.rs:178`) → `record_conditions`; the prepare half of `save_spell_training_once` (`GT/training_save.rs:323`) → `record_training`, completed from `take_saved_training()` |
+| Ordinary kill: `GT/party_kill_settlement.rs:278`, after its kind is known | `record_kill`. `Frozen` → `thawed`, then again. `Off`, `Differs` → today's path, the latter inside `commit_first`. Every other kind of kill (rule 6) and `settle_boss_without_experience` (`:903`) → `commit_first` |
+| Death and respawn: `GT/composed_admission/death.rs:434,754`, `GT/pvp_death.rs`, `GT/promotion_death.rs:49` | `commit_first` of the dead Character and of every killer whose row changes |
+| Logout, channel change: `GT/logout.rs:297`; `GT/composed_admission/release.rs:361`, `grace_expiry.rs:340` | `leave`, then `released` after the commit |
+| Ends asked for from outside (3.6) | the owner is asked, then `leave`; A2's trigger is the net |
+| Player trade, market, mail, bank, guild bank, Store, NPC shop and trade, depot, stash, forge, imbuing, item craft, houses | `commit_first` with **both** sides where there are two, held until memory shows the result |
+| Character delete, rename, World transfer | they need the session to have ended, so `leave` came first; nothing to add |
+| Level or skill read from the database by any other action (quest, task board, spell learning, equip requirement) | `commit_first`, or the value from memory |
+| Admission | refused while `!accepts_sessions()` |
+| Every loop that moves or hurts: monster cycles, attack, step, cast | `play()` first. `Brake`: nothing new that needs the list. `Held`: nothing at all, timers stand still. A session with an `ending()` is disconnected |
+| `DU/party_kill_xp.rs`, `reconcile_in_transaction`; `DU/quest_state/rotten_blood.rs:318` | read `grouped_reward_id` beside the single receipt, or a grouped kill looks unpaid |
+
+### 8.3 C2 and C3: table by table, and why they stay commit-first
+
+Read on 2026-12-24 at `b9ed2aa0`. The packet allowed C2 and C3 where a table can be proven safe against duplicates. **None can be today without changing
+guards that other lanes own**, so no item write enters the list and items keep the guarantees they have. This is the default of 1.1, not a failure: a use of a potion waits for its
+own commit; after A0 monsters and other players do not.
+
+**The common reason.** The item guards run at the *end* of the physical transaction and compare a receipt with the item as it is *then*:
+`src.last_transaction_id = NEW.transaction_id` and `src.quantity = NEW.source_quantity_after` (`M/0083:85-215`), the same for spell lines, shots and conjured items
+(`M/0034`), equipment (`M/0035:75-121`) and timed writes (`M/0058:121-131`). Two receipts for one item in one physical transaction therefore refuse each other: after the second use the
+first receipt no longer describes the item. The other half of the proof is `created_xact_id = pg_current_xact_id()`: a receipt is good only in its own transaction. Folding ten potions into
+one row needs a new receipt kind and a new arm in every one of those guards. They were replaced by many later migrations, some of which patch
+the body text of the installed function (`M/2807`, `M/3333`), so their final text exists only in a migrated database. Changing them blind is how items get duplicated.
+
+#### C2: ammunition, runes, potions, food, charges
+
+| Table | Writer today | Proof that stands in the way | Decision |
+|---|---|---|---|
+| `game_item_use_records` (food, potions) | `DU/item_use.rs`, one row per command | names stack, entry and flask as they are at commit (above) | commit first. Way: receipt with a list of commands, `quantity_before - quantity_after = count` |
+| `game_spell_item_receipts`, `game_spell_item_lines` (ammunition, runes, conjured items) | `DU/spell_item_transaction.rs`; a shot is one receipt with exactly one line, `before = after + 1` (`M/0184`) | the same, and the one-unit rule | commit first. Way: the shot rule becomes `before = after + shots` with the range of ordinals |
+| `game_character_equipment_state` | every shot and equip | revision + 1 per receipt, and the receipt must equal the final row (`M/0035:63-121`) | commit first, together with the row above |
+| `game_item_timed_state_writes`, `game_item_timed_states` (charges, burning time) | `DU/item_timed*`, one write | one per physical transaction (`M/0058:99-105`) | commit first, finding 1 |
+| `game_pvp_swing_charge_writes` | defender's charges on a hit | one row per swing and victim, proven by the harm row of the same transaction (`M/3333:20-45`) | commit first, finding 2 |
+| `game_item_condition_potion_receipts` and the other effects of a use | with the use | hang on the use record | with the use |
+| `game_item_audit_outbox` | one event per use | `created_xact_id` | one event per receipt, whatever its size |
+
+#### C3: moves, equip, loot, floor, corpses, decay
+
+| Table | Writer today | Proof that stands in the way | Decision |
+|---|---|---|---|
+| `game_item_instances` | all | revision + 1 with one receipt per step; many deferred triggers, among them public views and world reset | commit first |
+| `game_item_ground_locations`, `game_item_container_entries`, `game_item_nested_entries`, `game_item_corpse_container_entries`, `game_item_container_slots`, `game_character_equipment_slots` | moves, loot, death, decay | primary key per table, and the one-location guard of DUR-02 §6.1 (i) over all of them. This guard needs **no** change: it looks at the final state, so a net move A to C is fine for it | the guard is ready; the receipts below are not |
+| `game_item_loop_move_receipts`, `game_item_loop_move_lines` | `DU/item_loop_move.rs` | each line is proven against the custody at commit; a chain drop, pickup, drop leaves only its last step true | commit first. Way: one net line per item with the list of commands |
+| `game_item_mint_receipts`, `game_item_mint_reservations` (loot, corpses) | `DU/item_mint.rs:850` | the item, transaction and event ids are made in SQL (`game_character_uuid_v7()`), so memory cannot name the item before the commit; `minted_transaction_id` is unique | commit first. Way: ids from the caller |
+| `game_item_container_sort_receipts` | sort | `UNIQUE(created_xact_id)` (`M/0299:18`) | commit first for good, it is rare |
+| `game_item_audit_outbox` | all | as in C2 | as in C2 |
+| Ground decay, field expiry, corpse decay (`M/0015`) | workers | receipt in the same transaction | commit first, in the background. Nobody waits for them |
+
+#### Answers to the open findings
+
+1. **Timed guard.** The exemption can now be written: a row of `game_channel_batches` whose `batch_xact_id` is the current transaction can only come from `game_channel_batch_advance`, because the runtime role
+   has no write right on that table (migration 5280). The exemption is sound for *different* items. It is **not** installed: without a timed entry in the list it would be a loosened guard without a user.
+2. **Protective charges.** Answer: they stay outside. A charge belongs to the harm of its swing, so it can be batched only with that harm, and PvP harm is commit-first.
+   Hits by monsters need no harm row and follow finding 1 when it is built.
+3. **Kill counters.** They stay as they are, one transaction per kill in the background. C1 does not need them, and a crash between a counter and its XP loses XP but gives nothing twice (8.2 rule 8).
+4. **Keys.** A net fold does not need the runs of 2.2: with one line per item no two lines of a save share an item, so all lines go into one set of statements and container paths are no key any more. This replaces the runs for C3.
+   What is left to prove is that the *final* tree satisfies every guard, for which each guard has to be read in a migrated database.
+5. **Measurement.** Still none. Nothing here was run.
+
+**The smaller next step, recommended before a fold.** DUR-02 §6.1 (a) allows the order to be committed in several consecutive transactions. So an item action can enter the list as *one entry that is
+one of today's transactions*, unchanged with all its proofs, and the saver commits them one after another in order. Nobody waits, every guard stays, and a crash still leaves a prefix. It saves no
+database work, so it needs the write rate of a channel to be measured first. It needs from the owners of `DU/item_use.rs`, `DU/spell_item_transaction.rs`, `DU/item_loop_move.rs` and `DU/item_mint.rs`: ids given by the
+caller, expected values given by the caller, and a form that runs on a given transaction.
+
+C4 (quest state and rewards) stays an outline. Its rewards are items, so it waits for C3.
 
 ## 9. Open points
 
