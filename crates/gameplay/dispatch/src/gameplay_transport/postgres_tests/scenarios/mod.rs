@@ -905,28 +905,45 @@ async fn lost_reply(
 fn market_ware(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<(TypedDefinitionRef, u32, u32)> {
-    // The orc tooth: a stackable ware by its own Item profile.
-    const WARE: u32 = 10_196;
     let index = native.item_index().ok_or("index")?;
-    let key = format!("oteryn:item.tibia.i{WARE}");
-    let reference = index
-        .definition_ref("Item", &key, "definition-r1")
-        .ok_or("fixture ware Item reference")?;
-    let policy = native
-        .item_policy(&key, "definition-r1")
-        .ok_or("fixture ware policy")?;
-    assert!(
-        matches!(&policy.record().semantics.trade_restrictions,crate::content::ReferenceItemField::Known(trade) if trade.marketable==crate::content::ReferenceItemField::Known(true))
-    );
-    let definition = crate::gameplay_transport::item_look::typed_definition(index, reference)
-        .ok_or("fixture ware definition")?;
-    let facts = generation_item_facts(native, &definition).map_err(debug)?;
-    assert!(facts.weight.is_some());
-    assert!(matches!(
-        facts.stack,
-        crate::durability::item_transfer::ItemStackClass::Stackable { .. }
-    ));
-    Ok((definition, reference.get(), WARE))
+    for reference in 1..=100_000 {
+        let r = std::num::NonZeroU32::new(reference).ok_or("ref")?;
+        let Some((key, revision)) = index.definition_at(r) else {
+            break;
+        };
+        let Some(policy) = native.item_policy(key, revision) else {
+            continue;
+        };
+        if policy.record().admission.stack_class
+            != crate::content::native_gameplay::NativeItemStackClass::StackCapable
+            || !matches!(&policy.record().semantics.trade_restrictions,crate::content::ReferenceItemField::Known(trade) if trade.marketable==crate::content::ReferenceItemField::Known(true))
+        {
+            continue;
+        }
+        let Some(definition) = crate::gameplay_transport::item_look::typed_definition(index, r)
+        else {
+            continue;
+        };
+        let Ok(facts) = generation_item_facts(native, &definition) else {
+            continue;
+        };
+        if facts.weight.is_none()
+            || !matches!(
+                facts.stack,
+                crate::durability::item_transfer::ItemStackClass::Stackable { .. }
+            )
+        {
+            continue;
+        }
+        let Some(id) = key
+            .strip_prefix("oteryn:item.tibia.i")
+            .and_then(|s| s.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        return Ok((definition, reference, id));
+    }
+    Err("admitted marketable ware".into())
 }
 
 async fn quantity(h: &Harness, key: &str) -> TestResult<i64> {
