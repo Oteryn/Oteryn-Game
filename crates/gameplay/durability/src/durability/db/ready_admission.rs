@@ -1,16 +1,106 @@
 //! Bounded admission for foreground owners between separate semantic passes.
 use super::{
     DurabilityError, DurabilityRoot, HOLDER_RETURN_POLL, IssuedSemanticPass, ROOT_RECOVERY_WINDOW,
-    Site, holder_deadline, holder_wait_forbidden,
+    Site, holder_deadline, holder_metrics::Tag, holder_queue, holder_wait_forbidden,
 };
 use crate::durability::SqlxFailureClass;
-use std::{future::Future, panic::Location, time::Duration};
+use std::{cell::Cell, future::Future, panic::Location, time::Duration};
 use tokio::time::Instant;
 
 /// How long an owner that repeats its own work waits for its turn at the holder.
 const OWNER_TURN: Duration = Duration::from_millis(250);
 
+struct StepTurns {
+    until: Instant,
+    refused: Cell<Option<Site>>,
+}
+
+tokio::task_local! {
+    static STEP_TURNS: StepTurns;
+}
+
 impl DurabilityRoot {
+    /// Runs work made of many single attempts, such as one kill settlement, so that a step a
+    /// busy holder refuses waits for the holder and is tried again by itself until `until`,
+    /// instead of failing the whole work back to its first step. The caller holds a
+    /// [`super::HolderWaiter`], which keeps this owner's place between the steps. Also returns
+    /// the step that found the holder busy at the end of that time.
+    pub async fn with_step_turns<F: Future>(until: Instant, work: F) -> (F::Output, Option<Site>) {
+        let turns = StepTurns {
+            until,
+            refused: Cell::new(None),
+        };
+        STEP_TURNS
+            .scope(turns, async {
+                let output = Box::pin(work).await;
+                (output, STEP_TURNS.with(|turns| turns.refused.get()))
+            })
+            .await
+    }
+
+    /// Waits until a step refused by a busy holder can be tried again. `false` outside
+    /// [`Self::with_step_turns`], after its time, without a holder ticket and without a live
+    /// holder. Unlike [`Self::wait_holder_turn`] it also waits while this owner holds the spell
+    /// lane, which a settlement holds from its first step to its last; that wait is bounded by
+    /// the same time. The caller holds no runtime lock and no holder pass.
+    pub async fn wait_step_turn(&self, step: Site) -> bool {
+        let Ok(until) = STEP_TURNS.try_with(|turns| turns.until) else {
+            return false;
+        };
+        let now = Instant::now();
+        let turn = now < until
+            && self.has_holder_waiter()
+            && self
+                .wait_turn_of(
+                    holder_queue::current_owner(),
+                    now,
+                    (now + HOLDER_RETURN_POLL).min(until),
+                )
+                .await;
+        tokio::task::yield_now().await;
+        if turn && Instant::now() < until {
+            return true;
+        }
+        STEP_TURNS.with(|turns| turns.refused.set(Some(step)));
+        false
+    }
+
+    /// A single attempt; inside [`Self::with_step_turns`] a refused one is repeated.
+    #[track_caller]
+    pub(in crate::durability) fn issue_step_pass(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
+        let step = Location::caller();
+        self.retry_step(step, move || self.try_issue_semantic_pass_at(step))
+    }
+
+    /// [`Self::issue_step_pass`] for a pass measured under `tag`.
+    #[track_caller]
+    pub(in crate::durability) fn issue_tagged_step_pass(
+        &self,
+        tag: Tag,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
+        let step = Location::caller();
+        self.retry_step(step, move || self.issue_tagged_semantic_pass(tag, step))
+    }
+
+    async fn retry_step(
+        &self,
+        step: Site,
+        attempt: impl Fn() -> Result<IssuedSemanticPass, DurabilityError>,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        loop {
+            match attempt() {
+                Err(error) if error.is_holder_unavailable() => {
+                    if !self.wait_step_turn(step).await {
+                        return Err(error);
+                    }
+                }
+                issued => return issued,
+            }
+        }
+    }
+
     /// Recover or wait for the holder before issuing work. A previous successful
     /// pass can retire its connection during cleanup. Maintenance remains the
     /// only connector, and the issued pass keeps its ordinary independent budget.
@@ -98,6 +188,12 @@ impl DurabilityRoot {
             match pass {
                 Ok(pass) => return Ok(pass),
                 Err(error) if error.is_holder_unavailable() && !holder_wait_forbidden() => {}
+                Err(error) if error.is_holder_unavailable() => {
+                    if self.wait_step_turn(caller).await {
+                        continue;
+                    }
+                    return Err(error);
+                }
                 Err(error) => return Err(error),
             }
             // The holder deadline bounds waits: an idle holder is still taken after it.

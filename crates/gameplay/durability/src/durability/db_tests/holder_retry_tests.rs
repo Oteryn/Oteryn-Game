@@ -571,6 +571,46 @@ fn foreground_admission_waits_for_the_busy_holder() -> TestResult {
 }
 
 #[test]
+fn a_refused_step_of_one_turn_waits_for_the_holder_under_the_spell_lane() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_step_turn").await?;
+        let root = ready_root(&url).await?;
+        let hold = Duration::from_millis(200);
+        let step = async || {
+            root.issue_step_pass()
+                .await?
+                .run(|_, _| Box::pin(async { Ok(()) }))
+                .await
+        };
+        let soon = |time| tokio::time::Instant::now() + time;
+        let ticket = root.holder_waiter_by(soon(Duration::from_secs(5)));
+        let lane = crate::durability::db::NoHolderWait::enter();
+
+        let (held, refused) = tokio::join!(hold_holder(&root, hold), step());
+        held?;
+        assert!(refused.is_err(), "outside a turn a step has one attempt");
+
+        let (held, (stepped, busy)) = tokio::join!(
+            hold_holder(&root, hold),
+            super::DurabilityRoot::with_step_turns(soon(Duration::from_secs(5)), step())
+        );
+        held?;
+        stepped?;
+        assert!(busy.is_none());
+
+        let (held, (stepped, busy)) = tokio::join!(
+            hold_holder(&root, hold),
+            super::DurabilityRoot::with_step_turns(soon(hold / 4), step())
+        );
+        held?;
+        assert!(stepped.is_err(), "the turn bounds the wait");
+        assert!(busy.is_some_and(|step| step.file().ends_with("holder_retry_tests.rs")));
+        drop((lane, ticket));
+        database.cleanup(&root.pool).await
+    })
+}
+
+#[test]
 fn foreground_admission_is_bounded_and_preserves_recovery_demand() -> TestResult {
     run_postgres_test(async {
         let (database, url) = migrated_database("holder_foreground_budget").await?;
