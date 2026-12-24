@@ -1,6 +1,9 @@
 //! Version 1 World maintenance command and the Game's frozen job plan.
+use crate::signed_job::{SignedJob, assemble, check_stage_ids};
+use crate::{EffectJobPlan, EffectJobStage, EnforcementId, ErrorCode, Request, Target, digest};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -25,6 +28,26 @@ impl MaintenanceAction {
             Self::Restart => Self::PERMISSIONS[2],
         }
     }
+
+    /// The ordered stages of an action, each with the grant it needs.
+    pub const fn stages(self) -> &'static [(MaintenanceStageKind, &'static str)] {
+        use MaintenanceStageKind as K;
+        const SET: &str = MaintenanceAction::PERMISSIONS[0];
+        const DRAIN: &str = MaintenanceAction::PERMISSIONS[1];
+        const RESTART: &str = MaintenanceAction::PERMISSIONS[2];
+        match self {
+            Self::EnterMaintenance => &[(K::CloseAdmission, SET)],
+            Self::ExitMaintenance => &[(K::VerifyReadiness, SET), (K::OpenAdmission, SET)],
+            Self::Drain => &[(K::CloseAdmission, DRAIN), (K::Drain, DRAIN)],
+            Self::Restart => &[
+                (K::CloseAdmission, DRAIN),
+                (K::Drain, DRAIN),
+                (K::Save, RESTART),
+                (K::Restart, RESTART),
+                (K::VerifyReadiness, RESTART),
+            ],
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -36,7 +59,113 @@ pub struct MaintenanceParams {
     pub expected_owner_epoch: String,
     pub expected_build_revision: String,
     pub readiness_ref: Option<String>,
+    /// End of the deferred job. Set with `stage_ids` and `plan_digest`, or not at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))]
+    pub plan_expires_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 5))]
+    pub stage_ids: Option<Vec<crate::EnforcementId>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::market_moderation::decode_preview_digest"
+    )]
+    #[schemars(regex(pattern = "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"))]
+    pub plan_digest: Option<String>,
     pub preview_digest: Option<String>,
+}
+
+impl MaintenanceParams {
+    /// Build and check the job this request signs: one stage for each step of
+    /// the action, all on the signed target.
+    pub fn signed_job_plan(
+        &self,
+        request: &Request,
+        window: &MaintenanceWindow,
+    ) -> Result<Option<EffectJobPlan>, ErrorCode> {
+        let Some(job) = SignedJob::read(
+            request,
+            self.plan_expires_at.as_ref(),
+            self.stage_ids.as_ref(),
+            self.plan_digest.as_ref(),
+        )?
+        else {
+            return Ok(None);
+        };
+        let seconds = |value: &str| {
+            crate::BroadcastPublishParams::parse_schedule_time(value).map(|t| t.unix_timestamp())
+        };
+        let end = seconds(job.expires_at).ok_or(ErrorCode::AdmInvalidParams)?;
+        let window_end: i64 = window
+            .ends_at_unix_us
+            .parse()
+            .map_err(|_| ErrorCode::AdmInternal)?;
+        let envelope_end = crate::BroadcastPublishParams::envelope_time_ms(&request.expires_at)
+            .ok_or(ErrorCode::AdmExpired)?;
+        // The job outlives its envelope and stays inside the approved window.
+        if end.saturating_mul(1_000) < envelope_end || end.saturating_mul(1_000_000) > window_end {
+            return Err(ErrorCode::AdmInvalidParams);
+        }
+        let plan = self.job_plan(job.stage_ids, job.expires_at, &request.target)?;
+        job.check(request, &plan)?;
+        Ok(Some(plan))
+    }
+
+    /// The job for a target: its digest is what a signer puts into `plan_digest`.
+    pub fn job_plan(
+        &self,
+        stage_ids: &[EnforcementId],
+        deadline: &str,
+        target: &Target,
+    ) -> Result<EffectJobPlan, ErrorCode> {
+        let kinds = self.action.stages();
+        check_stage_ids(stage_ids, kinds.len())?;
+        let world = target
+            .world_id
+            .as_deref()
+            .ok_or(ErrorCode::AdmInvalidParams)?;
+        let window = self.maintenance_window_id.as_str();
+        let build = self.expected_build_revision.as_str();
+        let stages = kinds
+            .iter()
+            .zip(stage_ids)
+            .enumerate()
+            .map(|(index, ((kind, permission), id))| {
+                let operation = format!("world.maintenance.{}", kind.name());
+                // The first stage starts from the previewed revision and epoch.
+                // Its own effects may move both, so later stages bind only
+                // what stays fixed for the whole job.
+                let expected_revision_digest = if index == 0 {
+                    digest(&[
+                        world,
+                        window,
+                        &self.expected_runtime_revision,
+                        &self.expected_owner_epoch,
+                        build,
+                        &operation,
+                    ])
+                } else {
+                    digest(&[world, window, build, &operation])
+                }
+                .map_err(|_| ErrorCode::AdmInternal)?;
+                Ok(EffectJobStage {
+                    stage_id: id.as_str().into(),
+                    operation,
+                    deadline: deadline.into(),
+                    targets: vec![json!(target)],
+                    expected_revision_digest,
+                    params: json!({
+                        "action": self.action,
+                        "maintenance_window_id": window,
+                        "permission": permission,
+                        "readiness_ref": self.readiness_ref,
+                    }),
+                })
+            })
+            .collect::<Result<_, ErrorCode>>()?;
+        assemble(deadline, stage_ids, stages)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -71,6 +200,20 @@ pub enum MaintenanceStageKind {
     Save,
     Restart,
     VerifyReadiness,
+}
+
+impl MaintenanceStageKind {
+    /// Wire spelling, also the last part of the stage operation.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::CloseAdmission => "close_admission",
+            Self::OpenAdmission => "open_admission",
+            Self::Drain => "drain",
+            Self::Save => "save",
+            Self::Restart => "restart",
+            Self::VerifyReadiness => "verify_readiness",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
