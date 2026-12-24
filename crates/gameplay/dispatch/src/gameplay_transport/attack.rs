@@ -404,6 +404,8 @@ pub struct ChannelAttackStates {
     shots_in_flight: Vec<(ExactActorRef, Weak<()>)>,
     /// Swings that found the write connection busy, for the scope's owner.
     starved: Arc<drain::StarvedSwings>,
+    /// Due swings that the passes left without a hit or a miss, to name the step that holds them.
+    skips: Arc<drain::SwingSkips>,
 }
 
 impl ChannelAttackStates {
