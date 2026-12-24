@@ -131,7 +131,14 @@ pub struct CombatContinuity {
     pub mode_intents: IntentWindow,
     pub(super) expert_revision: u64,
     pub(super) expert_sent: Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes>,
+    /// When the stored facts behind the sent expert modes are read again without a change here.
+    expert_recheck: Option<Instant>,
 }
+
+/// How long the shown modes may miss a new black skull, which only restricts Red Fist.
+const BLACK_SKULL_RECHECK: Duration = Duration::from_secs(5);
+/// How long the shown modes may miss a new World PvP type.
+const WORLD_TYPE_RECHECK: Duration = Duration::from_secs(60);
 
 impl CombatContinuity {
     pub const FRESH: Self = Self {
@@ -141,7 +148,36 @@ impl CombatContinuity {
         mode_intents: IntentWindow::EMPTY,
         expert_revision: 0,
         expert_sent: None,
+        expert_recheck: None,
     };
+
+    /// Whether the expert modes need a new read of the World PvP type and the skull. `held` is
+    /// the tuple this process keeps: a change of it that was not sent has not been checked yet.
+    pub(super) fn expert_read_due(
+        &self,
+        held: Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes>,
+        now: Instant,
+    ) -> bool {
+        held.is_none()
+            || held != self.expert_sent
+            || self.expert_recheck.is_none_or(|due| now >= due)
+    }
+
+    /// `modes` were checked against the stored facts at `now`.
+    pub(super) fn expert_read(
+        &mut self,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        now: Instant,
+    ) {
+        use oteryn_protocol_oteryn::pvp_expert::ExpertMode;
+        self.expert_recheck = Some(
+            now + if modes.expert == ExpertMode::RedFist {
+                BLACK_SKULL_RECHECK
+            } else {
+                WORLD_TYPE_RECHECK
+            },
+        );
+    }
 
     /// The domain 10 snapshot above every revision this session has seen; recorded only by
     /// [`Self::snapshot_sent`] once transmitted.

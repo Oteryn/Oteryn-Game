@@ -940,8 +940,11 @@ where
         Dispatch::Npc(_, update, _) => {
             effects::npc(authority, stream, session, command.command_id, update).await?;
         }
-        Dispatch::Attack(_) => {
-            pvp_expert::refresh(stream, authority, session).await?;
+        Dispatch::Attack(disposition) => {
+            let expert_set = disposition == AttackIntentDisposition::Ok
+                && command.command_type
+                    == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
+            pvp_expert::refresh(stream, authority, session, expert_set).await?;
             // The changed target or modes reach domain 10 right after the result.
             let Some(state) = authority
                 .observe_combat_state(session.actor, session.admitted.game_session_id)
