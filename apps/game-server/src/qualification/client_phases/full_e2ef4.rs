@@ -212,7 +212,7 @@ pub(super) async fn run(
     row!("E03", E03, coins, clients, world, spawns);
     row!(travel town, "E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
-    row!(travel locker, "E07", E07, storage, clients);
+    row!(travel locker, "E07", E07, storage, clients, world, npcs, spawns);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
     row!("S03", S03, guild);
     row!("S09", S09, logout, clients, world, spawns);
@@ -1569,6 +1569,9 @@ async fn storage(
     row: &mut Row,
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
     use oteryn_dev_client::{client_runtime::stash as runtime, client_ui::stash as ui};
     use oteryn_protocol_oteryn::depot;
@@ -1731,6 +1734,12 @@ async fn storage(
         "chosen-withdraw",
         "one-unit-inventory-increase-and-one-unit-stash-decrease",
     );
+    let retrieved = inbox_retrieval(client, clients, world, npcs, spawns).await?;
+    row.pass(
+        "inbox",
+        "cancelled-sell-escrow-delivered-to-inbox-and-retrieved-with-exact-inventory-delta",
+    );
+    let expected = inventory_units(client)?;
     let stash_before: BTreeMap<_, _> = panel
         .rows
         .iter()
@@ -1752,13 +1761,212 @@ async fn storage(
     if reply.reply.outcome != ui::stash::StashOutcome::Opened || stash_after != stash_before {
         return Err("fresh-session stash differs from committed withdrawal".into());
     }
-    evidence(
-        "E2EF4_OBSERVATION E07 fresh session retained exact inventory and stash quantities after reconnect",
+    let custody = super::full_row_e09::depot_search(client, retrieved).await?;
+    if custody.outcome != oteryn_protocol_oteryn::depot_search::Outcome::NotFound {
+        return Err(
+            format!("relog-custody: retrieved item is back in custody: {custody:?}").into(),
+        );
+    }
+    row.pass(
+        "relog-custody",
+        "fresh-session-exact-inventory-and-stash-and-empty-inbox",
     );
-    Err(
-        "inbox: need delivered mail or market item and retrieve from real Inbox search results; source:crates/protocol-oteryn/src/depot_search.rs:51"
-            .into(),
+    Ok(())
+}
+
+/// Delivers one own item to the Inbox by cancelling its Market sell offer, then retrieves it
+/// through depot search. Returns the item's client id, which custody no longer holds.
+async fn inbox_retrieval(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult<u32> {
+    use super::full_row_e06::{bank_balance, command};
+    use super::full_row_e08::depot_intent;
+    use super::full_row_e09::depot_search;
+    use oteryn_protocol_oteryn::{
+        depot,
+        depot_search::{self as search, Outcome},
+        market::MarketRequest,
+    };
+
+    let request = |action, definition, offer, amount, price| MarketRequest {
+        action,
+        definition,
+        offer,
+        amount,
+        price,
+        anonymous: false,
+        page: 0,
+    };
+    let fee = oteryn_gameplay_economy::market::placement_fee(1, 1)
+        .map_err(|error| format!("inbox: market fee: {error:?}"))?;
+    fund_market(client, clients, world, npcs, spawns, fee)
+        .await
+        .map_err(|error| format!("inbox: {error}"))?;
+    let (item, client_id) = match sellable_item(client).await? {
+        Some(found) => found,
+        None => {
+            travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+            client_hunt::hunt(client).await?;
+            locker(client, world).await?;
+            sellable_item(client)
+                .await?
+                .ok_or("inbox: need a carried marketable item with no stash units to sell")?
+        }
+    };
+    let definition = item.item_definition_ref.get();
+    let mut expected = inventory_units(client)?;
+    let units = expected
+        .get_mut(&definition)
+        .ok_or("inbox: item absent from inventory")?;
+    *units = units
+        .checked_sub(u64::from(item.count.get()))
+        .ok_or("inbox: inventory underflow")?;
+    let opened = depot_intent(
+        client,
+        depot::DepotIntent {
+            town: None,
+            box_number: 1,
+            page: 0,
+            action: depot::DepotAction::Browse,
+        },
     )
+    .await?;
+    if opened.outcome != depot::DepotOutcome::Opened || opened.town.is_none() {
+        return Err(format!("inbox: depot browse refused {opened:?}").into());
+    }
+    let deposit = depot_intent(
+        client,
+        depot::DepotIntent {
+            town: opened.town,
+            box_number: 1,
+            page: 0,
+            action: depot::DepotAction::Deposit(item.handle),
+        },
+    )
+    .await?;
+    if deposit.outcome != depot::DepotOutcome::Moved {
+        return Err(format!("inbox: depot deposit refused {deposit:?}").into());
+    }
+    let before = held(&depot_search(client, client_id).await?);
+    let gold = bank_balance(clients, 1).await?;
+    let offer = command(client, request(6, definition, [0; 16], 1, 1)).await?;
+    if offer.code != 1 {
+        return Err(format!("inbox: funded sell offer refused code={}", offer.code).into());
+    }
+    let cancelled = command(client, request(7, 0, offer.offer, 0, 0)).await?;
+    if cancelled.code != 1 {
+        return Err(format!("inbox: sell offer cancel refused code={}", cancelled.code).into());
+    }
+    let after = held(&depot_search(client, client_id).await?);
+    let charged = bank_balance(clients, 1).await?;
+    // One unit moved from the depot to the Inbox; only the placement fee was paid.
+    if before.0.checked_sub(1) != Some(after.0)
+        || before.1.checked_add(1) != Some(after.1)
+        || gold.checked_sub(fee) != Some(charged)
+    {
+        return Err(format!("inbox: cancelled escrow custody mismatch (depot,inbox)={before:?}->{after:?} bank={gold}->{charged} fee={fee}").into());
+    }
+    let total = after
+        .0
+        .checked_add(after.1)
+        .ok_or("inbox: custody total overflow")?;
+    let payload = search::encode_request(search::Request::Retrieve {
+        client_id,
+        all: true,
+    })
+    .map_err(|error| format!("inbox: retrieval input: {error:?}"))?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            search::CAPABILITY_DEPOT_SEARCH_V1,
+            search::COMMAND_TYPE_DEPOT_SEARCH,
+            &payload,
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("inbox: retrieval transport status={:?}", reply.status).into());
+    }
+    let retrieved = search::decode_reply(&reply.payload)
+        .map_err(|error| format!("inbox: retrieval reply decode: {error:?}"))?;
+    if retrieved.outcome != Outcome::Retrieved || retrieved.retrieved != total {
+        return Err(format!("inbox: expected {total} retrieved units, observed {retrieved:?}").into());
+    }
+    let emptied = depot_search(client, client_id).await?;
+    if emptied.outcome != Outcome::NotFound {
+        return Err(format!("inbox: custody not empty after retrieval: {emptied:?}").into());
+    }
+    let units = expected
+        .get_mut(&definition)
+        .ok_or("inbox: item absent from expected inventory")?;
+    *units = units
+        .checked_add(u64::from(total))
+        .ok_or("inbox: inventory overflow")?;
+    wait_inventory(client, &expected)
+        .await
+        .map_err(|error| format!("inbox: {error}"))?;
+    Ok(client_id)
+}
+
+/// The depot and Inbox units of one searched item.
+fn held(reply: &oteryn_protocol_oteryn::depot_search::Reply) -> (u32, u32) {
+    (
+        reply.results.iter().map(|result| result.depot).sum(),
+        super::full_row_e09::inbox(reply),
+    )
+}
+
+/// A carried item the Market trades and the stash does not hold: retrieval serves stash units first.
+async fn sellable_item(
+    client: &mut DevClientSession,
+) -> TestResult<Option<(oteryn_protocol_oteryn::item_view::ItemEntry, u32)>> {
+    let definitions = provisioning::item_index()?;
+    let entries = client
+        .inventory()
+        .ok_or("inbox: inventory snapshot absent")?
+        .entries
+        .clone();
+    let mut tried = std::collections::BTreeSet::new();
+    for item in entries {
+        let definition = item.item_definition_ref.get();
+        if !tried.insert(definition) {
+            continue;
+        }
+        let Some(client_id) = definitions
+            .definition_at(item.item_definition_ref)
+            .and_then(|(key, _)| key.strip_prefix("oteryn:item.tibia.i"))
+            .and_then(|id| id.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let book = super::full_row_e06::command(
+            client,
+            oteryn_protocol_oteryn::market::MarketRequest {
+                action: 2,
+                definition,
+                offer: [0; 16],
+                amount: 0,
+                price: 0,
+                anonymous: false,
+                page: 0,
+            },
+        )
+        .await?;
+        match book.code {
+            1 => {}
+            // Not a Market ware.
+            14 => continue,
+            code => return Err(format!("inbox: market book refused code={code}").into()),
+        }
+        let stored = super::full_row_e09::depot_search(client, client_id).await?;
+        if stored.results.iter().all(|result| result.stash == 0) {
+            return Ok(Some((item, client_id)));
+        }
+    }
+    Ok(None)
 }
 
 async fn party(
