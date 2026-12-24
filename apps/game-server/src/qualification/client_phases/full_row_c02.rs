@@ -130,8 +130,9 @@ async fn wait_count(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
         for event in client.take_events() {
+            // Two shots can arrive in one batch, so the count comes from the frame itself.
             if let SessionEvent::Inventory(delta) = event
-                && count(client, key)? == wanted
+                && inventory_count(&delta.value, key) == wanted
             {
                 return Ok(delta.server_sequence);
             }

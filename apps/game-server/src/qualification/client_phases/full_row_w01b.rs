@@ -137,6 +137,35 @@ fn visible_new_rat_at(
     })
 }
 
+/// The new Rat of this spawn point among entities that just entered the view. It starts chasing
+/// before the first frame reaches the player, so it may already stand up to two tiles from its
+/// authored tile; a Rat no farther from another authored point is that point's.
+fn entered_from(
+    entered: &[WorldSpatialEntity],
+    spawn: TilePos,
+    points: &[TilePos],
+    previous: &BTreeSet<EntityRef>,
+) -> Option<EntityRef> {
+    let gap = |a: TilePos, b: TilePos| {
+        (a.floor == b.floor).then(|| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)))
+    };
+    entered
+        .iter()
+        .filter(|entity| is_rat(entity) && !previous.contains(&entity.entity))
+        .find(|entity| {
+            tile(entity.position)
+                .ok()
+                .and_then(|at| Some((at, gap(at, spawn)?)))
+                .is_some_and(|(at, home)| {
+                    home <= 2
+                        && !points.iter().any(|&other| {
+                            other != spawn && gap(at, other).is_some_and(|d| d <= home)
+                        })
+                })
+        })
+        .map(|entity| entity.entity)
+}
+
 async fn pump(client: &mut DevClientSession) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
     client.service_liveness(Duration::from_millis(100)).await?;
     Ok(client.take_events())
@@ -171,6 +200,10 @@ fn rest_route(client: &DevClientSession, world: &BundleWorld) -> TestResult<Vec<
 
 /// The server warns this long before a replacement appears (`SPAWN_WARNING_MICROS`).
 const SPAWN_WARNING_MS: u64 = 4_200;
+
+/// One occupancy retry of the server, its warning and the pulse that runs it.
+const OCCUPIED_RETRY_MS: u64 =
+    crate::map::boot::BUNDLE_OCCUPANCY_RETRY_MS + SPAWN_WARNING_MS + 5_000;
 
 fn spawn_visible(observer: TilePos, spawn: TilePos) -> bool {
     let position = |at: TilePos| {
@@ -498,32 +531,34 @@ async fn spawn_journey(
     .ok_or("no legitimate return route to rat spawn")?;
     // The replacement starts chasing as soon as it sees the returning player, so
     // its authored tile is read from the delta that brings it into interest.
+    let points: Vec<_> = rat_points(spawns).map(|(at, _)| at).collect();
     let mut replacement = None;
     town_actions::walk_town_actions_observed(client, world, &back, None, |event| {
         if replacement.is_none()
             && let SessionEvent::WorldSpatialEntities(delta) = event
         {
-            replacement = rat_at(
-                delta
-                    .value
-                    .enter
-                    .iter()
-                    .filter(|entry| !previous_rats.contains(&entry.entity))
-                    .copied(),
-                spawn,
-            );
+            replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
         }
     })
     .await?;
     progress.begin("replacement-delta");
     if replacement.is_none() {
-        wait_until(
-            client,
-            tokio::time::Instant::now() + Duration::from_secs(10),
-            |client| visible_new_rat_at(client, spawn, &previous_rats).is_some(),
-        )
-        .await?;
-        replacement = visible_new_rat_at(client, spawn, &previous_rats);
+        // An occupied spawn tile postpones the Rat by one server retry and its warning.
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(OCCUPIED_RETRY_MS);
+        verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+        while replacement.is_none() {
+            replacement = visible_new_rat_at(client, spawn, &previous_rats);
+            for event in pump(client).await? {
+                if replacement.is_none()
+                    && let SessionEvent::WorldSpatialEntities(delta) = event
+                {
+                    replacement = entered_from(&delta.value.enter, spawn, &points, &previous_rats);
+                }
+            }
+            if tokio::time::Instant::now() >= deadline {
+                break;
+            }
+        }
     }
     let replacement = replacement
         .filter(|entity| {
@@ -531,7 +566,7 @@ async fn spawn_journey(
                 .world_entities()
                 .is_some_and(|entities| entities.get(entity).is_some())
         })
-        .ok_or("replacement disappeared")?;
+        .ok_or("no replacement Rat entered from the spawn, or it left the view again")?;
     progress.pass("replacement-delta", replacement);
     Ok((stand, target, replacement))
 }
