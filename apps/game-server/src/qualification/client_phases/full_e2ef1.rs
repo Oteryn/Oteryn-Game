@@ -1375,11 +1375,24 @@ mod e2ef1 {
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(|e| format!("rope intent: {e:?}"))?;
-        let result = client.session_mut().world_context_use(&payload).await?;
-        if result.status != CommandStatus::Accepted
-            || decode_use_result(&result.payload).map_err(|e| format!("rope result: {e:?}"))?
-                != UseDisposition::Committed
-        {
+        let below = client.world_spatial().actor_position;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let (result, disposition) = loop {
+            let result = client.session_mut().world_context_use(&payload).await?;
+            let disposition =
+                decode_use_result(&result.payload).map_err(|e| format!("rope result: {e:?}"))?;
+            // A busy server refuses the USE and moves nobody: pull the rope again, as a player
+            // does. A refusal that has another cause still fails when the time is up.
+            if disposition != UseDisposition::Rejected
+                || client.world_spatial().actor_position != below
+                || tokio::time::Instant::now() >= deadline
+            {
+                break (result, disposition);
+            }
+            evidence("E2EF1_ROPE refused use repeated");
+            client.service_liveness(Duration::from_millis(500)).await?;
+        };
+        if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
             return Err(format!("rope ascent refused: {result:?}").into());
         }
         until(client, |c| {

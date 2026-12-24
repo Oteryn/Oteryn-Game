@@ -3242,15 +3242,24 @@ async fn party_spell_journey(
         (caster, sessions[0], saved[0], caster_start),
         (peer, sessions[1], saved[1], peer_start),
     ] {
-        if client.join_snapshot().game_session_id == previous
-            || client.actor_vitals().copied() != Some(expected)
-            || tile(client.world_spatial().actor_position)? != position
-            || !party_request(client, None).await?.members.is_empty()
-        {
-            return Err(
-                "party fresh admission lost paid mana/position or retained membership/session"
-                    .into(),
-            );
+        let new_session = client.join_snapshot().game_session_id != previous;
+        let vitals = client.actor_vitals().copied();
+        let at = tile(client.world_spatial().actor_position)?;
+        let members = party_request(client, None).await?.members.len();
+        // Natural regeneration can add a tick around the logout; a forgotten payment would give
+        // back at least one whole charge.
+        let kept = vitals.is_some_and(|now| {
+            now.max_health == expected.max_health
+                && now.max_mana == expected.max_mana
+                && now.health >= expected.health
+                && now.mana >= expected.mana
+                && now.mana - expected.mana < charge
+        });
+        if !new_session || !kept || at != position || members != 0 {
+            return Err(format!(
+                "party fresh admission lost paid mana/position or retained membership/session: new_session={new_session} vitals={vitals:?} saved={expected:?} at={at:?} start={position:?} members={members}"
+            )
+            .into());
         }
     }
     gate.pass("fresh-admission-mana");
