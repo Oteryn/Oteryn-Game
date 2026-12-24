@@ -78,6 +78,7 @@ pub enum Operation {
     PublishCharacterOutfitV2,
     PublishCharacterOnlineSessionV2,
     PublishWorldDailyKillsV2,
+    PublishWorldDailyV2,
     PublishPublicProjectionWatermarkV2,
     /// Public projection liveness watermark (same contract, §5.1).
     PublishPublicProjectionWatermarkV1,
@@ -161,6 +162,7 @@ impl Operation {
             Self::PublishCharacterEquipmentV2 => "/internal/v2/game-public/character-equipment",
             Self::PublishCharacterOutfitV2 => "/internal/v2/game-public/character-outfit",
             Self::PublishWorldDailyKillsV2 => "/internal/v2/game-public/world-daily-kills",
+            Self::PublishWorldDailyV2 => "/internal/v2/game-public/world-daily",
             Self::PublishCharacterOnlineSessionV2 => {
                 "/internal/v2/game-public/character-online-session"
             }
@@ -238,6 +240,7 @@ impl Operation {
             Self::PublishCharacterEquipmentV2 => 8_192,
             Self::PublishCharacterOutfitV2 => 2_048,
             Self::PublishWorldDailyKillsV2 => 2_048,
+            Self::PublishWorldDailyV2 => super::public_projections::v2::world_daily::REQUEST_BYTES,
             Self::PublishCharacterOnlineSessionV2 => 2_048,
             Self::PublishPublicProjectionWatermarkV2 => 512,
             Self::PublishPublicProjectionWatermarkV1 => super::public_projections::WATERMARK_BYTES,

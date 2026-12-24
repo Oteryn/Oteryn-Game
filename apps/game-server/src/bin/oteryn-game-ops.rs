@@ -2178,7 +2178,7 @@ async fn projection(
 }
 
 const PUBLIC_PROJECTION_USAGE: &str = "public-projection resync --family \
-all|highscores|character_profile|world_online|world_totals|character_deaths|guild|house|character_online_sessions|world_daily_kills|character_skills|character_achievements|character_equipment|character_outfit --raise-epoch true|false: re-enqueue the current \
+all|highscores|character_profile|world_online|world_totals|character_deaths|guild|house|character_online_sessions|world_daily_kills|world_daily|character_skills|character_achievements|character_equipment|character_outfit --raise-epoch true|false: re-enqueue the current \
 public snapshots of the family for the Platform public read model and print the public projection \
 epoch. `true` (only with `--family all`) raises the epoch above the public epoch fence and then \
 persists the fence; it uses the [public_projection] operator credential of the ops config. After a \
@@ -2208,6 +2208,7 @@ async fn public_projection(
         "character_deaths",
         "character_online_sessions",
         "world_daily_kills",
+        "world_daily",
         "guild",
         "house",
         "character_skills",
@@ -3529,6 +3530,7 @@ node_identities = ["status.test"]
             "character_deaths",
             "character_online_sessions",
             "world_daily_kills",
+            "world_daily",
             "guild",
             "house",
         ] {

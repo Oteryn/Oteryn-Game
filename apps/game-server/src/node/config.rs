@@ -379,6 +379,8 @@ pub struct PublicProjectionsConfig {
     pub character_online_sessions_enabled: bool,
     #[serde(default)]
     pub world_daily_kills_enabled: bool,
+    #[serde(default)]
+    pub world_daily_enabled: bool,
     /// Off unless set: the section may be installed before Platform accepts.
     #[serde(default)]
     pub enabled: bool,
@@ -1256,6 +1258,7 @@ impl NodeConfig {
                     character_outfit_enabled: false,
                     character_online_sessions_enabled: false,
                     world_daily_kills_enabled: false,
+                    world_daily_enabled: false,
                     client_certificate_file: league.client_certificate_file.clone(),
                     client_key_file: league.client_key_file.clone(),
                     source_authority: league.source_authority.clone(),
@@ -2239,9 +2242,11 @@ epoch_fence_file = "/var/lib/oteryn/public-projection/epoch-fence"
         let flags = config.platform.public_projections.expect("section");
         assert!(!flags.enabled);
         assert!(!flags.character_online_sessions_enabled && !flags.world_daily_kills_enabled);
+        assert!(!flags.world_daily_enabled);
         for flag in [
             "character_online_sessions_enabled",
             "world_daily_kills_enabled",
+            "world_daily_enabled",
         ] {
             let on = base.replace(
                 "[platform.public_projections]",

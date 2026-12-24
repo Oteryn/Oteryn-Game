@@ -1263,6 +1263,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
 
                     character_online_sessions: public.character_online_sessions_enabled,
                     world_daily_kills: public.world_daily_kills_enabled,
+                    world_daily: public.world_daily_enabled,
                 },
             ))
         }

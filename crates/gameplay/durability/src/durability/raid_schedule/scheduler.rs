@@ -412,7 +412,13 @@ impl DurabilityRoot {
                     pass.record(&candidate.key, planned.after().clone());
                     continue;
                 }
-                pass.write_firing(&mut tx, &planned).await?;
+                // The verified catalogue gives a calendar window to exactly its
+                // calendar and post-save raids; no other class is a fixed calendar.
+                let class = if candidate.calendar_window.is_some()
+                    || matches!(candidate.definition.policy, RaidPolicy::Fixed { .. }) {
+                    super::storage::PublicRaidClass::FixedCalendar
+                } else { super::storage::PublicRaidClass::Private };
+                pass.write_firing(&mut tx, &planned, class).await?;
                 if planned.after().next_firing_ordinal != planned.before().next_firing_ordinal {
                     let targets = sqlx::query("INSERT INTO game_world_raid_targets(firing_id,channel_id,owner_generation) SELECT encode($1,'hex')::uuid,a.channel_id,a.ownership_generation FROM game_runtime_scope_assignments a JOIN game_durability_admission_runtime_guards g USING(scope_key) WHERE a.world_id=encode($2,'hex')::uuid AND a.scope_kind=1 AND a.state=1 AND g.ready AND g.ownership_generation=a.ownership_generation AND game_node_lock_current_registration(a.holder_node_id,a.holder_registration_revision) ORDER BY a.channel_id FOR SHARE OF a,g")
                         .bind(candidate.firing_id.as_slice()).bind(request.world.as_bytes().as_slice())

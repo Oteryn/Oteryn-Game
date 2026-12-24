@@ -477,6 +477,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                     | Operation::PublishCharacterOutfitV2
                     | Operation::PublishCharacterOnlineSessionV2
                     | Operation::PublishWorldDailyKillsV2
+                    | Operation::PublishWorldDailyV2
                     | Operation::PublishPublicProjectionWatermarkV2
                     | Operation::PublishPublicProjectionWatermarkV1
                     | Operation::ListPendingBazaarCommandsV1
@@ -580,6 +581,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                 | Operation::PublishCharacterOutfitV2
                 | Operation::PublishCharacterOnlineSessionV2
                 | Operation::PublishWorldDailyKillsV2
+                | Operation::PublishWorldDailyV2
                 | Operation::PublishPublicProjectionWatermarkV2
                 | Operation::PublishPublicProjectionWatermarkV1
                 | Operation::ListPendingBazaarCommandsV1
