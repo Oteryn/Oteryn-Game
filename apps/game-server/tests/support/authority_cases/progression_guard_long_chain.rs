@@ -49,14 +49,31 @@ UPDATE game_character_roots SET character_revision = 401;
 ";
 
 /// Records, inside the transaction of the real writer and after the guard of its receipt, how
-/// many receipt rows that transaction has read.
+/// many receipt rows that transaction has read since it first wrote the Character root. The
+/// statistics view also holds earlier, not yet flushed transactions of the same connection
+/// (the authority proof reads the whole history), so the count at that write is the baseline.
 const PROBE: &str = "
-CREATE TABLE progression_guard_reads(rows_read bigint NOT NULL);
-CREATE FUNCTION progression_guard_probe() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+CREATE TABLE progression_guard_reads(
+    xact xid8 PRIMARY KEY DEFAULT pg_current_xact_id(), rows_read bigint NOT NULL);
+CREATE FUNCTION progression_guard_rows() RETURNS bigint LANGUAGE sql AS $$
+    SELECT coalesce(sum(coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0)), 0)::bigint
+      FROM pg_stat_xact_user_tables WHERE relname ~ '^game_character_.*_receipts$'
+$$;
+CREATE FUNCTION progression_guard_baseline() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 BEGIN
-    INSERT INTO progression_guard_reads
-    SELECT sum(coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0))
-      FROM pg_stat_xact_user_tables WHERE relname ~ '^game_character_.*_receipts$';
+    INSERT INTO progression_guard_reads(rows_read) VALUES (progression_guard_rows())
+    ON CONFLICT DO NOTHING;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER aa_progression_guard_baseline
+    BEFORE UPDATE ON game_character_roots
+    FOR EACH ROW EXECUTE FUNCTION progression_guard_baseline();
+CREATE FUNCTION progression_guard_probe() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
+BEGIN
+    UPDATE progression_guard_reads SET rows_read = progression_guard_rows() - rows_read
+     WHERE xact = pg_current_xact_id();
     RETURN NULL;
 END $$;
 CREATE CONSTRAINT TRIGGER zz_progression_guard_probe

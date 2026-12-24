@@ -204,6 +204,8 @@ pub(super) struct PendingStepPublication {
     now: u64,
     optional_pvp: Option<bool>,
     phase: StepCallback,
+    /// The submitted Dawnport trial whose live install is still owed.
+    trial: Option<Box<super::vocation_choice::RetainedNpcVocation>>,
 }
 
 #[derive(Clone, Copy)]
@@ -408,6 +410,7 @@ impl StepPublication<'_> {
             now: self.now,
             optional_pvp: self.optional_pvp,
             phase: StepCallback::Local,
+            trial: None,
         };
         if self.hicks {
             drunk::speech(owner, runtime, self.actor, self.session, self.origin);
@@ -456,6 +459,27 @@ impl StepPublications {
             pending
                 .iter()
                 .any(|step| step.actor == actor && step.session == session)
+        })
+    }
+
+    /// Keep the trial about to commit on its STEP: a drain cancelled after the commit then
+    /// resumes with the live install. `false` when the STEP is gone.
+    pub(super) fn retain_trial(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        trial: &super::vocation_choice::RetainedNpcVocation,
+    ) -> bool {
+        self.pending.lock().is_ok_and(|mut pending| {
+            pending
+                .iter_mut()
+                .find(|step| {
+                    step.actor == actor
+                        && step.session == session
+                        && step.phase == StepCallback::Dawnport
+                })
+                .map(|step| step.trial = Some(Box::new(trial.clone())))
+                .is_some()
         })
     }
 }
@@ -1611,6 +1635,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             now: self.owner_now().get(),
             optional_pvp: None,
             phase: StepCallback::Door,
+            trial: None,
         };
         if let Ok(mut pending) = self.states.step_publications.pending.lock() {
             pending.push(step);
@@ -1985,7 +2010,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::Dawnport => {
                         if step.origin.is_some() {
-                            self.dawnport_trial_step(actor, session, step.at).await?;
+                            self.dawnport_trial_step(actor, session, step.at, step.trial.take())
+                                .await?;
                         }
                         StepCallback::Cake
                     }
