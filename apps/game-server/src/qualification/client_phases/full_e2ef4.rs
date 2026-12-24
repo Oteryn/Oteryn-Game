@@ -2325,6 +2325,12 @@ async fn guild_journey(
     // An earlier row can leave either character in a guild.
     clear_guild(client).await?;
     clear_guild(peer).await?;
+    character_prep::declare_seeded(
+        "S03.full",
+        "Premium for the guild leader",
+        "founding needs current Premium, which no gameplay in this run earns",
+    );
+    keep_alive(peer, character_prep::grant_premium(client)).await?;
     let leader_name = own_name(client)?;
     let peer_name = own_name(peer)?;
     let founded = guild_act(
