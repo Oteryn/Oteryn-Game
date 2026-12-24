@@ -158,7 +158,8 @@ impl DurabilityRoot {
         let root = self.clone();
         let node = node.clone();
         let mut context = permit;
-        root.try_issue_semantic_pass()?
+        root.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let permit: &SpellLanePermit = permit;
@@ -238,7 +239,8 @@ impl DurabilityRoot {
         let root = self.clone();
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
@@ -289,7 +291,8 @@ impl DurabilityRoot {
         let root = self.clone();
         let node = node.clone();
         let mut context = window;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, window| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
