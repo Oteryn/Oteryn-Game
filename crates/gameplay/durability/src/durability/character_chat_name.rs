@@ -110,8 +110,7 @@ impl DurabilityRoot {
     ) -> Result<Option<CharacterName>, CharacterAuthorityError> {
         let character = *character_id.as_bytes();
         let recovery = authority.record_for(self)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
+        self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
