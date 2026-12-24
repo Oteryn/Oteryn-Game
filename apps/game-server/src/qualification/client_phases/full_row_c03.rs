@@ -834,7 +834,7 @@ async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestRe
         &gear,
     )
     .await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     character_prep::seed_released_tier(&clients, 1, &[SOULBITER, ELDRITCH_GREATAXE], TIER).await?;
     character_prep::declare_seeded(

@@ -300,7 +300,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let world = full_e2ef7::qualification_world(clients)?;
     let mut grant = connect_character(clients, 0x89, 0).await?;
     character_prep::grant_items(&grant, &[(WARE, 1)]).await?;
-    harness_support::asserted_logout(&mut grant, clients.url).await?;
+    harness_support::seed_logout(&mut grant).await?;
     drop(grant);
     full_row_e06::deposit_bank_gold(clients, 1, "G24", 10_000).await?;
 

@@ -191,7 +191,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         "Enter needs the fee and the site, which the starter character has not",
     );
     let mut seed = character_prep::connect_world_with_items(clients, 0xb7, &[(3035, 10)]).await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     character_prep::place_released_character(
         clients,
