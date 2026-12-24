@@ -460,7 +460,7 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             .commit_damage_for_bound_attacker(
                 terminal,
                 first,
-                CommandRef::new(session, CommandId::new(3).map_err(debug)?),
+                CommandRef::new(session, CommandId::new(1_000).map_err(debug)?),
                 0,
                 OwnerDamageCommand {
                     target: rule.creature.as_bytes(),
@@ -560,7 +560,14 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             .ok_or("wardrobe fence")?
             .item_fence(),
     );
-    let claim = use_target(&mut owner, &mut admitted, 4, &trigger(4, wardrobe)?).await?;
+    let command = admitted.continuity.next_command_id;
+    let claim = use_target(
+        &mut owner,
+        &mut admitted,
+        command,
+        &trigger(4, wardrobe)?,
+    )
+    .await?;
     assert_eq!(claim, UseDisposition::Committed);
     let outfits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key='oteryn:outfit.warmaster/quest-grant/0'")
         .fetch_one(&h.pool).await?;
