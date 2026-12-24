@@ -163,7 +163,8 @@ async fn query(
     let reply = exchange(client, query)
         .await
         .map_err(|error| format!("ranking query {query:?}: {error}"))?;
-    super::require_mechanic_acceptance(reply.status, "ranking-query")?;
+    super::require_mechanic_acceptance(reply.status, "ranking-query")
+        .map_err(|error| format!("{error} query={query:?} payload={:02x?}", reply.payload))?;
     let page = wire::decode_highscores_result(&reply.payload)
         .map_err(|error| format!("ranking result: {error:?}"))?;
     validate_page(&page, query)?;
@@ -2953,7 +2954,13 @@ fn verify_party_refusal(
     after: casts::ActorVitals,
     expected: casts::SpellCastDisposition,
 ) -> TestResult {
-    if outcome.status != CommandStatus::Accepted
+    // The wire pairs a REJECTED disposition with a REJECTED status only.
+    let status = if expected == casts::SpellCastDisposition::Rejected {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    if outcome.status != status
         || outcome.disposition != expected
         || outcome.actor_vitals_delta.is_some()
         || before != after
@@ -3448,7 +3455,7 @@ mod continuation_tests {
         let mut outcome = oteryn_dev_client::CastOutcome {
             refusal_detail: None,
             command_id: 1,
-            status: CommandStatus::Accepted,
+            status: CommandStatus::Rejected,
             disposition: casts::SpellCastDisposition::Rejected,
             result_server_sequence: 1,
             actor_vitals_delta: None,
@@ -3462,6 +3469,17 @@ mod continuation_tests {
             )
             .is_ok()
         );
+        outcome.status = CommandStatus::Accepted;
+        assert!(
+            verify_party_refusal(
+                &outcome,
+                before,
+                before,
+                casts::SpellCastDisposition::Rejected
+            )
+            .is_err()
+        );
+        outcome.status = CommandStatus::Rejected;
         outcome.disposition = casts::SpellCastDisposition::LevelTooLow;
         assert!(
             verify_party_refusal(
@@ -6179,8 +6197,14 @@ async fn pvp_walk(
         loop {
             let result = a.step(direction).await?;
             if result.disposition == StepDisposition::Moved {
-                if Some(tile(a.position)?) != destination(world, before, direction) {
-                    return Err("PvP real STEP endpoint mismatch".into());
+                // The spatial delta that carries the new position can follow the result.
+                while tile(a.position)? == before && tokio::time::Instant::now() < deadline {
+                    pvp_poll(a, b).await?;
+                }
+                let expected = destination(world, before, direction);
+                let actual = tile(a.position)?;
+                if Some(actual) != expected {
+                    return Err(format!("PvP real STEP endpoint mismatch: before={before:?} direction={direction:?} expected={expected:?} actual={actual:?}").into());
                 }
                 break;
             }
