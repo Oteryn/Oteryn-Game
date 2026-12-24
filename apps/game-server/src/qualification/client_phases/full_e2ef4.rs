@@ -2710,7 +2710,7 @@ async fn logout_peer(
     {
         return Err("fresh-login-position: saved PZ tile or session mismatch".into());
     }
-    evidence("E2EF4_OBSERVATION S09 fresh session retained the saved PZ position after reconnect");
+    row.pass("relog-position", "fresh-session-at-the-saved-PZ-tile");
 
     let probes: TestResult = async {
         let from = tile(peer.world_spatial().actor_position)?;
@@ -2777,7 +2777,10 @@ async fn logout_peer(
         )
         .into());
     }
-    Err("idle-warning/idle-removal/gameplay-resets-idle: need real 15/16-minute inactivity and a separate gameplay reset observation; source:crates/gameplay/dispatch/src/gameplay_transport/connection/serve/idle.rs:32".into())
+    // The idle clock is the monotonic process clock and node boot sets no `[gameplay_idle]`, so
+    // the warning needs 15 real minutes and the removal 16. The qualification clock file moves
+    // only the game date, and the journey budget is 240 s.
+    Err("idle-warning/idle-removal/gameplay-resets-idle: need 15 and 16 real minutes of inactivity and the journey budget is 240 s; source:crates/gameplay/dispatch/src/gameplay_transport/connection/gameplay_idle.rs:15;crates/gameplay/dispatch/src/gameplay_transport/connection/authority.rs:356".into())
 }
 
 fn adjacent_creature(client: &DevClientSession) -> Option<EntityRef> {
