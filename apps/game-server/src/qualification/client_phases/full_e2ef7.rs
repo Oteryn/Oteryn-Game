@@ -4072,6 +4072,9 @@ fn acquisition_step<T>(
                         if result.is_ok() { "complete" } else { "failed" },
                         started.elapsed().as_millis(),
                     ));
+                    if let Err(error) = &result {
+                        evidence(&format!("acquisition step={step} cause={error}"));
+                    }
                     return result;
                 }
                 () = tokio::time::sleep(Duration::from_secs(10)) => {
@@ -7834,6 +7837,8 @@ async fn forge_hunt_inner(
                     .base()
                     .tile(at.x, at.y, at.floor)
                     .is_some_and(|t| !t.protection_zone())
+                // A one-way drop would strand the hunt away from every other spawn.
+                && route(world, at, |back| back == from).is_some()
         });
         acquisition_step("forge-spawn-walk", walk).await?;
         let at = tile(client.position)?;

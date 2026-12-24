@@ -3813,6 +3813,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         if let (Some(rune),Some(legacy))=(rune.as_ref(),legacy.as_ref()) {
                             let refused=rune_item_cast::use_refusal(&mut tx,&authority,runtime,states,room,objects,spell,actor,rune,legacy,disposition,now,
                                 animate_read.as_ref().and_then(|read| read.tiles.as_ref())).await;
+                            if native_companion_item_cast::direct_applicable(spell) {
+                                native_companion_item_cast::note_refused("answer",&(disposition,refused));
+                            }
                             return Ok(NativeCastDispatch::RuneRefused(refused));
                         }
                         return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{refusal_detail,disposition,vitals:super::observe_vitals(runtime,states,actor,session)}))

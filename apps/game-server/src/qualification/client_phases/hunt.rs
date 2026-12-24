@@ -240,6 +240,14 @@ pub(super) async fn hunt_with_loot(
         step_towards(client, corpse.position).await?;
         used = client.use_item(handle).await?;
     }
+    // A busy durable holder refuses the USE without committing it, so the player clicks again.
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    while used.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+        && tokio::time::Instant::now() < until
+    {
+        client.service_liveness(Duration::from_millis(250)).await?;
+        used = client.use_item(handle).await?;
+    }
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {

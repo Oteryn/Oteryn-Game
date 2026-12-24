@@ -312,7 +312,18 @@ pub(super) async fn buy_from_lubo(
     };
     // Lubo's picks and presents are non-stackable. Each needs its own trade.
     for unit in 1..=quantity {
-        let response = npc_shop::buy(client.session_mut(), &intent).await?;
+        // A refused trade commits nothing, and a busy durable holder is refused the same way, so
+        // the player clicks again. The exact inventory check below still catches a double sale.
+        let until = tokio::time::Instant::now() + Duration::from_secs(10);
+        let response = loop {
+            let response = npc_shop::buy(client.session_mut(), &intent).await?;
+            if response != npc::NpcIntentDisposition::Rejected
+                || tokio::time::Instant::now() >= until
+            {
+                break response;
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         if response != npc::NpcIntentDisposition::Ok {
             return Err(format!(
                 "Lubo buy definition={item} unit={unit}/{quantity}: reply={response:?} starting_gold={before} price={unit_price}"

@@ -1425,6 +1425,10 @@ async fn fund_market(
     if backpack_coins(client, refs)?[0] < needed {
         return Err(format!("market-funding: rat loot did not supply {needed} backpack gold for the Market fee and escrow").into());
     }
+    // The rat hunt ends in the sewer, which only a ladder connects to the bank.
+    town(client, world)
+        .await
+        .map_err(|error| format!("market-funding: {error}"))?;
     let actor = approach(client, world, banker).await?;
     super::client_row_e01::talk(client, actor, "hi", None).await?;
     let text = format!("deposit {needed} gold");
@@ -1716,6 +1720,7 @@ async fn market_settle(
     row.pass("history", "both-histories-contain-exact-settled-offer");
 
     // The settlement must be what two fresh sessions read, not only this pair's projections.
+    let left = buyer.world_spatial().actor_position;
     keep_alive(seller, relog(buyer, clients)).await?;
     let old = seller.join_snapshot().game_session_id;
     let (result, reply, _, _) = keep_alive(buyer, super::logout_once(seller)).await?;
@@ -1726,7 +1731,17 @@ async fn market_settle(
     if seller.join_snapshot().game_session_id == old {
         return Err("relog-settlement: the seller kept the old session".into());
     }
-    let delivered = inbox(&depot_search(buyer, client_id).await?);
+    let returned = buyer.world_spatial().actor_position;
+    // A login may place the character beside its last tile, out of the locker's reach.
+    keep_alive(seller, locker(buyer, world)).await?;
+    let at = buyer.world_spatial().actor_position;
+    let delivered = inbox(
+        &depot_search(buyer, client_id)
+            .await
+            .map_err(|error| {
+                format!("relog-settlement: buyer left={left:?} returned={returned:?} at={at:?}: {error}")
+            })?,
+    );
     let balances = (
         bank_balance(clients, 0).await?,
         bank_balance(clients, 1).await?,
@@ -2172,6 +2187,45 @@ async fn sellable_item(
     Ok(None)
 }
 
+/// Leads both members to a place beside an authored spawn where nothing narrows the cave, so
+/// neither bars the other's way to the creature that comes to them.
+async fn meet_in_the_open(
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> TestResult {
+    let points = super::full_row_p05::spawn_points(spawns, creature);
+    let free = |at: TilePos| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
+    };
+    let open = |at: TilePos| {
+        points.iter().any(|(point, _)| {
+            at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 3
+        }) && (-1..=1)
+            .all(|dy| (-1..=1).all(|dx| town_actions::offset(at, dx, dy).is_some_and(&free)))
+    };
+    let from = tile(peer.world_spatial().actor_position)?;
+    let path = town_actions::town_action_route(world, from, open, true)
+        .ok_or("shared-xp-split: no open place beside an authored spawn")?;
+    keep_alive(client, walk_town_actions(peer, world, &path)).await?;
+    let spot = tile(peer.world_spatial().actor_position)?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let beside = |at: TilePos| {
+        at != spot
+            && free(at)
+            && at.floor == spot.floor
+            && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) == 1
+    };
+    let path = town_actions::town_action_route_avoiding(world, from, beside, true, |at| at != spot)
+        .ok_or("shared-xp-split: no way to the peer's open place")?;
+    keep_alive(peer, walk_town_actions(client, world, &path)).await
+}
+
 /// Brings both members beside one live creature and names it; nobody has attacked it yet.
 async fn surround_live_rat(
     client: &mut DevClientSession,
@@ -2180,7 +2234,7 @@ async fn surround_live_rat(
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
 ) -> TestResult<EntityRef> {
-    keep_alive(client, travel_to_spawn(peer, world, spawns, creature)).await?;
+    meet_in_the_open(client, peer, world, spawns, creature).await?;
     keep_alive(peer, travel_to_spawn(client, world, spawns, creature)).await?;
     let target = adjacent_creature(client)
         .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
@@ -2966,6 +3020,9 @@ async fn logout(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
+    // A death in an earlier row leaves this peer in its hometown, far from the Thais rats.
+    let entry = spatial_basis::current(client)?.position(TOWN);
+    keep_alive(client, reset_fixture_position(clients, 0, entry)).await?;
     keep_alive(client, logout_peer(row, clients, world, spawns)).await
 }
 

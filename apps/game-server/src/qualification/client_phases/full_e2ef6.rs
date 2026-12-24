@@ -1852,9 +1852,12 @@ async fn service_answer(
         }
         break reply;
     };
+    // A player whose greeting stays unanswered says it once more, inside the same five seconds.
+    let mut greet_again = text == "hi";
+    let silence = Duration::from_millis(if greet_again { 2_500 } else { 5_000 });
     loop {
         let Ok(delta) = tokio::time::timeout(
-            Duration::from_secs(5),
+            silence,
             client
                 .session_mut()
                 .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1),
@@ -1862,6 +1865,17 @@ async fn service_answer(
         .await
         else {
             evidence(&format!("E2EF6_SERVICE silent text={text} reply={reply:?}"));
+            if std::mem::take(&mut greet_again) {
+                client
+                    .session_mut()
+                    .gated_command(
+                        wire::CAPABILITY_NPC_SERVICE_V1,
+                        wire::COMMAND_TYPE_NPC_TALK_INTENT,
+                        &payload,
+                    )
+                    .await?;
+                continue;
+            }
             return Ok(None);
         };
         let delta = delta?;
@@ -2245,6 +2259,33 @@ async fn opened_container(client: &mut DevClientSession, handle: std::num::NonZe
     }
 }
 
+/// Uses a corpse and returns what it holds, or `None` when the item does not open as one.
+async fn used_corpse(
+    client: &mut DevClientSession,
+    handle: std::num::NonZeroU64,
+) -> TestResult<Option<Vec<items::ItemEntry>>> {
+    let used = client.use_item(handle).await?;
+    if used.status != CommandStatus::Accepted
+        || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    {
+        evidence(&format!("E2EF6_CORPSE handle={handle} use={used:?}"));
+        return Ok(None);
+    }
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(view) = client
+            .open_container()
+            .filter(|view| view.container_handle == Some(handle))
+        {
+            return Ok(Some(view.entries.clone()));
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err("used corpse did not open within 10s".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
 async fn ground_entries(
     client: &mut DevClientSession,
     position: ActorPosition,
@@ -2444,21 +2485,20 @@ async fn item_loss(
         let destination = tile(encounter)?;
         reach(&mut client, slot, world, Some(destination), "death-ground", |at| at == destination).await?;
         let ground = ground_entries(&mut client, encounter).await?;
-        // The server answers an open Stale while it cannot read the corpse, so ask again for a
-        // short while.
-        let until = tokio::time::Instant::now() + Duration::from_secs(10);
         let mut dropped = None;
         for entry in &ground {
-            let held = loop {
-                let held = opened_container(&mut client, entry.handle).await?;
-                if held.is_some() || tokio::time::Instant::now() >= until { break held; }
-                client.service_liveness(Duration::from_millis(500)).await?;
-            };
+            // A corpse opens with USE; the container view command reads ordinary containers only.
+            let held = used_corpse(&mut client, entry.handle).await?;
             evidence(&format!("E2EF6_GROUND C20b entry={entry:?} opened={held:?}"));
             dropped = held.unwrap_or_default().into_iter().find(|item| item.item_definition_ref == original.item_definition_ref && item.count == original.count && item.sub_type == original.sub_type);
             if dropped.is_some() { break; }
         }
         let bag = dropped.ok_or_else(|| format!("lost original backpack is in no container on the death tile: {ground:?}"))?;
+        // A bag inside a corpse opens only after it is taken out.
+        let taken = client.move_item(&items::ItemMoveIntent { source: bag.handle, destination: items::ItemMoveDestination::MainBackpack }).await?;
+        if taken.outcome != items::ItemMoveOutcome::Moved { return Err(format!("lost bag was not taken from the corpse: {taken:?}").into()); }
+        let recovered = wait_inventory(&mut client, |view| view.entries.iter().any(|item| item.item_definition_ref == bag.item_definition_ref), "lost bag did not reach the inventory").await?;
+        let bag = recovered.entries.iter().find(|item| item.item_definition_ref == bag.item_definition_ref).ok_or("recovered bag disappeared")?;
         let entries = opened_container(&mut client, bag.handle).await?.ok_or("lost bag native open refused")?;
         let observed = CharacterInventory { entries: entries.clone(), ..Default::default() };
         let expected = CharacterInventory { entries: inventory.entries.clone(), ..Default::default() };
