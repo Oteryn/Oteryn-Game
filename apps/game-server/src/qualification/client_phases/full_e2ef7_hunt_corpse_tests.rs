@@ -392,7 +392,6 @@ async fn replay(scenario: Replay) -> TestResult {
         inventory: Default::default(),
         container: Default::default(),
         released: false,
-        tree: Default::default(),
         database_url: String::new(),
         character: v7(1, 1),
     };
