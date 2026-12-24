@@ -1038,6 +1038,7 @@ async fn prepare_in(
                     scope,
                     request,
                     &request_json,
+                    &input.envelope.agent_id,
                     params,
                     canonical_preview,
                 )

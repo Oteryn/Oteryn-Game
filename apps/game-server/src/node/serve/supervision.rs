@@ -204,7 +204,19 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                     &loops_stop,
                 ))),
             ),
-            holder_family(Box::pin(admin_socket::spawn::run(admin_spawn, &loops_stop))),
+            both(
+                holder_family(Box::pin(admin_socket::spawn::run(admin_spawn, &loops_stop))),
+                holder_family(Box::pin(super::super::maintenance_stages::run(
+                    config
+                        .admin
+                        .as_ref()
+                        .is_some_and(|admin| admin.maintenance_stages_enabled),
+                    root,
+                    proof,
+                    material.world,
+                    &loops_stop,
+                ))),
+            ),
         ),
     )));
     // Never gates serving; its end is not a shutdown reason. The public

@@ -413,6 +413,17 @@
       "note": "A write failure disabled the diagnostic log file. Detail contains the I/O error kind."
     },
     {
+      "event": "maintenance_stage",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "error"
+      ],
+      "codes": [],
+      "note": "A World maintenance stage failed before a decision and will retry."
+    },
+    {
       "event": "market_world_pass",
       "level": "info",
       "span": false,

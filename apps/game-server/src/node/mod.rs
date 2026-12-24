@@ -20,6 +20,7 @@ pub(crate) use admin_socket::execute_adm_g12_case;
 pub mod config;
 pub mod descriptor_facts;
 mod log_file;
+pub(crate) mod maintenance_stages;
 mod metrics_exporter;
 mod metrics_http;
 pub mod offline_admin;

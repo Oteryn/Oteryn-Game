@@ -507,6 +507,9 @@ pub struct AdminConfig {
     pub agent_uid: u32,
     #[serde(default)]
     pub raid_allowlist: Vec<String>,
+    /// Run the authorized stages of admitted World maintenance jobs.
+    #[serde(default)]
+    pub maintenance_stages_enabled: bool,
     #[serde(default)]
     pub raid_schedule_enabled: bool,
     #[serde(default)]
