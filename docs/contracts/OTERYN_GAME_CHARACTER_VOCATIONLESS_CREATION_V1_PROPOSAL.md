@@ -125,7 +125,7 @@ Game is the caller, over the mTLS identity and origin of the existing character 
 |---|---|
 | no policy, or a lower `policy_revision` | `200`, stored |
 | the same revision and the same `vocation_at_creation` | `200`, no change (`observed_at` may differ) |
-| the same revision and another value, or a higher revision | `409`, unchanged |
+| the same revision and another value, or a higher revision | `409` with the held revision, unchanged |
 | unknown World, malformed body | `404`, `400` |
 
 Success body:
@@ -133,6 +133,18 @@ Success body:
 ```json
 {"contract_version":1,"result":"accepted","world_id":"01934f10-7c02-7001-805b-3b1122334401","policy_revision":"2"}
 ```
+
+Conflict body, where `policy_revision` is the revision that Platform holds:
+
+```json
+{"contract_version":1,"result":"conflict","world_id":"01934f10-7c02-7001-805b-3b1122334401","policy_revision":"7"}
+```
+
+`policy_revision` keeps increasing across a Game restore. A restored Game database can hold a lower
+revision than Platform. On a `409`, Game raises its own revision to the held one plus one, in one
+transaction and without changing the value, and publishes again. The value that wins is the one Game
+enforces after the restore. If somebody set `FORBIDDEN` after the restored backup was taken, it has to
+be set again.
 
 Game publishes every World's policy at startup and after each change, and retries with a bounded
 backoff until it gets `200`. Until Platform has a policy for a World it treats the World as
@@ -160,6 +172,16 @@ command contract (section 7), so Platform must accept the code before Game may e
 A refused operation is final. Platform shows the player the form that matches the new policy and
 issues a new decision with a new `operation_id` and `source_revision`. An intent in flight when the
 policy changes is judged by the policy at decision time; intents live at most 300 seconds.
+
+### 5.1 Sale and World transfer before the choice
+
+Until the vocation is chosen, Game refuses the Bazaar listing escrow and the World transfer of the
+character with the existing code `CHAR_CMD_CHARACTER_NOT_TRANSFERABLE`. The check reads the present
+vocation (`none`), not `creation_vocation`, so it ends with the choice. Both commands already return
+this code for other reasons (`DU/bazaar/characters.rs:64`,
+`DU/character_services/world_transfer.rs:93`), so the closed sets do not change. Neither command checks
+the vocation today; the Bazaar snapshot accepts `none` as vocation id 6
+(`DU/bazaar/characters.rs:500-508`).
 
 ## 6. What is shown until the choice
 
@@ -203,7 +225,8 @@ Missing in Game:
 3. an optional vocation in both intents, bound as `NULL` in both root inserts
    (`DU/character_command.rs:702`, `DU/character_authority/bootstrap_character.rs:138`);
 4. the World policy: migration, control command, check, publication;
-5. an end-to-end case that creates through version 3, enters, chooses and logs in again, plus one
+5. the refusal of a Bazaar listing and a World transfer before the choice (section 5.1);
+6. an end-to-end case that creates through version 3, enters, chooses and logs in again, plus one
    through version 5, plus an older client without capability 504, which today can enter but cannot
    choose.
 
@@ -231,16 +254,19 @@ vocation is chosen at character creation" and that no path may create a characte
 the Game side, `docs/contracts/CHARACTER_AUTHORITY_PLATFORM_BOUNDARY.md:371-391` needs the matching
 amendment. This proposal changes neither.
 
-## 9. Open questions
+## 9. Questions and answers
 
-| # | Question | Recommendation | Decides |
+Platform gave its positions on 2026-12-24. They are not acceptance: the character-authority review on
+the Game side is still open.
+
+| # | Question | Platform position | Still open |
 |---|---|---|---|
-| Q1 | Bootstrap 5 binding: reuse the tag `0x03` layout or add `0x05`? | reuse `0x03` | Game, with character-authority review |
-| Q2 | Is the signal pushed by Game (section 4.2) or read by Platform? | pushed, on the existing identity | Game and Platform |
-| Q3 | Name of the new result code, and is one code enough for both directions? | one code, name as above | Platform (closed set), Game |
-| Q4 | May operator bootstrap ignore the World policy? | no, one rule per World | Platform, owner |
-| Q5 | Which Worlds become `FORBIDDEN`, and when? | one test World first | owner |
-| Q6 | What does a client without capability 504 see on such a World? | refuse entry with "update the client" | Game |
+| Q1 | Bootstrap 5 binding: reuse the tag `0x03` layout or add `0x05`? Game recommends `0x03`. | no objection, if Platform verifies by the stored contract version and never by the tag alone, and version 3 stays refused on the wire | Game character-authority review |
+| Q2 | Is the signal pushed by Game (section 4.2) or read by Platform? | pushed, stored per World, no policy means `REQUIRED` | - |
+| Q3 | One new result code for both directions? | yes, `CHAR_CMD_VOCATION_MODE_MISMATCH`; Platform accepts it before Game may emit it | - |
+| Q4 | May operator bootstrap ignore the World policy? | no, one rule per World | - |
+| Q5 | Which Worlds become `FORBIDDEN`, and when? | reads the owner's decision as the target for every World, one test World first | owner, before production |
+| Q6 | What does a client without capability 504 see on such a World? | entry refused with "update the client" | - |
 
 ## 10. Examples
 
