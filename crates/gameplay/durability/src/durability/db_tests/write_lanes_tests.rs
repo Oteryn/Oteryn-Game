@@ -530,6 +530,7 @@ async fn save_items(
         .collect();
     root.run_channel_save(keys, tokio::time::Instant::now() + wait, move |tx| {
         Box::pin(async move {
+            super::lock_admission_relations(tx).await?;
             if let Some(marker) = marker {
                 sqlx::raw_sql("SET LOCAL transaction_timeout = 0; SET LOCAL statement_timeout = 0")
                     .execute(&mut **tx)
