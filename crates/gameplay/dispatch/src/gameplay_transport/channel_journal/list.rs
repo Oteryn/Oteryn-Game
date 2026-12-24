@@ -93,6 +93,15 @@ struct Carried {
     inventory: Arc<ItemUseInventory>,
 }
 
+/// One writer of the server at work, see [`List::begin_carried_write`].
+struct ServerWrite {
+    number: u64,
+    game_session: GameSessionId,
+    /// Nothing is planned from the carried items meanwhile. They wait in `kept`.
+    alone: bool,
+    kept: Option<Carried>,
+}
+
 /// A save on its way. A resend passes the same save again.
 struct Flight {
     entries: Arc<Vec<Entry>>,
@@ -279,8 +288,11 @@ pub(super) struct List {
     frozen: BTreeMap<CharacterId, Freeze>,
     /// What each Character carries, unsaved item actions included.
     carried: BTreeMap<CharacterId, Carried>,
+    /// The writers of the server that work on carried items now.
+    writing: Vec<ServerWrite>,
+    writes: u64,
     /// Reads of carried items that run now. One is good only while its number still stands here.
-    reading: BTreeMap<CharacterId, u64>,
+    reading: BTreeMap<CharacterId, (GameSessionId, u64)>,
     reads: u64,
     /// The last entry of the present round. Everything up to it is saved without a pause.
     round: u64,
@@ -319,6 +331,8 @@ impl List {
             newest: BTreeMap::new(),
             frozen: BTreeMap::new(),
             carried: BTreeMap::new(),
+            writing: Vec::new(),
+            writes: 0,
             reading: BTreeMap::new(),
             reads: 0,
             round: 0,
@@ -633,14 +647,123 @@ impl List {
     pub(super) fn forget_carried(&mut self, character: CharacterId) {
         self.carried.remove(&character);
         self.reading.remove(&character);
+        for write in &mut self.writing {
+            if write
+                .kept
+                .as_ref()
+                .is_some_and(|kept| kept.session.character == character)
+            {
+                write.kept = None;
+            }
+        }
+    }
+
+    pub(super) fn forget_all_carried(&mut self) {
+        self.carried.clear();
+        self.reading.clear();
+        for write in &mut self.writing {
+            write.kept = None;
+        }
+    }
+
+    /// The items of all unsaved actions.
+    pub(super) fn unsaved_items(&self) -> Vec<[u8; 16]> {
+        let items: BTreeSet<[u8; 16]> = self
+            .entries()
+            .filter_map(|entry| match &entry.change {
+                Change::Item(item) => Some(item.touches.iter().copied()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        items.into_iter().collect()
+    }
+
+    /// Whether an item action of `game_session` is not saved.
+    pub(super) fn has_unsaved_items(&self, game_session: GameSessionId) -> bool {
+        self.entries().any(|entry| {
+            matches!(entry.change, Change::Item(_))
+                && entry
+                    .sessions
+                    .iter()
+                    .any(|own| own.game_session == game_session)
+        })
+    }
+
+    /// A writer of the server begins on what `game_session` carries, and says so again with
+    /// [`Self::end_carried_write`]. `alone`: nothing is planned from the carried items meanwhile.
+    pub(super) fn begin_carried_write(&mut self, game_session: GameSessionId, alone: bool) -> u64 {
+        // A read that began before the write may find the rows as they were.
+        self.reading.retain(|_, (own, _)| *own != game_session);
+        let character = self
+            .carried
+            .iter()
+            .find(|(_, carried)| carried.session.game_session == game_session)
+            .map(|(character, _)| *character)
+            .filter(|_| alone);
+        let kept = character.and_then(|character| self.carried.remove(&character));
+        self.writes += 1;
+        self.writing.push(ServerWrite {
+            number: self.writes,
+            game_session,
+            alone,
+            kept,
+        });
+        self.writes
+    }
+
+    /// `changed` says whether what memory knows of the carried items may be another one now. Then
+    /// the next action reads them, else it goes on from memory.
+    pub(super) fn end_carried_write(
+        &mut self,
+        number: u64,
+        changed: impl FnOnce(&ItemUseInventory) -> bool,
+    ) {
+        let Some(at) = self.writing.iter().position(|write| write.number == number) else {
+            return;
+        };
+        let ServerWrite {
+            game_session, kept, ..
+        } = self.writing.swap_remove(at);
+        let mut others = self
+            .writing
+            .iter()
+            .filter(|write| write.game_session == game_session);
+        let known = kept
+            .as_ref()
+            .or_else(|| others.find_map(|write| write.kept.as_ref()))
+            .or_else(|| {
+                self.carried
+                    .values()
+                    .find(|carried| carried.session.game_session == game_session)
+            })
+            .map(|carried| (carried.session, changed(&carried.inventory)));
+        match known {
+            Some((session, true)) => self.forget_carried(session.character),
+            Some((session, false)) => {
+                let Some(kept) = kept else { return };
+                // Another writer that works alone brings them back.
+                let alone = self
+                    .writing
+                    .iter_mut()
+                    .find(|write| write.game_session == game_session && write.alone);
+                if let Some(other) = alone {
+                    other.kept = Some(kept);
+                } else if !self.is_ended(session) {
+                    self.carried.insert(session.character, kept);
+                }
+            }
+            None => {}
+        }
     }
 
     /// The session named `game_session`, unless its play is over.
     pub(super) fn session_of(&self, game_session: GameSessionId) -> Option<SaveSession> {
         let recorded = self.newest.values().map(|newest| newest.session);
-        let carried = self.carried.values().map(|carried| carried.session);
+        let carried = self.carried.values();
+        let kept = self.writing.iter().filter_map(|write| write.kept.as_ref());
         recorded
-            .chain(carried)
+            .chain(carried.chain(kept).map(|carried| carried.session))
             .find(|session| session.game_session == game_session && !self.is_ended(*session))
     }
 
@@ -653,11 +776,15 @@ impl List {
     }
 
     /// Before a read of the stored carried items. `None` while the store is behind memory, or
-    /// while a commit-first action may change them.
+    /// while a commit-first action or a writer of the server may change them.
     pub(super) fn begin_carried_read(&mut self, session: SaveSession) -> Option<u64> {
         let character = session.character;
         if self.is_ended(session)
             || self.frozen.contains_key(&character)
+            || self
+                .writing
+                .iter()
+                .any(|write| write.game_session == session.game_session)
             || self.entries().any(|entry| {
                 matches!(entry.change, Change::Item(_))
                     && entry.sessions.iter().any(|own| own.character == character)
@@ -666,7 +793,8 @@ impl List {
             return None;
         }
         self.reads += 1;
-        self.reading.insert(character, self.reads);
+        self.reading
+            .insert(character, (session.game_session, self.reads));
         Some(self.reads)
     }
 
@@ -677,7 +805,9 @@ impl List {
         read: u64,
         inventory: Arc<ItemUseInventory>,
     ) -> bool {
-        if self.reading.get(&session.character) != Some(&read) || self.is_ended(session) {
+        if self.reading.get(&session.character) != Some(&(session.game_session, read))
+            || self.is_ended(session)
+        {
             return false;
         }
         self.reading.remove(&session.character);
@@ -1065,8 +1195,7 @@ impl List {
     pub(super) fn lose(&mut self) {
         self.waiting.clear();
         self.tails.clear();
-        self.carried.clear();
-        self.reading.clear();
+        self.forget_all_carried();
         self.lost = true;
         self.advance();
     }

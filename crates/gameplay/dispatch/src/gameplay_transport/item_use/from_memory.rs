@@ -28,7 +28,7 @@ pub(in crate::gameplay_transport) const PLANS: usize = 4;
 pub(in crate::gameplay_transport) const SAVED_WITHIN: Duration = Duration::from_secs(5);
 /// The same for a command that needs the stored items. It leaves the command time of its own
 /// window (`COMMAND_HOLDER_WINDOW`), and a save that is due takes far less.
-const SAVED_BEFORE_COMMAND: Duration = Duration::from_millis(600);
+pub(in crate::gameplay_transport) const SAVED_BEFORE_COMMAND: Duration = Duration::from_millis(600);
 /// How long the world bonuses of potions stand, and when they are too old to be used.
 const BONUS_FRESH: Duration = Duration::from_secs(30);
 const BONUS_LIMIT: Duration = Duration::from_secs(120);
@@ -302,6 +302,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         journal.forget_carried(session.character);
         StoredItems::Saved
+    }
+
+    /// A worn item of `session` is used up in a fight. The next action reads what is carried.
+    pub(in crate::gameplay_transport) fn worn_item_used_up(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get()
+            && let Some(saved) = journal.session_of(session)
+        {
+            journal.forget_carried(saved.character);
+        }
+    }
+
+    /// Give the unsaved actions of a session time to be saved, before a writer that takes
+    /// [`ChannelSessionStates::server_item_write`]. The caller holds no lane, lock or slot.
+    ///
+    /// [`ChannelSessionStates::server_item_write`]: crate::gameplay_transport::ChannelSessionStates::server_item_write
+    pub(in crate::gameplay_transport) async fn save_items_of(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get()
+            && let Some(saved) = journal.session_of(session)
+        {
+            journal
+                .items_saved(&[saved], &[], Instant::now() + SAVED_BEFORE_COMMAND)
+                .await;
+        }
     }
 
     /// One USE of a carried item, answered from memory. `None` leaves it to the owners that read

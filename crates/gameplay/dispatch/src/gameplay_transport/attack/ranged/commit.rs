@@ -109,9 +109,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let _ = resume.await;
             }
             let spent = spent_ammunition(&request);
-            let writing = self.states.owner_copies.writing(
-                super::super::owner_copy::Whose::Session(session),
+            // No action in memory touches a quiver or a worn weapon.
+            let writing = self.states.server_item_write(
+                session,
                 super::super::owner_copy::Part::Worn,
+                super::super::channel_journal::Unsaved::Overtake,
             );
             let result = self
                 .root
@@ -137,7 +139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }) {
                         return ShotPayment::Unknown;
                     }
-                    if let Some(spent) = &spent {
+                    if let (Some(spent), Some(writing)) = (&spent, writing) {
                         writing.ammunition_spent(spent);
                     }
                     ShotPayment::Paid
@@ -651,9 +653,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             window.attempt_mut().fence = fresh;
         }
-        let writing = self.states.owner_copies.writing(
-            super::super::owner_copy::Whose::Session(a.session),
+        let writing = self.states.server_item_write(
+            a.session,
             super::super::owner_copy::Part::Worn,
+            super::super::channel_journal::Unsaved::Overtake,
         );
         let result = self
             .root
@@ -671,7 +674,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             window.park();
             return;
         }
-        if let Some(spent) = &spent_ammunition(&a.request) {
+        if let (Some(spent), Some(writing)) = (&spent_ammunition(&a.request), writing) {
             writing.ammunition_spent(spent);
         }
         let (runtime, mut states, _objects, mut attack) = self.lock_attack_owners().await;

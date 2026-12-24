@@ -4148,6 +4148,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 for session in attempt.expired_spell_equipment {
                     owner.states.tutorial_sessions.inventory_changed(session);
+                    owner.worn_item_used_up(session);
                 }
             }
             // Only this actual applied receipt can credit a positive attack/heal. The

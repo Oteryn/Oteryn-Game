@@ -1,10 +1,14 @@
 //! Default-constructed Channel session state owned by the gameplay transport.
 
+use super::channel_journal::{CarriedWrite, Unsaved};
+use super::owner_copy::{Part, Whose, Writing};
 use super::{
     FenceHolders, PremiumSessions, ProgressionSessions, QuestSession, actor_spell,
     appearance_change, attack, chat_intent, connection::AdmittedSession, input_gate, last_position,
     level_up_live, loop_move, map_door, newhaven_travel, npc_command, tutorial_session,
 };
+use crate::durability::imbuement::ImbuementElapsed;
+use crate::durability::spell_items_abi::DurableInventoryConsumption;
 use crate::foundation::GameSessionId;
 use tokio::sync::Mutex;
 
@@ -183,7 +187,64 @@ pub struct ChannelSessionStates {
     pub world_gate: std::sync::Mutex<map_door::WorldActionGate>,
 }
 
+/// A write of the server to the items of one session. See
+/// [`ChannelSessionStates::server_item_write`].
+#[must_use]
+pub(super) struct ServerItemWrite<'a> {
+    worn: Writing<'a>,
+    carried: Option<CarriedWrite<'a>>,
+}
+
+impl ServerItemWrite<'_> {
+    /// See [`Writing::imbuements_debited`]. The list does not know imbuement times.
+    pub(super) fn imbuements_debited(self, debits: &[ImbuementElapsed]) {
+        self.worn.imbuements_debited(debits);
+        if let Some(carried) = self.carried {
+            carried.left_as_known();
+        }
+    }
+
+    /// See [`Writing::ammunition_spent`]. The list knows a throwing weapon in the hand, but not
+    /// what lies in the quiver.
+    pub(super) fn ammunition_spent(self, spent: &DurableInventoryConsumption) {
+        self.worn.ammunition_spent(spent);
+        if let Some(carried) = self.carried {
+            carried.changed_only(spent.item_instance_id);
+        }
+    }
+
+    /// The write is committed and only the time that an item has left is another. The list does
+    /// not know that time.
+    pub(super) fn time_passed(self) {
+        if let Some(carried) = self.carried {
+            carried.left_as_known();
+        }
+    }
+}
+
 impl ChannelSessionStates {
+    /// Arm before a write of items that no command of the player started. Every such writer takes
+    /// this one, for the copies of the steps and swings and for the carried items of the list.
+    /// `None`: write nothing now, the player was shown something newer. See
+    /// [`ChannelJournal::write_carried`].
+    ///
+    /// [`ChannelJournal::write_carried`]: super::channel_journal::ChannelJournal::write_carried
+    pub(super) fn server_item_write(
+        &self,
+        session: GameSessionId,
+        part: Part,
+        unsaved: Unsaved<'_>,
+    ) -> Option<ServerItemWrite<'_>> {
+        let carried = match self.journal.get() {
+            Some(journal) => Some(journal.write_carried(session, unsaved)?),
+            None => None,
+        };
+        Some(ServerItemWrite {
+            worn: self.owner_copies.writing(Whose::Session(session), part),
+            carried,
+        })
+    }
+
     pub(super) fn note_rune_cast(&self, session: GameSessionId) {
         if let Ok(mut casts) = self.rune_casts.lock() {
             casts.insert(session);

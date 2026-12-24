@@ -1396,6 +1396,111 @@ async fn carried_items_are_read_only_when_nothing_is_unsaved() {
     .await;
 }
 
+/// A clock of the server writes what the player carries. It never overtakes an action that the
+/// player was shown, and no action is planned from what it changes.
+#[tokio::test(start_paused = true)]
+async fn a_writer_of_the_server_stands_back_for_unsaved_actions() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let own = session(A).game_session;
+    load(&journal, A);
+    load(&journal, B);
+    act(&journal, 1, A, &[50]).expect("potion");
+    assert!(
+        journal
+            .write_carried(own, Unsaved::RefuseItems(&[id(50)]))
+            .is_none()
+    );
+    assert!(journal.write_carried(own, Unsaved::RefuseAny).is_none());
+    assert!(
+        journal
+            .write_carried(session(B).game_session, Unsaved::RefuseAny)
+            .is_some(),
+        "B has nothing unsaved"
+    );
+    beside(&journal, &store, &owner, async {
+        // The refusal asked for the save, so nobody waits for the clock of the list.
+        let started = Instant::now();
+        while journal.write_carried(own, Unsaved::RefuseAny).is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(started.elapsed() < Duration::from_secs(1), "an early save");
+        let slow = journal.begin_carried_read(session(A)).expect("saved");
+        let write = journal.write_carried(own, Unsaved::RefuseItems(&[id(50)]));
+        assert!(write.is_some());
+        assert!(!journal.keep_carried(slow, Arc::new(inventory(0))));
+        assert!(journal.begin_carried_read(session(A)).is_none());
+        // Two writers at once: the first that ends does not open the way.
+        drop(journal.write_carried(own, Unsaved::Overtake));
+        assert!(journal.begin_carried_read(session(A)).is_none());
+        drop(write);
+        load(&journal, A);
+        act(&journal, 2, A, &[50]).expect("the next potion");
+    })
+    .await;
+}
+
+/// Shots, imbuement ticks and worn time change nothing that the copy holds. The next potion needs no
+/// read after them; it needs one after a write that says nothing.
+#[tokio::test(start_paused = true)]
+async fn a_write_that_leaves_the_copy_as_it_is_costs_no_read() {
+    let journal = journal();
+    let own = session(A).game_session;
+    let write = |unsaved: Unsaved<'_>| journal.write_carried(own, unsaved).expect("free");
+    load(&journal, A);
+    let shown = journal.carried(session(A)).expect("known");
+    let same = || {
+        journal
+            .carried(session(A))
+            .is_some_and(|carried| Arc::ptr_eq(&shown, &carried))
+    };
+
+    let shot = write(Unsaved::Overtake);
+    assert!(same(), "the player goes on while a shot is paid");
+    shot.changed_only(id(90));
+    assert!(same(), "arrows of a quiver are not in the copy");
+
+    let clock = write(Unsaved::RefuseItems(&[id(90)]));
+    assert!(journal.carried(session(A)).is_none(), "nobody plans now");
+    let other = write(Unsaved::RefuseAny);
+    clock.left_as_known();
+    assert!(
+        journal.carried(session(A)).is_none(),
+        "the other still writes"
+    );
+    other.left_as_known();
+    assert!(same());
+
+    // One of two writers does not know what it did.
+    let (known, unknown) = (write(Unsaved::RefuseAny), write(Unsaved::Overtake));
+    drop(unknown);
+    known.left_as_known();
+    assert!(journal.carried(session(A)).is_none());
+
+    // The copy that waits is dropped with every other.
+    load(&journal, A);
+    let clock = write(Unsaved::RefuseAny);
+    journal.forget_carried(session(A).character);
+    clock.left_as_known();
+    assert!(journal.carried(session(A)).is_none());
+
+    let mut spear = inventory(0);
+    spear
+        .equipment
+        .push(crate::durability::item_transfer::InventoryItem {
+            item_instance_id: id(50),
+            definition: crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: "spear".into(),
+                revision_ref: "definition-r1".into(),
+            },
+            quantity: 5,
+        });
+    let read = journal.begin_carried_read(session(A)).expect("free");
+    assert!(journal.keep_carried(read, Arc::new(spear)));
+    write(Unsaved::Overtake).changed_only(id(50));
+    assert!(journal.carried(session(A)).is_none(), "the copy holds it");
+}
+
 /// Two readers begin while nothing is known. The slower one found the rows from before the potion
 /// that was drunk meanwhile, and may not put them back.
 #[tokio::test(start_paused = true)]

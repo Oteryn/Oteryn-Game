@@ -125,6 +125,8 @@ mod item_spell_augments;
 mod item_transform;
 mod item_use;
 mod item_view;
+#[cfg(test)]
+mod item_writer_contract_tests;
 mod journal_logout;
 mod kill_reward;
 mod last_position;

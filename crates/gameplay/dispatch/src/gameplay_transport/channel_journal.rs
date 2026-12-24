@@ -357,6 +357,73 @@ impl ChannelJournal {
         }
     }
 
+    /// The server is about to change what `session` carries, without a command of its player: a
+    /// clock, a death, a creature or a step. Such a writer commits by itself. When the answer is
+    /// dropped the copy is read again, so an unknown COMMIT and a cancelled write count as a
+    /// write. A writer that knows better says so, see [`CarriedWrite::left_as_known`]. Unless it
+    /// overtakes, nothing is planned from memory while the answer lives.
+    ///
+    /// `None`: an action the player was already shown touches what is written and is not saved.
+    /// Nothing may be written then, or that action would be refused and its player thrown back.
+    /// Its save comes early; the writer tries again on its next turn. Nobody waits here, so a
+    /// caller may hold the lane of the Channel.
+    pub fn write_carried(
+        &self,
+        session: GameSessionId,
+        unsaved: Unsaved<'_>,
+    ) -> Option<CarriedWrite<'_>> {
+        let Some(mut list) = self.lock() else {
+            return Some(CarriedWrite {
+                journal: self,
+                write: None,
+            });
+        };
+        let behind = match unsaved {
+            Unsaved::RefuseItems(items) => list.last_touching(&[], items) > 0,
+            Unsaved::RefuseAny => list.has_unsaved_items(session),
+            Unsaved::Overtake => false,
+        };
+        if behind {
+            list.save_early();
+            drop(list);
+            self.wake.notify_one();
+            return None;
+        }
+        let alone = !matches!(unsaved, Unsaved::Overtake);
+        Some(CarriedWrite {
+            journal: self,
+            write: Some(list.begin_carried_write(session, alone)),
+        })
+    }
+
+    /// The items of the actions that no save has reached yet.
+    pub fn unsaved_items(&self) -> Vec<[u8; 16]> {
+        self.lock()
+            .map_or_else(Vec::new, |list| list.unsaved_items())
+    }
+
+    /// Whether an item action of `session` is unsaved. Asks for its save.
+    pub fn owes_items(&self, session: GameSessionId) -> bool {
+        let owes = self.lock().is_some_and(|mut list| {
+            let owes = list.has_unsaved_items(session);
+            if owes {
+                list.save_early();
+            }
+            owes
+        });
+        if owes {
+            self.wake.notify_one();
+        }
+        owes
+    }
+
+    /// The server changed carried items and does not know whose.
+    pub fn forget_all_carried(&self) {
+        if let Some(mut list) = self.lock() {
+            list.forget_all_carried();
+        }
+    }
+
     /// Wait until every unsaved entry of `parties` and `items` is saved, without a freeze. For a
     /// read of stored rows, and for a writer that no Character owns. `false` when they are not
     /// saved by `deadline` or were dropped.
@@ -506,6 +573,54 @@ impl ChannelJournal {
             }
             moved.await;
         }
+    }
+}
+
+/// What a writer of the server does about recorded actions that are not saved yet.
+#[derive(Debug, Clone, Copy)]
+pub enum Unsaved<'a> {
+    /// Write nothing while an action on one of these items is unsaved.
+    RefuseItems(&'a [[u8; 16]]),
+    /// Write nothing while any item action of the Character is unsaved.
+    RefuseAny,
+    /// Write in any case, while the player goes on from memory. Only for items that no action in
+    /// memory touches, or when the unsaved actions were saved just before.
+    Overtake,
+}
+
+/// A writer of the server changes carried items while this lives. See
+/// [`ChannelJournal::write_carried`].
+#[must_use]
+pub struct CarriedWrite<'a> {
+    journal: &'a ChannelJournal,
+    /// The number of the write. Absent while the list is off, and once it is told.
+    write: Option<u64>,
+}
+
+impl CarriedWrite<'_> {
+    /// The write is settled and changed nothing that the copy holds: which items there are, where
+    /// they are, and how many. The next action goes on from memory.
+    pub fn left_as_known(mut self) {
+        self.end(|_| false);
+    }
+
+    /// The write is settled and changed the count of `item`, which the copy may hold.
+    pub fn changed_only(mut self, item: [u8; 16]) {
+        self.end(|known| known.holds(item));
+    }
+
+    fn end(&mut self, changed: impl FnOnce(&ItemUseInventory) -> bool) {
+        if let Some(write) = self.write.take()
+            && let Some(mut list) = self.journal.lock()
+        {
+            list.end_carried_write(write, changed);
+        }
+    }
+}
+
+impl Drop for CarriedWrite<'_> {
+    fn drop(&mut self) {
+        self.end(|_| true);
     }
 }
 

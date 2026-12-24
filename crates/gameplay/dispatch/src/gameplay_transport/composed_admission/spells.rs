@@ -1,5 +1,7 @@
 use super::*;
 use crate::gameplay_transport::actor_spell::native_combat_cast::CastCaller;
+use crate::gameplay_transport::channel_journal::Unsaved;
+use crate::gameplay_transport::owner_copy::Part;
 
 enum CastFeedback<'a> {
     Chat,
@@ -284,6 +286,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+        // A conjure takes its reagent from the stored rows. The wait comes before every lane.
+        let conjures = self
+            .spells
+            .source_indexed(intent.spell)
+            .is_some_and(|(spell, _)| {
+                matches!(spell.execution, crate::spell::Execution::Conjure { .. })
+            });
+        let _writing = if conjures {
+            // A cast that is committed already only fetches its result.
+            let committed = self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .has_pending_spell_commit(actor, game_session_id);
+            let unsaved = if committed {
+                Unsaved::Overtake
+            } else {
+                self.save_items_of(game_session_id).await;
+                Unsaved::RefuseAny
+            };
+            let writing = self
+                .states
+                .server_item_write(game_session_id, Part::Worn, unsaved);
+            if writing.is_none() {
+                return Some(actor_spell::SpellCastOutcome::rejected());
+            }
+            writing
+        } else {
+            None
+        };
         // Both steps below can wait for a lane that another writer holds. Like the cast's own
         // lane wait, theirs ends with the command's holder window.
         let lane_deadline = crate::gameplay_transport::operation_deadline(

@@ -26,6 +26,16 @@ pub struct ItemUseInventory {
 }
 
 impl ItemUseInventory {
+    /// Whether this snapshot names `item`. It names nothing that lies in a quiver.
+    pub fn holds(&self, item: [u8; 16]) -> bool {
+        let is = |held: &InventoryItem| held.item_instance_id == item;
+        self.equipment.iter().any(is)
+            || self.backpack.as_ref().is_some_and(|bag| {
+                is(&bag.backpack) || bag.entries.iter().any(|entry| is(&entry.item))
+            })
+            || self.nested.iter().any(|(_, entry)| is(&entry.item))
+    }
+
     /// Preserve the complete metadata consumed by the native backpack observer.
     pub fn into_backpack(self) -> Option<CharacterBackpack> {
         let mut backpack = self.backpack?;
