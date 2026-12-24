@@ -663,6 +663,17 @@
       "note": "PR3388: hotkey equip (command 348) rejection with the closed rejection stage that produced the existing Rejected reply; wire reply unchanged. Command_id is the client command id. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "house_entrance_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "house",
+        "known"
+      ],
+      "codes": [],
+      "note": "A saved House did not take the Character back and its entrance could not either, so the login used the Channel entry start. House is the content key; known=false means that the current content names no entrance for it, known=true that neither the entrance nor a tile within 3 of it was free. No player identity."
+    },
+    {
       "event": "house_mail_receipt_failed",
       "level": "warn",
       "span": false,
@@ -1292,6 +1303,36 @@
       "note": "Soulpit pass failed before owner retirement. Actual fields describe the observed assignment or are unknown. Error is a bounded typed classification."
     },
     {
+      "event": "source_anomaly_transform_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The Anomaly fell below a health step but its charged form and the sparks could not be placed, so it stays in its present form and the next check tries again. Reason is the owner's typed refusal. No player identity."
+    },
+    {
+      "event": "source_bone_capsule_heal_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A dying Bone Capsule could not heal Ragiaz. Reason is the owner's typed refusal. No player identity."
+    },
+    {
+      "event": "source_bone_capsule_teleport_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "A dying Bone Capsule could not move Ragiaz to its place; the heal is still tried. Reason is the owner's typed refusal. No player identity."
+    },
+    {
       "event": "source_death_held",
       "level": "warn",
       "span": false,
@@ -1313,6 +1354,17 @@
       ],
       "codes": [],
       "note": "PR3056 test-only diagnostic output: retained copied-death execution or ACK boundary; phase/class are closed source tokens. heart_fence absent records the existing recipient skip, not a new failure. No identifiers, payloads, SQL or raw errors. Diagnostic only; all outcomes and retained retries unchanged."
+    },
+    {
+      "event": "source_death_script_birth_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A creature that a monster death script calls could not be placed. Creature is the content key and reason the owner's typed refusal. No player identity."
     },
     {
       "event": "source_death_unported",
@@ -1546,6 +1598,16 @@
       ],
       "codes": [],
       "note": "A Task Board request got no answer. Cause is quest_entry_after_commit or reply_not_encoded; the committed receipt stays recoverable. No player identity."
+    },
+    {
+      "event": "timed_swap_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "swap"
+      ],
+      "codes": [],
+      "note": "A quest callback's timed map swap could not be opened. Swap is a static content key. No player identity."
     },
     {
       "event": "transport_close",

@@ -35,10 +35,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     GuildGuestIntent::Exclude { character } => {
                         GuildGuestEdit::Exclude(id(character)?)
                     }
-                    GuildGuestIntent::InviteByName { name } => GuildGuestEdit::Invite(named(name)?),
-                    GuildGuestIntent::ExcludeByName { name } => {
-                        GuildGuestEdit::Exclude(named(name)?)
-                    }
+                    // The wire admits names no character can have, such as one byte: they
+                    // answer as any other unknown name does.
+                    GuildGuestIntent::InviteByName { name } => match named(name) {
+                        Some(target) => GuildGuestEdit::Invite(target),
+                        None => return Some(result(ChatDisposition::NotAllowed)),
+                    },
+                    GuildGuestIntent::ExcludeByName { name } => match named(name) {
+                        Some(target) => GuildGuestEdit::Exclude(target),
+                        None => return Some(result(ChatDisposition::NotAllowed)),
+                    },
                     GuildGuestIntent::Send { .. } => return None,
                 };
                 let runtime = self.runtime.lock().await;

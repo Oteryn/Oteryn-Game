@@ -125,8 +125,8 @@ fn append_with_guaranteed_tail(
         return;
     }
     for entry in &mut table.entries[first + items.len() - guaranteed..] {
-        // The ordinary planner applies a95..105%factor even at nominal100%.
-        // Reuse the tutorial guarantee's admitted2M rated probability.
+        // The ordinary planner applies a 95..105% factor below a full chance.
+        // Reuse the tutorial guarantee's admitted 2M rated probability.
         entry.details.rated_probability_ppm = Some(2_000_000);
     }
 }
@@ -146,7 +146,8 @@ mod tests {
             item: rag.clone(),
             min_count: 1,
             max_count: 1,
-            probability_ppm: Some(1_000_000),
+            // One ppm below certainty: a full chance takes no factor and never misses.
+            probability_ppm: Some(999_999),
             details: Default::default(),
         };
         let mut table = LootTableDefinition {
@@ -184,7 +185,7 @@ mod tests {
         }
         assert!(
             low_factor_witness,
-            "exercise a death whose ordinary nominal100% roll fails"
+            "exercise a death whose ordinary near-certain roll fails"
         );
         Ok(())
     }

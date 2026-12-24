@@ -47,6 +47,7 @@ const COPIED: [&str; 15] = [
 /// Source file, table and number of writing statements.
 const REVIEWED: &[(&str, &str, usize)] = &[
     // The Character's own command: the connection drops its copies after every such command.
+    ("backpack_tree.rs", NESTED, 1),
     ("character_atelier/custody.rs", EQUIPMENT, 1),
     ("character_atelier/custody.rs", SLOTS, 1),
     ("character_atelier/custody.rs", NESTED, 2),

@@ -857,9 +857,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(TrainingResult::REFUSED);
             }
         }
+        // Only the revision is reported, so a busy holder must not end the session.
         let root = self
             .root
-            .read_current_character(self.character, item.character_id)
+            .observe_current_character(self.character, item.character_id)
             .await
             .ok()?;
         let state = match exercise {

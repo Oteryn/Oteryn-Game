@@ -4,7 +4,9 @@ use crate::durability::npc_trade::yeo::{GLOO, NPC, SHRIMP};
 pub(super) fn check(value: &OneItemNpcTradeV1) -> Result<(), AuditError> {
     if value.shopping_bag.is_some()
         || value.include_equipped
-        || value.lines.iter().any(|line| line.source_equipment_slot.is_some())
+        || value.lines.iter().any(|line| {
+            line.source_equipment_slot.is_some() || line.source_parent_item_instance_id.is_some()
+        })
     {
         return Err(AuditError::InvalidInput);
     }

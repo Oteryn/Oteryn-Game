@@ -1,7 +1,8 @@
 use super::*;
 
-/// The accepted room's rat goals are searched and committed on their own deadlines. The den
-/// rat moves west; the den-north rat cannot enter a door or the occupied southern cell.
+/// The accepted room's rat goals are searched and committed on their own deadlines. The
+/// den-north rat cannot enter a door or the occupied southern cell: it steps diagonally onto
+/// the cell the den rat also wants, and the den rat, whose equal deadline fires second, stays.
 #[test]
 #[allow(clippy::expect_used)]
 fn a_spawned_rat_commits_a_chase_step_in_the_accepted_entry_room() {
@@ -168,36 +169,47 @@ fn a_spawned_rat_commits_a_chase_step_in_the_accepted_entry_room() {
     );
     assert_eq!(
         runtime
-            .read_actor_position(den)
-            .expect("den rat")
-            .position(),
-        cell(1, 0),
-        "the step was committed"
-    );
-    assert_eq!(
-        runtime
             .read_actor_position(den_north)
             .expect("den-north rat")
             .position(),
-        cell(2, -1)
+        cell(1, 0),
+        "the diagonal step was committed"
     );
-    let after = runtime.read_actor_position(den).expect("moved creature");
-    let moved =
-        crate::movement::relocate::relocate_creature(&mut runtime, den, cells, doors, cell(2, 0))
-            .expect("relocation");
+    assert_eq!(
+        runtime
+            .read_actor_position(den)
+            .expect("den rat")
+            .position(),
+        cell(2, 0),
+        "an occupied cell is refused"
+    );
+    let after = runtime
+        .read_actor_position(den_north)
+        .expect("moved creature");
+    let moved = crate::movement::relocate::relocate_creature(
+        &mut runtime,
+        den_north,
+        cells,
+        doors,
+        cell(2, -1),
+    )
+    .expect("relocation");
     assert_eq!(moved.revision(), after.revision() + 1);
     for destination in [cell(0, 0), cell(1, -1), cell(9, 9)] {
         assert!(
             crate::movement::relocate::relocate_creature(
                 &mut runtime,
-                den,
+                den_north,
                 cells,
                 doors,
                 destination
             )
             .is_err()
         );
-        assert_eq!(runtime.read_actor_position(den).expect("unchanged"), moved);
+        assert_eq!(
+            runtime.read_actor_position(den_north).expect("unchanged"),
+            moved
+        );
     }
     assert!(
         crate::movement::relocate::relocate_creature(

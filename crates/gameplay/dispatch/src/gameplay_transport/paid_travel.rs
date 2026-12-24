@@ -881,7 +881,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 transaction_id: derive(1),
                 event_id: derive(2),
                 occurred_at_unix_ms: super::super::npc_trade_command::unix_ms_now(),
-                server_build_id: "oteryn-game-server".into(),
+                server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
                 change: FeeChangeFacts {
                     item_instance_ids: [derive(3), derive(4)],
                     gold,

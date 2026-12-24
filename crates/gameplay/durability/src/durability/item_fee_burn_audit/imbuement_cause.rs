@@ -8,12 +8,17 @@ pub const IMBUEMENT_ACTION_CLEAR: u32 = 2;
 /// Current Global application fees (tibia.com news 8396); single-slot shrine removal is unchanged.
 pub const IMBUEMENT_APPLY_GOLD: [u64; 3] = [7_500, 60_000, 250_000];
 pub const IMBUEMENT_CLEAR_GOLD: u64 = 15_000;
-/// Coin inputs of an imbuement fee: with the item, three materials and the change it stays
+/// Coin inputs of an imbuement fee: with the item, three material stacks and the change it stays
 /// within the fee rows `FEE_RL01`/`RL02`/`RL06` and the `FEE_RL07` payload.
 pub const IMBUEMENT_FEE_INPUTS_MAX: usize = 15;
+/// The source kinds of one recipe.
 pub const IMBUEMENT_MATERIALS_MAX: usize = 3;
+/// The stacks those kinds may come from: with the item and three coin or change lines they fill
+/// the 22 items of `FEE_RL01`. More coin lines leave room for fewer.
+pub const IMBUEMENT_MATERIAL_LINES_MAX: usize = 18;
 
-/// One consumed material: a plain stack in a direct entry of the same backpack.
+/// One consumed stack of a material: a plain stack in a direct entry of the same backpack, or in
+/// a bag inside it (migration 5227).
 #[derive(Clone, PartialEq, Eq, Message)]
 pub struct OneItemImbuementMaterialV1 {
     #[prost(message, optional, tag = "1")]
@@ -22,6 +27,9 @@ pub struct OneItemImbuementMaterialV1 {
     pub after: Option<OneItemStateV1>,
     #[prost(uint64, tag = "3")]
     pub placement_ordinal: u64,
+    /// When present, the bag inside the backpack that held the stack.
+    #[prost(bytes = "vec", optional, tag = "4")]
+    pub source_parent_item_instance_id: Option<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, Eq, Message)]
@@ -100,7 +108,7 @@ pub(in crate::durability) fn check(value: &OneItemImbuementV1) -> Result<(), Aud
     check_uuid_v7(&item.world_id)?;
     plain_item(item, &item.world_id)?;
     let materials = match value.action {
-        IMBUEMENT_ACTION_APPLY => 1..=IMBUEMENT_MATERIALS_MAX,
+        IMBUEMENT_ACTION_APPLY => 1..=IMBUEMENT_MATERIAL_LINES_MAX,
         IMBUEMENT_ACTION_CLEAR => 0..=0,
         _ => return Err(AuditError::InvalidInput),
     };
@@ -114,11 +122,27 @@ pub(in crate::durability) fn check(value: &OneItemImbuementV1) -> Result<(), Aud
     {
         return Err(AuditError::InvalidInput);
     }
+    let kinds: std::collections::BTreeSet<&str> = value
+        .materials
+        .iter()
+        .filter_map(|material| material.before.as_ref()?.definition.as_ref())
+        .map(|definition| definition.production_key.as_str())
+        .collect();
+    if kinds.len() > IMBUEMENT_MATERIALS_MAX {
+        return Err(AuditError::InvalidInput);
+    }
     for (index, material) in value.materials.iter().enumerate() {
         let (Some(before), Some(after)) = (&material.before, &material.after) else {
             return Err(AuditError::InvalidInput);
         };
         plain_item(before, &item.world_id)?;
+        let parent = material.source_parent_item_instance_id.as_ref();
+        if let Some(parent) = parent {
+            check_uuid_v7(parent)?;
+            if value.item_ids().any(|id| id == parent.as_slice()) {
+                return Err(AuditError::InvalidInput);
+            }
+        }
         let whole = after.quantity == 0 && after.lifecycle == ITEM_LIFECYCLE_RETIRED;
         let partial = after.quantity > 0 && after.lifecycle == ITEM_LIFECYCLE_LIVE;
         if before.item_instance_id != after.item_instance_id
@@ -130,9 +154,10 @@ pub(in crate::durability) fn check(value: &OneItemImbuementV1) -> Result<(), Aud
             || after.quantity >= before.quantity
             || !(whole || partial)
             || material.placement_ordinal == 0
-            || material.placement_ordinal == value.placement_ordinal
+            || (parent.is_none() && material.placement_ordinal == value.placement_ordinal)
             || value.materials[..index].iter().any(|other| {
-                other.placement_ordinal == material.placement_ordinal
+                (other.source_parent_item_instance_id.as_ref() == parent
+                    && other.placement_ordinal == material.placement_ordinal)
                     || other.before.as_ref().map(|b| &b.item_instance_id)
                         == Some(&before.item_instance_id)
             })

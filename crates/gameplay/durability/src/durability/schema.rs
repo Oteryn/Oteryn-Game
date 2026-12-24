@@ -11,7 +11,7 @@ const MIGRATION_LEDGER_INSPECTION_SQL: &str = "WITH expected(version, checksum_l
         CASE WHEN e.checksum_len IS NOT NULL \
                    AND octet_length(m.checksum)::BIGINT = e.checksum_len \
              THEN m.checksum ELSE NULL END AS bounded_checksum, \
-        m.success \
+        m.success, max(m.version) OVER () AS highest_version \
  FROM _sqlx_migrations AS m \
  LEFT JOIN expected AS e ON e.version = m.version \
  ORDER BY m.version ASC \
@@ -21,6 +21,17 @@ const MIGRATION_LEDGER_INSPECTION_SQL: &str = "WITH expected(version, checksum_l
 pub enum SchemaCompatibility {
     Compatible,
     MissingMigrationLedger,
+    /// The newest migration of the database is older than the newest of this binary.
+    Older {
+        applied: i64,
+        expected: i64,
+    },
+    /// The newest migration of the database is newer than the newest of this binary.
+    Newer {
+        applied: i64,
+        expected: i64,
+    },
+    /// The newest migration is the same, but one is absent, unfinished or has other contents.
     Incompatible,
 }
 
@@ -102,6 +113,28 @@ where
         Err(error) => return Err(DurabilityError::from(error)),
     };
 
+    // An empty ledger counts as migration 0. The newest version needs its own column: the
+    // overflow sentinel is only the first row above the embedded count.
+    let applied = match rows.first() {
+        Some(row) => row.try_get("highest_version")?,
+        None => 0,
+    };
+    let newest = expected_versions.iter().copied().max().unwrap_or(0);
+    match applied.cmp(&newest) {
+        std::cmp::Ordering::Less => {
+            return Ok(SchemaCompatibility::Older {
+                applied,
+                expected: newest,
+            });
+        }
+        std::cmp::Ordering::Greater => {
+            return Ok(SchemaCompatibility::Newer {
+                applied,
+                expected: newest,
+            });
+        }
+        std::cmp::Ordering::Equal => {}
+    }
     if rows.len() != expected.len() {
         return Ok(SchemaCompatibility::Incompatible);
     }

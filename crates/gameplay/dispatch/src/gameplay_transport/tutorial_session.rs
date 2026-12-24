@@ -255,8 +255,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         fence: CurrentCharacterGameplayFence,
     ) -> Result<super::last_position::AdmissionPosition, ()> {
-        use super::last_position::AdmissionPosition;
         let read = self.read_login_position(fence).await?;
+        self.tutorial_admission_position(fence, read).await
+    }
+
+    /// What `read` decides, once the tutorial's own placement is settled.
+    pub(super) async fn tutorial_admission_position(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+        read: crate::durability::login_position::LoginPosition,
+    ) -> Result<super::last_position::AdmissionPosition, ()> {
+        use super::last_position::AdmissionPosition;
         let decided = super::last_position::admission_position(&read);
         if matches!(decided, AdmissionPosition::Respawn(_)) {
             return Ok(decided);

@@ -38,7 +38,9 @@ pub use admin_socket::{RescuePlacementMap, execute_character_rescue};
 
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};
 
-use crate::durability::{DurabilityError, DurabilityRoot, DurabilityRootConfig};
+use crate::durability::{
+    DurabilityError, DurabilityRoot, DurabilityRootConfig, SchemaCompatibility,
+};
 use config::DatabaseConfig;
 use secure_file::{FileClass, FileError};
 
@@ -81,9 +83,16 @@ pub fn qualification_operator_uid_for_setting(
 /// file failed; neither value nor content is ever carried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartupError {
-    File { key: &'static str, error: FileError },
-    Invalid { key: &'static str },
+    File {
+        key: &'static str,
+        error: FileError,
+    },
+    Invalid {
+        key: &'static str,
+    },
     Database(&'static str),
+    /// The database answered, but its migrations are not exactly the ones of this binary.
+    Schema(SchemaCompatibility),
 }
 
 impl std::fmt::Display for StartupError {
@@ -92,6 +101,23 @@ impl std::fmt::Display for StartupError {
             Self::File { key, error } => write!(formatter, "file for `{key}` rejected: {error:?}"),
             Self::Invalid { key } => write!(formatter, "invalid value for `{key}`"),
             Self::Database(stage) => write!(formatter, "durability root unavailable at {stage}"),
+            Self::Schema(SchemaCompatibility::Older { applied, expected }) => write!(
+                formatter,
+                "database schema is older than this server: newest applied migration {applied}, \
+                 this server needs {expected}; run oteryn-game-migrate of this release"
+            ),
+            Self::Schema(SchemaCompatibility::Newer { applied, expected }) => write!(
+                formatter,
+                "database schema is newer than this server: newest applied migration {applied}, \
+                 this server knows {expected}; start the release that applied it"
+            ),
+            Self::Schema(SchemaCompatibility::MissingMigrationLedger) => formatter.write_str(
+                "database has no migration ledger; run oteryn-game-migrate of this release",
+            ),
+            Self::Schema(state) => write!(
+                formatter,
+                "database migrations are not the ones of this server: {state:?}"
+            ),
         }
     }
 }
@@ -149,8 +175,16 @@ pub async fn connect_root(
     .with_holder_slot(database.holder_slot)
     .with_read_connections(database.read_connections);
     let root = DurabilityRoot::new(config).map_err(|_| StartupError::Database("root"))?;
+    require_ready(&root).await?;
+    Ok(root)
+}
+
+/// Wait for the first usable holder. Only the exact migrations of this binary are served, in both
+/// directions: an older server cannot know what a newer migration requires of its writes.
+pub(crate) async fn require_ready(root: &DurabilityRoot) -> Result<(), StartupError> {
     match root.maintain_ready_once().await {
-        Ok(true) => Ok(root),
+        Ok(true) => Ok(()),
+        Err(DurabilityError::SchemaIncompatible(state)) => Err(StartupError::Schema(state)),
         _ => Err(StartupError::Database("ready")),
     }
 }

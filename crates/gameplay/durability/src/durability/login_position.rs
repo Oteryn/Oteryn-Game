@@ -5,7 +5,9 @@
 use super::character_authority::{ReconciledCharacterAuthority, observe_recovery_fence};
 use super::character_build::read_current_build_state;
 use super::character_death::{ConsumedRespawn, observe_pending_respawn};
-use super::character_last_position::{StoredLastPosition, load_last_position};
+use super::character_last_position::{
+    HouseLastPosition, StoredLastPosition, load_scoped_last_position,
+};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, observe_fenced_root,
 };
@@ -22,6 +24,8 @@ use crate::foundation::RuntimeScopeRefV1;
 pub struct LoginPosition {
     pub respawn: Option<ConsumedRespawn>,
     pub last: Option<StoredLastPosition>,
+    /// The House `last` was saved in.
+    pub house: Option<HouseLastPosition>,
     pub arrival: Option<PendingArrival>,
     pub tutorial: Option<StoredTutorialProgress>,
     pub vocation: String,
@@ -61,7 +65,9 @@ impl DurabilityRoot {
                 }
                 let character = fence.character_id;
                 let respawn = observe_pending_respawn(&mut tx, character).await?;
-                let last = load_last_position(&mut tx, character).await?;
+                let (last, house) = load_scoped_last_position(&mut tx, character)
+                    .await?
+                    .map_or((None, None), |saved| (Some(saved.position), saved.house));
                 // A pending respawn wins over an arrival, whose row is then not read.
                 let arrival = if respawn.is_some() {
                     None
@@ -81,6 +87,7 @@ impl DurabilityRoot {
                 Ok(Ok(LoginPosition {
                     respawn,
                     last,
+                    house,
                     arrival,
                     tutorial,
                     vocation,

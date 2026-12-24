@@ -2,6 +2,7 @@
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
+    use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 
     fn world(seed: u8) -> WorldId {
         let mut bytes = [seed; 16];
@@ -70,31 +71,6 @@ mod tests {
         assert!(second > first);
         positions.sequence.store(u64::MAX - 1, Ordering::Relaxed);
         assert_eq!(positions.next_sequence(), u64::MAX);
-    }
-
-    /// §3.3 "valid": another World or coordinate frame places at `entry_start`; another map or
-    /// artifact digest is re-checked, not refused.
-    #[test]
-    fn a_stored_position_applies_only_in_its_world_and_frame() {
-        let here = world(1);
-        assert!(stored_position_applies(
-            &stored(here, [1; 32]),
-            here,
-            [1; 32],
-            None
-        ));
-        assert!(!stored_position_applies(
-            &stored(world(2), [1; 32]),
-            here,
-            [1; 32],
-            None
-        ));
-        assert!(!stored_position_applies(
-            &stored(here, [9; 32]),
-            here,
-            [1; 32],
-            None
-        ));
     }
 
     /// DEATH-RESTART-SAFETY-1 with §3.3 step 1: the in-session respawn upserts exactly the cell
@@ -320,7 +296,7 @@ mod tests {
         row.record.rest = Some([1, 2, 3, 4]);
         let relocated = AdmissionPosition::Stored(row).relocated(temple, world(1));
         assert_eq!(
-            first_entry_input(&relocated, world(1), [9; 32], None, |_| true),
+            first_entry_input(&relocated, world(1), |_| true),
             FirstEntryInput::Recorded(Some(temple))
         );
         assert_eq!(admitted_vitals(&relocated, world(1)), Some((40, 3)));
@@ -334,11 +310,11 @@ mod tests {
         assert_eq!(admitted_vitals(&other, world(1)), None);
         let first = AdmissionPosition::FirstLogin.relocated(temple, world(1));
         assert_eq!(
-            first_entry_input(&first, world(1), [3; 32], None, |_| false),
+            first_entry_input(&first, world(1), |_| false),
             FirstEntryInput::Recorded(Some(temple))
         );
         let (mut runtime, player, session) = admitted();
-        let input = first_entry_input(&relocated, world(1), [3; 32], None, |_| false);
+        let input = first_entry_input(&relocated, world(1), |_| false);
         initialize_first_entry_at(&mut runtime, player, session, input, true, |_| true)
             .expect("first entry");
         assert_eq!(position(&runtime, player), temple);
@@ -371,7 +347,7 @@ mod tests {
         {
             let relocated = decided.relocated(temple, world(1));
             assert_eq!(
-                first_entry_input(&relocated, world(1), [3; 32], None, |_| false),
+                first_entry_input(&relocated, world(1), |_| false),
                 FirstEntryInput::Recorded(Some(temple))
             );
             assert_eq!(admitted_vitals(&relocated, world(1)), expected_vitals);
@@ -390,7 +366,7 @@ mod tests {
     fn the_saved_cell_replaces_the_entry_start_in_the_first_entry_step() {
         let (mut runtime, player, session) = admitted();
         let decided = saved(world(1), [3; 32], at(20, 20));
-        let input = first_entry_input(&decided, world(1), [3; 32], None, |_| false);
+        let input = first_entry_input(&decided, world(1), |_| false);
         assert_eq!(input, FirstEntryInput::Recorded(Some(at(20, 20))));
         let placed = initialize_first_entry_at(&mut runtime, player, session, input, true, |_| true)
             .expect("first entry");
@@ -413,91 +389,33 @@ mod tests {
         assert_eq!(position(&runtime, player), at(20, 20));
     }
 
+    /// §3.3 "valid" after any number of World cutovers: the row's map, frame and content digests
+    /// decide nothing. A tile the active map still holds is kept, a blocked one takes the radius
+    /// fallback, and a missing one or a house tile enters at the entry start.
     #[test]
-    fn the_qualified_bundle_refresh_rechecks_the_saved_cell() {
-        use crate::content::{
-            ContentLockBinding, CoordinateFrameRef, MapRevisionRef, ProductionAtom,
-        };
-
-        let here = world(1);
-        let active_frame = bundle_frame_binding_digest(here, BUNDLE_REFRESH_SUCCESSOR);
-        let pin = || {
-            ChannelContentPin::from_activation(
-                here,
-                1,
-                [1; 32],
-                [2; 32],
-                active_frame,
-                Sha256::digest(BUNDLE_REFRESH_SUCCESSOR).into(),
-                (3, 4, 7),
-            )
-        };
-        let scope = EngineeringStaticCellScope {
-            world_id: here,
-            coordinate_frame: CoordinateFrameRef::new(BUNDLE_FRAME).expect("bundle frame"),
-            map_revision: MapRevisionRef::new(BUNDLE_REFRESH_SUCCESSOR).expect("map revision"),
-            generation_digest: pin().server_artifact_digest(),
-            content_lock: ContentLockBinding {
-                revision_digest_token: ProductionAtom::new("content_lock", "lock:content-r1")
-                    .expect("content lock"),
-                entries: Vec::new(),
-            },
-        };
-        let (mut runtime, player, session) = admitted_in(pin());
-        let predecessor = bundle_position_predecessor(runtime.content_pin(), Some(&scope));
+    fn a_position_of_an_older_map_is_judged_by_the_active_map_only() {
         let saved_cell = at(20, 20);
-        let mut row = stored(
-            here,
-            bundle_frame_binding_digest(here, BUNDLE_REFRESH_PREDECESSOR),
-        );
-        row.record.map_revision_digest = Sha256::digest(BUNDLE_REFRESH_PREDECESSOR).into();
-        row.record.cell = cell_of(saved_cell);
-        let decided = AdmissionPosition::Stored(row);
-        let input = first_entry_input(&decided, here, active_frame, predecessor, |_| false);
-        assert_eq!(input, FirstEntryInput::Recorded(Some(saved_cell)));
-        initialize_first_entry_at(&mut runtime, player, session, input, true, |_| true)
-            .expect("walkable saved cell");
-        assert_eq!(position(&runtime, player), saved_cell);
+        for frame in [[3; 32], [9; 32], [0xee; 32]] {
+            let decided = saved(world(1), frame, saved_cell);
+            let input = first_entry_input(&decided, world(1), |_| false);
+            assert_eq!(input, FirstEntryInput::Recorded(Some(saved_cell)));
+            let (mut runtime, player, session) = admitted();
+            initialize_first_entry_at(&mut runtime, player, session, input, true, |_| true)
+                .expect("free tile");
+            assert_eq!(position(&runtime, player), saved_cell);
+            let (mut runtime, player, session) = admitted();
+            initialize_first_entry_at(&mut runtime, player, session, input, true, |cell| {
+                cell != saved_cell
+            })
+            .expect("blocked tile");
+            assert_eq!(position(&runtime, player), at(20, 19));
 
-        let (mut runtime, player, session) = admitted_in(pin());
-        initialize_first_entry_at(&mut runtime, player, session, input, true, |cell| {
-            cell != saved_cell
-        })
-        .expect("blocked saved cell uses the radius fallback");
-        assert_eq!(position(&runtime, player), at(20, 19));
-
-        let other_world = world(2);
-        let mut foreign = row;
-        foreign.record.world_id = other_world;
-        foreign.record.coordinate_frame_digest =
-            bundle_frame_binding_digest(other_world, BUNDLE_REFRESH_PREDECESSOR);
-        let mut unknown_frame = row;
-        unknown_frame.record.coordinate_frame_digest = [9; 32];
-        let mut unknown_map = row;
-        unknown_map.record.map_revision_digest = [9; 32];
-        // A room cannot use the bundle predecessor, and a mismatched bundle source fails closed.
-        let room = bundle_position_predecessor(runtime.content_pin(), None);
-        let mut wrong_bundle = scope;
-        wrong_bundle.map_revision =
-            MapRevisionRef::new(BUNDLE_REFRESH_PREDECESSOR).expect("wrong bundle revision");
-        let wrong_bundle = bundle_position_predecessor(runtime.content_pin(), Some(&wrong_bundle));
-        for (row, predecessor, house) in [
-            (foreign, predecessor, false),
-            (unknown_frame, predecessor, false),
-            (unknown_map, predecessor, false),
-            (row, predecessor, true),
-            (row, room, false),
-            (row, wrong_bundle, false),
-        ] {
+            let input = first_entry_input(&decided, world(1), |cell| cell == saved_cell);
+            assert_eq!(input, FirstEntryInput::EntryStart, "missing or house tile");
+            let foreign = saved(world(2), frame, saved_cell);
             assert_eq!(
-                first_entry_input(
-                    &AdmissionPosition::Stored(row),
-                    here,
-                    active_frame,
-                    predecessor,
-                    |_| house,
-                ),
-                FirstEntryInput::EntryStart,
+                first_entry_input(&foreign, world(1), |_| false),
+                FirstEntryInput::EntryStart
             );
         }
     }
@@ -519,19 +437,18 @@ mod tests {
         assert_eq!(position(&runtime, player), at(3, 4));
     }
 
-    /// §3.3 "valid": a saved house tile goes straight to step 4, as do another World or frame
+    /// §3.3 "valid": a saved house tile goes straight to step 4, as do another World
     /// and a first login (no row); the entry start is then the step's own input.
     #[test]
-    fn a_house_tile_another_frame_or_no_row_enters_at_the_entry_start() {
+    fn a_house_tile_another_world_or_no_row_enters_at_the_entry_start() {
         let house = |cell: MovementLocalPosition| cell == at(20, 20);
         for decided in [
             saved(world(1), [3; 32], at(20, 20)),
             saved(world(2), [3; 32], at(21, 21)),
-            saved(world(1), [9; 32], at(21, 21)),
             AdmissionPosition::FirstLogin,
         ] {
             assert_eq!(
-                first_entry_input(&decided, world(1), [3; 32], None, house),
+                first_entry_input(&decided, world(1), house),
                 FirstEntryInput::EntryStart,
                 "{decided:?}"
             );
@@ -564,7 +481,7 @@ mod tests {
             occurrence,
             respawn_position: recorded,
         });
-        let input = first_entry_input(&pending, world(1), [3; 32], None, |_| true);
+        let input = first_entry_input(&pending, world(1), |_| true);
         assert_eq!(input, FirstEntryInput::Recorded(Some(at(5, 6))));
         // CHAR-VITALS-1: the respawned actor starts at its maxima (DEATH-2 §4.5).
         assert_eq!(admitted_vitals(&pending, world(1)), None);
@@ -575,7 +492,7 @@ mod tests {
             occurrence,
             respawn_position: vec![1, 2, 3],
         });
-        let input = first_entry_input(&undecodable, world(1), [3; 32], None, |_| false);
+        let input = first_entry_input(&undecodable, world(1), |_| false);
         assert_eq!(input, FirstEntryInput::Recorded(None));
         let (mut runtime, player, session) = admitted();
         initialize_first_entry_at(&mut runtime, player, session, input, true, |_| true).expect("step 4");

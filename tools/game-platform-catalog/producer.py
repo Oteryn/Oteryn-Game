@@ -20,7 +20,8 @@ CONTRACT_ID = "oteryn.game-platform-catalog"
 SCHEMA_VERSION = "1.0.0"
 CONTENT_AUTHORITY_ID = "oteryn-native"
 PUBLIC_VIEW_PROFILE = "oteryn:profile.public-content-view-v1"
-PUBLIC_VIEW_EPOCH = "preproduction-unallocated"
+TESTING_EPOCH = "testing-1"
+PUBLIC_VIEW_EPOCHS = ("preproduction-unallocated", TESTING_EPOCH)
 KNOWN_CAPABILITIES = frozenset(
     {
         "item",
@@ -416,6 +417,41 @@ def _require_increasing(values: list[str], name: str) -> None:
         raise CatalogValidationError(f"public {name} must be sorted and unique")
 
 
+def _validate_public_spell(data: dict, core: set[str]) -> None:
+    carrier = data.get("carrier")
+    if carrier not in ("instant", "rune"):
+        raise CatalogValidationError("invalid public spell carrier")
+    _require_exact_keys(
+        data,
+        "spell data",
+        core
+        | {"name", "carrier", "vocations", "level", "premium", "wheel_unlock"}
+        | {"soul", "cooldown_ms", "groups"}
+        | {"words" if carrier == "instant" else "magic_level"},
+        {"mana"},
+    )
+    _public_source_text(data["name"], "name")
+    if carrier == "instant":
+        _public_source_text(data["words"], "words")
+    for field in ("level", "soul", "cooldown_ms", "mana", "magic_level"):
+        if field in data:
+            _public_int(data[field], field, maximum=MAX_U32)
+    for field in ("premium", "wheel_unlock"):
+        if type(data[field]) is not bool:
+            raise CatalogValidationError(f"invalid public payload {field}")
+    vocations = _require_list(data["vocations"], "vocations", MAX_ARRAY_ENTRIES)
+    _require_increasing(
+        [_public_source_text(value, "vocation") for value in vocations], "vocations"
+    )
+    names = []
+    for entry in _require_list(data["groups"], "groups", MAX_ARRAY_ENTRIES):
+        _require_exact_keys(entry, "spell group", {"group", "cooldown_ms"})
+        names.append(_public_source_text(entry["group"], "group"))
+        _public_int(entry["cooldown_ms"], "cooldown_ms", maximum=MAX_U32)
+    if not vocations or not names or len(set(names)) != len(names):
+        raise CatalogValidationError("invalid public spell vocations or groups")
+
+
 def _validate_public_view_payloads(
     entities: list[dict],
     relations: list[dict],
@@ -442,7 +478,7 @@ def _validate_public_view_payloads(
     core = {"payload_revision", "definition_revision"}
     for row in entities:
         cap, data = row["capability_id"], row["data"]
-        if row["type"] != cap or cap not in {"item", "creature", "npc"}:
+        if row["type"] != cap or cap not in {"item", "creature", "npc", "spell"}:
             raise CatalogValidationError("invalid public entity type or capability")
         if cap == "item":
             _require_exact_keys(
@@ -505,6 +541,8 @@ def _validate_public_view_payloads(
                 [_public_source_text(value, "immunity") for value in immunities],
                 "immunities",
             )
+        elif cap == "spell":
+            _validate_public_spell(data, core)
         else:
             _require_exact_keys(data, "npc data", core)
         _public_revision(data["definition_revision"])
@@ -631,10 +669,16 @@ def _normalize_source(source: Any) -> tuple[dict, str]:
         source["tombstones"], support, completeness, entity_keys
     )
     if content_profile_id == PUBLIC_VIEW_PROFILE:
-        if authority_epoch != PUBLIC_VIEW_EPOCH:
+        if authority_epoch not in PUBLIC_VIEW_EPOCHS:
             raise CatalogValidationError(
-                f"public view authority_epoch must be {PUBLIC_VIEW_EPOCH}"
+                "public view authority_epoch must be one of "
+                + ", ".join(PUBLIC_VIEW_EPOCHS)
             )
+    elif authority_epoch == TESTING_EPOCH:
+        raise CatalogValidationError(
+            "the testing authority_epoch belongs to the public view profile"
+        )
+    if content_profile_id == PUBLIC_VIEW_PROFILE:
         _validate_public_view_payloads(
             entities, relations, tombstones, support, completeness
         )

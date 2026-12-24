@@ -60,6 +60,10 @@ mod timed_passages_tests;
 mod rafzane_elevator;
 pub use rafzane_elevator::RafzaneElevator;
 
+#[path = "quest_timed_swap.rs"]
+mod timed_swap;
+pub use timed_swap::{TimedSwapOwner, TimedSwapTile};
+
 #[path = "arena_pillars.rs"]
 mod arena_pillars;
 pub use arena_pillars::ArenaPillarProjection;
@@ -251,6 +255,7 @@ pub(super) struct CallbackStates {
     presences: BTreeMap<u64, (TilePos, EntryId)>,
     naginata_picks: Vec<NaginataPick>,
     mummy_projection: Option<(u8, bool, bool)>,
+    pub(super) swaps: BTreeMap<TilePos, timed_swap::SwappedTile>,
 }
 
 impl BundleFacts {
@@ -960,6 +965,7 @@ impl CallbackStates {
             + self.paid_scene_items.len()
             + self.merchant_barricades.len()
             + self.batch_blockers.len()
+            + self.swap_footprint()
             + self.movement_items.values().map(Vec::len).sum::<usize>();
         used.saturating_add(additional) < super::super::overlay::OVERLAY_BUDGET_BYTES / 512
     }
@@ -1680,6 +1686,7 @@ impl BundleFacts {
                     .map(|(due, _, _)| *due),
             )
             .chain(states.timed_obstructions.values().map(|(due, _)| *due))
+            .chain(states.next_swap_due())
             .min()
     }
 
@@ -1690,7 +1697,7 @@ impl BundleFacts {
             return 0;
         };
         let states = Arc::make_mut(&mut states);
-        let mut changed = 0;
+        let mut changed = states.expire_swaps(now);
         while states
             .timed_placements
             .first_key_value()
@@ -3792,6 +3799,9 @@ impl BundleFacts {
         };
         if states.phase_has_dynamic_blocker(pos) || states.arena_pillar_closed_at(pos) {
             return true;
+        }
+        if let Some(swapped) = states.swaps.get(&pos) {
+            return swapped.blocked;
         }
         if states.phase_entry(pos, 0).is_some() {
             return states

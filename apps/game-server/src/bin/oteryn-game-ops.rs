@@ -43,7 +43,7 @@ use oteryn_game_server::node::descriptor_facts::{MAX_PEM_BYTES, certificates, de
 use oteryn_game_server::node::operator_files::{
     AssignmentRequestFile, CharacterRecoveryRequestFile, CharacterRestoreRequestFile,
     ContentActivationRequestFile, LaunchAuthorizationFile, MAX_OPERATOR_FILE_BYTES,
-    S2AuthorizationFile, hex, hex_bytes, random_bytes, uuid_v7,
+    S2AuthorizationFile, WorldCutoverRequestFile, hex, hex_bytes, random_bytes, uuid_v7,
 };
 use oteryn_game_server::node::secure_file::{self, FileClass};
 use oteryn_game_server::node::{StartupError, connect_root, read_file, uuid_bytes, uuid_text};
@@ -128,7 +128,9 @@ impl std::fmt::Display for Failure {
 impl From<StartupError> for Failure {
     fn from(error: StartupError) -> Self {
         match error {
-            StartupError::Database(_) => Self::Unavailable(error.to_string()),
+            StartupError::Database(_) | StartupError::Schema(_) => {
+                Self::Unavailable(error.to_string())
+            }
             _ => Self::Input(error.to_string()),
         }
     }
@@ -357,12 +359,7 @@ async fn registration(operator: &Operator, mut arguments: Arguments) -> Outcome 
     }
 }
 
-/// The descriptor facts derived from the node configuration's producer.
-fn node_descriptor(
-    operator: &Operator,
-    path: &str,
-) -> Result<(NodeConfig, DescriptorRegistration), Failure> {
-    let service = operator.config.operator.service_uid;
+fn node_config(service: u32, path: &str) -> Result<NodeConfig, Failure> {
     let document = read_file(
         "--node-config",
         &PathBuf::from(path),
@@ -370,7 +367,16 @@ fn node_descriptor(
         service,
         oteryn_game_server::node::config::MAX_CONFIG_BYTES,
     )?;
-    let node = NodeConfig::parse(&document).map_err(|error| Failure::Input(error.to_string()))?;
+    NodeConfig::parse(&document).map_err(|error| Failure::Input(error.to_string()))
+}
+
+/// The descriptor facts derived from the node configuration's producer.
+fn node_descriptor(
+    operator: &Operator,
+    path: &str,
+) -> Result<(NodeConfig, DescriptorRegistration), Failure> {
+    let service = operator.config.operator.service_uid;
+    let node = node_config(service, path)?;
     let platform = &node.platform;
     let roots = read_file(
         "platform.trust_roots_file",
@@ -2239,6 +2245,171 @@ fn world_reset_house_catalogue(mut arguments: Arguments, uid: u32) -> Outcome {
     Ok(())
 }
 
+const WORLD_RESET_USAGE: &str = "world-reset cutover --node-config <path> --epoch <active epoch> \
+--request <file>: end the active epoch of a World and move it to the release of that node \
+configuration. world-reset initialize --node-config <path>: write epoch zero of a World without \
+one. Both use the [projection] operator credential of the ops config and need every node of the \
+World stopped. world-reset house-catalogue --bundle <path> --digest <digest>: export the Houses of \
+a World bundle.";
+
+/// `world-reset cutover` and `world-reset initialize` run as the schema owner, like
+/// `projection resync`, and instead of the operator root.
+async fn world_reset(
+    config: OpsConfig,
+    invoking: u32,
+    mut arguments: Arguments,
+    connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
+) -> Outcome {
+    use oteryn_game_server::node::serve::world_cutover::WorldRelease;
+    let cutover = match arguments.words.get(1).map(String::as_str) {
+        Some("cutover") if arguments.words.len() == 2 => Some((
+            parse_u64("epoch", &arguments.take("epoch")?)?,
+            arguments.take("request")?,
+        )),
+        Some("initialize") if arguments.words.len() == 2 => None,
+        _ => return Err(Failure::Usage(WORLD_RESET_USAGE)),
+    };
+    let node_path = arguments.take("node-config")?;
+    arguments.finish()?;
+    let database = config
+        .projection
+        .as_ref()
+        .ok_or(Failure::Usage(
+            "world-reset requires the [projection] section",
+        ))?
+        .database
+        .clone();
+    let service = config.operator.service_uid;
+    let state = secure_file::open_state_directory(&config.operator.state_directory, invoking)
+        .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;
+    let node = node_config(service, &node_path)?;
+    let release = WorldRelease::read(&node, |path| {
+        Ok(read_file(
+            "world_bundle.path",
+            path,
+            FileClass::Trusted,
+            service,
+            oteryn_world_bundle::bundle::READ_CAPS.file_bytes,
+        )?)
+    })
+    .map_err(|error| Failure::Input(error.to_string()))?;
+    let operator = Operator {
+        root: connect(&database).await?,
+        config,
+        state,
+    };
+    match cutover {
+        Some((epoch, request)) => world_cutover(&operator, &release, epoch, &request).await,
+        None => world_initialize(&operator, &release).await,
+    }
+}
+
+async fn world_initialize(
+    operator: &Operator,
+    release: &oteryn_game_server::node::serve::world_cutover::WorldRelease,
+) -> Outcome {
+    use oteryn_game_server::durability::DurabilityError;
+    let content = release
+        .content(false)
+        .map_err(|error| Failure::Input(error.to_string()))?;
+    match operator
+        .root
+        .initialize_world_epoch(release.world(), content)
+        .await
+    {
+        Ok(Ok(created)) => {
+            event(if created {
+                "world_epoch=initialized reset_epoch=0"
+            } else {
+                "world_epoch=already_initialized reset_epoch=0"
+            });
+            Ok(())
+        }
+        Ok(Err(reason)) => Err(Failure::Rejected(reason)),
+        Err(error @ DurabilityError::CommitOutcomeUnknown) => {
+            Err(Failure::Ambiguous(error.to_string()))
+        }
+        Err(error) => Err(Failure::Unavailable(error.to_string())),
+    }
+}
+
+async fn world_cutover(
+    operator: &Operator,
+    release: &oteryn_game_server::node::serve::world_cutover::WorldRelease,
+    epoch: u64,
+    request: &str,
+) -> Outcome {
+    use oteryn_game_server::durability::DurabilityError;
+    use oteryn_game_server::durability::public_projections::RESYNC_DEADLINE;
+    use oteryn_game_server::durability::world_reset::WorldCutoverOutcome;
+    let input =
+        |error: oteryn_game_server::node::serve::BootError| Failure::Input(error.to_string());
+    let content = release.content(true).map_err(input)?;
+    let file = WorldCutoverRequestFile {
+        version: FILE_VERSION,
+        world_id: uuid_text(release.world().as_bytes()),
+        reset_epoch: epoch,
+        world_bundle_digest: hex(&content.target),
+        map_revision: content.map_revision.clone(),
+        server_artifact_digest: hex(&content.server),
+        client_artifact_digest: hex(&content.client),
+        frame_binding_digest: hex(&content.frame),
+    };
+    let invalid = || Failure::Input(format!("retained World cutover request {request}"));
+    match operator.read_state_optional(request)? {
+        Some(bytes) => {
+            let retained = WorldCutoverRequestFile::decode(&bytes).map_err(|_| invalid())?;
+            if retained != file {
+                return Err(Failure::Input(format!(
+                    "the retained request {request} names another World cutover"
+                )));
+            }
+        }
+        None => {
+            let bytes = file.encode().map_err(|_| invalid())?;
+            operator.create_state(request, None, &bytes)?;
+        }
+    }
+    let root = &operator.root;
+    // Every node of the World is stopped; one transaction qualifies all its Houses.
+    let _deadline = root.boot_pass_deadline(RESYNC_DEADLINE);
+    let unavailable = |error: DurabilityError| Failure::Unavailable(error.to_string());
+    let installed = root
+        .installed_house_decorations(release.world())
+        .await
+        .map_err(unavailable)?;
+    let cutover = release.cutover(epoch, content, &installed).map_err(input)?;
+    root.maintain_ready_once().await.map_err(unavailable)?;
+    match root.publish_world_cutover(release.world(), cutover).await {
+        Ok(WorldCutoverOutcome::Published) => {
+            event(&format!("world_cutover=published reset_epoch={epoch}"));
+            Ok(())
+        }
+        Ok(WorldCutoverOutcome::AlreadyPublished) => {
+            event(&format!(
+                "world_cutover=already_published reset_epoch={epoch}"
+            ));
+            Ok(())
+        }
+        Ok(WorldCutoverOutcome::HouseConflicts(conflicts)) => {
+            for (house, reason) in &conflicts {
+                event(&format!(
+                    "world_cutover=house_conflict house={house} reason=\"{reason}\""
+                ));
+            }
+            Err(Failure::Rejected(format!(
+                "{} House conflicts; nothing was written",
+                conflicts.len()
+            )))
+        }
+        Ok(WorldCutoverOutcome::Refused(reason)) => Err(Failure::Rejected(reason)),
+        Err(DurabilityError::CommitOutcomeUnknown) => Err(Failure::Ambiguous(format!(
+            "World cutover outcome unknown; re-run with the same --request {request}"
+        ))),
+        Err(error) => Err(unavailable(error)),
+    }
+}
+
 async fn run(raw: Vec<String>) -> Outcome {
     let mut arguments = Arguments::parse(raw)?;
     let invoking = secure_file::effective_uid();
@@ -2285,6 +2456,9 @@ async fn dispatch(
     if arguments.words.first().map(String::as_str) == Some("public-projection") {
         return public_projection(&config, arguments, connect).await;
     }
+    if arguments.words.first().map(String::as_str) == Some("world-reset") {
+        return world_reset(config, invoking, arguments, connect).await;
+    }
     if arguments.words == ["character", "restore-services"] {
         return restore_services(&config, arguments, connect).await;
     }
@@ -2304,7 +2478,7 @@ async fn dispatch(
         Some("assignment") => assignment(&operator, arguments).await,
         Some("content") => content(&operator, arguments).await,
         _ => Err(Failure::Usage(
-            "oteryn-game-ops --config <path> assignment|authorization|character|content|offline|projection|public-projection|registration|s2 ...",
+            "oteryn-game-ops --config <path> assignment|authorization|character|content|offline|projection|public-projection|registration|s2|world-reset ...",
         )),
     }
 }
@@ -2348,15 +2522,15 @@ fn main() -> ExitCode {
         }
     };
     drop(startup);
-    let command =
-        raw.iter()
-            .find_map(|word| match word.as_str() {
-                "assignment" | "authorization" | "character" | "content" | "offline"
-                | "offline-executor" | "projection" | "public-projection" | "registration"
-                | "s2" => Some(word.as_str()),
-                _ => None,
-            })
-            .unwrap_or("unknown");
+    let command = raw
+        .iter()
+        .find_map(|word| match word.as_str() {
+            "assignment" | "authorization" | "character" | "content" | "offline"
+            | "offline-executor" | "projection" | "public-projection" | "registration" | "s2"
+            | "world-reset" => Some(word.as_str()),
+            _ => None,
+        })
+        .unwrap_or("unknown");
     let mut span = oteryn_error_codes::Span::start(
         oteryn_error_codes::Level::Info,
         "ops",
@@ -3113,6 +3287,77 @@ node_identities = ["status.test"]
         assert!(matches!(outcome, Err(Failure::Input(_))));
         assert!(connected.borrow().is_empty());
     }
+
+    #[test]
+    fn world_reset_refuses_wrong_arguments_before_any_login() {
+        let document = |projection: &str| {
+            format!(
+                "[operator]\nstate_directory = \"/nonexistent/oteryn-ops-state\"\nservice_uid = 990\n\
+                 [database]\n{WORLD_RESET_DATABASE}\
+                 [character]\nfence_directory = \"/var/lib/oteryn/character-fence\"\n\
+                 authority_scope_id = \"character-primary\"\nissuer_identity = \"game-ops\"\n{projection}"
+            )
+        };
+        let owner = format!(
+            "[projection]\nepoch_fence_file = \"/var/lib/oteryn/projection/epoch-fence\"\n\
+             [projection.database]\n{WORLD_RESET_DATABASE}"
+        );
+        let connected = RefCell::new(0);
+        let connect = async |_: &DatabaseConfig| {
+            *connected.borrow_mut() += 1;
+            Err(Failure::Unavailable("not connected in tests".into()))
+        };
+        let run = |projection: &str, words: &[&str]| {
+            let config = OpsConfig::parse(document(projection).as_bytes()).unwrap();
+            let arguments =
+                Arguments::parse(words.iter().map(|word| (*word).to_owned()).collect()).unwrap();
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(dispatch(config, 0, arguments, &connect))
+        };
+        let node = ["--node-config", "/etc/oteryn/node.toml"];
+        let cutover =
+            |tail: &[&'static str]| [&["world-reset", "cutover"][..], &node[..], tail].concat();
+        let whole = cutover(&["--epoch", "3", "--request", "cutover-3"]);
+        for words in [
+            vec!["world-reset"],
+            vec!["world-reset", "publish"],
+            [&["world-reset", "initialize", "now"][..], &node[..]].concat(),
+            vec!["world-reset", "initialize"],
+            [
+                &["world-reset", "initialize"][..],
+                &node[..],
+                &["--epoch", "3"],
+            ]
+            .concat(),
+            cutover(&["--epoch", "3"]),
+            cutover(&["--request", "cutover-3"]),
+            cutover(&["--epoch", "3", "--request", "cutover-3", "--force", "true"]),
+        ] {
+            let outcome = run(&owner, &words);
+            assert!(matches!(outcome, Err(Failure::Usage(_))), "{words:?}");
+        }
+        let outcome = run(
+            &owner,
+            &cutover(&["--epoch", "next", "--request", "cutover-3"]),
+        );
+        assert!(matches!(outcome, Err(Failure::Input(text)) if text == "invalid epoch"));
+        // The control login of the ops config cannot publish a reset.
+        let outcome = run("", &whole);
+        assert!(matches!(outcome, Err(Failure::Usage(text)) if text.contains("[projection]")));
+        // The request is retained before the database is asked, so its directory comes first.
+        let outcome = run(&owner, &whole);
+        assert!(
+            matches!(outcome, Err(Failure::Input(text)) if text.contains("operator.state_directory"))
+        );
+        assert_eq!(*connected.borrow(), 0);
+    }
+
+    const WORLD_RESET_DATABASE: &str = "transport_ip = \"127.0.0.1\"\nport = 5432\n\
+         tls_server_name = \"db.internal\"\ndatabase = \"oteryn\"\nusername = \"owner\"\n\
+         password_file = \"/etc/oteryn/ops/owner-password\"\n\
+         root_ca_file = \"/etc/oteryn/ops/db-ca.pem\"\nholder_slot = 1\n";
 
     #[test]
     fn restore_services_needs_its_section_and_never_opens_the_operator_root() {

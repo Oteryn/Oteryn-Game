@@ -1,6 +1,7 @@
 """Build the committed Game catalogue artifact.
 
 Use --preproduction to emit populated records for offline Platform compatibility.
+Use --testing to emit the same records for activation outside production.
 """
 
 from __future__ import annotations
@@ -101,10 +102,17 @@ def _materialize_tree(root: Path, checkout: Path, revision: str, git_env: dict) 
 
 
 def build(
-    root: Path, output: Path, *, preproduction: bool = False, achievement_feed: bool = False
+    root: Path,
+    output: Path,
+    *,
+    preproduction: bool = False,
+    testing: bool = False,
+    achievement_feed: bool = False,
 ) -> str:
-    if preproduction and achievement_feed:
-        raise ValueError("the private achievement and public preproduction modes are exclusive")
+    if preproduction + testing + achievement_feed > 1:
+        raise ValueError(
+            "the private achievement, public preproduction and testing modes are exclusive"
+        )
     if achievement_feed and output.name.casefold() in {
         "game-platform-catalog.json", "game-platform-catalog.json.sha256"
     }:
@@ -152,6 +160,8 @@ def build(
             adapter_args = ["content/world", revision, generated_at]
             if preproduction:
                 adapter_args.append("--preproduction")
+            elif testing:
+                adapter_args.append("--testing")
             producer_command = ["produce", source, output]
         command = [
             "cargo", "run", "--locked", "--quiet",
@@ -184,11 +194,17 @@ if __name__ == "__main__":
         action="store_true",
         help="emit populated records for offline compatibility",
     )
+    modes.add_argument(
+        "--testing",
+        action="store_true",
+        help="emit populated records for activation outside production",
+    )
     modes.add_argument("--achievement-feed", action="store_true",
                        help="emit the private G-4 achievement catalogue")
     args = parser.parse_args()
     try:
         print(build(args.root, args.output, preproduction=args.preproduction,
+                    testing=args.testing,
                     achievement_feed=args.achievement_feed))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"catalogue build refused: {str(error)[:512]}", file=sys.stderr)

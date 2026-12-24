@@ -1003,7 +1003,7 @@ impl DurabilityRoot {
                                 transaction_id: fee.transaction_id,
                                 event_id: fee.event_id,
                                 occurred_at_unix_ms: fee.occurred_at_unix_ms,
-                                server_build_id: "oteryn-game-server".into(),
+                                server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
                                 change: fee.change.clone(),
                             };
                             match burn_fee_in_transaction(&mut tx, &fence, &burn).await {

@@ -242,7 +242,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         .await?
         .ok_or("published reset")?;
     let epoch = h.root.finish_bundle_world_reset(
-        &authority, &h.node, &reset, (&room, &room), &houses,
+        &authority, &h.node, &reset, &room, &houses,
     )
     .await?
     .ok_or("committed bundle reset")?;
