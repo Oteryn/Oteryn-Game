@@ -1315,10 +1315,11 @@ async fn admit_with_runes(
     tag: u8,
     row: &str,
 ) -> TestResult<DevClientSession> {
-    let runes: &[(u32, u32)] = if row == "C16b" {
-        &[(3165, GRANTED_RUNES)]
-    } else {
-        &[(3180, GRANTED_RUNES), (3156, GRANTED_RUNES)]
+    let runes: &[(u32, u32)] = match row {
+        "C16b" => &[(3165, GRANTED_RUNES)],
+        "C16c" => &[(3203, GRANTED_RUNES)],
+        "C16d" => &[(3197, GRANTED_RUNES)],
+        _ => &[(3180, GRANTED_RUNES), (3156, GRANTED_RUNES)],
     };
     let mut seed = admit_row(clients, tag, 1).await?;
     let socket = pvp_fixture::control_socket_env(clients.world);
@@ -3419,7 +3420,7 @@ const SUMMON_ACTIONS: &[&str] = &[
 ];
 const ACQUIRE_ACTIONS: &[&str] = &[
     "buy-convince",
-    "buy-animate",
+    "carried-animate",
     "convince-floor-refusal",
     "animate-floor-refusal",
     "convince-payment-master",
@@ -3460,6 +3461,11 @@ async fn admit_in_town(
 }
 
 async fn companion_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
+    character_prep::declare_seeded(
+        "C16c",
+        "carried-runes",
+        "the Animate Dead runes are a fixture: no reachable vendor sells them; the player buys the rest and casts every rune",
+    );
     for (id, actions, tag) in [
         ("C13", SUMMON_ACTIONS, 0xd0),
         ("C16c", ACQUIRE_ACTIONS, 0xd8),
@@ -3468,6 +3474,10 @@ async fn companion_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         let watch = row.0.watch();
         let result: TestResult = async {
             let _row = watch.enter();
+            if id == "C16c" {
+                let mut seeded = admit_with_runes(clients, tag ^ 0x04, id).await?;
+                player_logout(&mut seeded).await?;
+            }
             let mut client = admit_in_town(clients, world, tag, 1).await?;
             let mut completed = false;
             let deadline =
@@ -3717,7 +3727,11 @@ async fn companion_behavior(
             break;
         }
         if tokio::time::Instant::now() >= until {
-            return Err("exact companion did not follow real player movement".into());
+            return Err(format!(
+                "exact companion did not follow real player movement: start={start:?} now={:?} owner={owner:?}",
+                entry.position
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
@@ -4583,8 +4597,8 @@ async fn acquired_companions(
     let mana = companion_mana(input, "Rat")?;
     let (convince_ref, sequence) = acquire_rune(client, world, 3177).await?;
     row.pass("buy-convince", sequence);
-    let (animate_ref, sequence) = acquire_rune(client, world, 3203).await?;
-    row.pass("buy-animate", sequence);
+    let (animate_ref, sequence) = granted_rune(client, 3203)?;
+    row.pass("carried-animate", sequence);
     non_pz(client, world).await?;
     row.pass(
         "convince-floor-refusal",
@@ -4818,7 +4832,7 @@ mod companion_death_tests {
 
 const TILE_ITEM_ACTIONS: &[&str] = &[
     "buy-chameleon",
-    "buy-disintegrate",
+    "carried-disintegrate",
     "buy-movable-target",
     "player-drop-target",
     "chameleon-floor-refusal",
@@ -4834,11 +4848,16 @@ const TILE_ITEM_ACTIONS: &[&str] = &[
 ];
 
 async fn tile_item_row(clients: &SeamClients<'_>, world: &BundleWorld) {
+    character_prep::declare_seeded(
+        "C16d",
+        "carried-runes",
+        "the Disintegrate runes are a fixture: no reachable vendor sells them; the player buys the rest and casts every rune",
+    );
     let mut row = Row::new("C16d", TILE_ITEM_ACTIONS);
     let watch = row.0.watch();
     let result: TestResult = async {
         let _row = watch.enter();
-        let mut client = admit_row(clients, 0xe0, 1).await?;
+        let mut client = admit_with_runes(clients, 0xe0, "C16d").await?;
         let mut completed = false;
         let result = watch
             .bound(
@@ -5066,8 +5085,8 @@ async fn tile_items(
     let baseline = own_binding(client)?.look;
     let (chameleon_ref, sequence) = acquire_rune(client, world, 3178).await?;
     row.pass("buy-chameleon", sequence);
-    let (disintegrate_ref, sequence) = acquire_rune(client, world, 3197).await?;
-    row.pass("buy-disintegrate", sequence);
+    let (disintegrate_ref, sequence) = granted_rune(client, 3197)?;
+    row.pass("carried-disintegrate", sequence);
     // Ordinary shop purchase, never a provisioned object or a pre-existing map
     // item whose disappearance could be decay. Backpacks have no decay clock.
     let (target_ref, sequence) = acquire_rune(client, world, 2854).await?;
