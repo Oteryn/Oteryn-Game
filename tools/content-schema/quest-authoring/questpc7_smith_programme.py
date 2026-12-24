@@ -10,7 +10,7 @@ MAP = 'content/world/placements/region-z08-x128-y125.b3'
 RETIRED_PROP_PATH = 'content/world/placements/authored-questpc7-smith.json'
 # The QMECH overlay changes only (32769, 32026, 8); the complete 31x31
 # Smith area and its three source anchors retain their reviewed map semantics.
-MAP_SHA = 'c5d2aefe37c52ffa0648e346bbd928e3291cc9541d1fc6d4fdae3583719318ef'
+MAP_SHA = '3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c'
 PEER = '3b315d18dbb0a3a00149a2a14b9a19fcb42053a1'
 
 

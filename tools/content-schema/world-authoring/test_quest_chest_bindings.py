@@ -12,6 +12,122 @@ import quest_chest_bindings as chests
 import world_region_codec as codec
 
 
+HOLDS = "tools/content-schema/world-authoring/quest-chest-holds.json"
+
+
+def callback_positions(value):
+    """Exact map positions that a World use callback owns."""
+    if isinstance(value, list):
+        for child in value:
+            yield from callback_positions(child)
+    elif isinstance(value, dict):
+        selector = value.get("selector")
+        if value.get("trigger") == "use" and isinstance(selector, dict):
+            for owner in (selector, selector.get("native") or {}):
+                position = owner.get("position")
+                if position:
+                    yield position["x"], position["y"], -position["floor"]
+        for child in value.values():
+            yield from callback_positions(child)
+
+
+class RewardPlacementOwners(unittest.TestCase):
+    """Every reward placement opens on the shipped map or is held with a reason."""
+
+    @classmethod
+    def setUpClass(cls):
+        placements = chests.ROOT / "content/world/placements"
+        palette = json.loads((placements / "index.json").read_bytes())["palette"]
+        quests = chests.ROOT / "content/quests"
+        owned, aliases = set(), {}
+        for path in quests.rglob("*.json"):
+            if path.is_relative_to(quests / "definitions"):
+                continue
+            document = json.loads(path.read_bytes())
+            owned.update(callback_positions(document))
+            if path.parent.name == "native-reward-placement-aliases" or (
+                path.name == "native-reward-placement-aliases.json"
+            ):
+                for row in document["aliases"]:
+                    position = row["project_position"]
+                    aliases[(row["claim"], *(position[k] for k in "xyz"))] = (
+                        row["ordinal"],
+                        row.get("native_appearance") or row["appearance"],
+                    )
+        regions, cls.unbound, cls.bound = {}, {}, set()
+        for claim, definition in chests.claim_definitions(chests.ROOT).items():
+            for placement in definition["placements"]:
+                source = placement["source_binding"]
+                x, y, z = (source["project_position"][k] for k in "xyz")
+                uids = {
+                    row["unique_id"]
+                    for row in source["legacy_unique_ids"]
+                    if row["server"] == "crystalserver"
+                }
+                name = codec.region_name(z, x // 256, y // 256)
+                if name not in regions:
+                    path = placements / name
+                    regions[name] = (
+                        {
+                            tile[:2]: tile[-1]
+                            for _, tiles in codec.decode_region(path.read_bytes())[3]
+                            for tile in tiles
+                        }
+                        if path.exists()
+                        else {}
+                    )
+                items = [
+                    (palette[index]["source_item_id"], (attrs or {}).get("unique"))
+                    for index, depth, attrs in regions[name].get((x, y), ())
+                    if not depth
+                ]
+                tagged = [appearance for appearance, uid in items if uid in uids]
+                if tagged == [placement["appearance_tibia_id"]]:
+                    cls.bound.add(claim)
+                    continue
+                ordinal, appearance = aliases.get((claim, x, y, z), (None, None))
+                aliased = (
+                    ordinal is not None
+                    and items[ordinal : ordinal + 1] == [(appearance, None)]
+                    and not any(uid for _, uid in items)
+                )
+                if not aliased and (x, y, z) not in owned:
+                    cls.unbound.setdefault(claim, []).append((x, y, z))
+        document = json.loads((chests.ROOT / HOLDS).read_bytes())
+        cls.holds = {row["claim"]: row["reason"] for row in document["holds"]}
+
+    def test_every_placement_has_an_owner_or_a_recorded_hold(self):
+        without_uid = {chests.WRATH_EQUIPMENT_CLAIM}
+        missing = {
+            claim: positions
+            for claim, positions in self.unbound.items()
+            if claim not in self.holds and claim not in without_uid
+        }
+        self.assertEqual(missing, {})
+        self.assertGreater(len(self.bound), 200)
+
+    def test_a_hold_names_a_closed_claim_and_its_reason(self):
+        self.assertTrue(all(self.holds.values()))
+        self.assertEqual(self.holds.keys() - self.unbound.keys(), set())
+        self.assertEqual(self.holds.keys() & self.bound, set())
+
+
+class FalconChests(unittest.TestCase):
+    KEY = chests.FALCON_CLAIM + "coast"
+
+    def test_only_the_six_random_cooldown_chests_are_selected(self):
+        claims = chests.claim_definitions(chests.ROOT)
+        selected = [key for key, row in claims.items() if chests.falcon_claim(row)]
+        self.assertEqual(len(selected), 6)
+        for change in (
+            {"readiness": "ready"},
+            {"data_holds": ["HELD"]},
+            {"claim": {"per": "character", "repeat": {"kind": "once"}}},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(chests.falcon_claim({**claims[self.KEY], **change}))
+
+
 class QuestChestBindings(unittest.TestCase):
     def test_classic_quest_selectors_from_committed_regions(self):
         expected = (
