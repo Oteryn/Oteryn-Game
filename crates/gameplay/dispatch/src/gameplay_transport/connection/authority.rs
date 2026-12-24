@@ -892,6 +892,18 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// `entry` of the open `corpse` into the main backpack, answered from the memory of the
+    /// Channel. As [`Self::move_from_memory`].
+    fn loot_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _corpse: ItemKey,
+        _entry: ItemKey,
+    ) -> impl Future<Output = Option<LoopMoveResult>> {
+        async { None }
+    }
+
     /// Whether memory answered this move already. Its receipt may not be stored yet.
     fn moved_from_memory(
         &self,

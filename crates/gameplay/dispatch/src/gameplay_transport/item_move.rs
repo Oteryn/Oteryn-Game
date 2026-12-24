@@ -750,6 +750,23 @@ fn carried_move(
     })
 }
 
+/// The corpse and its entry that `intent` takes whole into the main backpack, if the open corpse
+/// of `view` shows that entry.
+fn corpse_loot(
+    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+    count: Option<u32>,
+    view: &SessionItemView,
+) -> Option<(ItemKey, ItemKey)> {
+    let entry = view.resolve(intent.source)?;
+    if count.is_some()
+        || !matches!(intent.destination, ItemMoveDestination::MainBackpack)
+        || view.equipped_slot(&entry).is_some()
+    {
+        return None;
+    }
+    Some((view.open_corpse_of(&entry)?, entry))
+}
+
 /// Command 9 answered from the memory of the Channel, before every owner that asks the
 /// database. `None`: nothing has happened, and the owners decide.
 pub(super) async fn move_from_memory<A: FreshAdmissionAuthority>(
@@ -764,23 +781,49 @@ pub(super) async fn move_from_memory<A: FreshAdmissionAuthority>(
     view: &mut SessionItemView,
 ) -> Option<ItemMoveStep> {
     // The answer of the first send was lost. Its handles may be stale now.
-    if !authority.moved_from_memory(actor, command).await {
-        let request = carried_move(intent, count, view)?;
-        match authority.move_from_memory(actor, command, request).await? {
-            LoopMoveResult::Committed => {}
-            LoopMoveResult::Refused(refusal) => return Some(refused_loop_move(refusal, selection)),
-            LoopMoveResult::Busy
-            | LoopMoveResult::HolderBusy(_)
-            | LoopMoveResult::TooFar
-            | LoopMoveResult::Retry
-            | LoopMoveResult::Unknown => return None,
-        }
+    if authority.moved_from_memory(actor, command).await {
+        return Some(moved_again(authority, actor, command, view).await);
     }
-    Some(moved_inside(authority, actor, command, view).await)
+    let loot = corpse_loot(intent, count, view);
+    let result = if let Some((corpse, entry)) = loot {
+        authority
+            .loot_from_memory(actor, command, corpse, entry)
+            .await?
+    } else {
+        let request = carried_move(intent, count, view)?;
+        authority.move_from_memory(actor, command, request).await?
+    };
+    match result {
+        LoopMoveResult::Committed if loot.is_some() => {
+            Some(committed(authority, actor, command, view).await)
+        }
+        LoopMoveResult::Committed => Some(moved_inside(authority, actor, command, view).await),
+        LoopMoveResult::Refused(refusal) => Some(refused_loop_move(refusal, selection)),
+        LoopMoveResult::Busy
+        | LoopMoveResult::HolderBusy(_)
+        | LoopMoveResult::TooFar
+        | LoopMoveResult::Retry
+        | LoopMoveResult::Unknown => None,
+    }
+}
+
+/// `MOVED` for a repeated command that memory answered before. It may have been loot, so an open
+/// corpse is shown again as well.
+pub(super) async fn moved_again<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    view: &mut SessionItemView,
+) -> ItemMoveStep {
+    if view.continuity().open_corpse.is_some() {
+        committed(authority, actor, command, view).await
+    } else {
+        moved_inside(authority, actor, command, view).await
+    }
 }
 
 /// `MOVED` with the new inventory. A move inside the carried tree leaves an open corpse alone.
-pub(super) async fn moved_inside<A: FreshAdmissionAuthority>(
+async fn moved_inside<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
     command: UseCommand,

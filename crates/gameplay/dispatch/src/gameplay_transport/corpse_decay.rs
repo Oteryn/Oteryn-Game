@@ -1,4 +1,5 @@
 //! D113/D135 and NIGHT-W1 decision 11: corpse deadlines are independent of ordinary Ground.
+use super::channel_journal::Corpses;
 use super::{CheckoutOutcome, ComposedFreshAdmission};
 use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -85,6 +86,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Ok(mut cursors) = self.states.background_cursors.lock() {
                 cursors.insert("corpse", start + 1);
             }
+            // The lane is held here, so nobody waits for the save of loot. The corpse stays due.
+            let decayed = [corpse.corpse_item_instance_id];
+            let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&decayed)) else {
+                return false;
+            };
             match self
                 .root
                 .retire_decayed_corpse(

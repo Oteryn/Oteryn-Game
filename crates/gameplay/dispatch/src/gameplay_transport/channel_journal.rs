@@ -37,6 +37,7 @@ use crate::durability::channel_batch::{
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::item_queue::QueuedItem;
+use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use list::{Freeze, List};
@@ -322,6 +323,94 @@ impl ChannelJournal {
             .push_item(item, from, after, Instant::now())
     }
 
+    /// One loot that was planned from the carried items and the corpse in `from`, and leaves
+    /// `after`. As [`ChannelJournal::record_item`]. [`NotRecorded::Differs`] also when another
+    /// player took from the corpse since it was planned.
+    pub fn record_loot(
+        &self,
+        item: QueuedItem,
+        from: (&Arc<ItemUseInventory>, &Arc<CorpseCopy>),
+        after: (ItemUseInventory, CorpseCopy),
+    ) -> Result<(), NotRecorded> {
+        self.lock()
+            .ok_or(NotRecorded::Off)?
+            .push_loot(item, from, after, Instant::now())
+    }
+
+    /// What the corpse holds now, unsaved loot included. `None` when memory does not know it.
+    #[must_use]
+    pub fn corpse(&self, corpse: [u8; 16]) -> Option<Arc<CorpseCopy>> {
+        self.lock()?.corpse(corpse)
+    }
+
+    /// Whether everybody may loot this known corpse now, and not only its owner.
+    #[must_use]
+    pub fn corpse_is_free(&self, corpse: [u8; 16]) -> bool {
+        self.lock()
+            .is_some_and(|list| list.is_free(corpse, Instant::now()))
+    }
+
+    /// Whether loot may be answered from memory now. Not while a writer of all corpses waits.
+    #[must_use]
+    pub fn may_loot(&self) -> bool {
+        self.lock()
+            .is_some_and(|list| list.may_loot(Instant::now()))
+    }
+
+    /// Start a read of a stored corpse. `None` while loot from it is unsaved, or while a writer
+    /// outside this list works on a corpse.
+    #[must_use]
+    pub fn begin_corpse_read(&self, corpse: [u8; 16]) -> Option<CorpseRead> {
+        self.lock()?.begin_corpse_read(corpse).map(CorpseRead)
+    }
+
+    /// Keep what the read found. Everybody may loot the corpse from `free` on. `false` when the
+    /// corpse may have changed meanwhile.
+    pub fn keep_corpse(&self, read: CorpseRead, copy: Arc<CorpseCopy>, free: Instant) -> bool {
+        self.lock()
+            .is_some_and(|mut list| list.keep_corpse(read.0, copy, free))
+    }
+
+    /// Something outside this list is about to change `corpses`: a decay, a sweep, a skinning, or
+    /// a player who loots without memory. Their copies go, and no corpse is read while the answer
+    /// lives.
+    ///
+    /// `None`: a player was shown loot from them that is not saved. Nothing may be written then.
+    /// The save comes early; try again on the next turn, or wait with
+    /// [`ChannelJournal::loot_saved`]. Nobody waits here, so a caller may hold the lane.
+    pub fn write_corpses(&self, corpses: Corpses<'_>) -> Option<CorpseWrite<'_>> {
+        let Some(mut list) = self.lock() else {
+            return Some(CorpseWrite(None));
+        };
+        let begun = list.begin_corpse_write(corpses, Instant::now());
+        drop(list);
+        if !begun {
+            self.wake.notify_one();
+            return None;
+        }
+        Some(CorpseWrite(Some(self)))
+    }
+
+    /// Wait until all loot from `corpses` that is unsaved now is saved. `false` when it is not by
+    /// `deadline`. The caller holds no lane: the save of loot needs it.
+    pub async fn loot_saved(&self, corpses: Corpses<'_>, deadline: Instant) -> bool {
+        let Some(until) = self.lock().map(|mut list| {
+            let until = list.last_loot(corpses);
+            if until > 0 {
+                list.save_early();
+            }
+            until
+        }) else {
+            return true;
+        };
+        self.wake.notify_one();
+        let reached = self.until(|list| list.reached(until, &[]));
+        matches!(
+            tokio::time::timeout_at(deadline, reached).await,
+            Ok(Some(true))
+        )
+    }
+
     /// The session in which the Character of `game_session` plays here, if it acted already.
     #[must_use]
     pub fn session_of(&self, game_session: GameSessionId) -> Option<SaveSession> {
@@ -346,8 +435,25 @@ impl ChannelJournal {
     /// Keep what the read found. `false` when the carried items may have changed meanwhile; read
     /// again then.
     pub fn keep_carried(&self, read: CarriedRead, inventory: Arc<ItemUseInventory>) -> bool {
+        self.keep_carried_up_to(read, inventory, None)
+    }
+
+    /// As [`ChannelJournal::keep_carried`], with the most that these items may weigh. Both were
+    /// read after `read` began.
+    pub fn keep_carried_up_to(
+        &self,
+        read: CarriedRead,
+        inventory: Arc<ItemUseInventory>,
+        limit: Option<u64>,
+    ) -> bool {
         self.lock()
-            .is_some_and(|mut list| list.keep_carried(read.session, read.read, inventory))
+            .is_some_and(|mut list| list.keep_carried(read.session, read.read, inventory, limit))
+    }
+
+    /// What `session` carries now and the most that it may weigh, if memory knows both.
+    #[must_use]
+    pub fn carried_with_limit(&self, session: SaveSession) -> Option<(Arc<ItemUseInventory>, u64)> {
+        self.lock()?.carried_with_limit(session)
     }
 
     /// A writer outside this list changed what `character` carries, or may have.
@@ -623,6 +729,40 @@ impl Drop for CarriedWrite<'_> {
         self.end(|_| true);
     }
 }
+
+/// The corpses that a writer outside the list changes.
+#[derive(Debug, Clone, Copy)]
+pub enum Corpses<'a> {
+    /// The ones that are, or that hold, one of these items.
+    These(&'a [[u8; 16]]),
+    /// The writer finds out itself which ones.
+    Any,
+}
+
+/// A writer outside the list changes corpses while this lives. See
+/// [`ChannelJournal::write_corpses`].
+#[must_use]
+pub struct CorpseWrite<'a>(Option<&'a ChannelJournal>);
+
+impl CorpseWrite<'_> {
+    /// For a scope without a list.
+    pub const fn unlisted() -> Self {
+        Self(None)
+    }
+}
+
+impl Drop for CorpseWrite<'_> {
+    fn drop(&mut self) {
+        if let Some(mut list) = self.0.and_then(ChannelJournal::lock) {
+            list.end_corpse_write();
+        }
+    }
+}
+
+/// A read of a corpse on its way. See [`ChannelJournal::begin_corpse_read`].
+#[derive(Debug)]
+#[must_use]
+pub struct CorpseRead(u64);
 
 /// A read of carried items on its way. See [`ChannelJournal::begin_carried_read`].
 #[derive(Debug)]

@@ -17,6 +17,8 @@ use crate::durability::item_transfer::{ItemWeightLookup, ItemWeightRefused};
 use crate::durability::item_use::ItemUseInventory;
 use tokio::time::Instant;
 
+mod loot;
+
 const GOLD_POUCH: &str = "oteryn:item.tibia.i23721";
 
 /// The rules of one admitted generation, owned, because the save runs after the command.

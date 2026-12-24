@@ -72,7 +72,7 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
         false
     };
     if !named_house && authority.moved_from_memory(actor, use_command).await {
-        let step = item_move::moved_inside(authority, actor, use_command, view).await;
+        let step = item_move::moved_again(authority, actor, use_command, view).await;
         let dispatch = finish(
             authority,
             actor,

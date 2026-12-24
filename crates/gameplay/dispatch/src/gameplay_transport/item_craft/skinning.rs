@@ -4,6 +4,7 @@ use super::*;
 use crate::durability::item_craft::{SkinningOutcome, SkinningRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::gameplay_transport::channel_journal::Corpses;
 use crate::gameplay_transport::{detect_parked_command, within_operation};
 use oteryn_gameplay_items::fishing;
 
@@ -280,6 +281,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(Some)
                 .map_err(|busy| busy.map_or(JamRouteError::Failed, JamRouteError::Busy));
         }
+        // The lane is held: while loot from this corpse is unsaved the command parks and lets go.
+        let skinned = [corpse];
+        let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&skinned)) else {
+            return Err(JamRouteError::Busy(
+                crate::gameplay_transport::HolderBusy::deadline(),
+            ));
+        };
         request.craft.source = tool;
         request.corpse = corpse;
         self.mark_use_receipt(

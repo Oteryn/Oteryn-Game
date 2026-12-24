@@ -17,6 +17,8 @@ use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_queue::{
     QueuedFuture, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
 };
+use crate::durability::item_transfer::queued::CorpseCopy;
+use crate::durability::item_transfer::{BackpackEntry, InventoryItem};
 use crate::durability::spell_owner_commit::SpellLane;
 use crate::foundation::{ChannelId, GameSessionId, WorldId};
 use oteryn_foundation::CancellationToken;
@@ -1536,17 +1538,15 @@ async fn a_write_that_leaves_the_copy_as_it_is_costs_no_read() {
     assert!(journal.carried(session(A)).is_none());
 
     let mut spear = inventory(0);
-    spear
-        .equipment
-        .push(crate::durability::item_transfer::InventoryItem {
-            item_instance_id: id(50),
-            definition: crate::durability::item_mint::TypedDefinitionRef {
-                family: "Item".into(),
-                production_key: "spear".into(),
-                revision_ref: "definition-r1".into(),
-            },
-            quantity: 5,
-        });
+    spear.equipment.push(InventoryItem {
+        item_instance_id: id(50),
+        definition: crate::durability::item_mint::TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: "spear".into(),
+            revision_ref: "definition-r1".into(),
+        },
+        quantity: 5,
+    });
     let read = journal.begin_carried_read(session(A)).expect("free");
     assert!(journal.keep_carried(read, Arc::new(spear)));
     write(Unsaved::Overtake).changed_only(id(50));
@@ -1599,4 +1599,222 @@ fn a_session_is_found_by_its_name_until_it_is_over() {
     journal.forget_carried(session(1).character);
     assert_eq!(journal.session_of(name), Some(session(1)));
     assert_eq!(journal.session_of(session(2).game_session), None);
+}
+
+/// The corpse in the tests. The items `number` and `number` + 1 lie in it.
+const CORPSE: u8 = 80;
+
+fn corpse(entries: &[u8]) -> CorpseCopy {
+    let lying = (0..)
+        .zip(entries)
+        .map(|(placement_ordinal, entry)| BackpackEntry {
+            placement_ordinal,
+            item: InventoryItem {
+                item_instance_id: id(*entry),
+                definition: crate::durability::item_mint::TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: "loot".into(),
+                    revision_ref: "definition-r1".into(),
+                },
+                quantity: 1,
+            },
+        });
+    CorpseCopy::for_test(id(CORPSE), id(A), lying.collect())
+}
+
+/// Read the corpse as the first player who loots it does. Everybody may loot it.
+fn open(journal: &ChannelJournal, entries: &[u8]) {
+    let read = journal.begin_corpse_read(id(CORPSE)).expect("free");
+    assert!(journal.keep_corpse(read, Arc::new(corpse(entries)), Instant::now()));
+}
+
+/// `actor` takes `entry` with action `number`, as planned from the copies `from`.
+fn take(
+    journal: &ChannelJournal,
+    (number, actor, entry): (u8, u8, u8),
+    from: (&Arc<ItemUseInventory>, &Arc<CorpseCopy>),
+) -> Result<(), NotRecorded> {
+    let loot = item(number, actor, &[entry, CORPSE]).alone_under(SpellLane::for_scope(scope()));
+    let mut left = CorpseCopy::clone(from.1);
+    left.entries
+        .retain(|lying| lying.item.item_instance_id != id(entry));
+    journal.record_loot(loot, from, (inventory(u16::from(number)), left))
+}
+
+/// As [`take`] from what memory shows now.
+fn take_now(journal: &ChannelJournal, number: u8, actor: u8, entry: u8) -> Result<(), NotRecorded> {
+    let carried = journal.carried(session(actor)).expect("loaded");
+    let held = journal.corpse(id(CORPSE)).expect("open");
+    take(journal, (number, actor, entry), (&carried, &held))
+}
+
+fn lies_in_the_corpse(journal: &ChannelJournal) -> Option<Vec<[u8; 16]>> {
+    let held = journal.corpse(id(CORPSE))?;
+    Some(
+        held.entries
+            .iter()
+            .map(|entry| entry.item.item_instance_id)
+            .collect(),
+    )
+}
+
+/// Two players look into one corpse and both take the sword. One gets it. The other plans again
+/// from the copy without it, and his own items are as before.
+#[tokio::test(start_paused = true)]
+async fn of_two_looters_one_gets_the_item() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    load(&journal, B);
+    open(&journal, &[81, 82]);
+    let held = journal.corpse(id(CORPSE)).expect("open");
+    let [first, second] = [A, B].map(|actor| journal.carried(session(actor)).expect("loaded"));
+    assert_eq!(take(&journal, (1, B, 81), (&second, &held)), Ok(()));
+    assert_eq!(
+        take(&journal, (2, A, 81), (&first, &held)),
+        Err(NotRecorded::Differs)
+    );
+    let unchanged = journal.carried(session(A)).expect("loaded");
+    assert!(Arc::ptr_eq(&first, &unchanged));
+    assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(82)]));
+    assert_eq!(take_now(&journal, 3, A, 82), Ok(()));
+    assert_eq!(lies_in_the_corpse(&journal), Some(Vec::new()));
+    beside(&journal, &store, &owner, seconds(6)).await;
+    store.with(|durable| {
+        assert_eq!(durable.items, [id(1), id(3)]);
+        assert_eq!(durable.groups, [1, 1], "the lane is held for one loot");
+    });
+}
+
+/// The transaction refuses a loot, for the owner window or the weight. The item is in the corpse
+/// again, and what others took from the copy after it goes back too.
+#[tokio::test(start_paused = true)]
+async fn refused_loot_takes_the_copy_of_the_corpse_with_it() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(1)));
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    open(&journal, &[81, 82]);
+    take_now(&journal, 1, A, 81).expect("refused later");
+    take_now(&journal, 2, B, 82).expect("from the copy without it");
+    act(&journal, 3, C, &[70]).expect("independent");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(3)]);
+    assert!(journal.corpse(id(CORPSE)).is_none(), "read again");
+    assert!(journal.begin_corpse_read(id(CORPSE)).is_some());
+    assert!(journal.ending(session(A)).is_some());
+    assert!(journal.ending(session(B)).is_some());
+    assert_eq!(journal.ending(session(C)), None);
+}
+
+/// A decay, a skinning or a loot outside the list. It may not write over unsaved loot. Then it
+/// drops the copy, and nobody reads the corpse before it is done.
+#[tokio::test(start_paused = true)]
+async fn a_writer_of_a_corpse_waits_for_its_loot_and_drops_the_copy() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    open(&journal, &[81, 82]);
+    take_now(&journal, 1, A, 81).expect("loot");
+    let by_corpse = [id(CORPSE)];
+    let by_item = [id(82)];
+    assert!(journal.write_corpses(Corpses::These(&by_corpse)).is_none());
+    assert!(
+        journal.may_loot(),
+        "only a writer of all corpses stops loot"
+    );
+    let other = [id(90)];
+    drop(
+        journal
+            .write_corpses(Corpses::These(&other))
+            .expect("another corpse"),
+    );
+    assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(82)]));
+
+    beside(&journal, &store, &owner, async {
+        let deadline = soon();
+        assert!(
+            journal
+                .loot_saved(Corpses::These(&by_corpse), deadline)
+                .await
+        );
+        assert!(Instant::now() < deadline, "the save came early");
+    })
+    .await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+
+    // The writer knows only an item that lies in it.
+    let writer = journal
+        .write_corpses(Corpses::These(&by_item))
+        .expect("all is saved");
+    assert!(journal.corpse(id(CORPSE)).is_none());
+    assert!(journal.begin_corpse_read(id(CORPSE)).is_none());
+    drop(writer);
+
+    // A read that began before a writer may have found the rows as they were.
+    let slow = journal.begin_corpse_read(id(CORPSE)).expect("free");
+    drop(
+        journal
+            .write_corpses(Corpses::These(&by_corpse))
+            .expect("free"),
+    );
+    assert!(!journal.keep_corpse(slow, Arc::new(corpse(&[82])), Instant::now()));
+    assert!(journal.corpse(id(CORPSE)).is_none());
+}
+
+/// The sweep of the server save finds the corpses itself. Players who go on looting may not keep
+/// it out for ever.
+#[tokio::test(start_paused = true)]
+async fn a_writer_of_all_corpses_stops_new_loot_for_a_moment() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    open(&journal, &[81, 82]);
+    act(&journal, 1, A, &[50]).expect("a potion is no loot");
+    drop(
+        journal
+            .write_corpses(Corpses::Any)
+            .expect("no loot is unsaved"),
+    );
+    assert!(journal.corpse(id(CORPSE)).is_none(), "all copies go");
+    assert!(journal.may_loot());
+
+    open(&journal, &[81, 82]);
+    take_now(&journal, 2, A, 81).expect("loot");
+    assert!(journal.write_corpses(Corpses::Any).is_none());
+    assert!(!journal.may_loot());
+    beside(&journal, &store, &owner, async {
+        assert!(journal.loot_saved(Corpses::Any, soon()).await);
+        assert!(journal.write_corpses(Corpses::Any).is_some());
+        seconds(1).await;
+    })
+    .await;
+    assert!(journal.may_loot());
+}
+
+/// The most that a player may carry is read once. It holds for his next actions, and is read again
+/// when his items are.
+#[tokio::test(start_paused = true)]
+async fn the_limit_of_a_player_lives_as_long_as_the_copy() {
+    let journal = journal();
+    load(&journal, A);
+    assert!(journal.carried_with_limit(session(A)).is_none());
+    let read = journal.begin_carried_read(session(A)).expect("free");
+    assert!(journal.keep_carried_up_to(read, Arc::new(inventory(0)), Some(400)));
+    act(&journal, 1, A, &[50]).expect("potion");
+    let (shown, limit) = journal.carried_with_limit(session(A)).expect("known");
+    assert_eq!((shown.keys[0].1, limit), (1, 400));
+    journal.forget_carried(session(A).character);
+    assert!(journal.carried_with_limit(session(A)).is_none());
+}
+
+/// Only the player who did the most damage may loot at first.
+#[tokio::test(start_paused = true)]
+async fn a_corpse_becomes_free_when_the_time_of_its_owner_ends() {
+    let journal = journal();
+    let read = journal.begin_corpse_read(id(CORPSE)).expect("free");
+    let free = Instant::now() + Duration::from_secs(10);
+    assert!(journal.keep_corpse(read, Arc::new(corpse(&[81])), free));
+    assert!(!journal.corpse_is_free(id(CORPSE)));
+    seconds(10).await;
+    assert!(journal.corpse_is_free(id(CORPSE)));
+    assert!(!journal.corpse_is_free(id(90)), "unknown");
 }

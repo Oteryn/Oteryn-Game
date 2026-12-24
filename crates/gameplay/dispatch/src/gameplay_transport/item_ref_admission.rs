@@ -11,6 +11,7 @@ use super::ComposedFreshAdmission;
 use super::capabilities::{
     ITEM_VIEW_OFFERED_CAPABILITIES, OfferedCapability, PRODUCTION_OFFERED_CAPABILITIES,
 };
+use super::channel_journal::Corpses;
 use super::connection::UseCommand;
 use super::item_view::{
     InventoryItems, ItemKey, ItemTargetObservation, UseItemTarget, ViewItem,
@@ -292,11 +293,7 @@ pub(super) async fn observe_item_target(
     };
     let retry = AdmissionRetryBudget::for_command(admission.root);
     let entries = loop {
-        match admission
-            .root
-            .read_corpse_contents(admission.character, corpse_id)
-            .await
-        {
+        match admission.read_shown_corpse(corpse_id).await {
             Ok(entries) => break entries,
             Err(ItemTransferError::Unavailable(error)) => {
                 let busy = super::checkout_outcome(&error);
@@ -509,6 +506,17 @@ pub(super) async fn take_corpse_entry(
         (corpse, entry_id, native)
     };
     let fence = command.item_fence.ok_or_else(rejected)?;
+    // This loot commits by itself, so nobody may loot the corpse from memory meanwhile.
+    let written = [corpse_id, entry_id];
+    let Some(_corpse_write) = admission
+        .states
+        .corpse_write_when_saved(Corpses::These(&written))
+        .await
+    else {
+        return Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(
+            DurabilityError::RootNotReady,
+        )));
+    };
     let command_id = crate::foundation::CommandId::new(command.command_id)
         .map_err(|_| CorpsePickupError::Transfer(ItemTransferError::InvalidInput))?;
     let contents = admission

@@ -1,6 +1,7 @@
 //! Default-constructed Channel session state owned by the gameplay transport.
 
-use super::channel_journal::{CarriedWrite, Unsaved};
+use super::channel_journal::{CarriedWrite, CorpseWrite, Corpses, Unsaved};
+use super::item_use::from_memory::SAVED_BEFORE_COMMAND;
 use super::owner_copy::{Part, Whose, Writing};
 use super::{
     FenceHolders, PremiumSessions, ProgressionSessions, QuestSession, actor_spell,
@@ -243,6 +244,33 @@ impl ChannelSessionStates {
             worn: self.owner_copies.writing(Whose::Session(session), part),
             carried,
         })
+    }
+
+    /// Arm before a write of corpses that is not in the list, for the copies that players loot
+    /// from. `None`: write nothing now. See [`ChannelJournal::write_corpses`].
+    ///
+    /// [`ChannelJournal::write_corpses`]: super::channel_journal::ChannelJournal::write_corpses
+    pub(super) fn corpse_write(&self, corpses: Corpses<'_>) -> Option<CorpseWrite<'_>> {
+        self.journal.get().map_or_else(
+            || Some(CorpseWrite::unlisted()),
+            |journal| journal.write_corpses(corpses),
+        )
+    }
+
+    /// As [`Self::corpse_write`] for a command: it waits a short time for the save of loot. The
+    /// caller holds no lane, lock or slot.
+    pub(super) async fn corpse_write_when_saved(
+        &self,
+        corpses: Corpses<'_>,
+    ) -> Option<CorpseWrite<'_>> {
+        if let Some(write) = self.corpse_write(corpses) {
+            return Some(write);
+        }
+        let deadline = tokio::time::Instant::now() + SAVED_BEFORE_COMMAND;
+        if !self.journal.get()?.loot_saved(corpses, deadline).await {
+            return None;
+        }
+        self.corpse_write(corpses)
     }
 
     pub(super) fn note_rune_cast(&self, session: GameSessionId) {

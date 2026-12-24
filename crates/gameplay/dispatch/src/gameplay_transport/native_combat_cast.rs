@@ -30,6 +30,7 @@ use crate::foundation::{
     ChannelRuntimeV1, CharacterId, CommandRef, ExactActorRef, GameSessionId, MovementFacing,
     MovementLocalPosition, MovementPositionSnapshot,
 };
+use crate::gameplay_transport::channel_journal::Corpses;
 use crate::spell::cast::PlayerSpellState;
 use crate::spell::chain::TilePosition;
 use crate::spell::combat_batch::{
@@ -3083,6 +3084,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 caller.keep_pending("live_read", "owner_moved")
             }
         };
+        // Animate Dead takes a corpse with what is in it, and finds it in its transaction. The
+        // caller may hold the lane, so it is retried after loot is saved.
+        let corpse_write = animate.then(|| self.states.corpse_write(Corpses::Any));
+        if matches!(corpse_write, Some(None)) {
+            return retry_read();
+        }
         if parameter.as_ref().is_some_and(|p| {
             p.intent != *intent
                 || intent.target != SpellTarget::None

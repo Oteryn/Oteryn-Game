@@ -23,7 +23,7 @@ enum Unsaved {
     /// ask the list first, through `server_item_write` or `commit_first`.
     Started(&'static [&'static str]),
     /// Changes nothing that a Character carries: the floor, a corpse, a House, an inbox, the
-    /// market.
+    /// market. For corpses see [`CORPSE_WRITERS`].
     Elsewhere,
     /// Refuses a Character with a session. A session ends only when all of it is saved.
     Offline,
@@ -125,6 +125,30 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("task_board/custody.rs", 0, 1, Command),
     ("torch_lifecycle.rs", 0, 2, Deadlines),
     ("tutorial_viola.rs", 5, 0, Command),
+];
+
+/// The writers that take something out of a corpse, or a corpse with what is in it, and the files
+/// of the transport that start them. Players loot corpses from one copy in memory, so each of these
+/// files takes `corpse_write` first: it waits for the save of loot or refuses, and drops the copy.
+/// Without a file: why the copies need nothing.
+#[rustfmt::skip]
+const CORPSE_WRITERS: &[(&str, &[&str], &str)] = &[
+    ("arena_match/pit_reset.rs", &["arena_match/pit_reset.rs"], ""),
+    ("item_craft/skinning.rs", &["item_craft/skinning.rs"], ""),
+    ("item_decay_retire.rs", &["corpse_decay.rs"], "World reset and Instance end run after the last session"),
+    ("item_loop_move.rs", &["loop_move/item_movement.rs", "loop_move/movement_support.rs", "quick_loot.rs"], ""),
+    ("item_loop_move/altar_arrival.rs", &["loop_move/item_movement.rs"], ""),
+    ("item_loop_move/elemental_arrival.rs", &["loop_move/item_movement.rs"], ""),
+    ("item_loop_move/elemental_arrival/contents.rs", &["loop_move/item_movement.rs"], ""),
+    ("item_mint.rs", &[], "a new corpse"),
+    ("item_transfer.rs", &["item_ref_admission.rs"], "from memory it is an entry of the list"),
+    ("player_death_items.rs", &[], "a new corpse of a player, which is never looted from memory"),
+    ("quest_world_callback.rs", &["quest_callbacks/definition_target.rs"], ""),
+    ("raid_runner/feroxa_ground.rs", &[], "patch request to the raids lane"),
+    ("reward_claim_mint/quest_corpse.rs", &["cosmetic_item_use.rs", "quest_tool_use.rs"], ""),
+    ("server_save_sweep.rs", &["server_save_countdown.rs"], ""),
+    ("spell_item_temporal.rs", &[], "an item with a set end is not looted from memory"),
+    ("spell_item_transaction.rs", &["native_combat_cast.rs"], ""),
 ];
 
 const TABLES: &[&str] = &[
@@ -398,6 +422,38 @@ fn every_writer_that_the_server_starts_asks_the_list() -> std::io::Result<()> {
         ]),
         "a server writer of carried items takes `server_item_write`"
     );
+    Ok(())
+}
+
+/// A writer whose statements name the contents of corpses is in [`CORPSE_WRITERS`], and whoever
+/// starts one takes the guard of the copies.
+#[test]
+fn every_writer_of_corpses_drops_the_copies_that_players_loot() -> std::io::Result<()> {
+    let known: BTreeSet<_> = CORPSE_WRITERS.iter().map(|(path, ..)| *path).collect();
+    for (path, code) in sources(&gameplay().join("durability/src/durability"))? {
+        let writes = ["insert into ", "delete from ", "update "]
+            .iter()
+            .any(|verb| code.contains(&format!("{verb}game_item_corpse_container_entries")));
+        assert!(
+            !writes || known.contains(path.as_str()),
+            "{path} writes corpses: decide how it sees unsaved loot, then enter it"
+        );
+    }
+    let transport: BTreeMap<_, _> = sources(&gameplay().join("dispatch/src/gameplay_transport"))?
+        .into_iter()
+        .collect();
+    for (writer, files, reason) in CORPSE_WRITERS {
+        assert!(!files.is_empty() || !reason.is_empty(), "{writer}");
+        for file in *files {
+            assert!(
+                transport.get(*file).is_some_and(|code| {
+                    code.contains("corpse_write(corpses::")
+                        || code.contains("corpse_write_when_saved(corpses::")
+                }),
+                "{file} starts {writer} and does not drop the copies"
+            );
+        }
+    }
     Ok(())
 }
 

@@ -4,7 +4,7 @@
 //! touch several Characters and is saved for all of them or for none. The one exception is a
 //! refused entry, which goes together with everything after it that could depend on it: every
 //! later entry of a Character, item or container that it touches, and so on.
-use super::{Change, Ended, NotRecorded, Play, Timing};
+use super::{Change, Corpses, Ended, NotRecorded, Play, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
@@ -13,10 +13,12 @@ use crate::durability::channel_batch::{
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::item_queue::{GroupKeys, QueuedItem};
+use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::time::Instant;
 
 /// The most entries of one save. A longer list is saved in several, each a prefix.
@@ -25,6 +27,11 @@ pub(super) const MAX_RUN: usize = 512;
 pub(super) const MAX_WAITING: usize = 20_000;
 /// So many sends of one save without a result, and its item actions are sent in smaller groups.
 const SLOW_SENDS: u8 = 3;
+/// The most corpses that are known. The oldest one goes first.
+const MAX_CORPSES: usize = 1_024;
+/// So long no loot is answered from memory after a writer of all corpses had to wait for some.
+/// Without it a Channel full of looters could keep that writer out for ever.
+const LOOT_PAUSE: Duration = Duration::from_secs(1);
 
 /// One thing that happened, with every Character it touches.
 #[derive(Debug, Clone)]
@@ -91,6 +98,15 @@ struct Newest {
 struct Carried {
     session: SaveSession,
     inventory: Arc<ItemUseInventory>,
+    /// The most that all of `inventory` may weigh. Read only when something is looted.
+    limit: Option<u64>,
+}
+
+/// What a corpse on the Ground holds, unsaved loot included. One copy for all players.
+struct KnownCorpse {
+    copy: Arc<CorpseCopy>,
+    /// From then on everybody may loot it.
+    free: Instant,
 }
 
 /// One writer of the server at work, see [`List::begin_carried_write`].
@@ -291,6 +307,14 @@ pub(super) struct List {
     /// The writers of the server that work on carried items now.
     writing: Vec<ServerWrite>,
     writes: u64,
+    /// The corpses that players loot from memory.
+    corpses: BTreeMap<[u8; 16], KnownCorpse>,
+    /// Reads of corpses that run now. As `reading`.
+    corpse_reads: BTreeMap<[u8; 16], u64>,
+    /// How many writers work on corpses outside this list now.
+    corpse_writes: usize,
+    /// Until then all loot is left to its transaction.
+    loot_paused: Option<Instant>,
     /// Reads of carried items that run now. One is good only while its number still stands here.
     reading: BTreeMap<CharacterId, (GameSessionId, u64)>,
     reads: u64,
@@ -333,6 +357,10 @@ impl List {
             carried: BTreeMap::new(),
             writing: Vec::new(),
             writes: 0,
+            corpses: BTreeMap::new(),
+            corpse_reads: BTreeMap::new(),
+            corpse_writes: 0,
+            loot_paused: None,
             reading: BTreeMap::new(),
             reads: 0,
             round: 0,
@@ -804,6 +832,7 @@ impl List {
         session: SaveSession,
         read: u64,
         inventory: Arc<ItemUseInventory>,
+        limit: Option<u64>,
     ) -> bool {
         if self.reading.get(&session.character) != Some(&(session.game_session, read))
             || self.is_ended(session)
@@ -811,9 +840,25 @@ impl List {
             return false;
         }
         self.reading.remove(&session.character);
-        self.carried
-            .insert(session.character, Carried { session, inventory });
+        self.carried.insert(
+            session.character,
+            Carried {
+                session,
+                inventory,
+                limit,
+            },
+        );
         true
+    }
+
+    /// What `session` carries and the most that it may weigh, if memory knows both.
+    pub(super) fn carried_with_limit(
+        &self,
+        session: SaveSession,
+    ) -> Option<(Arc<ItemUseInventory>, u64)> {
+        let inventory = self.carried(session)?;
+        let limit = self.carried.get(&session.character)?.limit?;
+        Some((inventory, limit))
     }
 
     /// Add one item action that was planned from the carried items `from`, and take `after` in
@@ -839,14 +884,147 @@ impl List {
         self.push(vec![session], Change::Item(Arc::new(item)), now)?;
         // A read that began before this action may have found the rows as they were.
         self.reading.remove(&session.character);
+        // No action adds a weight that the inventory does not show, so the limit still holds.
+        let limit = self
+            .carried
+            .get(&session.character)
+            .and_then(|carried| carried.limit);
         self.carried.insert(
             session.character,
             Carried {
                 session,
                 inventory: Arc::new(after),
+                limit,
             },
         );
         Ok(())
+    }
+
+    /// As [`Self::push_item`] for loot that was planned from the corpse `from_corpse` as well,
+    /// and leaves `left` in it. Of two players who take from one copy the second plans again.
+    pub(super) fn push_loot(
+        &mut self,
+        item: QueuedItem,
+        (from, from_corpse): (&Arc<ItemUseInventory>, &Arc<CorpseCopy>),
+        (after, left): (ItemUseInventory, CorpseCopy),
+        now: Instant,
+    ) -> Result<(), NotRecorded> {
+        let id = from_corpse.corpse;
+        if left.corpse != id
+            || !self
+                .corpses
+                .get(&id)
+                .is_some_and(|known| Arc::ptr_eq(&known.copy, from_corpse))
+        {
+            return Err(NotRecorded::Differs);
+        }
+        self.push_item(item, from, after, now)?;
+        self.corpse_reads.remove(&id);
+        if let Some(known) = self.corpses.get_mut(&id) {
+            known.copy = Arc::new(left);
+        }
+        Ok(())
+    }
+
+    /// What the corpse holds, if memory knows it.
+    pub(super) fn corpse(&self, corpse: [u8; 16]) -> Option<Arc<CorpseCopy>> {
+        self.corpses
+            .get(&corpse)
+            .map(|known| Arc::clone(&known.copy))
+    }
+
+    /// Whether everybody may loot this known corpse now.
+    pub(super) fn is_free(&self, corpse: [u8; 16], now: Instant) -> bool {
+        self.corpses
+            .get(&corpse)
+            .is_some_and(|known| known.free <= now)
+    }
+
+    /// Whether loot may be answered from memory now.
+    pub(super) fn may_loot(&self, now: Instant) -> bool {
+        self.loot_paused.is_none_or(|until| until <= now)
+    }
+
+    /// Before a read of a stored corpse. `None` while unsaved loot is from it, or while a writer
+    /// outside this list may change any corpse: that one need not know in which corpse its item is.
+    pub(super) fn begin_corpse_read(&mut self, corpse: [u8; 16]) -> Option<u64> {
+        if self.corpse_writes > 0 || self.last_touching(&[], &[corpse]) > 0 {
+            return None;
+        }
+        self.reads += 1;
+        self.corpse_reads.insert(corpse, self.reads);
+        Some(self.reads)
+    }
+
+    /// Keep what that read found, unless a writer or loot came between.
+    pub(super) fn keep_corpse(&mut self, read: u64, copy: Arc<CorpseCopy>, free: Instant) -> bool {
+        let id = copy.corpse;
+        if self.corpse_reads.get(&id) != Some(&read) || self.lost {
+            return false;
+        }
+        self.corpse_reads.remove(&id);
+        if self.corpses.len() >= MAX_CORPSES && !self.corpses.contains_key(&id) {
+            // The identifiers begin with a time. A corpse with unsaved loot has to stay.
+            let unsaved: BTreeSet<_> = self.unsaved_items().into_iter().collect();
+            let oldest = self
+                .corpses
+                .keys()
+                .find(|known| !unsaved.contains(*known))
+                .copied();
+            let Some(oldest) = oldest else { return false };
+            self.corpses.remove(&oldest);
+        }
+        self.corpses.insert(id, KnownCorpse { copy, free });
+        true
+    }
+
+    /// The last unsaved loot from any of `corpses`, or 0.
+    pub(super) fn last_loot(&self, corpses: Corpses<'_>) -> u64 {
+        match corpses {
+            Corpses::These(ids) => self.last_touching(&[], ids),
+            Corpses::Any => self
+                .entries()
+                .filter(|entry| matches!(&entry.change, Change::Item(item) if item.lane.is_some()))
+                .map(|entry| entry.number)
+                .max()
+                .unwrap_or(0),
+        }
+    }
+
+    /// A writer outside this list begins on `corpses`. `false`: loot from them is not saved, so it
+    /// may not. It says so with [`Self::end_corpse_write`]; until then no corpse is read.
+    pub(super) fn begin_corpse_write(&mut self, corpses: Corpses<'_>, now: Instant) -> bool {
+        if self.last_loot(corpses) > 0 {
+            if matches!(corpses, Corpses::Any) {
+                self.loot_paused = Some(now + LOOT_PAUSE);
+            }
+            self.save_early();
+            return false;
+        }
+        self.corpse_reads.clear();
+        match corpses {
+            Corpses::Any => self.corpses.clear(),
+            Corpses::These(ids) => self.corpses.retain(|corpse, known| {
+                !ids.contains(corpse)
+                    && !known
+                        .copy
+                        .entries
+                        .iter()
+                        .any(|entry| ids.contains(&entry.item.item_instance_id))
+            }),
+        }
+        self.corpse_writes += 1;
+        true
+    }
+
+    pub(super) const fn end_corpse_write(&mut self) {
+        self.corpse_writes = self.corpse_writes.saturating_sub(1);
+    }
+
+    /// Loot went back, or the scope is lost: no copy is what is stored any more.
+    fn forget_corpses(&mut self) {
+        self.corpses.clear();
+        self.corpse_reads.clear();
     }
 
     pub(super) fn is_frozen(&self, parties: &[SaveSession]) -> bool {
@@ -1165,6 +1343,7 @@ impl List {
         }
         self.waiting = kept;
         self.suspect = None;
+        self.forget_corpses();
         for character in &touched.characters {
             self.tails.remove(character);
             self.forget_carried(*character);
@@ -1197,6 +1376,7 @@ impl List {
         self.waiting.clear();
         self.tails.clear();
         self.forget_all_carried();
+        self.forget_corpses();
         self.lost = true;
         self.advance();
     }

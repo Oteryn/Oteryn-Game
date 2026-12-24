@@ -308,6 +308,7 @@ struct MoveAuthority {
     /// that it answered.
     memory: Cell<Option<LoopMoveResult>>,
     memory_moves: RefCell<Vec<(u64, LoopMove)>>,
+    memory_loot: RefCell<Vec<(u64, ItemKey, ItemKey)>>,
     remembered: Cell<Option<u64>>,
 }
 
@@ -334,6 +335,7 @@ impl MoveAuthority {
             after_loop: None,
             memory: Cell::new(None),
             memory_moves: RefCell::new(Vec::new()),
+            memory_loot: RefCell::new(Vec::new()),
             remembered: Cell::new(None),
         }
     }
@@ -505,6 +507,24 @@ impl FreshAdmissionAuthority for MoveAuthority {
         self.memory_moves
             .borrow_mut()
             .push((command.command_id, request));
+        let result = self.memory.take()?;
+        if result == LoopMoveResult::Committed {
+            self.remembered.set(Some(command.command_id));
+            self.show(self.after_loop.clone());
+        }
+        Some(result)
+    }
+
+    async fn loot_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        command: UseCommand,
+        corpse: ItemKey,
+        entry: ItemKey,
+    ) -> Option<LoopMoveResult> {
+        self.memory_loot
+            .borrow_mut()
+            .push((command.command_id, corpse, entry));
         let result = self.memory.take()?;
         if result == LoopMoveResult::Committed {
             self.remembered.set(Some(command.command_id));
@@ -1891,6 +1911,64 @@ fn a_move_answered_from_memory_asks_no_owner_and_is_not_repeated() -> TestResult
         );
         assert_eq!(authority.replays.get(), 0, "no receipt is read");
         assert!(authority.loop_moves.borrow().is_empty());
+        Ok(())
+    })
+}
+
+/// As above for loot. The corpse is shown without the item, also after the repeat.
+#[test]
+fn loot_answered_from_memory_asks_no_owner_and_is_not_repeated() -> TestResult {
+    run(async {
+        let carried = ItemViewContinuity {
+            open_corpse: Some(corpse(7)),
+            ..ItemViewContinuity::default()
+        };
+        let mut mirror = opened();
+        let payload = into_backpack(entry(&mirror, 5));
+        let backpack_delta = mirror
+            .inventory_committed(inventory(&[1, 5]))
+            .map_err(fault)?
+            .ok_or("the item is in the backpack")?;
+        let corpse_delta = mirror
+            .open_corpse_committed(Some(observe(HERE, NEAR, &[6])))
+            .map_err(fault)?
+            .ok_or("the item left the corpse")?;
+        let left = || Some(observe(HERE, NEAR, &[6]));
+        let authority = MoveAuthority::new(
+            Replay::Unavailable,
+            vec![Some(observe(HERE, NEAR, &[5, 6])), left(), left(), left()],
+        )
+        .remembering(LoopMoveResult::Committed, Some(inventory(&[1, 5])));
+        let wire = command(1, COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?;
+        let (end, frames) =
+            serve(&authority, session(carried)?, std::slice::from_ref(&wire)).await?;
+        assert_eq!(
+            frames[frames.len() - 3..],
+            [
+                move_result(1, 1, ItemMoveOutcome::Moved)?,
+                delta_frame(2, &corpse_delta)?,
+                delta_frame(3, &backpack_delta)?,
+            ]
+        );
+        assert_eq!(ended(end)?.next_command_id, 2);
+
+        let resumed = ItemViewContinuity {
+            handle_counter: 40,
+            ..carried
+        };
+        let (end, frames) = serve(&authority, session(resumed)?, &[wire]).await?;
+        assert_eq!(
+            frames.last(),
+            Some(&move_result(1, 1, ItemMoveOutcome::Moved)?)
+        );
+        assert_eq!(ended(end)?.next_command_id, 2);
+        assert_eq!(
+            *authority.memory_loot.borrow(),
+            [(1, corpse(7), instance(5))]
+        );
+        assert!(authority.memory_moves.borrow().is_empty());
+        assert_eq!(authority.replays.get(), 0, "no receipt is read");
+        assert!(authority.takes.borrow().is_empty());
         Ok(())
     })
 }

@@ -27,7 +27,7 @@ pub struct CorpseCopy {
     /// The Character that did the most damage. It may loot at any time.
     owner: [u8; 16],
     /// Entries of which this copy does not know enough: a key, a filled fluid container, a
-    /// container with something in it.
+    /// container with something in it, an item that ends at a set time.
     special: Vec<[u8; 16]>,
 }
 
@@ -207,8 +207,14 @@ fn plan(
         .iter()
         .find(|entry| entry.item.item_instance_id == id)?
         .item;
-    // Its pickup starts a timer that only its transaction knows.
-    if source.definition.production_key == first_move_decay::MIMAR_CRYSTAL_KEY {
+    // Its pickup starts a timer that only its transaction knows, and the server takes the bag of a
+    // bank robbery back by itself.
+    if [
+        first_move_decay::MIMAR_CRYSTAL_KEY,
+        crate::durability::world_event::bank_robbery::BAG,
+    ]
+    .contains(&source.definition.production_key.as_str())
+    {
         return None;
     }
     let bag = carried.backpack.as_ref()?;
@@ -515,6 +521,7 @@ async fn corpse_copy(
                 OR EXISTS(SELECT 1 FROM game_item_fluid_states f WHERE f.item_instance_id = i.item_instance_id) \
                 OR EXISTS(SELECT 1 FROM game_item_container_entries c WHERE c.parent_item_instance_id = i.item_instance_id) \
                 OR EXISTS(SELECT 1 FROM game_item_nested_entries n WHERE n.parent_item_instance_id = i.item_instance_id) \
+                OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules t WHERE t.item_instance_id = i.item_instance_id) \
                   AS special \
            FROM game_item_corpse_container_entries e \
            JOIN game_item_instances i USING (item_instance_id, world_id) \

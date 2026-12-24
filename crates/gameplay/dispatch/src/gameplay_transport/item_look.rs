@@ -517,8 +517,7 @@ pub(super) async fn observe_item(
                 (item.definition, item.quantity, -1)
             } else if let Some(corpse) = &corpse {
                 let contents = admission
-                    .root
-                    .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+                    .read_shown_corpse(corpse.item.item_instance_id)
                     .await
                     .map_err(ItemObservationError::corpse_read)?
                     .ok_or(unavailable)?;

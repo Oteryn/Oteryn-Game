@@ -44,12 +44,18 @@ fn definition(key: &str) -> TypedDefinitionRef {
     }
 }
 
+/// Loot that the server changes by itself after its pickup.
+const KEPT_BY_THE_SERVER: [&str; 2] = [
+    first_move_decay::MIMAR_CRYSTAL_KEY,
+    crate::durability::world_event::bank_robbery::BAG,
+];
+
 fn facts(key: &str) -> ItemDefinitionFacts {
     let bag = key == "bag";
     ItemDefinitionFacts {
         weight: Some(1),
         definition: definition(key),
-        stack: if matches!(key, "bag" | "sword") || key == first_move_decay::MIMAR_CRYSTAL_KEY {
+        stack: if matches!(key, "bag" | "sword") || KEPT_BY_THE_SERVER.contains(&key) {
             ItemStackClass::NonStackable
         } else {
             ItemStackClass::Stackable {
@@ -250,12 +256,11 @@ fn what_the_copies_do_not_know_is_left_to_the_transaction() {
     let of = |corpse: &CorpseCopy, key: &str| loot(corpse, 11, key, facts);
     assert!(matches!(of(&special, "sword"), CorpseLoot::NotFromMemory));
 
-    let mut crystal = corpse();
-    crystal.entries[0].item.definition = definition(first_move_decay::MIMAR_CRYSTAL_KEY);
-    assert!(matches!(
-        of(&crystal, first_move_decay::MIMAR_CRYSTAL_KEY),
-        CorpseLoot::NotFromMemory
-    ));
+    for key in KEPT_BY_THE_SERVER {
+        let mut kept = corpse();
+        kept.entries[0].item.definition = definition(key);
+        assert!(matches!(of(&kept, key), CorpseLoot::NotFromMemory), "{key}");
+    }
 }
 
 #[test]

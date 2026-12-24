@@ -31,6 +31,7 @@ mod parchment;
 mod seed_drop;
 
 use super::ComposedFreshAdmission;
+use super::channel_journal::Corpses;
 use super::connection::UseCommand;
 use super::container_view::ContainerObservation;
 use super::equipment_move::native_for_move;
