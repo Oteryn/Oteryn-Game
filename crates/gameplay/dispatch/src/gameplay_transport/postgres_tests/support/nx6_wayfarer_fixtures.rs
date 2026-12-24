@@ -2,6 +2,8 @@ use super::classic_quests_fixtures::{progress, talk};
 
 use super::fixture::{Harness, debug};
 
+use super::tutorial_vitals_fixture::ready_quest_fence;
+
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use crate::durability::character_authority::ReconciledCharacterAuthority;
@@ -72,11 +74,7 @@ pub(super) async fn exercise(
             .map_err(debug)?,
     );
     owner.quest_catalogue = Some(catalogue.clone());
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|_| "fence")?
-        .ok_or("fence")?;
+    let fence = ready_quest_fence(owner, admitted.game_session_id).await?;
     {
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let outcome = slot
@@ -128,11 +126,7 @@ pub(super) async fn exercise(
     let actor = admitted.runtime_actor.ok_or("actor")?;
     for connection in [false, true] {
         advance(owner)?;
-        let fence = owner
-            .current_quest_fence(admitted.game_session_id)
-            .await
-            .map_err(|_| "fence")?
-            .ok_or("fence")?;
+        let fence = ready_quest_fence(owner, admitted.game_session_id).await?;
         let mut stale = fence.item_fence();
         if connection {
             stale.connection_generation =
@@ -164,11 +158,7 @@ pub(super) async fn exercise(
         .execute(&h.pool).await?;
     sqlx::query("CREATE TRIGGER nx6_refuse_grant BEFORE INSERT ON game_account_achievements FOR EACH ROW EXECUTE FUNCTION nx6_refuse_grant()")
         .execute(&h.pool).await?;
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|_| "fence")?
-        .ok_or("fence")?;
+    let fence = ready_quest_fence(owner, admitted.game_session_id).await?;
     let failed_command = UseCommand {
         game_session_id: admitted.game_session_id,
         command_id: 6150,
@@ -213,11 +203,7 @@ pub(super) async fn exercise(
         .states
         .npc_conversations
         .fixture_interrupt_quest_dialogue_commit(admitted.game_session_id, 6200)?;
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|_| "fence")?
-        .ok_or("fence")?;
+    let fence = ready_quest_fence(owner, admitted.game_session_id).await?;
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
         command_id: 6200,
@@ -284,11 +270,7 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     assert_eq!(facts.len(), 1);
     assert_eq!(facts[0].achievement_key, "oteryn:achievement/wayfarer");
-    let current = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|_| "notice fence")?
-        .ok_or("notice fence")?;
+    let current = ready_quest_fence(owner, admitted.game_session_id).await?;
     let mut observed_session = *admitted;
     observed_session.item_fence = Some(current.item_fence());
     let observed = owner
