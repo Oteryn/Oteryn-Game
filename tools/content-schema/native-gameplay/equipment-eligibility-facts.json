@@ -184,6 +184,8 @@
     {"key": "oteryn:item.tibia.i9602", "pattern_id": 1, "slot": "CONTAINER", "item_line": 25870, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i9603", "pattern_id": 1, "slot": "CONTAINER", "item_line": 25881, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i9604", "pattern_id": 1, "slot": "CONTAINER", "item_line": 25889, "level": 0, "vocations": []},
+    {"key": "oteryn:item.tibia.i9626", "pattern_id": 1, "slot": "EXTRA", "item_line": 25978, "level": 0, "vocations": []},
+    {"key": "oteryn:item.tibia.i9627", "pattern_id": 1, "slot": "EXTRA", "item_line": 25978, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i9653", "pattern_id": 1, "slot": "HEAD", "item_line": 26073, "level": 0},
     {"key": "oteryn:item.tibia.i10202", "pattern_id": 1, "slot": "CONTAINER", "item_line": 26658, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i10324", "pattern_id": 1, "slot": "CONTAINER", "item_line": 26997, "level": 0, "vocations": []},

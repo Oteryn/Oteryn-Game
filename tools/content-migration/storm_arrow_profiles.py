@@ -7,6 +7,10 @@ data/scripts/weapons/scripts/{shatterstorm,firestorm,terrastorm,froststorm,thund
 and data/items/items.xml, which has no row for 53171. Each record follows the diamond
 arrow 35901. The area and the element of a storm shot are rules of the Rust shot owner,
 so the item is plain physical ammunition without an elemental part.
+
+Crystal gives the arrows no equip moveevent, only the weapon script level, as it does for
+the diamond arrow: anyone may put them in the ammunition slot, and the required level
+applies to the shot.
 """
 
 import copy
@@ -47,6 +51,9 @@ def _record(template, identifier):
     semantics["presentation"]["value"]["name"]["value"] = name
     semantics["use_requirements"]["value"]["min_level"]["value"] = level
     semantics["weapon"]["value"]["attack"]["value"] = attack
+    [pattern] = semantics["equipment"]["value"]["patterns"]["value"]
+    pattern["level"] = {"state": "KNOWN", "value": 0}
+    pattern["vocations"] = {"state": "KNOWN", "value": []}
     return record
 
 
