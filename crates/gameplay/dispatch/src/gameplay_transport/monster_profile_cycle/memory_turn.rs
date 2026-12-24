@@ -385,10 +385,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 /// Whether a failed write left nothing behind and would fail again. A statement the
-/// database refused counts too: one cast never holds up the fields after it.
+/// database refused for its content counts too: one cast never holds up the fields after it.
 fn source_cast_refused(error: &SpellItemError) -> bool {
-    matches!(error, SpellItemError::Database(sqlx::Error::Database(_)))
-        || super::super::source_commit_definitely_rejected(error)
+    match error {
+        SpellItemError::Database(sqlx::Error::Database(database)) => {
+            !database.code().is_some_and(|code| passes_later(&code))
+        }
+        error => super::super::source_commit_definitely_rejected(error),
+    }
+}
+
+/// SQLSTATEs that say nothing about the cast: a lost snapshot or deadlock, a lock or statement
+/// timeout, a lost connection, missing resources, a server that stops or its storage.
+fn passes_later(code: &str) -> bool {
+    matches!(code, "25P04" | "40001" | "40P01" | "55P03")
+        || ["08", "53", "57", "58"]
+            .iter()
+            .any(|class| code.starts_with(class))
 }
 
 /// What the profile owner keeps between turns from memory.
@@ -593,6 +606,18 @@ mod tests {
         let next = start + DROPPED_CASTS_LOG_EVERY;
         assert_eq!(state.note_dropped_casts(0, next), None);
         assert_eq!(state.note_dropped_casts(1, next), Some(10));
+    }
+
+    #[test]
+    fn a_cast_is_kept_while_the_server_only_cannot_write_it_now() {
+        for code in [
+            "25P04", "40001", "40P01", "55P03", "57014", "57P01", "53300", "08006",
+        ] {
+            assert!(passes_later(code), "{code}");
+        }
+        for code in ["23514", "23505", "22003", "P0001"] {
+            assert!(!passes_later(code), "{code}");
+        }
     }
 
     #[test]

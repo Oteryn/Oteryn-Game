@@ -294,7 +294,8 @@ pub(super) async fn observe(
 }
 
 /// Show the held projection again. False when an open gate has a spectator, whose
-/// qualification only the database knows.
+/// qualification only the database knows. A busy Channel is no fault: the projection is held
+/// and shown on a later tick.
 fn show_again(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
@@ -304,10 +305,9 @@ fn show_again(
     let Some((day, ordered_use)) = projection else {
         return Ok(true);
     };
-    let mut runtime = scheduler
-        .runtime
-        .try_lock()
-        .map_err(|_| DurabilityError::Unavailable)?;
+    let Ok(mut runtime) = scheduler.runtime.try_lock() else {
+        return Ok(true);
+    };
     if runtime.binding().scope_generation() != generation || runtime.owner_fence().is_err() {
         return Err(DurabilityError::Unavailable);
     }
