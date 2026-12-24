@@ -553,7 +553,8 @@ pub(super) fn scenario_with_definition_ready_claim(
             } else {
                 "quest_callbacks"
             },
-            false,
+            // A quest transition commits only for a Character with progression state.
+            quest,
             false,
         )
         .await?;

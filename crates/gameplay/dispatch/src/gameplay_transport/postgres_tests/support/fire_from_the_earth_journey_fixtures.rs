@@ -445,6 +445,10 @@ async fn train_knight(h: &Harness) -> TestResult {
     let trained = sqlx::query("UPDATE game_character_build_state SET sword_level=110,sword_tries=0,shielding_level=110,shielding_tries=0 WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).execute(&mut *tx).await?;
     assert_eq!(trained.rows_affected(), 1);
+    // The build guard refuses every later commit unless the last receipt names the same skills.
+    let receipt = sqlx::query("UPDATE game_character_build_receipts r SET sword_level_after=110,sword_tries_after=0,shielding_level_after=110,shielding_tries_after=0 FROM game_character_build_state s WHERE s.character_id=encode($1,'hex')::uuid AND r.build_occurrence_id=s.last_build_occurrence_id")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    assert_eq!(receipt.rows_affected(), 1);
     tx.commit().await?;
     Ok(())
 }

@@ -1871,7 +1871,12 @@ async fn block_saved_house_place(
     }
     let closed = match case {
         SavedHouseJoinCase::HouseHeldByAnotherNodeBeforeLogin => Some(
-            "UPDATE game_runtime_scope_assignments SET holder_node_id=encode($3,'hex')::uuid \
+            // The assignment must equal its latest receipt, or no fresh admission is accepted.
+            "WITH receipt AS (UPDATE game_runtime_scope_assignment_receipts r \
+                 SET holder_node_id=encode($3,'hex')::uuid FROM game_runtime_scope_assignments a \
+                 WHERE a.scope_key=game_house_scope_key(encode($1,'hex')::uuid,$2) AND a.state=1 \
+                 AND r.scope_key=a.scope_key AND r.source_revision=a.source_revision) \
+             UPDATE game_runtime_scope_assignments SET holder_node_id=encode($3,'hex')::uuid \
              WHERE scope_key=game_house_scope_key(encode($1,'hex')::uuid,$2) AND state=1",
         ),
         SavedHouseJoinCase::HouseFencedBeforeLogin => Some(

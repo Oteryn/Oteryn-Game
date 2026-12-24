@@ -48,7 +48,10 @@ pub(in crate::gameplay_transport) async fn restore_house(
         } => (facts, character_revision),
         CastFactsLoad::Unavailable => return None,
     };
-    let monk = owner.load_monk_state(character).await?;
+    let monk = crate::gameplay_transport::monk_save::monk_values_of(
+        facts.vocation,
+        owner.load_monk_state(character).await?,
+    );
     let combat_build = owner
         .load_admission_combat_build(budget, fence, Some(owner.channel_id))
         .await

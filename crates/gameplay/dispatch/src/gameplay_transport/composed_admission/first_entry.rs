@@ -181,7 +181,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
         #[cfg(test)]
         stage("character_facts_loaded");
-        let monk = (monk.harmony(), monk.serene_forced_remaining_micros());
+        let monk = super::super::monk_save::monk_values_of(
+            facts.vocation,
+            (monk.harmony(), monk.serene_forced_remaining_micros()),
+        );
         let native = self
             .active_generation
             .and_then(|active| active.native_gameplay());

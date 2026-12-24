@@ -359,6 +359,17 @@ impl Journey<'_, '_, '_, '_> {
 
     async fn step(&mut self, direction: StepDirection, destination: Position) -> TestResult {
         self.send(1, encode_step_intent(direction)).await?;
+        // STEP acknowledges the portal tile before its pending publication travels.
+        let actor = self.admitted.runtime_actor.ok_or("Beregar player")?;
+        assert!(
+            crate::gameplay_transport::within_operation(
+                tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+                self.owner
+                    .settle_step_publications(actor, self.admitted.game_session_id),
+            )
+            .await?,
+            "Beregar step publication must settle"
+        );
         assert_eq!(self.position().await?, local(destination));
         Ok(())
     }

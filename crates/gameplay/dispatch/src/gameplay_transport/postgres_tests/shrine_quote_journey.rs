@@ -232,6 +232,7 @@ async fn journey(h: &Harness) -> TestResult {
             })
             .await?;
         assert_eq!(moved.outcome, ItemMoveOutcome::Moved);
+        h.root.await_ready().await.map_err(debug)?;
         let carried = h
             .root
             .read_character_backpack(&authority, character)
@@ -251,6 +252,7 @@ async fn journey(h: &Harness) -> TestResult {
     })
     .await?;
 
+    h.root.await_ready().await.map_err(debug)?;
     let (next_session, request) = relogin_request(h).await?;
     assert_ne!(next_session, first_session);
     let actor = {
@@ -270,6 +272,7 @@ async fn journey(h: &Harness) -> TestResult {
     .await?;
     play(&owner, fresh, async |client| {
         assert_eq!(quote(client, boots, slots).await?, window);
+        h.root.await_ready().await.map_err(debug)?;
         assert_eq!(
             h.root
                 .read_character_backpack(&authority, character)

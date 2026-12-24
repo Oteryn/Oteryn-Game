@@ -2295,7 +2295,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return ready;
             }
         }
-        let fenced_scene = if callback.has_fenced_scene() {
+        // A scene without personal state has no receipt to fence. It publishes
+        // through the ordinary shared map path below.
+        let fenced_scene = if callback.has_fenced_scene() && callback.requires_durable_commit() {
             if !durable
                 || close
                 || !passages.is_empty()
