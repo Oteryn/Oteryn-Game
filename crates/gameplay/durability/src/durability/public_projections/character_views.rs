@@ -40,7 +40,7 @@ impl super::DurabilityRoot {
     ) -> super::Result<bool> {
         let recovery = authority.record_for(self)?;
         let (revision, entries) = catalogue()?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
             super::assert_recovery_fence(&mut tx, &recovery).await?;
             sqlx::query("SELECT 1 FROM game_public_projection_epoch WHERE epoch_scope=1")

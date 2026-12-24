@@ -72,7 +72,7 @@ impl DurabilityRoot {
         let key = super::super::runtime_scope_assignment::assignment_scope_key(scope);
         let payload =
             serde_json::to_value(events).map_err(|_| CharacterAuthorityError::Rejected)?;
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             super::super::db::lock_admission_relations(&mut tx).await?;
@@ -92,7 +92,8 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<()> {
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
