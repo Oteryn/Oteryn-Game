@@ -1058,9 +1058,17 @@ pub(super) async fn apply(
             );
             reply
         }
+        // A COMMIT that PostgreSQL refused wrote nothing: the talk is refused, not unknown.
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
-            _,
-        )) => unknown(),
+            error,
+        )) if !matches!(
+            error,
+            crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout
+        ) =>
+        {
+            unknown()
+        }
         other => {
             let reason = match other {
                 Ok(QuestTransitionOutcome::Refused(reason)) => Some(reason),

@@ -4,8 +4,11 @@ use super::{
     Site, holder_deadline, holder_wait_forbidden,
 };
 use crate::durability::SqlxFailureClass;
-use std::{future::Future, panic::Location};
+use std::{future::Future, panic::Location, time::Duration};
 use tokio::time::Instant;
+
+/// How long an owner that repeats its own work waits for its turn at the holder.
+const OWNER_TURN: Duration = Duration::from_millis(250);
 
 impl DurabilityRoot {
     /// Recover or wait for the holder before issuing work. A previous successful
@@ -15,7 +18,7 @@ impl DurabilityRoot {
     pub fn issue_ready_semantic_pass(
         &self,
     ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
-        self.issue_ready_semantic_pass_at(Location::caller(), None, None)
+        self.issue_ready_semantic_pass_at(Location::caller(), None, None, None)
     }
 
     /// Wait for the same foreground holder under an existing operation deadline.
@@ -24,7 +27,26 @@ impl DurabilityRoot {
         &self,
         deadline: Instant,
     ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
-        self.issue_ready_semantic_pass_at(Location::caller(), Some(deadline), None)
+        self.issue_ready_semantic_pass_at(Location::caller(), Some(deadline), None, None)
+    }
+
+    /// A short turn for an owner that repeats refused work on its own cadence. A single
+    /// attempt takes no place in the holder order, so on a busy Channel owners that wait can
+    /// refuse it every time. Background work keeps its own arbitration and one attempt. The
+    /// turn bounds the wait only; the pass keeps its ordinary budget.
+    #[track_caller]
+    pub(in crate::durability) fn issue_semantic_pass_in_turn(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
+        let caller = Location::caller();
+        async move {
+            if super::holder_queue::is_background() {
+                return self.try_issue_semantic_pass_at(caller);
+            }
+            let turn = Instant::now() + OWNER_TURN;
+            self.issue_ready_semantic_pass_at(caller, None, None, Some(turn))
+                .await
+        }
     }
 
     #[track_caller]
@@ -32,7 +54,7 @@ impl DurabilityRoot {
         &self,
         started: Instant,
     ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
-        self.issue_ready_semantic_pass_at(Location::caller(), None, Some(started))
+        self.issue_ready_semantic_pass_at(Location::caller(), None, Some(started), None)
     }
 
     async fn issue_ready_semantic_pass_at(
@@ -40,11 +62,13 @@ impl DurabilityRoot {
         caller: Site,
         budget: Option<Instant>,
         premium_started: Option<Instant>,
+        turn: Option<Instant>,
     ) -> Result<IssuedSemanticPass, DurabilityError> {
         let _foreground = self.foreground_demand()?;
         let recovery_deadline = Instant::now() + ROOT_RECOVERY_WINDOW;
         let cutoff = budget
             .into_iter()
+            .chain(turn)
             .chain(super::pass_issuance_deadline())
             .min();
         let deadline = cutoff

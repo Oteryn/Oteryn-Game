@@ -275,6 +275,25 @@ fn embedded_lookup(key: &str) -> std::result::Result<AchievementCatalogueLookup,
     })
 }
 
+/// Whether another Character recorded this exact source event for the key.
+async fn peer_holds_source_event(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+    request: &AchievementGrantRequest,
+) -> std::result::Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_account_achievement_grant_requests \
+          WHERE source_kind = $1 AND source_event_id = $2 AND achievement_key = $3 \
+            AND character_id <> encode($4,'hex')::uuid)",
+    )
+    .bind(&request.source.kind)
+    .bind(&request.source.event_id)
+    .bind(&request.achievement_key)
+    .bind(character_id.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 /// Record each of `keys` the Character has yet to earn on its current account, after the
 /// granter's fence and `character_root` lock. The account award remains unique by key.
 pub(super) async fn grant_missing(
@@ -309,9 +328,27 @@ pub(super) async fn grant_missing(
             },
         };
         let granter = FencedGrantingCharacter::in_transaction(tx, character_id).await?;
-        record_achievement_grant(tx, granter, &request)
-            .await?
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let mut granted = record_achievement_grant(tx, granter, &request).await?;
+        if matches!(granted, Err(AchievementGrantError::ConflictingSourceEvent))
+            && peer_holds_source_event(tx, character_id, &request).await?
+        {
+            // One event can reward several Characters (the players of a boss room). The first
+            // one owns the plain event id; each peer gets its own id derived from it.
+            let request = AchievementGrantRequest {
+                source: AchievementSourceEvent {
+                    kind: source_kind.to_owned(),
+                    event_id: Sha256::new()
+                        .chain_update(event_id)
+                        .chain_update(character_id.as_bytes())
+                        .finalize()
+                        .to_vec(),
+                },
+                ..request
+            };
+            let granter = FencedGrantingCharacter::in_transaction(tx, character_id).await?;
+            granted = record_achievement_grant(tx, granter, &request).await?;
+        }
+        granted.map_err(|_| DurabilityError::InvalidStoredState)?;
     }
     Ok(())
 }
@@ -640,7 +677,7 @@ impl DurabilityRoot {
     ) -> Result<(), DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
@@ -698,7 +735,7 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let scope_key = super::runtime_scope_assignment::assignment_scope_key(scope);
             if !sqlx::query_scalar::<_, bool>(
