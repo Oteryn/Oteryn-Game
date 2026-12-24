@@ -716,7 +716,7 @@ writer of items and every end of a session.
 | Where | Call |
 |---|---|
 | `GT/channel_states.rs`, `ChannelSessionStates` | field `channel_journal`, made once per scope with its ownership generation |
-| `GT/serving.rs:487`, beside the position writer | `journal.run(store, owner, sequencer, shutdown)` in a background holder; `ChannelOwner` by the composed owner. When on, `run_last_position_writes` and `run_training_checkpoints` do not run. `RunEnd` other than `Off` and `Saved` ends the process with an error |
+| `GT/serving.rs:487`, beside the position writer | `run_list_saver` (`GT/list_saver.rs`) as a holder owner of its own; `ChannelOwner` by the composed owner. `run_last_position_writes` still runs for what the list does not carry and finds the rest unchanged; `run_training_checkpoints` runs as before. `RunEnd` other than `Off` and `Saved` ends the process with an error |
 | `ChannelOwner::collect` | `capture_last_position` (`GT/last_position/capture.rs:95`) → `record_position`; the capture half of `save_conditions_at_actor_end` (`GT/condition_persistence.rs:178`) → `record_conditions`; the prepare half of `save_spell_training_once` (`GT/training_save.rs:323`) → `record_training`, completed from `take_saved_training()` |
 | Ordinary kill: `GT/party_kill_settlement.rs:278`, after its kind is known | `record_kill`. `Frozen` → `thawed`, then again. `Off`, `Differs` → today's path, the latter inside `commit_first`. Every other kind of kill (rule 6) and `settle_boss_without_experience` (`:903`) → `commit_first` |
 | Death and respawn: `GT/composed_admission/death.rs:434,754`, `GT/pvp_death.rs`, `GT/promotion_death.rs:49` | `commit_first` of the dead Character and of every killer whose row changes |

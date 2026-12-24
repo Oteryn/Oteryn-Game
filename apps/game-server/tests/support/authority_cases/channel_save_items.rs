@@ -2152,7 +2152,8 @@ fn a_short_outage_delays_the_play_and_loses_nothing() -> TestResult {
                 move_now(&journal, A, &into(stones[1], bag), 1)?;
                 until("the brake", async || Ok(journal.play() == Play::Brake)).await?;
                 assert!(!journal.accepts_sessions());
-                assert!(stage.kills().await? > 1, "the save was not sent again");
+                // The root of the saver connects again by itself.
+                until("a repeated save", async || Ok(stage.kills().await? > 1)).await?;
                 assert_eq!(stage.common_step().await?, kept);
                 assert_eq!(stage.h.count("game_item_loop_move_receipts").await?, 0);
 

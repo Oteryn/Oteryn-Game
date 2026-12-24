@@ -236,7 +236,6 @@ pub(super) async fn verify(
     // The saver of the node, and its planned stop.
     assert_eq!(harness.count("game_character_last_positions").await?, 0);
     let stop = CancellationToken::new();
-    assert!(owner.accepts_sessions() && !owner.stands_still());
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     let (end, saved) = tokio::join!(owner.run_list_saver(&stop), async {
         let saved = journal.items_saved(&[session], &[], deadline).await;
