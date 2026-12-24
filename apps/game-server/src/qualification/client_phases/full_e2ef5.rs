@@ -124,8 +124,13 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
         "level, vocation, magic level and opening gold are fixtures; every rune is bought and cast by the player",
     );
     let prepared = async {
-        let slots =
-            prepared_slot(clients, "NODE_BOOT_E2EF5_CASTER_ACCOUNT", 1, "c16c-sorcerer").await?;
+        let slots = prepared_slot(
+            clients,
+            "NODE_BOOT_E2EF5_CASTER_ACCOUNT",
+            1,
+            "c16c-sorcerer",
+        )
+        .await?;
         let scoped = SeamClients {
             accounts: &slots.0,
             characters: &slots.1,
