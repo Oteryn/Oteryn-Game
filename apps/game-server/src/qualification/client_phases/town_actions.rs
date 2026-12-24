@@ -259,7 +259,18 @@ pub(super) async fn use_town_action(
     if !already_open {
         let mut placement = world.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
-        let result = client.use_object(&placement, revision).await?;
+        let mut result = client.use_object(&placement, revision).await?;
+        // A creature standing on the landing tile refuses the floor change, as it does a step.
+        // The travelling character stays put and tries again until the creature has moved.
+        let landing_until = tokio::time::Instant::now() + Duration::from_secs(20);
+        while after.is_err()
+            && result.disposition == UseDisposition::NotPossible
+            && tokio::time::Instant::now() < landing_until
+        {
+            evidence(&format!("town_route landing_blocked object={object:?} landing={after:?}"));
+            client.service_liveness(Duration::from_secs(1)).await?;
+            result = client.use_object(&placement, revision).await?;
+        }
         if result.disposition != UseDisposition::Committed {
             return Err(format!(
                 "town route {action:?} USE refused: actor={:?} object={object:?} disposition={:?} result={result:?}",

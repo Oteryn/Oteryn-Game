@@ -2,8 +2,9 @@
 //!
 //! 1. Admit the provisioned Character in the temple PZ; send an aggressive indexed CAST and
 //!    require a rejected command and cast disposition, no vitals delta, and no mana change.
-//! 2. Walk out of the PZ using native STEP commands; send the same CAST and require `Cast`, an
-//!    authoritative vitals delta, and the exact mana debit.
+//! 2. Walk out of the PZ using native STEP commands; require the movement exhaust to refuse the
+//!    same CAST without cost, then `Cast`, an authoritative vitals delta, and the exact mana
+//!    debit once it ends, still inside the timer a paid first CAST would have started.
 //! 3. Probe the primary group with a distinct spell, then retry the original spell after all
 //!    its group timers expire and before its individual timer expires. Require both refusals
 //!    to report `CoolingDown` without spending mana.
@@ -231,10 +232,15 @@ async fn journey(
         .map_err(|error| admission_error("initial-admission", error))?;
 
     let ordinary_definition = book.indexed(ordinary).ok_or("Scorch definition missing")?;
-    let shortest = std::iter::once(ordinary_definition.cooldown_micros)
-        .chain(ordinary_definition.groups.iter().map(|group| group.cooldown_micros))
-        .filter(|&micros| micros > 0).min().map(Duration::from_micros)
-        .ok_or("protection-zone-control: no positive Scorch cooldown to distinguish")?;
+    // Leaving a protection zone starts the 2 s movement exhaust (Crystal stairhop), so the
+    // outside cast must wait for it. Scorch's individual timer outlasts that wait: a cast
+    // inside it proves that the refusal started none.
+    let individual_window = Duration::from_micros(ordinary_definition.cooldown_micros);
+    let movement_exhaust =
+        Duration::from_micros(oteryn_gameplay_spell_rules::cast::STAIRHOP_MICROS);
+    if individual_window <= movement_exhaust {
+        return Err("protection-zone-control: Scorch cooldown does not outlast the movement exhaust".into());
+    }
     let from = tile(client.world_spatial().actor_position)?;
     let pz_path = pz_boundary_route(world, from).ok_or_else(|| {
         format!("protection-zone-refusal: no reachable PZ boundary from {from:?} with an adjacent non-PZ tile")
@@ -260,13 +266,22 @@ async fn journey(
     {
         return Err(format!("protection-zone-control: immediate exit failed {stepped:?}").into());
     }
+    let exhausted_until = Instant::now() + movement_exhaust;
     assert_no_pz_cooldown(&mut client)?;
     let before = mana(&client)?;
+    let exhausted = cast(&mut client, ordinary).await.and_then(require_cooldown_refusal)?;
+    if Instant::now() >= exhausted_until || mana(&client)? != before {
+        return Err(format!("protection-zone-exit: movement exhaust probe was late or cost mana, reply={exhausted:?}").into());
+    }
+    while Instant::now() < exhausted_until {
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
+    assert_no_pz_cooldown(&mut client)?;
     let outside_sent = Instant::now();
     let outside = cast(&mut client, ordinary).await?;
     let outside_received = Instant::now();
-    if !pz_control_in_window(started.elapsed(), shortest) {
-        return Err(format!("protection-zone-control: first outside cast exceeded refusal evidence window {shortest:?}").into());
+    if !pz_control_in_window(started.elapsed(), individual_window) {
+        return Err(format!("protection-zone-control: first outside cast exceeded refusal evidence window {individual_window:?}").into());
     }
     if outside.status != CommandStatus::Accepted
         || outside.disposition != SpellCastDisposition::Cast

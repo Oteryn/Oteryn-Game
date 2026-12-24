@@ -2531,28 +2531,44 @@ async fn aim_observation(
     }
 }
 
-/// Moves both hand items of the starter kit into the main backpack.
+/// Handles of the items in both hands.
+fn held_items(client: &DevClientSession) -> TestResult<Vec<oteryn_protocol_oteryn::item_view::ItemHandle>> {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    Ok(client
+        .inventory()
+        .ok_or("inventory absent while emptying the hands")?
+        .equipment
+        .iter()
+        .filter(|entry| matches!(entry.slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand))
+        .map(|entry| entry.item.handle)
+        .collect())
+}
+
+/// Moves both hand items of the starter kit into the main backpack. The move result can arrive
+/// before the inventory delta, so each move waits until its item has left the hand.
 async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
-    for _ in 0..3 {
-        let held = client
-            .inventory()
-            .ok_or("inventory absent while emptying the hands")?
-            .equipment
-            .iter()
-            .find(|entry| matches!(entry.slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand))
-            .map(|entry| entry.item.handle);
-        let Some(source) = held else {
-            return Ok(());
-        };
+    use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
+    for source in held_items(client)? {
         let moved = client
             .move_item(&ItemMoveIntent { source, destination: ItemMoveDestination::MainBackpack })
             .await?;
         if moved.outcome != ItemMoveOutcome::Moved {
             return Err(format!("hand item could not be put into the backpack: {moved:?}").into());
         }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while held_items(client)?.contains(&source) {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!("moved hand item is still held: {source:?}").into());
+            }
+            client.service_liveness(Duration::from_millis(20)).await?;
+        }
     }
-    Err("hands are still occupied after both items were moved".into())
+    let left = held_items(client)?;
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("hands are still occupied after both items were moved: {left:?}").into())
+    }
 }
 
 async fn directional_aim(
