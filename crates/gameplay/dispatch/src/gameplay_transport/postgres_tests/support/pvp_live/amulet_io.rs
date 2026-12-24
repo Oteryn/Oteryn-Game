@@ -296,8 +296,10 @@ pub(super) async fn exercise(
     }
     let expected_queued = usize::from(matches!(mode, 24..=26));
     let (arrived, resume) = pause_equipment(checkpoint);
+    let reached = std::sync::atomic::AtomicBool::new(false);
     let change_revision = async {
         tokio::time::timeout(DEADLINE, arrived).await??;
+        reached.store(true, std::sync::atomic::Ordering::Relaxed);
         assert!(
             owner.runtime.try_lock().is_ok()
                 && owner.states.spell_states.try_lock().is_ok()
@@ -321,14 +323,26 @@ pub(super) async fn exercise(
     };
     let attempt = async {
         if selecting {
-            Some(select().await)
-        } else {
-            owner.drain_auto_attacks_at(now).await;
-            None
+            return Ok::<_, Box<dyn std::error::Error>>((Some(select().await), now));
+        }
+        let mut at = now;
+        loop {
+            owner.drain_auto_attacks_at(at).await;
+            if mode != 26 || reached.load(std::sync::atomic::Ordering::Relaxed) {
+                return Ok((None, at));
+            }
+            // The content digest roots every draw. The one block left can stop a whole fist hit
+            // (3-6 damage against 2-4 defence), which commits nothing. Swing again with one block.
+            at = at.checked_add(2_000_000).map_err(debug)?;
+            owner.refresh_attack_weapon_at(actor, session, at).await;
+            let runtime = owner.runtime.lock().await;
+            let mut attack = owner.states.attack.lock().await;
+            assert!(attack.take_player_block(&runtime, target, target_session, at).is_some());
+            assert_eq!(attack.player_blocks(target, target_session), Some(1));
         }
     };
-    let (selection, ()) = tokio::time::timeout(DEADLINE, async {
-        tokio::try_join!(async { Ok(attempt.await) }, change_revision)
+    let ((selection, now), ()) = tokio::time::timeout(DEADLINE, async {
+        tokio::try_join!(attempt, change_revision)
     })
     .await??;
     assert_eq!(

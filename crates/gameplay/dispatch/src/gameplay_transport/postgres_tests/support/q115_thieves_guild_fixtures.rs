@@ -300,6 +300,8 @@ pub(super) fn world() -> TestResult<crate::map::boot::BundleWorld> {
         cells.extend(callback.teleport);
     }
     cells.push(TUSK_LOOT);
+    // The key shares the exit's door but lands on its own tile inside the room.
+    cells.extend(callbacks::callback("thieves-guild-fish-room-key")?.teleport);
     super::quest_catalogue_chests_fixtures::catalogue_source_worlds(&chests, &props, &cells, false)
 }
 

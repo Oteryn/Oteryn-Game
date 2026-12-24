@@ -204,6 +204,12 @@ async fn hunt(admin: String, kind: ForgeCreature) -> TestResult {
                 .is_some_and(|state| state.hunting_premium_current(owner.owner_now().get())),
                 "the admitted hunter must have Premium before any gameplay tick");
             native.install_companion_policies(&mut runtime).map_err(debug)?;
+            if !fiendish {
+                // Every loot roll of this death must miss, the Gem Atelier callback included.
+                super::forge_creature_fixtures::select_gemless_influenced_spawn(
+                    &mut runtime, native.reward_table(), death_tile, id(41), kind,
+                )?;
+            }
             let target = runtime.realize_native_qualification_spawn(
                 channel_pin, "oteryn:creature.rat", death_tile,
             ).map_err(debug)?.actor;

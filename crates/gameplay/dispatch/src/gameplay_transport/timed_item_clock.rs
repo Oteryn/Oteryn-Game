@@ -881,6 +881,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         if let Some(error) = reread_error {
             return Err(error);
         }
+        // The installs above cover only part of the Channel's equipment projection. A committed
+        // move that could not refresh still owes the rest; a busy holder here keeps the debt.
+        if refresh_move
+            && !self
+                .refresh_clock_equipment_effects(actor, session, item_fence, false)
+                .await?
+        {
+            return Err(ClockCheckpointError::rejected("moved equipment effects"));
+        }
         if (retired_equipment || refresh_move)
             && let Some(clock) = self
                 .states

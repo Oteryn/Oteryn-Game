@@ -30,7 +30,7 @@ fn heal_monster_restores_a_nearby_masterless_monster_postgres() -> TestResult {
         admin,
         "heal_monster_area",
         "oteryn:creature.orc_cult_priest",
-        Some((1, 100, 300)),
+        Some((9, 100, 300)),
     )
 }
 
@@ -43,7 +43,7 @@ fn heal_monster_9x9_reaches_beyond_the_short_heal_postgres() -> TestResult {
         admin,
         "heal_monster_large_area",
         "oteryn:creature.mezlon_the_defiler_stop",
-        Some((5, 1, 1000)),
+        Some((13, 1, 1000)),
     )
 }
 
@@ -231,7 +231,11 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
         .initialize_source_pinned_lab_player_position(
             deps.actor,
             session,
-            MovementLocalPosition { x: 3, y, floor },
+            MovementLocalPosition {
+                x: if heal.is_some() { 11 } else { 3 },
+                y,
+                floor,
+            },
         )
         .map_err(debug)?;
     let far_wave_player = if heal.is_none() {
@@ -249,10 +253,13 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
     } else {
         None
     };
-    let caster_x = if heal.is_some() { 0 } else { 1 };
+    // A heal area reaches up to six cells around its caster. Keep every cell at x >= 0: a cell
+    // outside the World coordinates is not a missing tile but an unreadable one, and it
+    // refuses the whole cast.
+    let caster_x = if heal.is_some() { 8 } else { 1 };
     let mut placements = vec![(caster_x, caster)];
     if heal.is_some() {
-        placements.extend([(1, RECIPIENT), (5, RECIPIENT)]);
+        placements.extend([(9, RECIPIENT), (13, RECIPIENT)]);
     }
     let spawns = placements
         .into_iter()
@@ -350,9 +357,9 @@ async fn scenario(harness: &Harness, caster: &str, heal: Option<(i32, i64, i64)>
                 player_health, initial_health,
                 "area heals skip wounded players"
             );
-            if x == 1 {
+            if x == 9 {
                 assert_eq!(
-                    health_at(5)?,
+                    health_at(13)?,
                     1,
                     "the short heal cannot reach the far monster"
                 );

@@ -121,6 +121,7 @@ async fn river_reset(
     h: &Harness,
     world: crate::foundation::WorldId,
     first: u64,
+    map_revision: &str,
 ) -> TestResult<u64> {
     use oteryn_gameplay_world_change::recipes::Selected;
     let epoch = (first..first + 1_000)
@@ -133,8 +134,8 @@ async fn river_reset(
         })
         .ok_or("flowing Zao river epoch")?;
     let mut tx = h.pool.begin().await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,'map-1',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'1970-01-01T09:00:00Z','1970-01')")
-        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind([7_u8;32].as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,$4,$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,'1970-01-01T09:00:00Z','1970-01')")
+        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind([7_u8;32].as_slice()).bind(map_revision).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::text::numeric) ON CONFLICT(world_id) DO UPDATE SET reset_epoch=excluded.reset_epoch")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).execute(&mut *tx).await?;
     crate::durability::world_event::changes::finalize_reset_for_test(&mut tx, world, epoch).await?;
@@ -151,7 +152,7 @@ fn daily_variant_river_fishing_spends_bait_and_replays_the_single_sandfish() -> 
         Some(oteryn_gameplay_items::fishing::SANDFISH),
         true,
         false,
-        SculptureSetup::RiverTerrain,
+        SculptureSetup::Base,
     )
 }
 #[test]
@@ -171,7 +172,7 @@ fn daily_variant_river_fishing_refuses_a_mechanical_cast_after_reset() -> TestRe
     run_gathering_at(
         9306,
         13989,
-        None,
+        Some(13989),
         None,
         false,
         false,
@@ -180,7 +181,7 @@ fn daily_variant_river_fishing_refuses_a_mechanical_cast_after_reset() -> TestRe
 }
 #[test]
 fn daily_variant_river_fishing_refuses_a_cast_on_spent_projected_water() -> TestResult {
-    run_gathering_at(3483, 13988, None, None, false, false, SculptureSetup::Base)
+    run_gathering_at(3483, 13988, Some(13988), None, false, false, SculptureSetup::Base)
 }
 async fn fish_corpse(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,

@@ -112,15 +112,22 @@ pub(super) fn census(
             runtime.house_hireling_entities(observer, session).ok()?,
         ))
     } else {
-        // An entity beyond this reach has left the observer's screen, like one that despawned.
-        let centre = runtime.read_actor_position(observer).ok()?.position();
         let players = runtime.positioned_melee_player_census().ok()?;
-        let near = runtime.visible_entities_near(centre, APPEARANCE_REACH);
+        // An entity beyond this reach has left the observer's screen, like one that despawned.
+        // A committed actor can still wait for its first entry: no creature is near it then.
+        let creatures = runtime
+            .read_actor_position(observer)
+            .map(|at| {
+                runtime
+                    .visible_entities_near(at.position(), APPEARANCE_REACH)
+                    .creatures
+            })
+            .unwrap_or_default();
         Some((
             players
                 .into_iter()
                 .map(|(actor, _, session)| (actor, Some(session)))
-                .chain(near.creatures.into_iter().map(|entry| (entry.actor, None)))
+                .chain(creatures.into_iter().map(|entry| (entry.actor, None)))
                 .collect(),
             Vec::new(),
         ))

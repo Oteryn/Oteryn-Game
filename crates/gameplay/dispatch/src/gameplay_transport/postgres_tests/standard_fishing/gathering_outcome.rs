@@ -190,7 +190,7 @@
             assert!(!tile.entries.iter().any(|e| {
                 e.source.key()
                     == crate::map::view::MapEntryKey::Base(
-                        crate::map::view::placement_key(target_pos, u8::from(!desert_terrain))
+                        crate::map::view::placement_key(target_pos, u8::from(!desert))
                             .unwrap_or(0),
                     )
             }));

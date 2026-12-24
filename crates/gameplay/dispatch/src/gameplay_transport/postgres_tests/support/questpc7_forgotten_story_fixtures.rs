@@ -420,6 +420,14 @@ async fn energy(
     };
     let station = encounter.players.first().ok_or("first station")?;
     position_fixture(owner, a, station.from).await?;
+    // A boss phase admits only members whose party projection is known. The live first
+    // entry and vitals cadence publish it; this fixture's short connections never do.
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    assert!(
+        owner
+            .refresh_source_party_presence(a.runtime_actor.ok_or("player")?, a.game_session_id)
+            .await
+    );
     let position = lever.selector.position.ok_or("Lloyd lever")?;
     let [off, on] = lever.lever.ok_or("lever pair")?;
     assert_eq!(

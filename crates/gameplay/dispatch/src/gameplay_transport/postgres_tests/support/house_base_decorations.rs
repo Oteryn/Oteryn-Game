@@ -2,7 +2,7 @@
 
 use super::TestResult;
 
-use super::fixture::{Harness, debug};
+use super::fixture::{Harness, debug, id};
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 
@@ -11,6 +11,9 @@ use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::connection::UseCommand;
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+
+/// A podium whose content record has no `blocks_projectile` fact.
+const UNKNOWN_SIGHT_ITEM: &str = "oteryn:item.tibia.i42367";
 
 pub(super) async fn window_scenario(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -218,6 +221,25 @@ pub(super) async fn window_scenario(
         UseDisposition::StaleState
     );
 
+    // W18: a placed item without its own sight fact must not hide the whole House map.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let inserted = [
+        sqlx::query("INSERT INTO game_item_instances SELECT (jsonb_populate_record(NULL::game_item_instances,to_jsonb(i)||jsonb_build_object('item_instance_id',encode($1,'hex')::uuid,'definition_production_key',$2))).* FROM game_item_instances i WHERE i.item_instance_id=encode($3,'hex')::uuid")
+            .bind(id(150).as_slice()).bind(UNKNOWN_SIGHT_ITEM).bind(id(71).as_slice())
+            .execute(&mut *tx).await?.rows_affected(),
+        sqlx::query("INSERT INTO game_item_house_interior_locations SELECT encode($1,'hex')::uuid,world_id,house_key,spatial_position,$2,encode($4,'hex')::uuid FROM game_item_house_interior_locations WHERE item_instance_id=encode($3,'hex')::uuid")
+            .bind(id(150).as_slice()).bind(2_i64).bind(id(71).as_slice()).bind(id(180).as_slice())
+            .execute(&mut *tx).await?.rows_affected(),
+        sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision,written_xact_id) SELECT encode($1,'hex')::uuid,world_id,house_key,reclaim_subject_character_id,encode($3,'hex')::uuid,provenance_revision,written_xact_id FROM game_item_house_reclaim_provenance WHERE item_instance_id=encode($2,'hex')::uuid")
+            .bind(id(150).as_slice()).bind(id(71).as_slice()).bind(id(180).as_slice())
+            .execute(&mut *tx).await?.rows_affected(),
+    ];
+    assert_eq!(inserted, [1, 1, 1]);
+    tx.commit().await?;
+
     // Drive the real House observer, encode its native map snapshot, then decode it as
     // the client does. The changed source placement and revision survive a fresh view.
     let mut view = crate::gameplay_transport::world_map::SessionMapView::default();
@@ -262,6 +284,24 @@ pub(super) async fn window_scenario(
             ordinal: 1,
             object_revision: 1
         }
+    );
+    let facts = native
+        .item_policy(UNKNOWN_SIGHT_ITEM, "definition-r1")
+        .ok_or("podium policy")?
+        .record();
+    assert_eq!(facts.attributes.blocks_projectile, None);
+    let podium = native
+        .item_index()
+        .and_then(|index| index.definition_ref("Item", UNKNOWN_SIGHT_ITEM, "definition-r1"))
+        .ok_or("podium reference")?;
+    assert!(
+        map.tiles.iter().any(|tile| {
+            tile.items.iter().any(|item| {
+                item.definition == oteryn_protocol_oteryn::world_map::MapDefinition::Item(podium)
+                    && item.appearance_id == 42367
+            })
+        }),
+        "the item without a sight fact is shown"
     );
     // Remove the actual guest grant while the House session still holds its actor and fence.
     let mut tx = h.pool.begin().await?;

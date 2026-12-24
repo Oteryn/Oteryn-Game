@@ -160,11 +160,22 @@ pub(super) async fn exercise(
     let payload = encode_step_intent(direction);
     let reply = wire(owner, admitted, 1, 1, payload.clone()).await?;
     // The STEP is acknowledged before its callback publishes.
-    assert!(
-        owner
-            .settle_step_publications(actor, admitted.game_session_id)
-            .await
-    );
+    let settled = owner
+        .settle_step_publications(actor, admitted.game_session_id)
+        .await;
+    // Name the drain result that stopped the settle, only when the assert below fails.
+    let mut stopped = String::new();
+    if !settled {
+        let pending = owner
+            .states
+            .step_publications
+            .contains(actor, admitted.game_session_id);
+        let drain = owner
+            .drain_step_publication(actor, admitted.game_session_id)
+            .await;
+        stopped = format!("pending={pending} next_drain={drain:?}");
+    }
+    assert!(settled, "{stopped}");
     assert_eq!(
         decode_step_result(&reply).map_err(debug)?,
         StepDisposition::Moved

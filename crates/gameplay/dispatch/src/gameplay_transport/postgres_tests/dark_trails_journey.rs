@@ -153,7 +153,7 @@ fn scenario() -> TestResult {
             1,
             1,
             "runtime-scope-assignment:1",
-            4,
+            16,
             pin,
         )
         .map_err(debug)?;

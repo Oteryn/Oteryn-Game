@@ -275,9 +275,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 (callbacks, callback)
             };
-            self.root
+            if let Err(error) = self
+                .root
                 .commit_w01_death_ground(permit, self.holder, &callback, now)
-                .await?;
+                .await
+                && !crate::gameplay_transport::source_callback_ended("w01_death_item", &error)
+            {
+                return Err(error.into());
+            }
             self.states.loop_ground.invalidate();
             let runtime = self.runtime.lock().await;
             if callbacks

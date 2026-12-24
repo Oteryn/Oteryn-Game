@@ -1050,11 +1050,11 @@ async fn open_reciprocal_trade(
         .session_mut()
         .read_gated_delta(STATE_DOMAIN_PLAYER_TRADE, 1)
         .await?;
-    let own_state = runtime::player_trade::decode_state_for(
-        &delta.payload,
-        client.session_mut().is_selected(501),
-    )
-    .map_err(|error| format!("ready counterpart state: {error:?}"))?;
+    // The server encodes this state with every trade extension of the connection.
+    let own_state = client
+        .session_mut()
+        .decode_player_trade_state(&delta.payload)
+        .map_err(|error| format!("ready counterpart state: {error:?}"))?;
     if own_state.trade_id != Some(id) || own_state.phase != 2 {
         return Err("counter: participants received different READY trade IDs".into());
     }

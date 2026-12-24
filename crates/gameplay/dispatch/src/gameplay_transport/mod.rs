@@ -1920,6 +1920,83 @@ fn spell_item_durability_error(
     }
 }
 
+/// `Rejected` reasons that refuse the owner's own fence and say nothing about the occurrence.
+const OWNER_FENCE_REFUSALS: [&str; 2] = [
+    "current timer scope/node authority",
+    "Creature source recovery authority",
+];
+
+/// Whether a failed scoped Ground commit is known to have left nothing behind and the same
+/// retained callback would be refused again. An unknown COMMIT, a busy holder, a deadline or a
+/// refused owner fence keeps the callback, which then reconciles by its own receipt.
+fn source_commit_definitely_rejected(
+    error: &crate::durability::spell_item_transaction::SpellItemError,
+) -> bool {
+    use crate::durability::{DurabilityError, spell_item_transaction::SpellItemError};
+    match error {
+        SpellItemError::Rejected(reason) => !OWNER_FENCE_REFUSALS.contains(reason),
+        SpellItemError::FieldCapabilityRefused
+        | SpellItemError::Durability(DurabilityError::CommitRejected) => true,
+        SpellItemError::Database(sqlx::Error::Database(error)) => {
+            error.code().as_deref() == Some("23514")
+        }
+        _ => false,
+    }
+}
+
+/// Whether the failed commit of a detached source callback ends its occurrence, and names the
+/// reason. A retained callback is named here only when its caller's error would lose the reason.
+fn source_callback_ended(
+    callback: &'static str,
+    error: &crate::durability::spell_item_transaction::SpellItemError,
+) -> bool {
+    use crate::durability::spell_item_transaction::SpellItemError;
+    let ended = source_commit_definitely_rejected(error);
+    let outcome = if ended { "ended" } else { "retained" };
+    match error {
+        SpellItemError::Rejected(reason) => {
+            emit_source_callback_failure(callback, outcome, "rejected", Some(reason));
+        }
+        SpellItemError::Database(sqlx::Error::Database(database)) if ended => {
+            emit_source_callback_failure(callback, outcome, "database", database.code().as_deref());
+        }
+        SpellItemError::Durability(durability) if ended => {
+            let token = durability_error_token(durability);
+            emit_source_callback_failure(callback, outcome, token, None);
+        }
+        _ if ended => {
+            emit_source_callback_failure(callback, outcome, "field_capability_refused", None);
+        }
+        _ => {}
+    }
+    ended
+}
+
+/// Reports a detached source callback that stays pending for the next owner turn.
+fn report_source_callback_retained(
+    callback: &'static str,
+    error: &crate::durability::DurabilityError,
+) {
+    emit_source_callback_failure(callback, "retained", durability_error_token(error), None);
+}
+
+fn emit_source_callback_failure(
+    callback: &'static str,
+    outcome: &'static str,
+    error: &'static str,
+    reason: Option<&str>,
+) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let mut line = Line::new(Level::Warn, "gameplay_transport", "source_callback_failed")
+        .field("callback", FieldValue::Token(callback))
+        .field("outcome", FieldValue::Token(outcome))
+        .field("error", FieldValue::Token(error));
+    if let Some(reason) = reason {
+        line = line.field("reason", FieldValue::Token(reason));
+    }
+    oteryn_error_codes::emit("oteryn-game-server", &line);
+}
+
 fn flag_lane_checkout<T>(outcome: CheckoutOutcome<T>) -> Option<T> {
     match outcome {
         CheckoutOutcome::Acquired(value) => Some(value),

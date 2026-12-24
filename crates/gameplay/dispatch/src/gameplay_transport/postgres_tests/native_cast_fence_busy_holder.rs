@@ -22,7 +22,8 @@ fn a_fresh_cast_waits_for_a_busy_holder_before_it_reads_its_fence() -> TestResul
             target: actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
                 x: 2,
                 y: 12,
-                floor: 7,
+                // This direct call is past the wire projection: it takes the world floor.
+                floor: -7,
             }),
         };
         h.root.await_ready().await.map_err(debug)?;

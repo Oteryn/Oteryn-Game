@@ -31,6 +31,7 @@ enum Case {
     Present,
     DefinitionWatch(u32),
     DefinitionWatchReadFailure,
+    DefinitionWatchBusyWrite,
     CarriedLanternClue { has_key: bool },
     GroundDice,
     GroundLanternOff,
@@ -58,7 +59,9 @@ impl Case {
             Self::GroundLanternOn | Self::DefinitionLanternOn | Self::EquippedLantern => {
                 "oteryn:item.tibia.i23734"
             }
-            Self::DefinitionWatch(2906) | Self::DefinitionWatchReadFailure => "oteryn:item.tibia.i2906",
+            Self::DefinitionWatch(2906)
+            | Self::DefinitionWatchReadFailure
+            | Self::DefinitionWatchBusyWrite => "oteryn:item.tibia.i2906",
             Self::DefinitionWatch(_) => "oteryn:item.tibia.i6091",
             Self::CarriedLanternClue { .. } => "oteryn:item.tibia.i23734",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
@@ -189,14 +192,21 @@ fn novelty_explosive_present_commits_consumption_and_donor_cues_once() -> TestRe
 fn novelty_definition_probe_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
     run_case(Case::DefinitionWatchReadFailure)
 }
+#[test]
+fn novelty_definition_write_waits_for_a_busy_holder() -> TestResult {
+    run_case(Case::DefinitionWatchBusyWrite)
+}
 
-async fn definition_watch_probe_commit_loss(
+async fn definition_watch_refusal(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
     reference: std::num::NonZeroU32,
+    case: Case,
 ) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
-    use crate::gameplay_transport::novelty_item_use::NOVELTY_PROBE_COMMIT_LOSS;
+    use crate::gameplay_transport::novelty_item_use::{
+        BEFORE_NOVELTY_WRITE, NOVELTY_PROBE_COMMIT_LOSS,
+    };
     use oteryn_protocol_oteryn::{
         CommandStatus,
         item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
@@ -229,6 +239,36 @@ async fn definition_watch_probe_commit_loss(
     .map_err(debug)?;
 
     let first = admitted.continuity.next_command_id;
+    if case == Case::DefinitionWatchBusyWrite {
+        let write = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let queued = Arc::new(tokio::sync::Notify::new());
+        let using = crate::durability::DurabilityRoot::with_holder_owner(
+            crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
+                Arc::clone(&queued),
+                BEFORE_NOVELTY_WRITE.scope(
+                    std::cell::Cell::new(Some(Arc::clone(&write))),
+                    exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
+                ),
+            ),
+        );
+        let contend = async {
+            write.0.notified().await;
+            super::maintain_ready(owner.root).await?;
+            let held = crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_semantic_pass(),
+            )?;
+            write.1.notify_one();
+            queued.notified().await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (reply, ()) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::try_join!(using, contend)
+        })
+        .await??;
+        assert_eq!(reply.0, CommandStatus::Accepted, "a busy holder only delays the USE");
+        return Ok(());
+    }
     let armed = Arc::new(AtomicBool::new(true));
     let reply = NOVELTY_PROBE_COMMIT_LOSS
         .scope(

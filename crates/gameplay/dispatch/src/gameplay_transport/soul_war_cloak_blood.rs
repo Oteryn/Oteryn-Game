@@ -59,10 +59,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             };
-            let (_, created) = self
+            let created = match self
                 .root
                 .commit_cloak_blood(permit, self.character, self.holder, &callback)
-                .await?;
+                .await
+            {
+                Ok((_, created)) => created,
+                Err(error) => {
+                    if !super::source_callback_ended("cloak_blood", &error) {
+                        return Err(error.into());
+                    }
+                    // The refused tile takes no pool; the committed health event is spent.
+                    false
+                }
+            };
             self.states.loop_ground.invalidate();
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;

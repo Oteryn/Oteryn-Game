@@ -349,6 +349,15 @@ impl Dependencies {
                 ..crate::gameplay_transport::actor_spell::tests::FACTS
             }
         };
+        // Harmony and forced Serene are Monk state; any other vocation loads none.
+        let monk_state = if matches!(
+            facts.vocation,
+            crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk
+        ) {
+            (3, 7_000_000)
+        } else {
+            (0, 0)
+        };
         let runtime = self.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         assert!(
@@ -358,7 +367,7 @@ impl Dependencies {
                     actor,
                     session,
                     facts,
-                    (3, 7_000_000),
+                    monk_state,
                     owner.owner_now(),
                 )
                 .is_some()
