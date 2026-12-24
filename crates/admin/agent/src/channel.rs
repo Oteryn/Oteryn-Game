@@ -301,20 +301,17 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         operations
             .extend(crate::read::backup::advertised(&self.config, &self.policy).map(String::from));
-        if self
-            .policy
-            .operations
-            .get(incident::OP.name())
-            .is_some_and(|rule| {
+        for op in incident::OPS {
+            if self.policy.operations.get(op.name()).is_some_and(|rule| {
                 rule.min_risk_class == RiskClass::R1
                     && self
                         .config
                         .worlds
                         .iter()
                         .any(|world| rule.worlds.contains(world))
-            })
-        {
-            operations.insert(incident::OP.name().into());
+            }) {
+                operations.insert(op.name().into());
+            }
         }
         if self.config.adm_g18_migrations.is_some()
             && self.config.environment_trust.is_some()
@@ -615,7 +612,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if op == Operation::AnalyticsQuery {
             crate::read::adm_g14::check_request(r, &self.config)?;
         }
-        if op == incident::OP {
+        if incident::OPS.contains(&op) {
             return self.incident_execute(r).await;
         }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
@@ -1235,7 +1232,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             // Reconciliation owns recovery of the original query result.
             return Ok(());
         }
-        if request.operation == incident::OP.name() && response.status == Status::Succeeded {
+        if incident::is_page(&request) && response.status == Status::Succeeded {
             let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
             return self.incident_publish_page(&request, body).await;
         }
@@ -1633,7 +1630,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             if pending.owner_epoch != epoch {
                 continue;
             }
-            if pending.request.operation == incident::OP.name()
+            if incident::is_page(&pending.request)
                 && !pending.body.as_ref().is_some_and(|body| {
                     matches!(body["status"].as_str(), Some("rejected" | "expired"))
                 })

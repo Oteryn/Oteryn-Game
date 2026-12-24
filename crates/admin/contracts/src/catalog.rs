@@ -256,6 +256,7 @@ operations! {
     HouseGet => ("house.get", 3, Query, R1, "game.player.read", crate::HouseGetParams, crate::HouseModerationImpact),
     HouseReset => ("house.reset", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
     HouseTransfer => ("house.transfer", 3, Command, R3, "game.player.manage", crate::HouseTransferParams, crate::HouseModerationResult),
+    IncidentEvidenceActivityList => ("incident.evidence.activity.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentActivityPage),
     IncidentEvidenceTimelineList => ("incident.evidence.timeline.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentTimelinePage),
     MarketOfferCancel => ("market.offer.cancel", 3, Command, R2, "game.economy.moderate", crate::MarketCancelParams, crate::MarketCancelResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),

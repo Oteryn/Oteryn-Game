@@ -1,4 +1,4 @@
-//! Restricted incident timeline. Every disclosure passes the same Game-owned
+//! Restricted incident evidence: the case receipt timeline and the activity list. Every disclosure passes the same Game-owned
 //! case fence, including recovery from a lost commit or HTTP acknowledgement.
 use super::*;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -7,13 +7,22 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction, types::Json};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-pub(super) const OP: Operation = Operation::IncidentEvidenceTimelineList;
+pub(super) const OPS: [Operation; 2] = [
+    Operation::IncidentEvidenceActivityList,
+    Operation::IncidentEvidenceTimelineList,
+];
 const FAMILY: &str = "case_linked_game_receipt";
 const RETENTION: i64 = 30 * 86_400;
 const WINDOW: i64 = 7 * 86_400;
 const RESTRICTED_FIELDS: &[&str] = &["source_event_ref", "evidence_ref"];
 
+pub(super) fn is_page(request: &Request) -> bool {
+    OPS.iter().any(|op| op.name() == request.operation)
+}
+
 struct Query {
+    op: Operation,
+    families: Vec<&'static str>,
     scope: Uuid,
     case: Uuid,
     world: Uuid,
@@ -49,6 +58,9 @@ fn time_text(seconds: i64) -> Result<String, E> {
 
 impl Query {
     fn parse(request: &Request) -> Result<Self, E> {
+        let op = Operation::parse(&request.operation)
+            .filter(|op| OPS.contains(op))
+            .ok_or(E::AdmUnknownOperation)?;
         if request.dry_run || !request.approvals.is_empty() {
             return Err(E::AdmPreconditionFailed);
         }
@@ -69,9 +81,7 @@ impl Query {
         {
             return Err(E::AdmInvalidParams);
         }
-        if params.event_families != [IncidentEventFamily::CaseLinkedGameReceipt] {
-            return Err(E::EventFamilyDenied);
-        }
+        let families = families(op, &params.event_families).ok_or(E::EventFamilyDenied)?;
         let from = utc_second(&params.from)?;
         let through = utc_second(&params.through)?;
         if from >= through || through - from > WINDOW {
@@ -82,6 +92,8 @@ impl Query {
             return Err(E::CaseScopeRequired);
         }
         Ok(Self {
+            op,
+            families,
             scope: canonical_uuid(&params.retention_scope_ref)?,
             case: canonical_uuid(&params.case_id)?,
             world: canonical_uuid(&params.world_id)?,
@@ -93,15 +105,38 @@ impl Query {
         })
     }
 
-    fn check_window(&self, now: i64) -> Result<(), E> {
+    fn check_window(&self, now: i64, retention: i64) -> Result<(), E> {
         if self.expires <= now {
             return Err(E::AdmExpired);
         }
-        if self.from <= now - RETENTION || self.through >= now {
+        if self.from <= now - retention || self.through >= now {
             return Err(E::WindowOutsideRetention);
         }
         Ok(())
     }
+}
+
+/// The requested families in one fixed order. `None` for a repeated or foreign family.
+fn families(op: Operation, requested: &[IncidentEventFamily]) -> Option<Vec<&'static str>> {
+    let mut families = requested
+        .iter()
+        .map(|family| match (op, family) {
+            (
+                Operation::IncidentEvidenceTimelineList,
+                IncidentEventFamily::CaseLinkedGameReceipt,
+            ) => Some(FAMILY),
+            (Operation::IncidentEvidenceActivityList, IncidentEventFamily::SanctionTransition) => {
+                Some("sanction_transition")
+            }
+            (Operation::IncidentEvidenceActivityList, IncidentEventFamily::SessionTransition) => {
+                Some("session_transition")
+            }
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    families.sort_unstable();
+    families.dedup();
+    (families.len() == requested.len()).then_some(families)
 }
 
 #[derive(sqlx::FromRow)]
@@ -112,6 +147,54 @@ struct Scope {
     grant_revision: Uuid,
     restricted_allowed: bool,
     covered_from_seconds: i64,
+    #[sqlx(skip)]
+    retention: i64,
+}
+
+/// The activity policy of a scope. It replaces the values of the receipt timeline.
+#[derive(sqlx::FromRow)]
+struct ActivityPolicy {
+    families: Vec<String>,
+    source_revision: i64,
+    policy_revision: Uuid,
+    covered_from_seconds: i64,
+    retention_seconds: i64,
+}
+
+async fn lock_scope(tx: &mut PgConnection, q: &Query, actor: &str) -> Result<Scope, FinishError> {
+    let mut scope: Scope =
+        sqlx::query_as("SELECT * FROM incident_evidence_lock_scope($1,$2,$3,$4,$5)")
+            .bind(q.scope)
+            .bind(q.case)
+            .bind(q.world)
+            .bind(q.character)
+            .bind(actor)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(read_error)?
+            .ok_or(E::CaseScopeRequired)?;
+    if q.op == Operation::IncidentEvidenceTimelineList {
+        scope.retention = RETENTION;
+        return Ok(scope);
+    }
+    let policy: ActivityPolicy = sqlx::query_as("SELECT * FROM incident_activity_lock_policy($1)")
+        .bind(q.scope)
+        .fetch_optional(tx)
+        .await
+        .map_err(read_error)?
+        .ok_or(E::EventFamilyDenied)?;
+    if !q
+        .families
+        .iter()
+        .all(|family| policy.families.iter().any(|allowed| allowed == family))
+    {
+        return Err(E::EventFamilyDenied.into());
+    }
+    scope.source_revision = policy.source_revision;
+    scope.policy_revision = policy.policy_revision;
+    scope.covered_from_seconds = policy.covered_from_seconds;
+    scope.retention = policy.retention_seconds;
+    Ok(scope)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -265,7 +348,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     fn check_incident_authority(&self, r: &Request) -> Result<(), E> {
         let now = self.clock.now();
         verifier::authenticate(r, &self.policy, &self.operations(), now)?;
-        verifier::authorize(r, &self.policy, OP, &Evidence::default(), now)?;
+        let op = Operation::parse(&r.operation).ok_or(E::AdmUnknownOperation)?;
+        verifier::authorize(r, &self.policy, op, &Evidence::default(), now)?;
         if !self
             .config
             .worlds
@@ -311,22 +395,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if existing.is_none() && matches!(work, PageWork::Recover) {
             return Err(FinishError::ReadFailed);
         }
-        let scope: Scope =
-            sqlx::query_as("SELECT * FROM incident_evidence_lock_scope($1,$2,$3,$4,$5)")
-                .bind(q.scope)
-                .bind(q.case)
-                .bind(q.world)
-                .bind(q.character)
-                .bind(&r.actor.admin_id)
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(read_error)?
-                .ok_or(E::CaseScopeRequired)?;
+        let scope = lock_scope(&mut tx, q, &r.actor.admin_id).await?;
         let disclose = q.params.include_restricted;
         if disclose && !scope.restricted_allowed {
             return Err(E::AdmForbidden.into());
         }
-        q.check_window(db_now(&mut tx).await?)?;
+        q.check_window(db_now(&mut tx).await?, scope.retention)?;
         if q.from < scope.covered_from_seconds {
             return Err(E::EvidenceCutIncomplete.into());
         }
@@ -349,7 +423,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             q.from,
             q.through,
             q.params.page_size,
-            FAMILY,
+            q.families.join(","),
         ))
         .map_err(|_| E::AdmInternal)?;
         let (cut, after) =
@@ -378,16 +452,16 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 return Err(E::CaseScopeRequired.into());
             }
             if disclose {
-                restore_disclosure(&mut tx, q.scope, scope.evidence_epoch, &mut response).await?;
+                restore_disclosure(&mut tx, q, scope.evidence_epoch, &mut response).await?;
             }
-            q.check_window(db_now(&mut tx).await?)?;
+            q.check_window(db_now(&mut tx).await?, scope.retention)?;
             return Ok(Prepared {
                 tx,
                 response,
                 writes_receipt: false,
             });
         }
-        let page = read_page(
+        let result = read_page(
             &mut tx,
             q,
             &scope,
@@ -397,15 +471,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             &self.signing_key,
         )
         .await?;
-        let mut response = self.response(
-            r,
-            Ok(Some(OperationResult::IncidentEvidenceTimelineList(page))),
-        )?;
+        let mut response = self.response(r, Ok(Some(result)))?;
         let audit_id = response.game_ledger_id.clone().ok_or(E::AdmInternal)?;
         response.audit_event_ids.push(audit_id);
         response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
         write_receipt(&mut tx, r, q, binding, &access_revision, &scope, &response).await?;
-        q.check_window(db_now(&mut tx).await?)?;
+        q.check_window(db_now(&mut tx).await?, scope.retention)?;
         Ok(Prepared {
             tx,
             response,
@@ -504,9 +575,44 @@ struct EventRow {
     event_id: Uuid,
     occurred_at: String,
     source_revision: i64,
-    source_operation_id: Option<Uuid>,
-    source_ledger_id: Option<Uuid>,
+    source_event_ref: Option<String>,
+    evidence_ref: Option<String>,
+    #[sqlx(default)]
+    event: Option<Json<ActivityFacts>>,
 }
+
+#[derive(Deserialize)]
+struct ActivityFacts {
+    event_type: IncidentActivityFamily,
+    transition: IncidentActivityTransition,
+}
+
+const RECEIPT_PAGE: &str = r#"SELECT event_id,
+       to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at,
+       source_revision,
+       CASE WHEN $7 THEN source_operation_id::text END AS source_event_ref,
+       CASE WHEN $7 THEN source_ledger_id::text END AS evidence_ref
+   FROM incident_evidence_events
+   WHERE scope_ref=$1 AND source_revision > $2 AND source_revision <= $3
+     AND occurred_at >= to_timestamp($4::double precision)
+     AND occurred_at < to_timestamp($5::double precision)
+     AND evidence_epoch=$8 AND 'case_linked_game_receipt'=ANY($9)
+   ORDER BY source_revision LIMIT $6"#;
+
+const ACTIVITY_PAGE: &str = r#"SELECT event_id,
+       to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at,
+       source_revision,
+       CASE WHEN $7 THEN source_event_ref::text END AS source_event_ref,
+       CASE WHEN $7 THEN encode(source_digest,'hex') END AS evidence_ref,
+       jsonb_build_object('event_type',family,'transition',jsonb_strip_nulls(jsonb_build_object(
+           'kind',kind,'session_generation',session_generation::text,'sanction_kind',sanction_kind)))
+           AS event
+   FROM incident_activity_events
+   WHERE scope_ref=$1 AND source_revision > $2 AND source_revision <= $3
+     AND occurred_at >= to_timestamp($4::double precision)
+     AND occurred_at < to_timestamp($5::double precision)
+     AND evidence_epoch=$8 AND family=ANY($9)
+   ORDER BY source_revision LIMIT $6"#;
 
 async fn read_page(
     tx: &mut PgConnection,
@@ -516,20 +622,13 @@ async fn read_page(
     after: i64,
     binding: String,
     key: &SigningKey,
-) -> Result<IncidentTimelinePage, FinishError> {
-    let mut rows: Vec<EventRow> = sqlx::query_as(
-        r#"SELECT event_id,
-               to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at,
-               source_revision,
-               CASE WHEN $7 THEN source_operation_id END AS source_operation_id,
-               CASE WHEN $7 THEN source_ledger_id END AS source_ledger_id
-           FROM incident_evidence_events
-           WHERE scope_ref=$1 AND source_revision > $2 AND source_revision <= $3
-             AND occurred_at >= to_timestamp($4::double precision)
-             AND occurred_at < to_timestamp($5::double precision)
-             AND evidence_epoch=$8
-           ORDER BY source_revision LIMIT $6"#,
-    )
+) -> Result<OperationResult, FinishError> {
+    let receipts = q.op == Operation::IncidentEvidenceTimelineList;
+    let mut rows: Vec<EventRow> = sqlx::query_as(if receipts {
+        RECEIPT_PAGE
+    } else {
+        ACTIVITY_PAGE
+    })
     .bind(q.scope)
     .bind(after)
     .bind(cut)
@@ -538,6 +637,7 @@ async fn read_page(
     .bind(i64::from(q.params.page_size) + 1)
     .bind(q.params.include_restricted)
     .bind(scope.evidence_epoch)
+    .bind(&q.families)
     .fetch_all(tx)
     .await
     .map_err(read_error)?;
@@ -548,40 +648,98 @@ async fn read_page(
     } else {
         None
     };
-    Ok(IncidentTimelinePage {
-        events: rows
-            .into_iter()
-            .map(|row| {
-                let restricted =
-                    row.source_operation_id
-                        .zip(row.source_ledger_id)
-                        .map(|(operation, ledger)| IncidentRestrictedRefs {
-                            source_event_ref: operation.to_string(),
-                            evidence_ref: ledger.to_string(),
-                        });
-                IncidentEvidenceEvent {
-                    event_id: row.event_id.to_string(),
-                    event_type: IncidentEventFamily::CaseLinkedGameReceipt,
-                    occurred_at: row.occurred_at,
-                    redaction: if restricted.is_some() {
-                        IncidentRedaction::Revealed
-                    } else {
-                        IncidentRedaction::Masked
-                    },
-                    evidence_epoch: scope.evidence_epoch.to_string(),
-                    source_revision: row.source_revision.to_string(),
-                    restricted,
-                }
+    let watermark = IncidentWatermark {
+        evidence_epoch: scope.evidence_epoch.to_string(),
+        source_revision: cut.to_string(),
+        covered_through: q.params.through.clone(),
+    };
+    let evidence_epoch = scope.evidence_epoch.to_string();
+    if receipts {
+        return Ok(OperationResult::IncidentEvidenceTimelineList(
+            IncidentTimelinePage {
+                events: rows
+                    .into_iter()
+                    .map(|row| {
+                        let (redaction, restricted) =
+                            disclosed(row.source_event_ref, row.evidence_ref);
+                        IncidentEvidenceEvent {
+                            event_id: row.event_id.to_string(),
+                            event_type: IncidentEventFamily::CaseLinkedGameReceipt,
+                            occurred_at: row.occurred_at,
+                            redaction,
+                            evidence_epoch: evidence_epoch.clone(),
+                            source_revision: row.source_revision.to_string(),
+                            restricted,
+                        }
+                    })
+                    .collect(),
+                watermark,
+                cut_state: IncidentCutState::Complete,
+                next_cursor,
+            },
+        ));
+    }
+    let events = rows
+        .into_iter()
+        .map(|row| {
+            let Json(facts) = row.event.ok_or(E::AdmInternal)?;
+            let (redaction, restricted) = disclosed(row.source_event_ref, row.evidence_ref);
+            Ok(IncidentActivityEvent {
+                event_id: row.event_id.to_string(),
+                event_type: facts.event_type,
+                transition: facts.transition,
+                occurred_at: row.occurred_at,
+                redaction,
+                evidence_epoch: evidence_epoch.clone(),
+                source_revision: row.source_revision.to_string(),
+                restricted,
             })
-            .collect(),
-        watermark: IncidentWatermark {
-            evidence_epoch: scope.evidence_epoch.to_string(),
-            source_revision: cut.to_string(),
-            covered_through: q.params.through.clone(),
+        })
+        .collect::<Result<_, E>>()?;
+    Ok(OperationResult::IncidentEvidenceActivityList(
+        IncidentActivityPage {
+            events,
+            watermark,
+            cut_state: IncidentCutState::Complete,
+            covered_from: time_text(scope.covered_from_seconds)?,
+            next_cursor,
         },
-        cut_state: IncidentCutState::Complete,
-        next_cursor,
-    })
+    ))
+}
+
+fn disclosed(
+    source: Option<String>,
+    evidence: Option<String>,
+) -> (IncidentRedaction, Option<IncidentRestrictedRefs>) {
+    match source.zip(evidence) {
+        Some((source_event_ref, evidence_ref)) => (
+            IncidentRedaction::Revealed,
+            Some(IncidentRestrictedRefs {
+                source_event_ref,
+                evidence_ref,
+            }),
+        ),
+        None => (IncidentRedaction::Masked, None),
+    }
+}
+
+/// The ID and the restricted references of every event of a page.
+fn page_events(
+    response: &mut Response,
+) -> Result<Vec<(&str, &mut Option<IncidentRestrictedRefs>)>, E> {
+    match &mut response.result {
+        Some(OperationResult::IncidentEvidenceTimelineList(page)) => Ok(page
+            .events
+            .iter_mut()
+            .map(|event| (event.event_id.as_str(), &mut event.restricted))
+            .collect()),
+        Some(OperationResult::IncidentEvidenceActivityList(page)) => Ok(page
+            .events
+            .iter_mut()
+            .map(|event| (event.event_id.as_str(), &mut event.restricted))
+            .collect()),
+        _ => Err(E::AdmInternal),
+    }
 }
 
 async fn write_receipt(
@@ -593,9 +751,15 @@ async fn write_receipt(
     scope: &Scope,
     response: &Response,
 ) -> Result<(), FinishError> {
-    let Some(OperationResult::IncidentEvidenceTimelineList(page)) = &response.result else {
-        return Err(E::AdmInternal.into());
-    };
+    let mut retained = response.clone();
+    let mut events = page_events(&mut retained)?;
+    // The original signature covers the full result. Retention stores the signed envelope with
+    // the restricted keys omitted, and recovery restores them only from the same immutable,
+    // still-retained event rows.
+    for (_, restricted) in &mut events {
+        **restricted = None;
+    }
+    let returned = events.len();
     let audit_id = response.game_ledger_id.as_deref().ok_or(E::AdmInternal)?;
     let cursor_digest = q
         .params
@@ -604,7 +768,7 @@ async fn write_receipt(
         .map(digest)
         .transpose()
         .map_err(|_| E::AdmInternal)?;
-    let revealed = if q.params.include_restricted && !page.events.is_empty() {
+    let revealed = if q.params.include_restricted && returned > 0 {
         RESTRICTED_FIELDS
     } else {
         &[]
@@ -640,8 +804,8 @@ async fn write_receipt(
     .bind(q.scope)
     .bind(q.from as f64)
     .bind(q.through as f64)
-    .bind([FAMILY].as_slice())
-    .bind(i32::try_from(page.events.len()).map_err(|_| E::AdmInternal)?)
+    .bind(&q.families)
+    .bind(i32::try_from(returned).map_err(|_| E::AdmInternal)?)
     .bind(revealed)
     .bind(scope.policy_revision)
     .bind(cursor_digest)
@@ -655,62 +819,52 @@ async fn write_receipt(
     .bind(&r.admin_operation_id)
     .bind(access_revision)
     .bind(&r.expires_at)
-    .bind((q.from + RETENTION) as f64)
-    .bind(Json(private_free_receipt(response)?))
+    .bind((q.from + scope.retention) as f64)
+    .bind(Json(retained))
     .execute(tx)
     .await
     .map_err(read_error)?;
     Ok(())
 }
 
-// The original signature covers the full result. Retention stores the signed
-// envelope with the restricted keys omitted, and recovery restores them only
-// from the same immutable, still-retained event rows.
-fn private_free_receipt(response: &Response) -> Result<Response, E> {
-    let mut result = response.clone();
-    let Some(OperationResult::IncidentEvidenceTimelineList(page)) = &mut result.result else {
-        return Err(E::AdmInternal);
-    };
-    for event in &mut page.events {
-        event.restricted = None;
-    }
-    Ok(result)
-}
-
 async fn restore_disclosure(
     tx: &mut PgConnection,
-    scope: Uuid,
+    q: &Query,
     evidence_epoch: Uuid,
     response: &mut Response,
 ) -> Result<(), FinishError> {
-    let Some(OperationResult::IncidentEvidenceTimelineList(page)) = &mut response.result else {
-        return Err(E::AdmInternal.into());
-    };
-    let ids = page
-        .events
+    let mut events = page_events(response)?;
+    let ids = events
         .iter()
-        .map(|event| canonical_uuid(&event.event_id))
+        .map(|(id, _)| canonical_uuid(id))
         .collect::<Result<Vec<_>, _>>()?;
-    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
-        "SELECT e.source_operation_id, e.source_ledger_id
-         FROM unnest($1::uuid[]) WITH ORDINALITY AS requested(id, position)
-         JOIN incident_evidence_events e ON e.event_id=requested.id AND e.scope_ref=$2
-           AND e.evidence_epoch=$3
-         ORDER BY requested.position",
-    )
-    .bind(&ids)
-    .bind(scope)
-    .bind(evidence_epoch)
-    .fetch_all(tx)
-    .await
-    .map_err(read_error)?;
-    if rows.len() != page.events.len() {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as(if q.op == Operation::IncidentEvidenceTimelineList {
+            "SELECT e.source_operation_id::text, e.source_ledger_id::text
+             FROM unnest($1::uuid[]) WITH ORDINALITY AS requested(id, position)
+             JOIN incident_evidence_events e ON e.event_id=requested.id AND e.scope_ref=$2
+               AND e.evidence_epoch=$3
+             ORDER BY requested.position"
+        } else {
+            "SELECT e.source_event_ref::text, encode(e.source_digest,'hex')
+             FROM unnest($1::uuid[]) WITH ORDINALITY AS requested(id, position)
+             JOIN incident_activity_events e ON e.event_id=requested.id AND e.scope_ref=$2
+               AND e.evidence_epoch=$3
+             ORDER BY requested.position"
+        })
+        .bind(&ids)
+        .bind(q.scope)
+        .bind(evidence_epoch)
+        .fetch_all(tx)
+        .await
+        .map_err(read_error)?;
+    if rows.len() != events.len() {
         return Err(E::EvidenceCutIncomplete.into());
     }
-    for (event, (operation, ledger)) in page.events.iter_mut().zip(rows) {
-        event.restricted = Some(IncidentRestrictedRefs {
-            source_event_ref: operation.to_string(),
-            evidence_ref: ledger.to_string(),
+    for ((_, restricted), (source_event_ref, evidence_ref)) in events.iter_mut().zip(rows) {
+        **restricted = Some(IncidentRestrictedRefs {
+            source_event_ref,
+            evidence_ref,
         });
     }
     Ok(())
