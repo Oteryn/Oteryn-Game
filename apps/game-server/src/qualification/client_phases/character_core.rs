@@ -223,6 +223,9 @@ async fn core_slices(
     evidence(&if listed {
         slices.pass("W15a.list-relogin", seconds)
     } else {
+        evidence(&format!(
+            "W15A_LIST seeded={started_quest:?} listed={journal:?}"
+        ));
         let cause = match started_quest {
             Some(_) => verdict::Cause::Assertion,
             None => verdict::Cause::Precondition {
