@@ -4377,6 +4377,30 @@ async fn connect_world(
     connect_character(clients, tag, 1).await
 }
 
+/// Wait for the expert fight modes a confirmed command `after` serves. A combat-state push can
+/// reach the client first, so this observes applied events instead of the next frame.
+async fn served_expert_modes(
+    client: &mut oteryn_dev_client::DevClientSession,
+    after: u64,
+) -> TestResult<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let served = client.take_events().into_iter().rev().find_map(|event| {
+            let oteryn_dev_client::SessionEvent::ExpertFightModes(delta) = event else {
+                return None;
+            };
+            (delta.server_sequence > after).then_some(delta.value)
+        });
+        if let Some(served) = served {
+            return Ok(served);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("expert fight modes were confirmed but never served".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
 /// Stage the released core fixture at the starting position for its next journey.
 async fn reset_core_fixture_position(
     clients: &SeamClients<'_>,

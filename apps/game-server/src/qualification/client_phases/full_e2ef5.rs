@@ -3312,14 +3312,20 @@ async fn companion_spawn(
     }
 }
 async fn non_pz(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone())
-    })
-    .ok_or("companion: no player walk route outside PZ")?;
-    walk(client, world, &path).await
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = town_action_route(
+        world,
+        from,
+        |at| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone())
+        },
+        true,
+    )
+    .ok_or_else(|| format!("companion: no player walk route outside PZ from {from:?}"))?;
+    walk_town_actions(client, world, &path).await
 }
 async fn summon_rat(
     client: &mut DevClientSession,

@@ -2710,23 +2710,12 @@ async fn observed_pvp_death(
     {
         return Err(format!("PvP expert controls unavailable/refused: {reply:?}").into());
     }
-    loop {
-        let delta = attacker
-            .session_mut()
-            .read_gated_delta(wire::STATE_DOMAIN_EXPERT_FIGHT_MODES, 1)
-            .await?;
-        if delta.server_sequence <= reply.server_sequence {
-            continue;
-        }
-        let actual = wire::decode_expert_fight_modes(&delta.payload)
-            .map_err(|error| format!("expert frame: {error:?}"))?;
-        if actual != modes {
-            return Err(format!(
-                "PvP world prerequisite blocked: RedFist/secure-off not served: {actual:?}"
-            )
-            .into());
-        }
-        break;
+    let actual = served_expert_modes(attacker, reply.server_sequence).await?;
+    if actual != modes {
+        return Err(format!(
+            "PvP world prerequisite blocked: RedFist/secure-off not served: {actual:?}"
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut damaged = false;

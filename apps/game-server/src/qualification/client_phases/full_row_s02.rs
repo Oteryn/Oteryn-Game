@@ -210,12 +210,7 @@ async fn set_open_attack(client: &mut DevClientSession) -> TestResult {
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step aggression expert-mode reply={reply:?}").into());
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(pvp::STATE_DOMAIN_EXPERT_FIGHT_MODES, 1)
-        .await?;
-    let observed = pvp::decode_expert_fight_modes(&delta.payload)
-        .map_err(|e| format!("S02 expert delta: {e:?}"))?;
+    let observed = served_expert_modes(client, reply.server_sequence).await?;
     if observed != expected {
         return Err(format!("step aggression expert delta={observed:?}").into());
     }

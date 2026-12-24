@@ -133,11 +133,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=expert refused {reply:?}").into());
     }
-    let delta = attacker
-        .session_mut()
-        .read_gated_delta(pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES, 1)
-        .await?;
-    if pvp_expert::decode_expert_fight_modes(&delta.payload).ok() != Some(expected) {
+    if served_expert_modes(&mut attacker, reply.server_sequence).await? != expected {
         return Err("step=expert the served mode differs from Red Fist".into());
     }
     let health = victim
