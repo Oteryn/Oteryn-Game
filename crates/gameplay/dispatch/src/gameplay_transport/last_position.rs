@@ -299,6 +299,8 @@ struct Track {
     checked: Instant,
     /// The session as the list of the Channel names it, once a fence told its lease.
     listed: Option<SaveSession>,
+    /// The list knows that this session has no condition and no cooldown.
+    bare: bool,
 }
 
 impl Track {
@@ -427,6 +429,7 @@ impl LastPositions {
                     trial_refill: None,
                     checked: now,
                     listed: None,
+                    bare: false,
                 },
             );
         }
@@ -450,7 +453,7 @@ impl LastPositions {
             track.written = Some(Saved::of(record));
             track.checked = Instant::now();
             track.written_at = track.checked;
-            track.listed = None;
+            (track.listed, track.bare) = (None, false);
             tracks.insert(destination, track);
             return true;
         }
@@ -590,7 +593,7 @@ impl LastPositions {
             track.written = None;
             track.checked = Instant::now();
             track.written_at = track.checked;
-            track.listed = None;
+            (track.listed, track.bare) = (None, false);
             target.insert(new, track);
             return Ok(true);
         }

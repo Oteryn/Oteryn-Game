@@ -286,6 +286,17 @@ pub(super) async fn verify(
         (place.x, place.y, place.floor),
         "the place goes with the items"
     );
+    let conditions: Vec<serde_json::Value> =
+        sqlx::query_scalar("SELECT snapshot FROM game_character_condition_snapshots")
+            .fetch_all(&harness.pool)
+            .await?;
+    assert_eq!(conditions.len(), 1, "the conditions go with them");
+    assert!(
+        conditions[0]["conditions"]
+            .as_array()
+            .is_some_and(|running| !running.is_empty()),
+        "the player has eaten"
+    );
     assert_eq!(harness.count("game_item_use_records").await?, 2);
     let transactions: i64 =
         sqlx::query_scalar("SELECT count(DISTINCT created_xact_id) FROM game_item_use_records")

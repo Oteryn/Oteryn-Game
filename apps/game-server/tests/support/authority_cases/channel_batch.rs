@@ -402,6 +402,31 @@ fn a_save_never_covers_newer_values() -> TestResult {
             SaveOutcome::Saved(_)
         ));
         assert_eq!(stored(h).await?, "1|9|6500|0|0|0|-|200/90/5|0|1");
+
+        // The Character died after the values were taken. Its death ended every condition and
+        // decided the place, so neither comes back.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO game_character_pending_respawns \
+             VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3)",
+        )
+        .bind(session()?.character.as_bytes().as_slice())
+        .bind(id(90).as_slice())
+        .bind([1_u8].as_slice())
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let mut late = batch(2, 63)?;
+        late.characters[0].position = Some(position(10, 300)?);
+        late.characters[0].conditions = Some(conditions());
+        assert!(matches!(
+            store.save(&Arc::new(late).into(), deadline()).await,
+            SaveOutcome::Saved(_)
+        ));
+        assert_eq!(stored(h).await?, "1|9|6500|0|0|0|-|200/90/5|0|2");
         Ok(())
     })
 }

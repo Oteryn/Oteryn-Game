@@ -802,7 +802,7 @@ async fn write_positions(tx: &mut Transaction<'_, Postgres>, batch: &ChannelBatc
 /// The condition snapshot of each Character. What is left of the logout block and of the spell
 /// cooldowns is counted at this write,
 /// so a save that waited does not lengthen them. A snapshot saved at once after this one was
-/// taken stays.
+/// taken stays, and a death that came between them has ended them all.
 async fn write_conditions(tx: &mut Transaction<'_, Postgres>, batch: &ChannelBatch) -> Written<()> {
     let now = Instant::now();
     let mut rows = Vec::new();
@@ -825,6 +825,8 @@ async fn write_conditions(tx: &mut Transaction<'_, Postgres>, batch: &ChannelBat
             (character_id, character_lease_generation, content_digest, snapshot) \
          SELECT x.c, x.l, x.d, x.s \
            FROM jsonb_to_recordset($1) AS x(c uuid, l numeric, d bytea, s jsonb) \
+          WHERE NOT EXISTS (SELECT 1 FROM game_character_pending_respawns r \
+                             WHERE r.character_id = x.c) \
          ON CONFLICT (character_id) DO UPDATE SET \
              character_lease_generation = EXCLUDED.character_lease_generation, \
              content_digest = EXCLUDED.content_digest, snapshot = EXCLUDED.snapshot, \
