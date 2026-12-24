@@ -657,8 +657,10 @@ fn corridor(world: &BundleWorld, from: TilePos) -> Option<Vec<TilePos>> {
     None
 }
 
-// Time actual server STEP deltas of automatic walking. Client retries/sleeps
-// never determine the cadence. Every intermediate tile must arrive in order.
+// Read the step duration the server commits with each automatic-walk step. Frame
+// arrival times are not a speed: a busy runner delays or batches frames. Every
+// intermediate tile must still arrive in order, and the whole leg must take at
+// least the committed time.
 async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestResult<Duration> {
     let basis = spatial_basis::current(client)?;
     let (&from, rest) = cells.split_first().ok_or("C17a empty speed corridor")?;
@@ -666,7 +668,12 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
     if tile(client.world_spatial().actor_position)? != from {
         return Err("C17a speed trial starts on wrong tile".into());
     }
+    let own = *client
+        .world_entities()
+        .ok_or("C17a entities absent")?
+        .own_identity();
     client.take_events();
+    let started = tokio::time::Instant::now();
     let result = client
         .session_mut()
         .target_walk(ActorPosition {
@@ -680,10 +687,24 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
     }
     let mut positions = rest.iter();
     let mut previous = from;
-    let mut times = Vec::new();
+    let mut durations = Vec::new();
+    let mut translation = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         for event in client.take_events() {
+            if let SessionEvent::WorldSpatialEntities(delta) = &event {
+                let entries = delta.value.update.iter().chain(&delta.value.enter);
+                for motion in entries
+                    .filter(|entry| entry.entity.identity == own)
+                    .filter_map(|entry| entry.motion)
+                {
+                    let revision = Some(motion.translation_revision);
+                    if motion.step_duration_ms > 0 && revision > translation {
+                        translation = revision;
+                        durations.push(motion.step_duration_ms);
+                    }
+                }
+            }
             let observed = match event {
                 SessionEvent::WorldSpatial(delta) => Some(delta.value.actor_position),
                 SessionEvent::WorldSpatialEntities(delta) => Some(delta.value.actor_position),
@@ -698,7 +719,6 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
                     return Err("C17a automatic walk deviated from fixed corridor".into());
                 }
                 previous = at;
-                times.push(tokio::time::Instant::now());
             }
         }
         if previous == to {
@@ -709,22 +729,19 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
         }
         client.service_liveness(Duration::from_millis(5)).await?;
     }
-    // Ignore command-to-first-step latency. Reject batched/jittery observations
-    // instead of interpreting socket scheduling as an increase in player speed.
-    let mut intervals: Vec<_> = times
-        .windows(2)
-        .map(|pair| pair[1].duration_since(pair[0]))
-        .collect();
-    intervals.sort();
-    let first = *intervals.first().ok_or("C17a too few movement frames")?;
-    let last = *intervals.last().ok_or("C17a too few movement frames")?;
-    if first < Duration::from_millis(50) || last.saturating_sub(first) > Duration::from_millis(25) {
-        return Err(format!(
-            "C17a network jitter/batched frames prevent a speed assertion: sorted intervals={intervals:?}"
-        )
-        .into());
+    // The corridor has one ground speed, so every step has the same duration.
+    let &last = durations.last().ok_or("C17a too few movement frames")?;
+    if durations.len() + 1 < cells.len() || durations.iter().any(|duration| *duration != last) {
+        return Err(
+            format!("C17a steps lack one committed duration: durations={durations:?}").into(),
+        );
     }
-    Ok(intervals[intervals.len() / 2])
+    let duration = Duration::from_millis(last.into());
+    let paced = duration * u32::try_from(cells.len().saturating_sub(2))?;
+    if started.elapsed() + Duration::from_millis(25) < paced {
+        return Err("C17a automatic walk outran its committed step duration".into());
+    }
+    Ok(duration)
 }
 async fn cadence(client: &mut DevClientSession, cells: &[TilePos]) -> TestResult<Duration> {
     let outward = cadence_leg(client, cells).await?;
@@ -2427,47 +2444,54 @@ async fn orient(
     target: oteryn_dev_client::EntityRef,
     toward: bool,
 ) -> TestResult<ActorPosition> {
-    let basis = spatial_basis::current(client)?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(position) = orient_once(client, world, target, toward, until).await? {
+            return Ok(position);
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err("monster moved while observing native TURN".into());
+        }
+    }
+}
+
+/// `None` when the target left the compared position before the turn was observed.
+async fn orient_once(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    target: oteryn_dev_client::EntityRef,
+    toward: bool,
+    until: tokio::time::Instant,
+) -> TestResult<Option<ActorPosition>> {
     use oteryn_protocol_oteryn::target_move as wire;
-    let target_at = creature(client, target)?.position;
-    let from = tile(client.world_spatial().actor_position)?;
-    let here = actor_position(from, basis);
-    if here
-        .x
-        .abs_diff(target_at.x)
-        .max(here.y.abs_diff(target_at.y))
-        <= 1
-    {
-        let direction = [
-            StepDirection::North,
-            StepDirection::East,
-            StepDirection::South,
-            StepDirection::West,
-        ]
-        .into_iter()
-        .find(|direction| {
-            destination(world, from, *direction).is_some_and(|next| {
-                let next = actor_position(next, basis);
-                next.floor == here.floor
-                    && next
-                        .x
-                        .abs_diff(target_at.x)
-                        .max(next.y.abs_diff(target_at.y))
-                        == 2
-            })
-        })
-        .ok_or("no ordinary retreat STEP to isolate spell from melee damage")?;
-        walk(client, world, &[direction]).await?;
-    }
-    let here = client.world_spatial().actor_position;
-    let dx = target_at.x - here.x;
-    let dy = target_at.y - here.y;
-    if here.floor != target_at.floor
-        || !(2..=3).contains(&dx.abs().max(dy.abs()))
-        || (dx != 0 && dy != 0)
-    {
-        return Err("directional comparison needs an isolated axial target at range 2..3".into());
-    }
+    // The target moves: take a fresh axial tile until it stands at range 2..3.
+    let (here, target_at) = loop {
+        let target_at = creature(client, target)?.position;
+        let here = client.world_spatial().actor_position;
+        let (dx, dy) = (target_at.x - here.x, target_at.y - here.y);
+        if here.floor == target_at.floor
+            && (2..=3).contains(&dx.abs().max(dy.abs()))
+            && (dx == 0 || dy == 0)
+        {
+            break (here, target_at);
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err(
+                "directional comparison needs an isolated axial target at range 2..3".into(),
+            );
+        }
+        let victim = tile(target_at)?;
+        let path = route(world, tile(here)?, |at| {
+            let (x, y) = (at.x.abs_diff(victim.x), at.y.abs_diff(victim.y));
+            at.floor == victim.floor && (2..=3).contains(&x.max(y)) && (x == 0 || y == 0)
+        });
+        // One step at a time: the next one starts from the target's new tile.
+        if let Some(&direction) = path.as_deref().and_then(|path| path.first()) {
+            client.step(direction).await?;
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    };
+    let (dx, dy) = (target_at.x - here.x, target_at.y - here.y);
     let forward = if dx > 0 {
         StepDirection::East
     } else if dx < 0 {
@@ -2503,9 +2527,11 @@ async fn orient(
     if result.status != CommandStatus::Accepted
         || result.payload != [8, 1]
         || client.world_spatial().actor_position != here
-        || creature(client, target)?.position != target_at
     {
         return Err("native TURN refused or changed the directional comparison positions".into());
+    }
+    if creature(client, target)?.position != target_at {
+        return Ok(None);
     }
     let own = own_entity(client)?;
     let until = tokio::time::Instant::now() + Duration::from_secs(2);
@@ -2519,10 +2545,7 @@ async fn orient(
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
-    if creature(client, target)?.position != target_at {
-        return Err("monster moved while observing native TURN".into());
-    }
-    Ok(target_at)
+    Ok((creature(client, target)?.position == target_at).then_some(target_at))
 }
 
 async fn aim_observation(
