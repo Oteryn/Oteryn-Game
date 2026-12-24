@@ -110,13 +110,13 @@ impl DurabilityRoot {
                 result(disposition, false)
             });
             let Some(operand) = &request.operand else {
-                // A receipt probe has no writes to commit. Release the command lock
-                // without taking the mutation's COMMIT acknowledgement path.
-                tx.into_inner().rollback().await?;
+                // A receipt probe changed nothing. It ends as a read, so a command whose next
+                // request is refused is still known to have issued nothing.
+                tx.commit_read(deadline).await?;
                 return Ok(replay);
             };
             if replay.is_some() {
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(replay);
             }
             if operand.scope.content_generation != context.0.source_digest()

@@ -2531,6 +2531,52 @@ fn a_held_weapon_swings_until_its_equipment_moves() {
     );
 }
 
+/// A move answered from memory names no change to the copies. The kept weapon ends by itself, a
+/// read that began before the move stores nothing, and the read after it does.
+#[test]
+fn a_move_from_memory_ends_the_kept_weapon_and_the_read_it_overtook() {
+    use crate::gameplay_transport::owner_copy::OwnerCopies;
+    let mut owner = owner();
+    let (player, session) = (owner.player, owner.session);
+    assert_eq!(
+        owner.target(T0, Some(owner.rat), 1),
+        AttackIntentDisposition::Ok
+    );
+    let digest = owner.runtime.content_pin().server_artifact_digest();
+    let copies = OwnerCopies::default();
+    let gear = copies.gear(session).expect("equipment mark");
+    let source = WeaponSource {
+        gear,
+        inputs: None,
+        read_at: at(T0),
+    };
+    let fists = || WeaponFacts {
+        weapon: SwingWeapon::Fists,
+        item_key: None,
+        ranged: None,
+        content_digest: digest,
+    };
+    let due = |attack: &mut ChannelAttackStates| {
+        attack.weapon_read_due(player, session, &digest, None, at(T0), &copies)
+    };
+    let before = due(&mut owner.attack).expect("the first read");
+    owner
+        .attack
+        .store_weapon(player, session, before, fists(), source);
+    assert_eq!(due(&mut owner.attack), None);
+
+    owner.attack.forget_weapon(player, session);
+    let after = due(&mut owner.attack).expect("the read after the move");
+    owner
+        .attack
+        .store_weapon(player, session, before, fists(), source);
+    assert_eq!(due(&mut owner.attack), Some(after));
+    owner
+        .attack
+        .store_weapon(player, session, after, fists(), source);
+    assert_eq!(due(&mut owner.attack), None);
+}
+
 #[test]
 fn transcendence_owner_installs_stage_three_avatar_after_offense()
 -> Result<(), Box<dyn std::error::Error>> {

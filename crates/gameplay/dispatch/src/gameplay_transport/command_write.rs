@@ -167,6 +167,27 @@ pub(crate) fn record_read_failed() {
     ));
 }
 
+/// The attempt that recorded this failed read issued nothing and is repeated from its start.
+pub(super) fn forget_failed_read() {
+    let _ = COMMAND_WRITE.try_with(|write| {
+        if matches!(write.get(), WriteState::ReceiptReadFailed(_)) {
+            write.set(WriteState::not_issued());
+        }
+    });
+}
+
+/// A USE takes a corpse whose loot is not saved yet. The save needs the lane which this attempt
+/// holds, so the attempt gives way and is tried again inside its command time. After a pass that
+/// did not end as a read the caller's rejection stands, because it must not run twice.
+pub(super) fn park_unsaved_corpse() {
+    crate::durability::note_refused_lane_wait();
+    if current_write().is_not_issued()
+        && let Some(busy) = crate::durability::checkout_refusal_ended_attempt(false)
+    {
+        super::park_command(busy);
+    }
+}
+
 pub(super) fn record_prewrite_read_error(error: &crate::durability::DurabilityError) {
     if let Some(busy) = super::checkout_outcome(error) {
         let _ = PREWRITE_CHECKOUT.try_with(|parked| parked.set(true));

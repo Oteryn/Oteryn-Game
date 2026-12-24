@@ -662,8 +662,16 @@ where
                 return Ok(integrity::refusal(&selected, command.command_type));
             }
             let route = crate::durability::track_holder_use(async {
+                let entered = crate::gameplay_transport::current_write();
                 let dispatch = route::execute(stream, authority, session, command, outcome).await;
-                let dispatch = park_refused_route(command, &selected, dispatch);
+                // An owner that settled this command itself keeps its answer.
+                let settled = matches!(&dispatch, Ok(Dispatch::Use(use_outcome))
+                    if session.commands.has_proven_item_use(command, use_outcome.disposition));
+                let dispatch = if settled {
+                    dispatch
+                } else {
+                    park_refused_route(command, &selected, entered, dispatch)
+                };
                 log_unresolved_attempt(command, &dispatch);
                 dispatch
             });
@@ -735,11 +743,22 @@ fn answers_from_memory(command_type: u32) -> bool {
 /// turned the busy holder into a rejection without a reason. A read may repeat whatever it read
 /// before. Any other command repeats only if each earlier pass of the attempt ended as a read, so
 /// it issued nothing.
+///
+/// `entered` is the state the attempt began with. A failed read that this attempt recorded itself
+/// is void once the attempt is known to have issued nothing; one from before stays.
 fn park_refused_route(
     command: ClientCommandView<'_>,
     selected: &SelectedCapabilities,
+    entered: WriteState,
     dispatch: Result<Dispatch, ServeEnd>,
 ) -> Result<Dispatch, ServeEnd> {
+    let item_use =
+        command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+    let read_failed_here = entered.is_not_issued()
+        && matches!(
+            crate::gameplay_transport::current_write(),
+            WriteState::ReceiptReadFailed(_)
+        );
     let unexplained = match &dispatch {
         Err(ServeEnd::Disconnected)
         | Ok(Dispatch::Appearance(None) | Dispatch::House(None) | Dispatch::Vip(None)) => true,
@@ -761,19 +780,26 @@ fn park_refused_route(
                 crate::gameplay_transport::ReceiptReadFailure::Unavailable,
             )
             | WriteState::IssuedUnknown(_),
-        )) => command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        )) => item_use,
+        // The serve loop would replace this answer of an owner that could not read.
+        Ok(Dispatch::Use(_)) => item_use && read_failed_here,
         // A STEP parks its own busy holder and carries a typed result for every other refusal.
         Ok(Dispatch::Unregistered) => command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         _ => false,
     };
     if !unexplained
         || !repeats_after_refused_checkout(command.command_type)
-        || !crate::gameplay_transport::current_write().is_not_issued()
+        || !(crate::gameplay_transport::current_write().is_not_issued() || read_failed_here)
     {
         return dispatch;
     }
     match crate::durability::checkout_refusal_ended_attempt(is_read_request(command, selected)) {
-        Some(busy) => Ok(Dispatch::Retry(busy)),
+        Some(busy) => {
+            if read_failed_here {
+                crate::gameplay_transport::command_write::forget_failed_read();
+            }
+            Ok(Dispatch::Retry(busy))
+        }
         None => dispatch,
     }
 }
@@ -2614,7 +2640,12 @@ mod refused_route_tests {
         crate::durability::track_holder_use(async {
             crate::durability::note_refused_checkout_for_test();
             matches!(
-                park_refused_route(command, &SelectedCapabilities::NONE, dispatch()),
+                park_refused_route(
+                    command,
+                    &SelectedCapabilities::NONE,
+                    crate::gameplay_transport::current_write(),
+                    dispatch()
+                ),
                 Ok(Dispatch::Retry(_))
             )
         })
@@ -2703,10 +2734,81 @@ mod refused_route_tests {
         };
         assert!(matches!(
             crate::durability::track_holder_use(async {
-                park_refused_route(command, &SelectedCapabilities::NONE, unexplained())
+                park_refused_route(
+                    command,
+                    &SelectedCapabilities::NONE,
+                    WriteState::not_issued(),
+                    unexplained(),
+                )
             })
             .await,
             Ok(Dispatch::Reply(CommandStatus::Rejected, _))
         ));
+    }
+
+    /// An owner that could not take the spell lane records a failed read and answers with a
+    /// rejection. The attempt issued nothing, so it parks and the record is void. A failure
+    /// from before the attempt is not its own to drop.
+    #[tokio::test]
+    async fn a_failed_read_of_a_proven_attempt_parks_and_is_forgotten() {
+        use crate::gameplay_transport::{command_write, current_write, with_command_write};
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+            payload: &[],
+        };
+        let attempt = |refused: bool| {
+            crate::durability::track_holder_use(async move {
+                let entered = current_write();
+                if refused {
+                    crate::durability::note_refused_checkout_for_test();
+                }
+                command_write::record_read_failed();
+                matches!(
+                    park_refused_route(
+                        command,
+                        &SelectedCapabilities::NONE,
+                        entered,
+                        Ok(Dispatch::Use(
+                            crate::gameplay_transport::UseOutcome::rejected()
+                        )),
+                    ),
+                    Ok(Dispatch::Retry(_))
+                )
+            })
+        };
+        let failed = WriteState::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+        );
+        let clean = WriteState::not_issued();
+        assert_eq!(
+            with_command_write(clean, attempt(true)).await,
+            (true, clean)
+        );
+        assert_eq!(
+            with_command_write(clean, attempt(false)).await,
+            (false, failed)
+        );
+        assert_eq!(
+            with_command_write(failed, attempt(true)).await,
+            (false, failed)
+        );
+    }
+
+    /// Loot of the used corpse is not saved yet. The attempt gives way, unless it has written.
+    #[tokio::test]
+    async fn an_unsaved_corpse_parks_only_an_attempt_that_wrote_nothing() {
+        use crate::gameplay_transport::{command_write, observe_parking, with_command_write};
+        let sent = match perhaps_issued() {
+            Ok(Dispatch::Interrupted(state)) => state,
+            _ => WriteState::not_issued(),
+        };
+        assert!(!sent.is_not_issued());
+        for (start, parks) in [(WriteState::not_issued(), true), (sent, false)] {
+            let attempt =
+                crate::durability::track_holder_use(async { command_write::park_unsaved_corpse() });
+            let (_, busy) = observe_parking(with_command_write(start, attempt)).await;
+            assert_eq!(busy.is_some(), parks);
+        }
     }
 }

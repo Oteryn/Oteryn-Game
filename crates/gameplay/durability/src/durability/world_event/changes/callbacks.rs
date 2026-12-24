@@ -114,7 +114,7 @@ impl DurabilityRoot {
                         ).await? {
                         return Ok(false);
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    crate::durability::db::commit_semantic_read(tx, deadline).await?;
                     Ok(true)
                 })
             })

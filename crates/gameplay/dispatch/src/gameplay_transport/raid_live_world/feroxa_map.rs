@@ -1,6 +1,7 @@
 //! M52 map timers run independently of announcement delivery.
 use super::*;
 use crate::durability::raid_runner::RaidStepIdentity;
+use crate::gameplay_transport::channel_journal::Corpses;
 use crate::map::view::EntryFacts;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 
@@ -81,6 +82,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let frame = crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
                     room, runtime, MovementLocalPosition { x: 33415, y: 31522, floor: 11 },
                 ).map_err(|_| DurabilityError::Unavailable)?;
+                // The batch takes corpses with what is in them. While loot from any is unsaved, the
+                // next poll tries again.
+                let Some(corpse_write) = owner.states.corpse_write(Corpses::Any) else {
+                    return Err(DurabilityError::Unavailable);
+                };
                 let cleared = crate::durability::raid_runner::clear_feroxa_ground_batch(
                     &mut tx, &authority, identity, phase, now_ms, &frame,
                     runtime.content_pin().server_artifact_digest(),
@@ -88,6 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Durable removal/audit commits first. An interrupted publication
                 // resumes from the phase's replay barrier without deleting later drops.
                 crate::durability::spell_item_transaction::commit_creature_item_owner_transaction(tx, deadline).await?;
+                drop(corpse_write);
                 if !cleared { return Err(DurabilityError::Unavailable); }
                 let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
                 let _publication_authority = assert_spell_item_scope_in_transaction(

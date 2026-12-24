@@ -486,10 +486,10 @@ impl DurabilityRoot {
                 let result = if caller_matches && intent == request.intent && character == fence.character_id.as_bytes() {
                     ConsumeTransformResult { disposition: UseDisposition::Committed, fresh: false, effects, recipe: Some(recipe.clone()) }
                 } else { ConsumeTransformResult { recipe: Some(recipe), ..ConsumeTransformResult::refused(UseDisposition::Rejected) } };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
-            if probe { tx.commit(deadline).await?; return Ok(None); }
+            if probe { tx.commit_read(deadline).await?; return Ok(None); }
             let mut request = request;
             if let ActionContext::DispenserMapTarget(frozen) = context.3 {
                 use super::map_item_mint::{MapItemMintError, MapItemMintOutcome, commit_frozen_in_transaction};

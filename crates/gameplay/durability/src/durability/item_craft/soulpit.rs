@@ -134,7 +134,7 @@ impl DurabilityRoot {
                     .bind(world.as_bytes().as_slice())
                     .fetch_one(&mut *tx)
                     .await?;
-                    super::super::db::commit_semantic_transaction(tx, deadline).await?;
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(candidate)
                 })
             })
@@ -197,10 +197,10 @@ impl DurabilityRoot {
                 .fetch_optional(&mut **tx).await?;
             if let Some((intent, character)) = previous {
                 let result = if intent == request.intent && character == fence.character_id.as_bytes() { UseDisposition::Committed } else { UseDisposition::Rejected };
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Some(result));
             }
-            if probe { tx.commit(deadline).await?; return Ok(None); }
+            if probe { tx.commit_read(deadline).await?; return Ok(None); }
             if request.ground.is_none() { return Ok(Some(UseDisposition::Rejected)); }
             match assert_current_equipment_in_transaction(&mut tx, &recovery, &node, &fence, Some(request.command), context.1.loop_content_digest()).await {
                 Ok(_) => {}
