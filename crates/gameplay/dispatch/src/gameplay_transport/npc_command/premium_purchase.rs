@@ -251,6 +251,20 @@ async fn quote_wisdom(
     ))
 }
 
+/// A read that failed before the purchase answers "try again", so the offer stays open. The
+/// next "yes" proves its context, fence and age again.
+fn keep_offer(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    session: GameSessionId,
+    pending: PendingPurchase,
+) {
+    if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+        && let Some(state) = sessions.get_mut(&session)
+    {
+        state.premium.get_or_insert(pending);
+    }
+}
+
 pub(super) async fn apply(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -283,7 +297,10 @@ pub(super) async fn apply(
     let holder_budget = super::super::AdmissionRetryBudget::for_command(admission.root);
     let fence = match super::read_npc_quest_fence(admission, command, &holder_budget).await {
         Ok(fence) => fence,
-        Err(error) => return error.reply(&intent, command, "premium_purchase_fence"),
+        Err(error) => {
+            keep_offer(admission, command.game_session_id, pending);
+            return error.reply(&intent, command, "premium_purchase_fence");
+        }
     };
     if fence.item_fence() != pending.fence {
         return rejected();
@@ -319,7 +336,10 @@ pub(super) async fn apply(
     let current =
         match super::read_npc_backpack(admission, fence.character_id, &holder_budget).await {
             Ok(current) => current,
-            Err(error) => return error.reply(&intent, command, "premium_purchase_backpack"),
+            Err(error) => {
+                keep_offer(admission, command.game_session_id, pending);
+                return error.reply(&intent, command, "premium_purchase_backpack");
+            }
         };
     let Some(native) = admission
         .active_generation
