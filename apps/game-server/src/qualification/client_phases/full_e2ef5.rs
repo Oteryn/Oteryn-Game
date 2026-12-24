@@ -1242,8 +1242,10 @@ pub(super) async fn rune_cleanup(client: &mut DevClientSession, world: &BundleWo
     }
     .await;
     let close = player_logout(client).await;
-    travel?;
-    close
+    match (travel, close) {
+        (Err(travel), Err(close)) => Err(format!("{travel}; {close}").into()),
+        (travel, close) => travel.and(close),
+    }
 }
 
 // An independently admitted observer must answer native liveness while the
@@ -1294,8 +1296,43 @@ pub(super) async fn player_logout(client: &mut DevClientSession) -> TestResult {
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("player logout still refused after combat wait: {reply:?}").into());
         }
+        if matches!(reply.result, Some(LogoutResult::InFight { .. })) {
+            fight_adjacent_creature(client).await?;
+        }
         client.service_liveness(Duration::from_millis(250)).await?;
     }
+}
+
+/// Each hit of an adjacent monster renews the fight that refuses the logout, so a character
+/// that waits beside one is never released. Fight it, as a player would.
+async fn fight_adjacent_creature(client: &mut DevClientSession) -> TestResult {
+    let at = client.world_spatial().actor_position;
+    let adjacent = client.world_entities().and_then(|entities| {
+        entities
+            .others()
+            .find(|entry| {
+                entry.kind == oteryn_dev_client::EntityKind::Creature
+                    && entry.position.floor == at.floor
+                    && entry
+                        .position
+                        .x
+                        .abs_diff(at.x)
+                        .max(entry.position.y.abs_diff(at.y))
+                        <= 1
+            })
+            .map(|entry| entry.entity)
+    });
+    let targeted = client
+        .session_mut()
+        .combat_state()
+        .and_then(|state| state.target);
+    if let Some(creature) = adjacent
+        && targeted != Some(creature)
+    {
+        let reply = client.session_mut().attack_target(Some(&creature)).await?;
+        evidence(&format!("FIXTURE_LOGOUT fighting={creature:?} reply={:?}", reply.disposition));
+    }
+    Ok(())
 }
 
 fn rune_quantity(client: &DevClientSession, reference: std::num::NonZeroU32) -> TestResult<u64> {
