@@ -2143,6 +2143,9 @@ async fn experience_loss(
             }
             if promoted {
                 earn_death_prerequisites(&mut client, slot, world, spawns, 20, 20_000).await?;
+                // The promotion is paid in carried coins only; the seeded gold is in the bank.
+                let banker = approach_service(&mut client, slot, world, npcs, "oteryn:npc.naji").await?;
+                purchase_service(&mut client, banker, "hi", "withdraw 20000 gold", "Do you want to withdraw 20000 gold?", "You have withdrawn 20000 gold.").await?;
                 let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.king_tibianus").await?;
                 purchase_service(&mut client, npc, "Hail King!", "promotion", "Do you want to be promoted for 20000 gold coins?", "You are now promoted.").await?;
                 row.pass("promotion-purchased", self_look(&mut client).await?);
