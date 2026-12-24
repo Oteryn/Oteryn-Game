@@ -20,6 +20,17 @@ mod party;
 mod send;
 pub(super) mod wire;
 
+/// A room line whose membership could not be read this time. It stays queued.
+struct LineKept;
+
+/// Only a failure that another turn can pass keeps a line: a busy holder, a pass that ran out of
+/// time or a statement PostgreSQL asks to repeat. Every other failure drops the line, so one line
+/// cannot block the queue for good.
+fn custody_is_transient(error: &crate::durability::guild::GuildError) -> bool {
+    matches!(error, crate::durability::guild::GuildError::Unavailable(error)
+        if super::pvp_live::retryable_pvp(error))
+}
+
 #[derive(Default)]
 pub(super) struct GuildChatRuntime {
     bindings: Mutex<HashMap<GameSessionId, GuildChatBinding>>,

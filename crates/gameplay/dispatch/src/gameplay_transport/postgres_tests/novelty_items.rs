@@ -244,11 +244,9 @@ async fn definition_watch_refusal(
     let first = admitted.continuity.next_command_id;
     if case == Case::DefinitionLanternBusyWrite {
         let write = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-        let using = crate::durability::DurabilityRoot::with_holder_owner(
-            BEFORE_NOVELTY_WRITE.scope(
-                std::cell::Cell::new(Some(Arc::clone(&write))),
-                exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
-            ),
+        let using = BEFORE_NOVELTY_WRITE.scope(
+            std::cell::Cell::new(Some(Arc::clone(&write))),
+            exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
         );
         let contend = async {
             write.0.notified().await;
@@ -258,15 +256,19 @@ async fn definition_watch_refusal(
             )?;
             write.1.notify_one();
             // The connection owner parks the refused USE and takes the holder ticket for it.
+            // `has_holder_waiter` sees only its own owner's ticket, so both run as one owner.
             while !owner.root.has_holder_waiter() {
                 tokio::time::sleep(std::time::Duration::from_millis(1)).await;
             }
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             Ok::<_, Box<dyn std::error::Error>>(())
         };
-        let (reply, ()) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-            tokio::try_join!(using, contend)
-        })
+        let (reply, ()) = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            crate::durability::DurabilityRoot::with_holder_owner(async {
+                tokio::try_join!(using, contend)
+            }),
+        )
         .await??;
         assert_eq!(reply.0, CommandStatus::Accepted, "a busy holder only delays the USE");
         return Ok(());

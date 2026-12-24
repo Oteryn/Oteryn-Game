@@ -181,7 +181,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     command.game_session_id,
                     now,
                 );
-                let proof = match crate::map::floor::prepare_quest_callback_teleport(
+                // `teleportTo` lands with `FLAG_NOLIMIT`, so a creature below blocks nobody.
+                let proof = match crate::map::floor::prepare_quest_step_refusal(
                     &runtime,
                     self.movement_cells(),
                     actor,

@@ -46,13 +46,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .chat
                     .party_destination(admitted.game_session_id)?;
                 *remaining -= 1;
-                if let Some(line) = self
+                match self
                     .party_chat_accept(admitted, &candidate, destination)
                     .await
                 {
-                    return Some(line);
+                    Ok(Some(line)) => return Some(line),
+                    Ok(None) => continue,
+                    Err(LineKept) => return None,
                 }
-                continue;
             }
             let ChatLine::Guild(line) = &candidate else {
                 let _tell_transport = if matches!(candidate, ChatLine::Private { .. }) {
@@ -138,6 +139,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match accepted {
                 Ok(Some(line)) => return Some(line),
                 Ok(None) => self.states.chat.guild.dropped(),
+                // The line stays first in the bounded queue. The next cadence asks again.
+                Err(error) if custody_is_transient(&error) => return None,
                 Err(_) => {
                     self.states
                         .chat

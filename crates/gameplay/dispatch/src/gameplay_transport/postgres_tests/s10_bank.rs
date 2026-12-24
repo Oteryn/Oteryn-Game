@@ -241,16 +241,46 @@ fn scenario(stem: &str, case: BankCase) -> TestResult {
         use super::npc_paid_travel_fixtures::{line, talk};
         talk(&owner, &deps, npc, 1, "hi").await?;
         if matches!(case, BankCase::BusyEnqueue) {
+            use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
             use crate::gameplay_transport::npc_command::BANK_CONFIRMATION_ENQUEUE;
             use crate::gameplay_transport::{HOLDER_TICKET_REGISTERED, fixture_checkout};
-            talk(&owner, &deps, npc, 2, "deposit 20").await?;
+            // The reads before the prompt meet a holder that stays busy for the whole command
+            // window: the request is refused and its outcome is known, so nothing disconnects.
+            let fence = owner
+                .current_quest_fence(session)
+                .await
+                .map_err(|_| "current fence")?
+                .ok_or("live session")?
+                .item_fence();
+            let held = fixture_checkout(h.root.checkout_semantic_pass())?;
+            let busy = tokio::time::timeout(
+                Duration::from_secs(5),
+                owner.npc_talk(
+                    deps.actor,
+                    UseCommand {
+                        game_session_id: session,
+                        command_id: 2,
+                        item_fence: Some(fence),
+                    },
+                    NpcTalkIntent {
+                        npc_actor: npc,
+                        text: "deposit 20".into(),
+                    },
+                ),
+            )
+            .await?;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            assert!(!busy.unknown, "a busy read has no unknown outcome");
+            assert_eq!(busy.disposition, NpcIntentDisposition::RateLimited);
+            owner.clock_origin -= Duration::from_secs(1);
+            talk(&owner, &deps, npc, 3, "deposit 20").await?;
             let entered = Arc::new(Notify::new());
             let resume = Arc::new(Notify::new());
             let queued = Arc::new(Notify::new());
             let confirmation = BANK_CONFIRMATION_ENQUEUE.scope(
                 (Arc::clone(&entered), Arc::clone(&resume)),
                 HOLDER_TICKET_REGISTERED
-                    .scope(Arc::clone(&queued), talk(&owner, &deps, npc, 3, "yes")),
+                    .scope(Arc::clone(&queued), talk(&owner, &deps, npc, 4, "yes")),
             );
             let contention = async {
                 entered.notified().await;

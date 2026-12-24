@@ -1445,7 +1445,8 @@ pub(super) async fn npc_bank_talk(
         }
         if yes {
             let Some(permit) = admission.optional_spell_lane_permit().await else {
-                return unknown();
+                // As above: a busy lane has attempted nothing for this command.
+                return rejected();
             };
             _trade_permit = Some(permit);
         }
@@ -1559,13 +1560,19 @@ pub(super) async fn npc_bank_talk(
     let (inventory, skip_opening, quest_now, quest_level) = if needs_read {
         drop(runtime);
         let quest_now = if needs_clock {
-            let Ok(now) = super::AdmissionRetryBudget::for_command(admission.root)
+            match super::AdmissionRetryBudget::for_command(admission.root)
                 .retry_command_guard(async || admission.root.read_quest_clock().await)
                 .await
-            else {
-                return unknown();
-            };
-            Some(now)
+            {
+                Ok(now) => Some(now),
+                Err(error) => {
+                    return NpcReadRefusal::Durability(error).reply(
+                        &intent,
+                        command,
+                        "quest_clock",
+                    );
+                }
+            }
         } else {
             None
         };
@@ -1975,6 +1982,8 @@ pub(super) async fn npc_bank_talk(
             resume.notified().await;
         }
         let enqueue_retry = super::AdmissionRetryBudget::for_command(admission.root);
+        // Only a refused holder checkout proves that an enqueue attempt sent nothing.
+        let maybe_sent = std::sync::atomic::AtomicBool::new(false);
         let _bank_permit = match retry_bank_holder(&enqueue_retry, async || {
             let permit = match _trade_permit.take() {
                 Some(permit) => permit,
@@ -2001,7 +2010,13 @@ pub(super) async fn npc_bank_talk(
                     enqueue.await
                 }
             };
-            enqueue.await?;
+            let accepted = enqueue.await;
+            if let Err(BankError::Unavailable(error)) = &accepted
+                && !error.is_holder_unavailable()
+            {
+                maybe_sent.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            accepted?;
             Ok(permit)
         })
         .await
@@ -2009,6 +2024,12 @@ pub(super) async fn npc_bank_talk(
             Ok(permit) => {
                 ingress.record_write(reference, super::session_ingress::WriteState::IssuedUnknown);
                 permit
+            }
+            Err(BankError::Unavailable(error))
+                if error.is_holder_unavailable()
+                    && !maybe_sent.load(std::sync::atomic::Ordering::Relaxed) =>
+            {
+                return NpcReadRefusal::Durability(error).reply(&intent, command, "bank_enqueue");
             }
             Err(BankError::Unavailable(error)) => {
                 if matches!(
@@ -2128,6 +2149,9 @@ pub(super) async fn npc_bank_talk(
         None
     };
     drop(runtime);
+    // Both reads precede the confirmation prompt, so a busy holder refuses the request and
+    // leaves nothing to recover.
+    let read_retry = super::AdmissionRetryBudget::for_command(admission.root);
     let coins = if let Some((gold, platinum, crystal)) = coins {
         let Some(native) = admission
             .active_generation
@@ -2135,11 +2159,7 @@ pub(super) async fn npc_bank_talk(
         else {
             return rejected();
         };
-        match admission
-            .root
-            .read_character_backpack(admission.character, fence.character_id)
-            .await
-        {
+        match read_npc_backpack(admission, fence.character_id, &read_retry).await {
             Ok(Some(current)) => match super::item_ref_admission::generation_item_facts(
                 native,
                 &current.backpack.definition,
@@ -2153,10 +2173,7 @@ pub(super) async fn npc_bank_talk(
                 Err(_) => return rejected(),
             },
             Ok(None) => None,
-            Err(crate::durability::item_transfer::ItemTransferError::Unavailable(_)) => {
-                return unknown();
-            }
-            Err(_) => return rejected(),
+            Err(error) => return error.reply(&intent, command, "bank_backpack"),
         }
     } else {
         None
@@ -2165,34 +2182,40 @@ pub(super) async fn npc_bank_talk(
         BankNpcIntent::Transfer { name, .. } => Some(name.clone()),
         _ => None,
     };
-    let preview_result = if crate::durability::house_hireling::npc_identity(&npc_key).is_some() {
-        admission
-            .root
-            .preview_hireling_bank(
-                admission.character,
-                admission.holder,
-                fence,
-                coins.clone(),
-                recipient,
-                npc_key.clone(),
-            )
-            .await
-    } else {
-        admission
-            .root
-            .preview_named_npc_bank(
-                admission.character,
-                admission.holder,
-                fence,
-                coins.clone(),
-                recipient,
-                npc_key.clone(),
-            )
-            .await
-    };
+    let hireling = crate::durability::house_hireling::npc_identity(&npc_key).is_some();
+    let preview_result = retry_bank_holder(&read_retry, async || {
+        if hireling {
+            admission
+                .root
+                .preview_hireling_bank(
+                    admission.character,
+                    admission.holder,
+                    fence,
+                    coins.clone(),
+                    recipient.clone(),
+                    npc_key.clone(),
+                )
+                .await
+        } else {
+            admission
+                .root
+                .preview_named_npc_bank(
+                    admission.character,
+                    admission.holder,
+                    fence,
+                    coins.clone(),
+                    recipient.clone(),
+                    npc_key.clone(),
+                )
+                .await
+        }
+    })
+    .await;
     let preview = match preview_result {
         Ok(preview) => preview,
-        Err(BankError::Unavailable(_)) => return unknown(),
+        Err(BankError::Unavailable(error)) => {
+            return NpcReadRefusal::Durability(error).reply(&intent, command, "bank_preview");
+        }
         Err(BankError::Suspended) => return reply(bank_robbery::clue(&npc_key).into()),
         Err(_) => return rejected(),
     };
