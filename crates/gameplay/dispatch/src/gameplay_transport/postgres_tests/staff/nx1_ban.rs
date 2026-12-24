@@ -181,11 +181,9 @@ fn scenario() -> TestResult {
             owner.staff_refresh(target_admitted).await,
             "normal player initially passes live guard"
         );
-        // Once the watch has read them, an ordinary player's guard makes no root pass, and a
-        // staff member is still read for itself.
+        // Once the watch has read it, an ordinary player's guard makes no root pass.
         watch(&owner).await?;
         assert!(owner.states.owner_copies.ordinary(&target_fence));
-        assert!(!owner.states.owner_copies.ordinary(&fence));
         assert_eq!(
             crate::durability::observe_passes(owner.staff_refresh(target_admitted)).await,
             (true, 0)
@@ -331,9 +329,11 @@ fn scenario() -> TestResult {
             .staff_live_status(&authority, owner.holder, target_fence)
             .await?;
         assert!(target.banned && target.kicked);
-        // The next round of the watch ends the short cut.
+        // The next round of the watch ends the short cut. The issuer's own inspection made it a
+        // staff member, who is always read for itself.
         watch(&owner).await?;
         assert!(!owner.states.owner_copies.ordinary(&target_fence));
+        assert!(!owner.states.owner_copies.ordinary(&fence));
         assert!(
             !owner.staff_refresh(target_admitted).await,
             "ban reaches the real live connection guard"
