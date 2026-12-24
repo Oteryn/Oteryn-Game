@@ -211,8 +211,19 @@ async fn select_melee_target(
     use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
     const TARGETS: usize = 5;
     for attempt in 1..=TARGETS {
+        let start = tile(client.world_spatial().actor_position)?;
         travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
         let here = client.world_spatial().actor_position;
+        let protected = world
+            .base()
+            .tile(start.x, start.y, start.floor)
+            .is_some_and(|at| at.protection_zone());
+        if protected || start.floor != tile(here)?.floor {
+            // Leaving the protection zone or changing the floor pauses aggression for a moment.
+            client
+                .service_liveness(Duration::from_micros(crate::spell::STAIRHOP_MICROS))
+                .await?;
+        }
         let target = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
             entry.kind == oteryn_dev_client::EntityKind::Creature && entry.position.floor == here.floor
                 && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
