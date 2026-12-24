@@ -45,7 +45,7 @@ use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGenerati
 use oteryn_simulation_determinism::ExactI64;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
 
@@ -56,10 +56,17 @@ pub const MAX_BATCH_KILLS: usize = 2_048;
 /// The most item actions of one save. Each is about a dozen statements, so with a few milliseconds
 /// for each statement a full group still ends well within one attempt.
 pub const MAX_GROUP_ITEMS: usize = 64;
+/// So long after a group took the admission relations it starts no other item action. It commits
+/// what is written, and the rest follows as the next group: nobody can enter, leave or act
+/// anywhere in the database while a group holds that lock.
+pub const GROUP_TIME: Duration = Duration::from_millis(50);
 /// A full rest: 42 hours.
 const FULL_STAMINA_MINUTES: u16 = 2_520;
 
 /// The identity of one save (UUIDv7). A resend of the same save keeps it.
+///
+/// Its last byte counts the item actions of the save. A save that stopped at [`GROUP_TIME`] is
+/// stored under the count that it reached, so a resend after a lost answer reads how far it came.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ChannelBatchId([u8; 16]);
 
@@ -69,6 +76,20 @@ impl ChannelBatchId {
             return Err(INVALID);
         }
         Ok(Self(bytes))
+    }
+
+    /// The identity of the same save with only its first `items` item actions.
+    pub fn with_items(mut self, items: usize) -> Result<Self> {
+        self.0[15] = u8::try_from(items).map_err(|_| INVALID)?;
+        Ok(self)
+    }
+
+    /// How many item actions the save `other` has, when it is this save, complete or shorter.
+    #[must_use]
+    pub fn items_of(self, other: Self) -> Option<usize> {
+        let [own @ .., _] = self.0;
+        let [others @ .., items] = other.0;
+        (own == others).then_some(usize::from(items))
     }
 
     #[must_use]
@@ -441,9 +462,9 @@ impl ChannelBatch {
     }
 }
 
-/// One physical transaction of the saver: a prefix of the list. Its plain entries are folded into
-/// one batch, and each of its item actions is written by its own statements, in list order after
-/// the batch. All of it is committed or none.
+/// One physical transaction of the saver: a prefix of the list. Each of its item actions is
+/// written by its own statements, in list order, and its plain entries are folded into one batch
+/// that follows them. All of it is committed or none.
 ///
 /// The batch has the number that proves the whole save. Without a batch each action proves itself
 /// by its own receipt.
@@ -453,6 +474,17 @@ pub struct ChannelSave {
     pub generation: ScopeOwnershipGeneration,
     pub batch: Option<Arc<ChannelBatch>>,
     pub items: Vec<Arc<QueuedItem>>,
+    /// The shorter saves that may be committed in its place. `None` for a save that is written
+    /// completely or not at all.
+    pub shorter: Option<Arc<dyn ShorterSaves>>,
+}
+
+/// The entries of a save, from which a shorter one is made.
+pub trait ShorterSaves: Send + Sync {
+    /// Everything in the list before item action `items + 1`: the first `items` item actions and
+    /// the plain entries that stand before the next one. A plain entry behind an action that is
+    /// not saved may show its effect, so it is not part of it.
+    fn up_to(&self, items: usize) -> Option<ChannelSave>;
 }
 
 impl From<Arc<ChannelBatch>> for ChannelSave {
@@ -462,6 +494,7 @@ impl From<Arc<ChannelBatch>> for ChannelSave {
             generation: batch.generation,
             batch: Some(batch),
             items: Vec::new(),
+            shorter: None,
         }
     }
 }
@@ -484,14 +517,14 @@ impl ChannelSave {
                 .all(|item| (item.scope, item.generation) == owner && keys.add(item))
     }
 
-    /// Every Character whose play this save holds.
+    /// The save that ends before item action `items + 1`, see [`ShorterSaves`].
     #[must_use]
-    pub fn characters(&self) -> BTreeSet<CharacterId> {
-        let batch = self.batch.iter().flat_map(|batch| &batch.characters);
-        batch
-            .map(|save| save.session.character)
-            .chain(self.items.iter().map(|item| item.session.character))
-            .collect()
+    pub fn up_to(&self, items: usize) -> Option<Self> {
+        if items == self.items.len() {
+            return Some(self.clone());
+        }
+        let shorter = self.shorter.as_ref()?.up_to(items)?;
+        (shorter.items.len() == items && shorter.valid()).then_some(shorter)
     }
 }
 
@@ -521,6 +554,8 @@ pub struct SavedTraining {
 /// What a committed save tells its owner.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SavedBatch {
+    /// How many item actions it holds. Fewer than were sent when [`GROUP_TIME`] ended it.
+    pub items: usize,
     pub training: Vec<SavedTraining>,
 }
 

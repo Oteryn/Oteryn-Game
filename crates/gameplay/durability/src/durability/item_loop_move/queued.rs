@@ -11,7 +11,7 @@
 use super::*;
 use crate::durability::item_mint_audit::{Type2Transaction, check_uuid_v7};
 use crate::durability::item_queue::{
-    QueuedFuture, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
+    QueuedFuture, QueuedItem, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
 };
 use crate::durability::item_use::ItemUseInventory;
 use std::collections::BTreeMap;
@@ -62,16 +62,42 @@ impl PlannedMove {
         self.touches.clone()
     }
 
-    /// The transaction of this move for the list of the Channel.
+    /// This move as an entry of the list, and the carried tree after it.
     #[must_use]
-    pub fn into_write<C>(self, command: CommandRef, content: Arc<C>) -> QueuedMove<C> {
-        QueuedMove {
+    pub fn into_queued<C>(
+        self,
+        fence: &CurrentCharacterItemFence,
+        command: CommandRef,
+        content: Arc<C>,
+    ) -> (QueuedItem, ItemUseInventory)
+    where
+        C: ItemLoopContent + Send + Sync + 'static,
+    {
+        let id = self.prepared.transaction_id;
+        // A placed entry is the first of its container already.
+        let sorts = self.slot.is_some_and(|slot| slot > 0) && self.prepared.parent.is_some();
+        let changed = self
+            .prepared
+            .lines
+            .iter()
+            .map(|(item, _, _)| *item)
+            .collect();
+        let write = QueuedMove {
             command,
             content,
             request: self.request,
             slot: self.slot,
             prepared: self.prepared,
-        }
+        };
+        let item = QueuedItem::new(id, fence, self.touches, Arc::new(write));
+        // A permutation also changes the siblings of the placed entry, so there the whole path
+        // stays apart from the other members of a group.
+        let item = if sorts {
+            item.sorting_a_container()
+        } else {
+            item.changing_only(changed)
+        };
+        (item, self.after)
     }
 }
 

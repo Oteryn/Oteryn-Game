@@ -32,9 +32,13 @@ pub struct QueuedUse {
 impl QueuedUse {
     /// `None` when the result of this use is only known after its transaction, or when the
     /// request is malformed. Such a use is committed before the player is answered.
+    ///
+    /// `in_tibiadrome` says where the user stands. A potion there may be spared, which its
+    /// transaction decides from the stored run of the arena.
     #[must_use]
-    pub fn new(request: ItemUseRequest, equipped: bool) -> Option<Self> {
-        let known = matches!(request.kind, ItemUseKind::Food | ItemUseKind::Potion)
+    pub fn new(request: ItemUseRequest, equipped: bool, in_tibiadrome: bool) -> Option<Self> {
+        let known = (request.kind == ItemUseKind::Food
+            || (request.kind == ItemUseKind::Potion && !in_tibiadrome))
             && oteryn_gameplay_progression::condition_potions::ConditionPotion::from_key(
                 &request.source_definition.production_key,
             )
@@ -308,7 +312,7 @@ mod tests {
             definition: definition("oteryn:item.flask"),
             placement_ordinal: 7,
         };
-        let queued = QueuedUse::new(request(ItemUseKind::Potion, flask), false);
+        let queued = QueuedUse::new(request(ItemUseKind::Potion, flask), false, false);
         assert_eq!(queued.map(|use_| use_.touches()), Some(vec![id(3), id(4)]));
     }
 
@@ -320,11 +324,18 @@ mod tests {
             ItemUseKind::TempleScroll,
             ItemUseKind::MountTaming,
         ] {
-            assert!(QueuedUse::new(request(kind, ItemUseFlaskPlan::None), false).is_none());
+            assert!(QueuedUse::new(request(kind, ItemUseFlaskPlan::None), false, false).is_none());
         }
+        // A potion in the Tibiadrome may be spared.
+        let potion = |arena| {
+            let request = request(ItemUseKind::Potion, ItemUseFlaskPlan::None);
+            QueuedUse::new(request, false, arena)
+        };
+        assert!(potion(false).is_some());
+        assert!(potion(true).is_none());
         let mut malformed = request(ItemUseKind::Food, ItemUseFlaskPlan::None);
         malformed.source_quantity_before = 0;
-        assert!(QueuedUse::new(malformed, false).is_none());
+        assert!(QueuedUse::new(malformed, false, false).is_none());
     }
 
     fn carried(quantity: u32) -> ItemUseInventory {
@@ -371,7 +382,7 @@ mod tests {
             definition: definition("oteryn:item.flask"),
             quantity_before: 7,
         };
-        let queued = QueuedUse::new(request(ItemUseKind::Potion, flask), false);
+        let queued = QueuedUse::new(request(ItemUseKind::Potion, flask), false, false);
         let after = queued.as_ref().and_then(|use_| use_.after(&carried(10)));
         assert_eq!(after.as_ref().and_then(|after| quantity(after, 3)), Some(9));
         assert_eq!(after.as_ref().and_then(|after| quantity(after, 5)), Some(8));
@@ -388,7 +399,7 @@ mod tests {
         };
         let mut last = request(ItemUseKind::Potion, flask);
         last.source_quantity_before = 1;
-        let after = QueuedUse::new(last, false).and_then(|use_| use_.after(&carried(1)));
+        let after = QueuedUse::new(last, false, false).and_then(|use_| use_.after(&carried(1)));
         assert_eq!(after.as_ref().and_then(|after| quantity(after, 3)), None);
         let first = after
             .and_then(|after| after.backpack)

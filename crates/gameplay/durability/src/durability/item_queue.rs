@@ -107,7 +107,26 @@ impl QueuedItem {
         self.keys.push(*self.session.character.as_bytes());
         self
     }
+
+    /// The action changes only `items`. Everything else it touches is read.
+    #[must_use]
+    pub fn changing_only(mut self, items: Vec<[u8; 16]>) -> Self {
+        self.keys = items;
+        self
+    }
+
+    /// The action permutes the entries of a container as well. `game_item_container_sort_receipts`
+    /// takes one permutation for each physical transaction (migration 0299), so the next one ends
+    /// the group. What stands before it still shares one.
+    #[must_use]
+    pub fn sorting_a_container(mut self) -> Self {
+        self.keys.push(SORT_KEY);
+        self
+    }
 }
+
+/// Stands for the one permutation of a transaction. No UUIDv7, so no item has it.
+const SORT_KEY: [u8; 16] = *b"container-sort-1";
 
 /// Which actions may share one physical transaction.
 ///
@@ -123,7 +142,9 @@ impl QueuedItem {
 ///   `game_item_fluid_state_proven`), and a loop line of the item in this transaction switches its
 ///   other proofs off (`game_item_loop_line_current`);
 /// - the equipment row of a Character, which one receipt moves by one revision
-///   (`game_item_use_consistency_guard` with a worn source, `game_equipment_state_proven`).
+///   (`game_item_use_consistency_guard` with a worn source, `game_equipment_state_proven`);
+/// - the permutation of a container, of which a transaction has one
+///   ([`QueuedItem::sorting_a_container`]).
 ///
 /// A container that is only on the way to an item is read and not changed, so any number of
 /// actions may share it. It is a key of the action that moves the container itself.

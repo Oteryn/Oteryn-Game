@@ -17,14 +17,22 @@ use crate::durability::character_equipment::{
     assert_equipment_authority_in_transaction, initialize_equipment_in_transaction,
 };
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
+use crate::durability::item_loop_move::queued::{
+    CarriedMove, MoveIds, PlannedMove, plan_carried_move,
+};
 use crate::durability::item_loop_move::{
     ItemLoopContent, LoopDestination, LoopGround, LoopMoveRequest,
 };
 use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::item_mint_audit::Type2Transaction;
+use crate::durability::item_queue::{
+    QueuedFuture, QueuedItem, QueuedItemWrite, QueuedWriteContext,
+};
 use crate::durability::item_transfer::{
     CurrentCharacterItemFence, ItemDefinitionFacts, ItemStackClass, ItemTransferOutcome,
     ItemWeightLookup, ItemWeightRefused,
 };
+use crate::durability::item_use::ItemUseInventory;
 use crate::durability::item_weight_lookup::TEST_WEIGHTS;
 use crate::durability::player_trade::{PlayerTradeContent, PlayerTradeRequest, TradeParticipant};
 use crate::durability::runtime_scope_assignment::{
@@ -850,6 +858,376 @@ where
         .join()
         .map_err(|_| "the test thread panicked")?
         .map_err(Into::into)
+}
+
+// ---- moves that are answered from memory ----
+
+/// An id that no other row has. `round` names the move.
+fn move_ids(round: u64) -> MoveIds {
+    let make = |kind: u8| {
+        let mut bytes = id(kind);
+        bytes[..4].copy_from_slice(&[0xE0, 0, 0, 0]);
+        for (byte, value) in bytes[9..15].iter_mut().zip(&round.to_be_bytes()[2..]) {
+            *byte = *value;
+        }
+        bytes
+    };
+    MoveIds {
+        transaction: make(1),
+        event: make(2),
+        fresh: make(3),
+    }
+}
+
+/// Every entry of the tree with its container and place, one after the other, and everything
+/// that belongs to no place. Entries of different containers may have the same ordinal and are
+/// read in any order then, so the container comes first.
+fn tree(inventory: &ItemUseInventory) -> TestResult<(ItemUseInventory, Vec<String>)> {
+    let mut rest = inventory.clone();
+    let backpack = rest.backpack.as_mut().ok_or("no backpack")?;
+    let root = backpack.backpack.item_instance_id;
+    let mut entries: Vec<_> = std::mem::take(&mut backpack.entries)
+        .into_iter()
+        .map(|entry| (root, entry))
+        .chain(std::mem::take(&mut rest.nested))
+        .collect();
+    let orders: Vec<_> = entries
+        .iter()
+        .map(|(parent, entry)| (*parent, entry.placement_ordinal))
+        .collect();
+    entries.sort_by_key(|(parent, entry)| (*parent, std::cmp::Reverse(entry.placement_ordinal)));
+    let sorted: Vec<_> = entries
+        .iter()
+        .map(|(parent, entry)| (*parent, entry.placement_ordinal))
+        .collect();
+    // Inside one container the newest entry stands first, as the player sees it.
+    for parent in sorted.iter().map(|(parent, _)| parent) {
+        let of = |list: &[([u8; 16], u64)]| -> Vec<u64> {
+            list.iter()
+                .filter(|(own, _)| own == parent)
+                .map(|(_, ordinal)| *ordinal)
+                .collect()
+        };
+        assert_eq!(of(&orders), of(&sorted), "the order of a container");
+    }
+    rest.keys.sort_unstable();
+    let entries = entries
+        .iter()
+        .map(|(parent, entry)| format!("{} {entry:?}", uuid_text(*parent)))
+        .collect();
+    Ok((rest, entries))
+}
+
+impl Stage<'_, '_, '_> {
+    async fn carried(&self, who: Who) -> TestResult<ItemUseInventory> {
+        self.h
+            .root
+            .read_item_use_inventory(self.authority, &self.h.node, who.fence()?)
+            .await
+            .map_err(debug)
+    }
+
+    /// Read what `who` carries into memory, as after a login.
+    async fn load(&self, journal: &ChannelJournal, who: Who) -> TestResult {
+        let read = journal
+            .begin_carried_read(who.save()?)
+            .ok_or("something is unsaved")?;
+        let stored = Arc::new(self.carried(who).await?);
+        assert!(journal.keep_carried(read, stored));
+        Ok(())
+    }
+
+    /// Memory shows exactly the tree that the database has: contents, amounts, places, order.
+    async fn same_tree(&self, journal: &ChannelJournal, who: Who, when: &str) -> TestResult {
+        let shown = journal.carried(who.save()?).ok_or("nothing is known")?;
+        let stored = self.carried(who).await?;
+        assert_eq!(tree(&shown)?, tree(&stored)?, "{when}");
+        let findings = self.findings().await?;
+        assert!(findings.is_empty(), "{when}: {findings:?}");
+        Ok(())
+    }
+
+    /// The answer of the transaction to a move that memory refuses.
+    async fn refused_by_the_transaction(
+        &self,
+        who: Who,
+        command: u64,
+        (request, slot): (&LoopMoveRequest, Option<u32>),
+    ) -> TestResult<crate::durability::item_loop_move::LoopMoveRefusal> {
+        let fence = who.fence()?;
+        let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
+        let command = command_of(who.session, command)?;
+        let (h, request) = (self.h, request.clone());
+        let answer = match slot {
+            Some(slot) => {
+                h.root
+                    .commit_item_loop_move_to_slot(
+                        &permit,
+                        self.authority,
+                        &h.node,
+                        &fence,
+                        command,
+                        &Content,
+                        request,
+                        slot,
+                    )
+                    .await
+            }
+            None => {
+                h.root
+                    .commit_item_loop_move(
+                        &permit,
+                        self.authority,
+                        &h.node,
+                        &fence,
+                        command,
+                        &Content,
+                        request,
+                    )
+                    .await
+            }
+        };
+        match answer.map_err(debug)? {
+            Err(refusal) => Ok(refusal),
+            Ok(receipt) => Err(format!("the transaction accepted it: {receipt:?}").into()),
+        }
+    }
+}
+
+/// Decide a move from what memory shows.
+fn plan_move(
+    from: &ItemUseInventory,
+    request: &LoopMoveRequest,
+    slot: Option<u32>,
+    round: u64,
+) -> CarriedMove {
+    plan_carried_move(from, &Content, |_| true, (request, slot), move_ids(round))
+}
+
+fn planned(moved: CarriedMove) -> TestResult<PlannedMove> {
+    match moved {
+        CarriedMove::Planned(planned) => Ok(*planned),
+        other => Err(format!("not planned: {other:?}").into()),
+    }
+}
+
+/// A small generator, so that a printed seed repeats the run.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, limit: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % u64::try_from(limit.max(1)).expect("small")).expect("small")
+    }
+
+    /// Any move of an item in the tree to a place in or outside of it that exists.
+    fn request(&mut self, from: &ItemUseInventory) -> TestResult<(LoopMoveRequest, Option<u32>)> {
+        let backpack = from.backpack.as_ref().ok_or("no backpack")?;
+        let items: Vec<_> = backpack
+            .entries
+            .iter()
+            .chain(from.nested.iter().map(|(_, entry)| entry))
+            .map(|entry| &entry.item)
+            .collect();
+        let item = items[self.below(items.len())];
+        let destination = match self.below(4) {
+            0 => LoopDestination::MainBackpack,
+            1 => LoopDestination::Container(backpack.backpack.item_instance_id),
+            // Bags more often than their share, and now and then something that holds nothing.
+            2 => LoopDestination::Container(items[self.below(items.len())].item_instance_id),
+            _ => {
+                let bags: Vec<_> = items
+                    .iter()
+                    .filter(|item| item.definition.production_key == BAG)
+                    .collect();
+                LoopDestination::Container(bags[self.below(bags.len())].item_instance_id)
+            }
+        };
+        let quantity = usize::try_from(item.quantity)?;
+        let count = match self.below(3) {
+            0 => Some(u32::try_from(1 + self.below(quantity))?),
+            _ => None,
+        };
+        let slot = match self.below(3) {
+            0 => Some(u32::try_from(self.below(6))?),
+            _ => None,
+        };
+        let request = LoopMoveRequest {
+            item: item.item_instance_id,
+            count,
+            pickup_cell: None,
+            destination,
+        };
+        Ok((request, slot))
+    }
+}
+
+/// Random moves are planned from memory and written by their queued transactions, which plan once
+/// more from the stored rows and refuse a plan that differs. After each of the first ones, and
+/// later after each few that share their transactions, the whole tree is the same in both. What
+/// memory refuses, the transaction refuses for the same reason.
+#[test]
+fn random_moves_from_memory_leave_the_stored_tree() -> TestResult {
+    let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+    let seed = match std::env::var("OTERYN_TEST_MOVE_SEED") {
+        Ok(seed) => seed.parse()?,
+        Err(_) => u64::from(clock.subsec_nanos()) | 1,
+    };
+    println!("OTERYN_TEST_MOVE_SEED={seed}");
+    run("channel_save_random_moves", async move |stage| {
+        let things = [
+            (BAG, 1),
+            (BAG, 1),
+            (COIN, 90),
+            (STONE, 1),
+            (COIN, 60),
+            (STONE, 1),
+        ];
+        for (n, (key, quantity)) in (2_u64..).zip(things) {
+            stage.carry(A, n, key, quantity).await?;
+        }
+        let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[]));
+        stage.load(&journal, A).await?;
+        let (session, fence) = (A.save()?, A.fence()?);
+        let (mut dice, mut moved, mut refused) = (Dice(seed), 0, 0);
+        stage
+            .beside(&journal, &owner, async {
+                for round in 0..120_u64 {
+                    let command = 200 + round;
+                    let from = journal.carried(session).ok_or("nothing is known")?;
+                    let (request, slot) = dice.request(&from)?;
+                    let when = format!("seed {seed}, move {round}: {request:?} to slot {slot:?}");
+                    match plan_move(&from, &request, slot, round) {
+                        CarriedMove::Planned(planned) => {
+                            let command = command_of(A.session, command)?;
+                            let (item, after) =
+                                planned.into_queued(&fence, command, Arc::new(Content));
+                            journal.record_item(item, &from, after).map_err(debug)?;
+                            moved += 1;
+                            if round >= 60 && round % 7 != 0 {
+                                continue;
+                            }
+                        }
+                        CarriedMove::Refused(refusal) => {
+                            assert!(journal.items_saved(&[session], &[], soon()).await, "{when}");
+                            let stored = stage
+                                .refused_by_the_transaction(A, command, (&request, slot))
+                                .await
+                                .map_err(|error| format!("{when}: {error}"))?;
+                            assert_eq!(refusal, stored, "{when}");
+                            refused += 1;
+                        }
+                        CarriedMove::NotFromMemory => {
+                            return Err(format!("{when}: not planned").into());
+                        }
+                    }
+                    assert!(journal.items_saved(&[session], &[], soon()).await, "{when}");
+                    stage.same_tree(&journal, A, &when).await?;
+                }
+                assert!(journal.items_saved(&[session], &[], soon()).await);
+                stage.same_tree(&journal, A, "after the last move").await
+            })
+            .await?;
+        println!("seed {seed}: {moved} moves, {refused} refused");
+        assert!(moved > 0);
+        assert_eq!(
+            owner.count(|report| matches!(report, SaveReport::Dropped { .. })),
+            0
+        );
+        Ok(())
+    })
+}
+
+/// An action whose statements take longer than a whole group may.
+#[derive(Debug)]
+struct Slow(Arc<dyn QueuedItemWrite>);
+
+impl QueuedItemWrite for Slow {
+    fn write<'t>(
+        &'t self,
+        tx: &'t mut Type2Transaction<'_>,
+        context: &'t QueuedWriteContext,
+    ) -> QueuedFuture<'t> {
+        Box::pin(async move {
+            sqlx::query("SELECT pg_sleep(0.06)")
+                .execute(&mut ***tx)
+                .await?;
+            self.0.write(tx, context).await
+        })
+    }
+}
+
+/// Every member is slower than the time of a group, so each is committed by itself, and the steps
+/// before the first go with it. The same when the answer of its COMMIT is lost: the stored number
+/// tells how much of the save was written.
+#[test]
+fn a_slow_group_is_committed_in_parts() -> TestResult {
+    run("channel_save_slow_group", async |stage| {
+        let bag = stage.carry(A, 2, BAG, 1).await?;
+        let mut stones = Vec::new();
+        for n in 0..6 {
+            stones.push(stage.carry(A, 3 + n, STONE, 1).await?);
+        }
+        let (session, fence) = (A.save()?, A.fence()?);
+        for (turn, lost) in [false, true].into_iter().enumerate() {
+            let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[A, B]));
+            owner.quiet.set(true);
+            stage.load(&journal, A).await?;
+            owner.step.set(i32::try_from(turn)?);
+            owner.walk(&journal);
+            for (index, stone) in stones.iter().skip(turn * 3).take(3).enumerate() {
+                let round = u64::try_from(turn * 3 + index)?;
+                let from = journal.carried(session).ok_or("nothing is known")?;
+                // The bag holds two, so the third only comes to the front of the backpack.
+                let request = if index < 2 && turn == 0 {
+                    into(*stone, bag)
+                } else {
+                    LoopMoveRequest {
+                        destination: LoopDestination::MainBackpack,
+                        ..into(*stone, bag)
+                    }
+                };
+                let (item, after) = planned(plan_move(&from, &request, None, round))?.into_queued(
+                    &fence,
+                    command_of(A.session, 200 + round)?,
+                    Arc::new(Content),
+                );
+                let item = QueuedItem {
+                    write: Arc::new(Slow(Arc::clone(&item.write))),
+                    ..item
+                };
+                journal.record_item(item, &from, after).map_err(debug)?;
+            }
+            // The first COMMIT opens the number of the scope, the second is the first save.
+            let saved = stage.beside(&journal, &owner, async {
+                Ok(journal.items_saved(&[session], &[], soon()).await)
+            });
+            assert!(maybe_lost(lost, 1, saved).await?);
+            let parts: Vec<_> = owner
+                .reports
+                .borrow()
+                .iter()
+                .filter_map(|report| match report {
+                    SaveReport::Saved {
+                        entries,
+                        characters,
+                        ..
+                    } => Some((*entries, *characters)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(parts, [(3, 2), (1, 1), (1, 1)], "lost: {lost}");
+            let number: i64 = sqlx::query_scalar("SELECT batch_seq FROM game_channel_batches")
+                .fetch_one(&stage.h.pool)
+                .await?;
+            assert_eq!(number, i64::try_from(turn + 1)?, "only the steps took one");
+            assert_eq!(stage.common_step().await?, owner.step.get());
+            stage.same_tree(&journal, A, "after the parts").await?;
+        }
+        Ok(())
+    })
 }
 
 // ---- crashes of the saver ----

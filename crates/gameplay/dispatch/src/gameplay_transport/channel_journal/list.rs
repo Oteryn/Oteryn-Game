@@ -8,8 +8,8 @@ use super::{Change, Ended, NotRecorded, Play, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
-    ExperienceRules, MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, MAX_GROUP_ITEMS, SaveOutcome,
-    SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining,
+    ExperienceRules, KillFacts, MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, MAX_GROUP_ITEMS,
+    SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining, ShorterSaves,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::item_queue::{GroupKeys, QueuedItem};
@@ -95,7 +95,7 @@ struct Carried {
 
 /// A save on its way. A resend passes the same save again.
 struct Flight {
-    entries: Vec<Entry>,
+    entries: Arc<Vec<Entry>>,
     save: ChannelSave,
     /// The refusal of this save was answered with one repeat already.
     repeated: bool,
@@ -119,6 +119,7 @@ enum Suspect {
 pub(super) enum Settled {
     Saved {
         entries: usize,
+        characters: usize,
     },
     /// Send the same save again.
     Again,
@@ -130,6 +131,132 @@ pub(super) enum Settled {
         reason: SaveRefusalReason,
     },
     LostRight,
+}
+
+/// How many of `entries` stand before item action `items + 1`.
+fn prefix(entries: &[Entry], items: usize) -> usize {
+    let mut left = items;
+    entries
+        .iter()
+        .take_while(|entry| {
+            if !matches!(entry.change, Change::Item(_)) {
+                return true;
+            }
+            let written = left > 0;
+            left = left.saturating_sub(1);
+            written
+        })
+        .count()
+}
+
+/// A run of entries with the plain ones folded: one value for each Character.
+struct Folded {
+    characters: Vec<CharacterSave>,
+    kills: Vec<KillFacts>,
+    items: Vec<Arc<QueuedItem>>,
+}
+
+/// `occurrence` names the reward of a Character that has one.
+fn fold<'e>(
+    entries: impl Iterator<Item = &'e Entry>,
+    occurrence: &mut dyn FnMut(CharacterId) -> Option<ExperienceRewardOccurrence>,
+) -> Option<Folded> {
+    let mut characters: BTreeMap<CharacterId, CharacterSave> = BTreeMap::new();
+    let (mut kills, mut items) = (Vec::new(), Vec::new());
+    for entry in entries {
+        if let Change::Item(item) = &entry.change {
+            items.push(Arc::clone(item));
+            continue;
+        }
+        for session in &entry.sessions {
+            characters
+                .entry(session.character)
+                .or_insert_with(|| CharacterSave::new(*session));
+        }
+        let own = entry
+            .sessions
+            .first()
+            .and_then(|session| characters.get_mut(&session.character));
+        match &entry.change {
+            Change::Kill { facts, steps } => {
+                for step in steps {
+                    let save = characters.get_mut(&step.character)?;
+                    if let Some(group) = &mut save.experience {
+                        group.after = step.after;
+                        group.rewards.push((step.occurrence, step.amount));
+                    } else {
+                        save.experience = Some(ExperienceGroup {
+                            occurrence: occurrence(step.character)?,
+                            before: step.before,
+                            after: step.after,
+                            rewards: vec![(step.occurrence, step.amount)],
+                        });
+                    }
+                }
+                kills.push(facts.clone());
+            }
+            Change::Training(change) => {
+                let save = own?;
+                // `push` checked that they join.
+                save.training = Some(match &save.training {
+                    Some(before) => before.then(change).unwrap_or_else(|| change.clone()),
+                    None => change.clone(),
+                });
+            }
+            Change::Position(value) => own?.position = Some(value.clone()),
+            Change::Conditions(value) => own?.conditions = Some(value.clone()),
+            Change::Item(_) => {}
+        }
+    }
+    Some(Folded {
+        characters: characters.into_values().collect(),
+        kills,
+        items,
+    })
+}
+
+/// The entries of one save, for the case that it has to end early. Only then they are folded
+/// again. Number and identities are those of the whole save, because only one of the two is ever
+/// committed.
+struct Prefixes {
+    entries: Arc<Vec<Entry>>,
+    whole: ChannelSave,
+}
+
+impl ShorterSaves for Prefixes {
+    fn up_to(&self, items: usize) -> Option<ChannelSave> {
+        let known = self.whole.batch.as_ref();
+        let count = prefix(&self.entries, items);
+        let folded = fold(self.entries.iter().take(count), &mut |character| {
+            known?
+                .characters
+                .iter()
+                .find(|save| save.session.character == character)?
+                .experience
+                .as_ref()
+                .map(|group| group.occurrence)
+        })?;
+        let batch = if folded.characters.is_empty() {
+            None
+        } else {
+            let whole = known?;
+            Some(Arc::new(ChannelBatch {
+                scope: whole.scope,
+                generation: whole.generation,
+                number: whole.number,
+                id: whole.id.with_items(items).ok()?,
+                rules: whole.rules.clone(),
+                characters: folded.characters,
+                kills: folded.kills,
+            }))
+        };
+        Some(ChannelSave {
+            batch,
+            items: folded.items,
+            shorter: None,
+            ..self.whole.clone()
+        })
+    }
 }
 
 pub(super) struct List {
@@ -355,7 +482,7 @@ impl List {
     fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.flight
             .iter()
-            .flat_map(|flight| &flight.entries)
+            .flat_map(|flight| flight.entries.iter())
             .chain(&self.waiting)
     }
 
@@ -580,6 +707,8 @@ impl List {
             return Err(NotRecorded::Differs);
         }
         self.push(vec![session], Change::Item(Arc::new(item)), now)?;
+        // A read that began before this action may have found the rows as they were.
+        self.reading.remove(&session.character);
         self.carried.insert(
             session.character,
             Carried {
@@ -630,9 +759,16 @@ impl List {
         if count == 0 {
             return None;
         }
-        let save = self.fold(count, new_id)?;
+        let mut save = self.fold(count, new_id)?;
+        let entries: Arc<Vec<Entry>> = Arc::new(self.waiting.drain(..count).collect());
+        if save.items.len() > 1 {
+            save.shorter = Some(Arc::new(Prefixes {
+                entries: Arc::clone(&entries),
+                whole: save.clone(),
+            }));
+        }
         self.flight = Some(Flight {
-            entries: self.waiting.drain(..count).collect(),
+            entries,
             save: save.clone(),
             repeated: false,
             unknown: false,
@@ -709,72 +845,29 @@ impl List {
         count: usize,
         new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
     ) -> Option<ChannelSave> {
-        let mut characters: BTreeMap<CharacterId, CharacterSave> = BTreeMap::new();
-        let (mut kills, mut items) = (Vec::new(), Vec::new());
-        for entry in self.waiting.iter().take(count) {
-            if let Change::Item(item) = &entry.change {
-                items.push(Arc::clone(item));
-                continue;
-            }
-            for session in &entry.sessions {
-                characters
-                    .entry(session.character)
-                    .or_insert_with(|| CharacterSave::new(*session));
-            }
-            let own = entry
-                .sessions
-                .first()
-                .and_then(|session| characters.get_mut(&session.character));
-            match &entry.change {
-                Change::Kill { facts, steps } => {
-                    for step in steps {
-                        let save = characters.get_mut(&step.character)?;
-                        if let Some(group) = &mut save.experience {
-                            group.after = step.after;
-                            group.rewards.push((step.occurrence, step.amount));
-                        } else {
-                            save.experience = Some(ExperienceGroup {
-                                occurrence: ExperienceRewardOccurrence::from_bytes(new_id()?)
-                                    .ok()?,
-                                before: step.before,
-                                after: step.after,
-                                rewards: vec![(step.occurrence, step.amount)],
-                            });
-                        }
-                    }
-                    kills.push(facts.clone());
-                }
-                Change::Training(change) => {
-                    let save = own?;
-                    // `push` checked that they join.
-                    save.training = Some(match &save.training {
-                        Some(before) => before.then(change).unwrap_or_else(|| change.clone()),
-                        None => change.clone(),
-                    });
-                }
-                Change::Position(value) => own?.position = Some(value.clone()),
-                Change::Conditions(value) => own?.conditions = Some(value.clone()),
-                Change::Item(_) => {}
-            }
-        }
-        let batch = if characters.is_empty() {
+        let folded = fold(self.waiting.iter().take(count), &mut |_| {
+            ExperienceRewardOccurrence::from_bytes(new_id()?).ok()
+        })?;
+        let batch = if folded.characters.is_empty() {
             None
         } else {
+            let id = ChannelBatchId::from_bytes(new_id()?).ok()?;
             Some(Arc::new(ChannelBatch {
                 scope: self.scope,
                 generation: self.generation,
                 number: self.saved_batch.checked_add(1)?,
-                id: ChannelBatchId::from_bytes(new_id()?).ok()?,
+                id: id.with_items(folded.items.len()).ok()?,
                 rules: Some(Arc::clone(&self.rules)),
-                characters: characters.into_values().collect(),
-                kills,
+                characters: folded.characters,
+                kills: folded.kills,
             }))
         };
         Some(ChannelSave {
             scope: self.scope,
             generation: self.generation,
             batch,
-            items,
+            items: folded.items,
+            shorter: None,
         })
     }
 
@@ -785,10 +878,25 @@ impl List {
         };
         match outcome {
             SaveOutcome::Saved(saved) | SaveOutcome::AlreadySaved(saved) => {
-                if let Some(batch) = &flight.save.batch {
+                // The store may have stopped before the last item action. What it wrote is a
+                // prefix, and the rest stays the front of the list.
+                let done = prefix(&flight.entries, saved.items);
+                let written = || flight.entries.iter().take(done);
+                if let Some(batch) = &flight.save.batch
+                    && written().any(|entry| !matches!(entry.change, Change::Item(_)))
+                {
                     self.saved_batch = batch.number;
                 }
-                self.group_items = (self.group_items * 2).min(MAX_GROUP_ITEMS);
+                let characters: BTreeSet<_> = written()
+                    .flat_map(|entry| &entry.sessions)
+                    .map(|session| session.character)
+                    .collect();
+                if done == flight.entries.len() {
+                    self.group_items = (self.group_items * 2).min(MAX_GROUP_ITEMS);
+                } else {
+                    let rest = flight.entries.iter().skip(done).cloned().collect();
+                    self.put_back(Arc::new(rest));
+                }
                 self.trained.extend(
                     saved
                         .training
@@ -799,7 +907,8 @@ impl List {
                 // Ends a hold at this moment, not when somebody asks next.
                 self.play(now);
                 Settled::Saved {
-                    entries: flight.entries.len(),
+                    entries: done,
+                    characters: characters.len(),
                 }
             }
             // Whether it was written is not known, so nothing newer may be sent before the same
@@ -884,8 +993,8 @@ impl List {
         self.drop_refused(flight, refusal, now)
     }
 
-    fn put_back(&mut self, entries: Vec<Entry>) {
-        for entry in entries.into_iter().rev() {
+    fn put_back(&mut self, entries: Arc<Vec<Entry>>) {
+        for entry in Arc::unwrap_or_clone(entries).into_iter().rev() {
             self.waiting.push_front(entry);
         }
     }

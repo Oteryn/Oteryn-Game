@@ -202,9 +202,12 @@ impl ChannelJournal {
         let settled = self.with(|list| list.settle(outcome, Instant::now()))?;
         self.moved.notify_waiters();
         owner.report(match &settled {
-            Settled::Saved { entries } => SaveReport::Saved {
+            Settled::Saved {
+                entries,
+                characters,
+            } => SaveReport::Saved {
                 entries: *entries,
-                characters: save.characters().len(),
+                characters: *characters,
                 took: started.elapsed(),
             },
             Settled::Again => SaveReport::Again {

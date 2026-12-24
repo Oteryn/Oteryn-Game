@@ -467,6 +467,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command,
                 carried,
                 (item, equipped),
+                runtime.is_tibiadrome(actor),
                 ItemUseFlaskPlan::None,
                 Outcome::Use {
                     kind: ItemUseKind::Food,
@@ -481,6 +482,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         command,
                         carried,
                         (item, equipped),
+                        runtime.is_tibiadrome(actor),
                         flask,
                         Outcome::Use {
                             kind: ItemUseKind::Potion,
@@ -808,6 +810,7 @@ fn plan_use(
     command: UseCommand,
     carried: &ItemUseInventory,
     (item, equipped): (&InventoryItem, bool),
+    in_tibiadrome: bool,
     flask: ItemUseFlaskPlan,
     outcome: Outcome,
 ) -> Result<Planned, UseDisposition> {
@@ -831,7 +834,8 @@ fn plan_use(
         source_quantity_before: item.quantity,
         flask,
     };
-    let queued = QueuedUse::new(request, equipped).ok_or(UseDisposition::Rejected)?;
+    let queued =
+        QueuedUse::new(request, equipped, in_tibiadrome).ok_or(UseDisposition::Rejected)?;
     Ok(Planned {
         id,
         touches: queued.touches(),

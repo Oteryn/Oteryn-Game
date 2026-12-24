@@ -6,8 +6,8 @@ use crate::domain::progression::{
     FiniteProgressionPolicy, LevelThreshold, ProgressionRevisionContext,
 };
 use crate::durability::channel_batch::{
-    ChannelBatch, ChannelBatchId, ChannelSave, ChannelStore, KillMember, OpenFailure, SaveOutcome,
-    SaveRefusal, SaveRefusalReason, SavedBatch,
+    ChannelBatch, ChannelBatchId, ChannelSave, ChannelStore, GROUP_TIME, KillMember, OpenFailure,
+    SaveOutcome, SaveRefusal, SaveRefusalReason, SavedBatch,
 };
 use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
 use crate::durability::character_last_position::{LastPositionCell, LastPositionRecord};
@@ -292,6 +292,8 @@ struct Durable {
     down_until: Option<Instant>,
     /// Every COMMIT takes this long.
     latency: Duration,
+    /// Every item action takes this long, under the lock that [`GROUP_TIME`] bounds.
+    item_takes: Duration,
     /// A constraint refuses the kill with this sequence, without a name.
     bad_kill: Option<u8>,
     /// The sessions of this Character are over in the database.
@@ -323,15 +325,13 @@ impl Store {
 }
 
 impl Durable {
-    /// The batch is written first, so its refusal comes before that of an item action.
+    /// The batch is written last, so the refusal of an item action comes before its own.
     fn refusal(&self, save: &ChannelSave) -> Option<SaveRefusal> {
-        let batch = save.batch.as_ref().and_then(|batch| self.bad_batch(batch));
-        batch.or_else(|| {
-            save.items
-                .iter()
-                .find(|item| self.bad_item == Some(item.id))
-                .map(|item| item_changed(item.id))
-        })
+        save.items
+            .iter()
+            .find(|item| self.bad_item == Some(item.id))
+            .map(|item| item_changed(item.id))
+            .or_else(|| save.batch.as_ref().and_then(|batch| self.bad_batch(batch)))
     }
 
     fn bad_batch(&self, batch: &ChannelBatch) -> Option<SaveRefusal> {
@@ -359,27 +359,46 @@ impl Durable {
             })
     }
 
-    /// Whether an earlier send of this save was committed: the number tells it for the whole
-    /// save, and without a batch each receipt does.
-    fn has(&self, save: &ChannelSave) -> bool {
+    /// How many item actions of this save an earlier send committed: the number tells it, and
+    /// without a batch each receipt does.
+    fn has(&self, save: &ChannelSave) -> Option<usize> {
         let known = |item: &Arc<QueuedItem>| self.items.contains(&item.id);
-        let saved = match &save.batch {
-            Some(batch) => self.id == Some(batch.id),
-            None => save.items.iter().all(known),
-        };
+        let count = save.items.iter().take_while(|item| known(item)).count();
         assert!(
-            save.items.iter().all(|item| known(item) == saved),
-            "a group is committed as a whole or not at all"
+            !save.items.iter().skip(count).any(known),
+            "what is committed of a group is a prefix of it"
         );
-        saved
+        match &save.batch {
+            Some(batch) => {
+                let items = self.id.and_then(|id| batch.id.items_of(id));
+                assert!(items.is_none_or(|items| items == count));
+                items
+            }
+            None => (count == save.items.len()).then_some(count),
+        }
     }
 
-    /// The whole save or nothing, as one transaction.
+    /// How many item actions of `save` are written before its time is over.
+    fn written(&self, save: &ChannelSave) -> usize {
+        let mut held = Duration::ZERO;
+        let in_time = save.items.iter().take_while(|_| {
+            let starts = held < GROUP_TIME;
+            held += self.item_takes;
+            starts
+        });
+        in_time.count()
+    }
+
+    /// The whole save or nothing, as one transaction. An action with a receipt changes nothing.
     fn apply(&mut self, save: &ChannelSave) {
         if let Some(batch) = &save.batch {
             self.apply_batch(batch);
         }
-        self.items.extend(save.items.iter().map(|item| item.id));
+        for item in &save.items {
+            if !self.items.contains(&item.id) {
+                self.items.push(item.id);
+            }
+        }
     }
 
     fn apply_batch(&mut self, batch: &ChannelBatch) {
@@ -438,10 +457,12 @@ impl ChannelStore for Store {
 
     async fn save(&self, save: &ChannelSave, _: Instant) -> SaveOutcome {
         assert!(save.valid(), "the owner sends only well formed saves");
-        let latency = self.with(|durable| {
+        let (latency, written) = self.with(|durable| {
             durable.sends += 1;
             durable.groups.push(save.items.len());
-            durable.latency
+            let written = durable.written(save);
+            let held = durable.item_takes * u32::try_from(written).expect("few");
+            (durable.latency + held, written)
         });
         tokio::time::sleep(latency).await;
         self.with(|durable| {
@@ -462,16 +483,21 @@ impl ChannelStore for Store {
                 }
                 Some(Fault::LostAfter) | None => {}
             }
-            if durable.has(save) {
-                return SaveOutcome::AlreadySaved(SavedBatch::default());
+            let saved = |items| SavedBatch {
+                items,
+                ..SavedBatch::default()
+            };
+            if let Some(items) = durable.has(save) {
+                return SaveOutcome::AlreadySaved(saved(items));
             }
-            if let Some(refusal) = durable.refusal(save) {
+            let save = save.up_to(written).expect("every member is complete");
+            if let Some(refusal) = durable.refusal(&save) {
                 return SaveOutcome::Refused(refusal);
             }
-            durable.apply(save);
+            durable.apply(&save);
             match fault {
                 Some(_) => SaveOutcome::Unknown,
-                None => SaveOutcome::Saved(SavedBatch::default()),
+                None => SaveOutcome::Saved(saved(written)),
             }
         })
     }
@@ -1264,6 +1290,57 @@ async fn a_group_that_is_too_slow_becomes_smaller() {
     }
 }
 
+/// The members are slow. The group ends behind the third one with what stood in the list up to
+/// there, and the rest goes out next, also when the answer of the COMMIT is lost.
+#[tokio::test(start_paused = true)]
+async fn a_group_ends_when_its_time_is_over() {
+    for (fault, groups) in [
+        (None, vec![5, 2]),
+        (Some(Fault::LostBefore), vec![5, 5, 2]),
+        (Some(Fault::LostAfter), vec![5, 5, 2]),
+    ] {
+        // Without a kill the first save has no number, and its receipts tell what was saved.
+        for with_kills in [true, false] {
+            let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+            store.with(|durable| {
+                durable.item_takes = Duration::from_millis(20);
+                durable.faults = fault.into_iter().collect();
+            });
+            let mut memory = Memory::new();
+            load(&journal, A);
+            for number in 1..=5 {
+                act(&journal, number, A, &[50 + number]).expect("potion");
+                if with_kills && (number == 2 || number == 4) {
+                    memory.kill(&journal, &[A, B], 10).expect("kill");
+                }
+            }
+            journal
+                .record_position(session(A), position(1, 100))
+                .expect("position");
+            let first = beside(&journal, &store, &owner, async {
+                while store.with(|durable| durable.items.is_empty()) {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                let kills = store.with(|durable| durable.deaths.len());
+                let first = store.with(|durable| (durable.items.clone(), durable.positions.len()));
+                seconds(8).await;
+                (first, kills)
+            })
+            .await;
+            let expected = ((vec![id(1), id(2), id(3)], 0), usize::from(with_kills));
+            assert_eq!(first, expected, "{fault:?}: nothing from behind the third");
+            store.with(|durable| {
+                assert_eq!(durable.items, (1..=5).map(id).collect::<Vec<_>>());
+                assert_eq!(durable.groups, groups, "{fault:?}");
+                assert_eq!(durable.positions[&session(A).character], 100);
+                assert_eq!(durable.number, if with_kills { 2 } else { 1 });
+            });
+            assert_eq!(store.total(A), if with_kills { 20 } else { 0 });
+            assert!(owner.dropped().is_empty());
+        }
+    }
+}
+
 /// New item actions stop at the brake, three seconds before the hold. Fighting goes on.
 #[tokio::test(start_paused = true)]
 async fn the_brake_stops_item_actions_first() {
@@ -1317,6 +1394,25 @@ async fn carried_items_are_read_only_when_nothing_is_unsaved() {
         );
     })
     .await;
+}
+
+/// Two readers begin while nothing is known. The slower one found the rows from before the potion
+/// that was drunk meanwhile, and may not put them back.
+#[tokio::test(start_paused = true)]
+async fn a_read_from_before_an_action_is_not_kept() {
+    let journal = journal();
+    let first = journal
+        .begin_carried_read(session(A))
+        .expect("nothing is unsaved");
+    assert!(journal.keep_carried(first, Arc::new(inventory(0))));
+    let slow = journal
+        .begin_carried_read(session(A))
+        .expect("nothing is unsaved");
+    act(&journal, 1, A, &[50]).expect("potion");
+    let shown = journal.carried(session(A)).expect("known");
+    assert!(!journal.keep_carried(slow, Arc::new(inventory(0))));
+    let kept = journal.carried(session(A)).expect("known");
+    assert!(Arc::ptr_eq(&shown, &kept), "the potion stays drunk");
 }
 
 /// A commit-first action on an item that lies on the floor waits for the player who dropped it.

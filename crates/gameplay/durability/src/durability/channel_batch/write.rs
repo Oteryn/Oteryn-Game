@@ -914,5 +914,5 @@ pub(super) async fn saved_training(
             committed_revision: revision(row, "committed")?,
         });
     }
-    Ok(SavedBatch { training })
+    Ok(SavedBatch { items: 0, training })
 }
