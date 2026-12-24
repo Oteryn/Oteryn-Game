@@ -5598,7 +5598,21 @@ async fn imbuement_journey(
         "imbuement fees cost about 150,000 gold and no reachable vendor sells the materials",
     );
     character_prep::grant_items(client, &grants).await?;
-    fresh_player(client, clients, 1).await?;
+    character_prep::declare_seeded(
+        "P21",
+        "forgotten-knowledge-tomes",
+        "every shrine imbuement needs the quest tomes",
+    );
+    release_when_unlocked(client, Duration::from_secs(920)).await?;
+    character_prep::seed_quest_track(
+        clients,
+        1,
+        "oteryn:quest.forgotten_knowledge_quest",
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
+        1,
+    )
+    .await?;
+    *client = connect_character(clients, 0xf1, 1).await?;
     let definitions = provisioning::item_index()?;
     let input = native_input()?;
     let profiles: crate::content::native_gameplay::ItemProfilesDocument = serde_json::from_slice(
@@ -7207,6 +7221,74 @@ async fn grant_adventurers_stone(clients: &SeamClients<'_>) -> TestResult {
     wait_character_released(clients, 0).await
 }
 
+/// The open cells next to `at` where a Forge creature may stand.
+fn forge_spawn_cells(world: &BundleWorld, at: TilePos) -> Vec<TilePos> {
+    (-1_i16..=1)
+        .flat_map(|dx| (-1_i16..=1).map(move |dy| (dx, dy)))
+        .filter(|&delta| delta != (0, 0))
+        .filter_map(|(dx, dy)| {
+            Some(TilePos {
+                x: at.x.checked_add_signed(dx)?,
+                y: at.y.checked_add_signed(dy)?,
+                floor: at.floor,
+            })
+        })
+        .filter(|&cell| {
+            world.enterable(cell)
+                && hunt_tile_unprotected(world, cell)
+                && !world.floors().contains(cell)
+                && world.floors().teleport(cell).is_none()
+        })
+        .collect()
+}
+
+/// The server marks one Influenced creature every ten seconds and three Fiendish ones in the
+/// whole world, so a meeting is chance. The row places one marked rat beside the player.
+async fn place_forge_creature(
+    client: &mut ForgeClient,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    fiendish: bool,
+    deadline: tokio::time::Instant,
+) -> TestResult {
+    client
+        .walk(world, deadline, |at| {
+            hunt_tile_unprotected(world, at) && forge_spawn_cells(world, at).len() >= 2
+        })
+        .await?;
+    let at = tile(client.position)?;
+    let cell = forge_spawn_cells(world, at)
+        .into_iter()
+        .find(|cell| {
+            !client
+                .entities
+                .iter()
+                .any(|entity| tile(entity.position).is_ok_and(|held| held == *cell))
+        })
+        .ok_or("no free cell for the Forge creature")?;
+    let classification = if fiendish { "fiendish" } else { "influenced 5" };
+    character_prep::declare_seeded(
+        "P19",
+        &format!("one rat marked {classification} at {cell:?}"),
+        "marks are random and rare; selection, combat, loot and Dust are played",
+    );
+    let reply = request_fixture_control_at(
+        pvp_fixture::control_socket_env(clients.world),
+        uuid_text(client.session.as_bytes()),
+        "--spawn-forge",
+        format!(
+            "oteryn:creature.rat {} {} {} {classification}",
+            cell.x, cell.y, -cell.floor
+        ),
+    )
+    .await?;
+    let placed = parse_spawned_entity(&reply)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=P19 entity={placed:?} at={cell:?} classification={classification}"
+    ));
+    Ok(())
+}
+
 /// Whether a forge piece the server accepts stands within one tile. The tile's ids are palette ids,
 /// so each entry is read through the served map facts.
 fn near_forge(world: &BundleWorld, at: TilePos) -> bool {
@@ -7611,17 +7693,17 @@ fn hunt_spawn_approach(at: TilePos, point: TilePos) -> bool {
     at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
 }
 
-// Visit actual compiled spawn approaches and select only a served appearance marker.
-// The native population owner chooses species/stacks; the test never classifies by name.
+// The row places the marked creature; the test selects it only by its served stacks.
 async fn forge_hunt(
     client: &mut ForgeClient,
     world: &BundleWorld,
+    clients: &SeamClients<'_>,
     fiendish: bool,
     sliver: std::num::NonZeroU32,
 ) -> TestResult<(u8, spatial::EntityRef)> {
     acquisition_step(
         "forge-hunt",
-        forge_hunt_inner(client, world, fiendish, sliver),
+        forge_hunt_inner(client, world, clients, fiendish, sliver),
     )
     .await
 }
@@ -7744,28 +7826,11 @@ async fn forge_attack_corpse(
 async fn forge_hunt_inner(
     client: &mut ForgeClient,
     world: &BundleWorld,
+    clients: &SeamClients<'_>,
     fiendish: bool,
     sliver: std::num::NonZeroU32,
 ) -> TestResult<(u8, spatial::EntityRef)> {
     client.leave_guild(world).await?;
-    let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let meta = crate::qualification::client_world::served_walk(&bytes)?;
-    let mut points: Vec<_> = meta
-        .spawns
-        .sources
-        .iter()
-        .flat_map(|s| {
-            s.points.iter().map(move |p| TilePos {
-                x: p.x,
-                y: p.y,
-                floor: s.floor,
-            })
-        })
-        .collect();
-    points.sort_by_key(|p| (p.floor, p.x, p.y));
-    points.dedup();
-    let from = tile(client.position)?;
-    points.retain(|point| hunt_spawn_in_route_budget(from, *point));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(330);
     let modes = client
         .gated_command(
@@ -7781,12 +7846,12 @@ async fn forge_hunt_inner(
     {
         return Err(format!("forge chase mode refused: {modes:?}").into());
     }
-    let mut visits = 0;
+    let mut placed = 0;
     verdict::Harness::global().bounded_wait(deadline, "forge-hunt");
     let (entity, stacks, corpse, xp_before) = loop {
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "forge-selection/combat deadline;fiendish={fiendish};visits={visits}"
+                "forge-selection/combat deadline;fiendish={fiendish};placed={placed}"
             )
             .into());
         }
@@ -7828,29 +7893,16 @@ async fn forge_hunt_inner(
             }
             continue;
         }
-        if points.is_empty() {
-            return Err(format!("forge-selection-blocked:required={};served-marker-absent;reachable-spawn-visits={visits};budget=330s,160-tiles;no-global-absence-inferred",if fiendish{"fiendish-15"}else{"influenced-1..5"}).into());
+        if placed == 3 {
+            return Err(format!(
+                "forge-selection-blocked:fiendish={fiendish};served-marker-absent;placed={placed}"
+            )
+            .into());
         }
-        let walk = client.walk(world, deadline, |at| {
-            points.iter().any(|point| hunt_spawn_approach(at, *point))
-                && world
-                    .base()
-                    .tile(at.x, at.y, at.floor)
-                    .is_some_and(|t| !t.protection_zone())
-                // A one-way drop would strand the hunt away from every other spawn.
-                && route(world, at, |back| back == from).is_some()
-        });
-        acquisition_step("forge-spawn-walk", walk).await?;
-        let at = tile(client.position)?;
-        points.retain(|point| !hunt_spawn_approach(at, *point));
-        visits += 1;
-        evidence(&format!(
-            "acquisition step=forge-spawn-visit elapsed_ms={} visits={visits} remaining={}",
-            Duration::from_secs(330)
-                .saturating_sub(deadline.saturating_duration_since(tokio::time::Instant::now()))
-                .as_millis(),
-            points.len()
-        ));
+        place_forge_creature(client, clients, world, fiendish, deadline).await?;
+        placed += 1;
+        // The marker reaches the client with the creature's own appearance frame.
+        client.service_liveness(Duration::from_secs(2)).await?;
     };
     client.attack_target(None).await?;
     client.barrier().await?;
@@ -7966,9 +8018,9 @@ async fn forge_journey(
             return Err("forge baseline drain exceeded 80 ordinary conversions".into());
         }
     }
-    forge_hunt(client, world, false, sliver).await?;
+    forge_hunt(client, world, clients, false, sliver).await?;
     row.pass("influenced-selection-combat");
-    let (_, retired) = forge_hunt(client, world, true, sliver).await?;
+    let (_, retired) = forge_hunt(client, world, clients, true, sliver).await?;
     row.pass("fiendish-selection-combat");
     row.pass("fiendish-corpse-slivers");
     let before = client.slivers(sliver);
@@ -8001,12 +8053,12 @@ async fn forge_journey(
             }
             attempted_kills += 1;
             if attempted_kills > 60 {
-                return Err("earned-dust-acquisition-blocked:required=60;native-reason=INSUFFICIENT_DUST;ordinary-influenced-kills=60;premium-only-dust-gate=source:crates/gameplay/domain/src/domain/forge_creature.rs:93;no-premium-grant-attempted".into());
+                return Err("earned-dust-acquisition-blocked:required=60;native-reason=INSUFFICIENT_DUST;ordinary-influenced-kills=60;premium-only-dust-gate=source:crates/gameplay/domain/src/domain/forge_creature.rs:93".into());
             }
             evidence(
                 "E2EF7_GAP P19 dust-acquisition pending required=60 native-reason=INSUFFICIENT_DUST; continuing ordinary influenced hunts",
             );
-            forge_hunt(client,world,false,sliver).await.map_err(|error| {
+            forge_hunt(client, world, clients, false, sliver).await.map_err(|error| {
                 if observer_error_cancelled(error.as_ref()) {
                     error
                 } else {
@@ -8025,7 +8077,8 @@ async fn forge_journey(
     let threshold = if upgrade { 85 } else { 120 };
     let mut bounds = (dust, dust);
     while bounds.0 < threshold {
-        let (stacks, _) = forge_hunt(client, world, false, sliver).await?;
+        // A Fiendish kill proves at least 15 Dust, so the bound rises in few fights.
+        let (stacks, _) = forge_hunt(client, world, clients, true, sliver).await?;
         bounds = forge_dust_interval(bounds, stacks, limit)?;
     }
     ordinal = ordinal
