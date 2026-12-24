@@ -62,3 +62,26 @@ fn spirithunters_corpse_advance_requires_retained_selected_device() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn remains_of_quest_bosses_outside_the_bestiary_keep_their_species() {
+    for creature in [
+        "boogey",
+        "dirtbeard",
+        "doctor_perhaps",
+        "evil_mastermind",
+        "mephiles",
+        "monstor",
+        "arthei",
+        "boreth",
+        "lersatio",
+        "marziel",
+        "the_collector",
+    ] {
+        assert!(
+            super::reads_corpse_of(&format!("oteryn:creature.{creature}")),
+            "{creature}"
+        );
+    }
+    assert!(!super::reads_corpse_of("oteryn:creature.ferumbras"));
+}

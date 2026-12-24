@@ -1145,6 +1145,26 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         .is_some_and(|entry| selector.appearance == Some(entry.appearance_id))
                 });
     }
+    // The graves around the Isle of the Kings keep the action id of the holy water
+    // quest. The spirit meter measures the same stones by its own selected tool, so
+    // the two owners never compete for one USE.
+    if callback.quest == "oteryn:quest.spirithunters_quest"
+        && selector.action.is_none()
+        && let (Some(position), Some(expected), Some(appearance), Some(tool)) = (
+            selector.position,
+            selector.ordinal,
+            selector.appearance,
+            &callback.item_on_target,
+        )
+    {
+        return tool.selected_instance
+            && tile(position) == pos
+            && expected == u16::from(ordinal)
+            && !map.facts.base_hidden(key)
+            && map
+                .facts
+                .quest_callback_matches(key, None, None, Some(appearance));
+    }
     if selector.unique.is_none()
         && selector.action.is_none()
         && map.facts.quest_callback_source_bound(key)

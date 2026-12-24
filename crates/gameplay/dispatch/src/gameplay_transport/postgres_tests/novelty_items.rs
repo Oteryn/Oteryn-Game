@@ -244,14 +244,10 @@ async fn definition_watch_refusal(
     let first = admitted.continuity.next_command_id;
     if case == Case::DefinitionLanternBusyWrite {
         let write = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-        let queued = Arc::new(tokio::sync::Notify::new());
         let using = crate::durability::DurabilityRoot::with_holder_owner(
-            crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
-                Arc::clone(&queued),
-                BEFORE_NOVELTY_WRITE.scope(
-                    std::cell::Cell::new(Some(Arc::clone(&write))),
-                    exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
-                ),
+            BEFORE_NOVELTY_WRITE.scope(
+                std::cell::Cell::new(Some(Arc::clone(&write))),
+                exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
             ),
         );
         let contend = async {
@@ -261,7 +257,10 @@ async fn definition_watch_refusal(
                 owner.root.checkout_semantic_pass(),
             )?;
             write.1.notify_one();
-            queued.notified().await;
+            // The connection owner parks the refused USE and takes the holder ticket for it.
+            while !owner.root.has_holder_waiter() {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             Ok::<_, Box<dyn std::error::Error>>(())
         };
