@@ -12,20 +12,29 @@ fn capture(name: &str, bytes: &[u8]) {
     }
 }
 
+/// `npc_command.rs` answers a line that met the busy durable holder with this text.
+const SERVICE_BUSY: &str = "I cannot check your request right now. Please try again.";
+
 async fn speak(client: &mut DevClientSession, npc: EntityRef, text: &str) -> TestResult {
-    tokio::time::sleep(Duration::from_millis(260)).await;
-    let disposition = oteryn_dev_client::client_runtime::npc_shop::talk(
-        client.session_mut(),
-        &service::NpcTalkIntent {
-            npc_actor: npc,
-            text: text.into(),
-        },
-    )
-    .await?;
-    if disposition != service::NpcIntentDisposition::Ok {
-        return Err(format!("talk {text} refused: {disposition:?}").into());
+    // The server asks the player to repeat a line that met the busy durable holder.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        tokio::time::sleep(Duration::from_millis(260)).await;
+        let disposition = oteryn_dev_client::client_runtime::npc_shop::talk(
+            client.session_mut(),
+            &service::NpcTalkIntent {
+                npc_actor: npc,
+                text: text.into(),
+            },
+        )
+        .await?;
+        match disposition {
+            service::NpcIntentDisposition::Ok => return Ok(()),
+            service::NpcIntentDisposition::RateLimited
+                if tokio::time::Instant::now() < deadline => {}
+            _ => return Err(format!("talk {text} refused: {disposition:?}").into()),
+        }
     }
-    Ok(())
 }
 
 pub(super) async fn open_trade(
@@ -48,15 +57,22 @@ pub(super) async fn talk(
     capture_name: Option<&str>,
 ) -> TestResult<service::NpcConversation> {
     speak(client, npc, text).await?;
-    let delta = client
-        .session_mut()
-        .read_gated_delta(service::STATE_DOMAIN_NPC_CONVERSATION, 1)
-        .await?;
-    if let Some(name) = capture_name {
-        capture(name, &delta.payload);
+    loop {
+        let delta = client
+            .session_mut()
+            .read_gated_delta(service::STATE_DOMAIN_NPC_CONVERSATION, 1)
+            .await?;
+        let conversation = service::decode_npc_conversation(&delta.payload)
+            .map_err(|error| format!("conversation payload: {error:?}"))?;
+        // The answer to a refused attempt of this or an earlier line.
+        if conversation.lines == [SERVICE_BUSY] {
+            continue;
+        }
+        if let Some(name) = capture_name {
+            capture(name, &delta.payload);
+        }
+        return Ok(conversation);
     }
-    service::decode_npc_conversation(&delta.payload)
-        .map_err(|error| format!("conversation payload: {error:?}").into())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
