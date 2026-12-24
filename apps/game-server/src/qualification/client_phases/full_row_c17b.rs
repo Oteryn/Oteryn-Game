@@ -205,11 +205,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .await
         .map_err(|error| format!("step=invisibility-access spell=utana vid: {error}"))?;
     let mut observer = connect_character(clients, 0xb2, 0).await?;
-    let target = full_e2ef5::with_observer_liveness(
+    let target = full_e2ef5::with_idle_observer(
         &mut observer,
         full_e2ef5::wild_rat(&mut caster, world, &[]),
     ).await?;
-    full_e2ef5::with_observer_liveness(
+    full_e2ef5::with_idle_observer(
         &mut observer,
         full_e2ef5::approach_melee(&mut caster, world, target.position),
     ).await?;
@@ -224,9 +224,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .ok_or("step=meet observed=no-walk-route need=reachable-rat-spawn")?;
     if let Some(step) = step {
-        full_e2ef5::with_observer_liveness(&mut observer, walk(&mut caster, world, &[step])).await?;
+        full_e2ef5::with_idle_observer(&mut observer, walk(&mut caster, world, &[step])).await?;
     }
-    full_e2ef5::with_observer_liveness(
+    full_e2ef5::with_idle_observer(
         &mut caster,
         walk_town_actions(&mut observer, world, &path),
     )
@@ -350,14 +350,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("fresh-admission-condition", cast.result_server_sequence)?;
     let back = cleanup_route(world, tile(caster.world_spatial().actor_position)?)
         .ok_or("step=cleanup observed=no-caster-route-home")?;
-    full_e2ef5::with_observer_liveness(
+    full_e2ef5::with_idle_observer(
         &mut observer,
         walk_town_actions(&mut caster, world, &back),
     )
     .await?;
     let back = cleanup_route(world, tile(observer.world_spatial().actor_position)?)
         .ok_or("step=cleanup observed=no-observer-route-home")?;
-    full_e2ef5::with_observer_liveness(
+    full_e2ef5::with_idle_observer(
         &mut caster,
         walk_town_actions(&mut observer, world, &back),
     )
