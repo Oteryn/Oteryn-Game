@@ -110,29 +110,6 @@ pub(super) async fn dedicated_slots(
     Ok((accounts, characters))
 }
 
-/// Read the session until `found` names the awaited state, instead of reading it once.
-/// `found` also gets the events that arrived since its last call.
-pub(super) async fn await_state<T>(
-    client: &mut oteryn_dev_client::DevClientSession,
-    what: &str,
-    mut found: impl FnMut(
-        &mut oteryn_dev_client::DevClientSession,
-        Vec<oteryn_dev_client::SessionEvent>,
-    ) -> Option<T>,
-) -> TestResult<T> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let events = client.take_events();
-        if let Some(value) = found(client, events) {
-            return Ok(value);
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("{what} not observed within 5s").into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-    }
-}
-
 pub(super) async fn grant_item(
     client: &oteryn_dev_client::DevClientSession,
     id: u32,
@@ -164,57 +141,6 @@ pub(super) async fn grant_items(
         let last = error.rsplit(" | ").find(|line| !line.trim().is_empty());
         format!("backpack fixture items: {}", last.unwrap_or(&error))
     })?;
-    Ok(())
-}
-
-/// Put one of each container Item into the backpack of a logged-out character. The control
-/// socket refuses containers (`RewardIsContainer`: its mint carries no weight lookup).
-pub(super) async fn seed_released_containers(
-    clients: &SeamClients<'_>,
-    index: usize,
-    ids: &[u32],
-) -> TestResult {
-    wait_character_released(clients, index).await?;
-    let items = provisioning::item_index()?;
-    let character = clients.characters[index].as_slice();
-    let world = clients.world.as_slice();
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let mut tx = database.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    for id in ids {
-        let key = format!("oteryn:item.tibia.i{id}");
-        let revision = items.revision(&key).ok_or("seeded container absent")?;
-        let inserted = sqlx::query(
-            "WITH minted AS (
-                INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
-                    definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
-                SELECT uuidv7(),world_id,'Item',$3,$4,1,1,uuidv7()
-                FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
-                    AND world_id=encode($2,'hex')::uuid
-                RETURNING item_instance_id
-            )
-            INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,
-                item_instance_id,placement_ordinal,placed_transaction_id)
-            SELECT s.character_id,s.world_id,s.item_instance_id,minted.item_instance_id,
-                COALESCE((SELECT max(e.placement_ordinal) FROM game_item_container_entries e
-                    WHERE e.parent_item_instance_id=s.item_instance_id),0)+1,uuidv7()
-            FROM game_item_container_slots s CROSS JOIN minted
-            WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid",
-        )
-        .bind(character)
-        .bind(world)
-        .bind(&key)
-        .bind(revision)
-        .execute(&mut *tx)
-        .await?;
-        if inserted.rows_affected() != 1 {
-            return Err("seeded container needs the character's backpack".into());
-        }
-    }
-    tx.commit().await?;
-    database.close().await?;
     Ok(())
 }
 
