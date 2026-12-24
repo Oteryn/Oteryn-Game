@@ -7073,7 +7073,11 @@ fn near_forge(world: &BundleWorld, at: TilePos) -> bool {
     use oteryn_protocol_oteryn::forge_world_open::FORGE_ITEM_TYPE_IDS;
     (at.x.saturating_sub(1)..=at.x.saturating_add(1)).any(|x| {
         (at.y.saturating_sub(1)..=at.y.saturating_add(1)).any(|y| {
-            let piece = TilePos { x, y, floor: at.floor };
+            let piece = TilePos {
+                x,
+                y,
+                floor: at.floor,
+            };
             world.base().tile(x, y, at.floor).is_some_and(|cell| {
                 cell.ids()
                     .iter()
@@ -7084,9 +7088,7 @@ fn near_forge(world: &BundleWorld, at: TilePos) -> bool {
                         u8::try_from(ordinal)
                             .ok()
                             .and_then(|ordinal| world.facts().base_entry(piece, ordinal, id))
-                            .is_some_and(|entry| {
-                                FORGE_ITEM_TYPE_IDS.contains(&entry.appearance_id)
-                            })
+                            .is_some_and(|entry| FORGE_ITEM_TYPE_IDS.contains(&entry.appearance_id))
                     })
             })
         })
