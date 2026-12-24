@@ -80,6 +80,7 @@ pub(super) async fn hunt_with_loot(
         _ => 100,
     };
     let mut last_position = target.position;
+    let mut gone_since = None;
     let corpse = loop {
         verdict::Harness::global().bounded_wait(deadline, "hunt-corpse");
         client.service_liveness(Duration::from_millis(100)).await?;
@@ -107,8 +108,17 @@ pub(super) async fn hunt_with_loot(
             .world_entities()
             .and_then(|entities| {
                 entities.iter().find(|entry| {
+                    // The last step before the death can reach the client only as a removal, so
+                    // the corpse of a target that is gone may lie one tile further.
+                    let reach = u32::from(entities.get(&target.entity).is_none());
                     entry.kind == EntityKind::Corpse
-                        && entry.position == last_position
+                        && entry.position.floor == last_position.floor
+                        && entry
+                            .position
+                            .x
+                            .abs_diff(last_position.x)
+                            .max(entry.position.y.abs_diff(last_position.y))
+                            <= reach
                         && !existing_corpses.contains(&entry.entity)
                 })
             })
@@ -119,6 +129,31 @@ pub(super) async fn hunt_with_loot(
                 .world_entities()
                 .is_some_and(|entities| entities.get(&target.entity).is_none());
             break corpse;
+        }
+        // Waiting on is useless, and standing among the other monsters is deadly.
+        if let Some(vitals) = client.actor_vitals()
+            && (vitals.health == 0 || vitals.death_occurrence_id.is_some())
+        {
+            return Err(format!("hunt player died: {vitals:?}").into());
+        }
+        let gone = client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target.entity).is_none());
+        gone_since = gone.then(|| gone_since.unwrap_or_else(tokio::time::Instant::now));
+        if gone_since.is_some_and(|since| since.elapsed() >= Duration::from_secs(15)) {
+            let corpses: Vec<_> = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entities| entities.iter())
+                .filter(|entry| {
+                    entry.kind == EntityKind::Corpse && !existing_corpses.contains(&entry.entity)
+                })
+                .map(|entry| entry.position)
+                .collect();
+            return Err(format!(
+                "hunt target left without a corpse: last={last_position:?} lowest_health={lowest_health} new_corpses={corpses:?}"
+            )
+            .into());
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("hunt produced no corpse before deadline".into());

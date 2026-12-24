@@ -984,7 +984,9 @@ fn blocking_creature(
 }
 
 /// A monster that chases the character stands still beside it, so in a corridor it never
-/// leaves the way. Attack it, as a player does, until it dies or moves off `occupied`.
+/// leaves the way. Attack it, as a player does, until it dies or moves off `occupied`. One that
+/// outlasts a minute is left alone: the caller looks for a way around it again, a bounded
+/// number of times.
 /// Returns false when the server refuses the attack; the caller then reports the blocked step.
 async fn fight_blocking_creature(
     client: &mut oteryn_dev_client::DevClientSession,
@@ -996,8 +998,8 @@ async fn fight_blocking_creature(
     let target = creature.entity;
     let attack = client.session_mut().attack_target(Some(&target)).await?;
     evidence(&format!(
-        "town_route blocker_attack occupied={occupied:?} target={target:?} status={:?} disposition={:?}",
-        attack.status, attack.disposition,
+        "town_route blocker_attack occupied={occupied:?} target={target:?} detail={:?} status={:?} disposition={:?}",
+        creature.detail, attack.status, attack.disposition,
     ));
     if attack.status != CommandStatus::Accepted
         || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
@@ -1025,10 +1027,14 @@ async fn fight_blocking_creature(
         }
         if tokio::time::Instant::now() >= deadline {
             client.session_mut().attack_target(None).await?;
-            return Err(format!(
-                "town route blocker at {occupied:?} survived a 60 s fight: {target:?}"
-            )
-            .into());
+            let detail = client
+                .world_entities()
+                .and_then(|entities| entities.get(&target))
+                .map(|entry| entry.detail);
+            evidence(&format!(
+                "town_route blocker_survived occupied={occupied:?} target={target:?} detail={detail:?}"
+            ));
+            return Ok(true);
         }
     }
 }
@@ -1058,9 +1064,10 @@ async fn walk_with_landing_budget(
                     break;
                 }
                 evidence(&format!(
-                    "town_route step_rejected attempt={attempt} direction={direction:?} from={before:?} expected={:?} actual={:?}",
+                    "town_route step_rejected attempt={attempt} direction={direction:?} from={before:?} expected={:?} actual={:?} vitals={:?}",
                     landing(tile(before)?, direction),
                     client.world_spatial().actor_position,
+                    client.actor_vitals(),
                 ));
                 let Some(delay) = town_route_retry_delay(
                     outcome.disposition,
@@ -1131,6 +1138,9 @@ async fn walk_with_landing_budget(
                     .await?
                 {
                     waits = 0;
+                    // The creatures met earlier have moved since; only what stands there now
+                    // closes a tile for the next detour.
+                    blocked.clear();
                     path.push_front(direction);
                     continue;
                 }

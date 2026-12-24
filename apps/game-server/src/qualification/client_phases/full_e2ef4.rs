@@ -280,6 +280,9 @@ async fn recover_primary(
     Ok(())
 }
 
+/// The last finished row failed, so its character may stand anywhere, in a fight or dead.
+static ROW_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// An earlier row's death leaves the character dead or at its home temple, beyond any town
 /// route. That row's verdict is already recorded, so stage the entry tile for this one.
 async fn restage_lost_primary(
@@ -292,14 +295,16 @@ async fn restage_lost_primary(
         return Ok(());
     };
     let from = tile(active.world_spatial().actor_position)?;
-    let dead = active
-        .actor_vitals()
-        .is_some_and(|vitals| vitals.health == 0);
-    if !dead && town_return_route(world, from).is_some() {
+    let vitals = active.actor_vitals().copied();
+    let dead =
+        vitals.is_some_and(|vitals| vitals.health == 0 || vitals.death_occurrence_id.is_some());
+    // The client can miss its own death for as long as the server cannot settle it.
+    let after_failure = ROW_FAILED.swap(false, std::sync::atomic::Ordering::Relaxed);
+    if !dead && !after_failure && town_return_route(world, from).is_some() {
         return Ok(());
     }
     evidence(&format!(
-        "E2EF4_OBSERVATION {row} restage=entry-tile from={from:?} dead={dead}"
+        "E2EF4_OBSERVATION {row} restage=entry-tile from={from:?} dead={dead} after_failure={after_failure} vitals={vitals:?}"
     ));
     let entry = spatial_basis::current(active)?.position(TOWN);
     // The server can refuse a dead character's logout; closing the connection releases it too.
@@ -3355,6 +3360,7 @@ async fn finish_row(
 ) {
     if let Err(error) = &result {
         evidence(&format!("E2EF4_GAP row-error {error}"));
+        ROW_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     if let Some(primary) = client.as_ref() {
         *previous = Some(primary.join_snapshot().game_session_id);
