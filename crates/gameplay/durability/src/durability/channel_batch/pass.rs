@@ -33,6 +33,13 @@ struct Run<T, F> {
     committed: Option<T>,
 }
 
+/// The wait of a save for its connection, as an owner of its own. Background work gets no place in
+/// the queue, and a task with several owners has one between them. A save needs its own, whoever
+/// polls the saver: players wait for it when it is late.
+fn queued<F: Future>(wait: F) -> impl Future<Output = F::Output> {
+    DurabilityRoot::with_holder_owner(wait)
+}
+
 /// Wait in turn, BEGIN, `operation`, COMMIT. `deadline` bounds all of it.
 pub(super) async fn run<T, F>(
     root: &DurabilityRoot,
@@ -46,7 +53,7 @@ where
     if holder_wait_forbidden() {
         return PassOutcome::Refused(DurabilityError::HolderBusy(HolderBusy(())));
     }
-    let pass = match root.issue_ready_semantic_pass_by(deadline).await {
+    let pass = match queued(root.issue_ready_semantic_pass_by(deadline)).await {
         Ok(pass) => pass,
         Err(error) => return PassOutcome::Refused(error),
     };
@@ -109,11 +116,11 @@ where
         return PassOutcome::Refused(DurabilityError::HolderBusy(HolderBusy(())));
     }
     let (pass, permit) = match lane {
-        None => match root.issue_ready_semantic_pass_by(deadline).await {
+        None => match queued(root.issue_ready_semantic_pass_by(deadline)).await {
             Ok(pass) => (pass, None),
             Err(error) => return PassOutcome::Refused(error),
         },
-        Some(lane) => match pass_under(root, lane, deadline).await {
+        Some(lane) => match queued(pass_under(root, lane, deadline)).await {
             Ok((pass, permit)) => (pass, Some(Arc::new(permit))),
             Err(error) => return PassOutcome::Refused(error),
         },
@@ -153,11 +160,23 @@ where
 
 /// The lane and then a free connection. An unresolved commit of a spell keeps the lane until the
 /// next command or clock of the Channel has resolved it. Nothing was started then.
+///
+/// The first refusal takes a place in the queue for the connection, and the save keeps it to the
+/// end, so the place gets older while others come. It also keeps it while it waits for the lane:
+/// whoever has the lane returns his connection before he lets the lane go, and that connection is
+/// then still reserved for this save. Without it the connection would be given to the next owner
+/// in the queue each time, and the save would have the lane or the connection but never both.
+///
+/// The price: while this waits for the lane, a returned connection stays idle for up to two
+/// `IDLE_RESERVATION` (20 ms) before others get it, also he who has the lane. So there is no
+/// circle, and those who wait for the lane before this save are the only ones who come first.
 async fn pass_under(
     root: &DurabilityRoot,
     lane: &SpellLane,
     deadline: Instant,
 ) -> Result<(IssuedSemanticPass, SpellLanePermit), DurabilityError> {
+    let _foreground = root.foreground_demand()?;
+    let mut place = None;
     loop {
         let Ok(Ok(permit)) = tokio::time::timeout_at(deadline, lane.acquire()).await else {
             return Err(DurabilityError::HolderBusy(HolderBusy(())));
@@ -168,9 +187,16 @@ async fn pass_under(
             Err(error) => return Err(error),
         }
         drop(permit);
+        if place.is_none() {
+            place = root.holder_waiter_by(deadline);
+        }
         let now = Instant::now();
-        root.wait_holder_retry(now, (now + RETURN_POLL).min(deadline))
-            .await;
+        let poll = (now + RETURN_POLL).min(deadline);
+        if !root.wait_holder_turn(now, poll).await {
+            // No connection is open. The worker of the root opens one.
+            root.request_ready();
+            root.wait_holder_retry(now, poll).await;
+        }
     }
 }
 

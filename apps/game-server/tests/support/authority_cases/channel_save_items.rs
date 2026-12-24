@@ -39,8 +39,11 @@ use crate::durability::runtime_scope_assignment::{
     AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
     RuntimeScopeAssignmentWriter,
 };
-use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{with_commit_transport_loss, with_single_stalled_commit_response};
+use crate::durability::spell_owner_commit::{SpellLane, SpellLanePermit};
+use crate::durability::{
+    CheckoutOutcome, DurabilityRoot, with_commit_transport_loss,
+    with_single_stalled_commit_response,
+};
 use crate::foundation::{
     ChannelId, ConnectionGeneration, GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration,
     WorldId,
@@ -1225,6 +1228,129 @@ fn a_slow_group_is_committed_in_parts() -> TestResult {
             assert_eq!(number, i64::try_from(turn + 1)?, "only the steps took one");
             assert_eq!(stage.common_step().await?, owner.step.get());
             stage.same_tree(&journal, A, "after the parts").await?;
+        }
+        Ok(())
+    })
+}
+
+/// How long one owner of [`keep_busy`] keeps the connection.
+const BUSY: Duration = Duration::from_millis(2);
+
+/// An owner that always waits for the write connection with a place in its queue. With a `lane` it
+/// has the lane from before that wait to the end of its pass, as the commands of players do.
+async fn keep_busy(
+    root: &DurabilityRoot,
+    lane: Option<&SpellLane>,
+    served: &Cell<u32>,
+) -> TestResult {
+    loop {
+        let permit = match lane {
+            Some(lane) => Some(lane.acquire().await.map_err(|_| "an unresolved lane")?),
+            None => None,
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let place = root
+            .holder_waiter_by(deadline)
+            .ok_or("a place in the queue")?;
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                return Err("a waiting owner was never served".into());
+            }
+            root.wait_holder_turn(now, deadline).await;
+            if let CheckoutOutcome::Acquired(pass) =
+                root.checkout_semantic_pass().checkout_outcome()
+            {
+                pass.run(|_, _| {
+                    Box::pin(async {
+                        tokio::time::sleep(BUSY).await;
+                        Ok(())
+                    })
+                })
+                .await?;
+                served.set(served.get() + 1);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        drop(place);
+        drop(permit);
+        // The lane has other users too.
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Eight owners wait for the only write connection without a gap, and one more has the lane most
+/// of the time. A loot needs both at once, and is saved all the same, also when the saver is polled
+/// as background work.
+#[test]
+fn loot_is_saved_behind_owners_who_always_wait_postgres() -> TestResult {
+    run("channel_save_crowd", async |stage| {
+        let bag = stage.carry(A, 2, BAG, 1).await?;
+        let stones = [
+            stage.carry(A, 3, STONE, 1).await?,
+            stage.carry(A, 4, STONE, 1).await?,
+        ];
+        let session = A.save()?;
+        let lane = SpellLane::for_scope(scope_of(CHANNEL)?);
+        for (round, stone) in (0_u64..).zip(stones) {
+            let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[A, B]));
+            owner.quiet.set(true);
+            stage.load(&journal, A).await?;
+            let from = journal.carried(session).ok_or("nothing is known")?;
+            let (item, after) = planned(plan_move(&from, &into(stone, bag), None, round))?
+                .into_queued(
+                    &A.fence()?,
+                    command_of(A.session, 220 + round)?,
+                    Arc::new(Content),
+                );
+            journal
+                .record_item(item.alone_under(lane.clone()), &from, after)
+                .map_err(debug)?;
+
+            let served = Cell::new(0);
+            let root = &stage.h.root;
+            let busy = |lane| DurabilityRoot::with_holder_owner(keep_busy(root, lane, &served));
+            let save = async {
+                while served.get() < 20 {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                let before = served.get();
+                // Far below the brake of 7 s. An unlucky host is slow, but not that slow.
+                let deadline = Instant::now() + Duration::from_secs(3);
+                let saver = stage.beside(&journal, &owner, async {
+                    Ok(journal.items_saved(&[session], &[], deadline).await)
+                });
+                let saved = if round == 0 {
+                    saver.await?
+                } else {
+                    DurabilityRoot::with_background_holder(saver).await?
+                };
+                TestResult::Ok((saved, served.get() > before))
+            };
+            let crowd = async {
+                tokio::try_join!(
+                    busy(None),
+                    busy(None),
+                    busy(None),
+                    busy(None),
+                    busy(None),
+                    busy(None),
+                    busy(None),
+                    busy(None),
+                    busy(Some(&lane)),
+                )
+            };
+            let (saved, contended) = tokio::select! {
+                result = save => result?,
+                ended = crowd => {
+                    ended?;
+                    return Err("the waiting owners ended".into());
+                }
+            };
+            assert!(saved, "round {round}: the loot is saved in time");
+            assert!(contended, "round {round}: nobody else had the connection");
+            stage.same_tree(&journal, A, "behind the crowd").await?;
         }
         Ok(())
     })

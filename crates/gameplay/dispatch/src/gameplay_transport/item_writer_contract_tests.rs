@@ -163,6 +163,9 @@ const TABLES: &[&str] = &[
     "game_item_timed_states",
 ];
 
+/// From [`gameplay`].
+const APP: &str = "../../apps/game-server";
+
 fn gameplay() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
@@ -189,7 +192,8 @@ fn name(text: &str) -> &str {
         .unwrap_or_default()
 }
 
-fn writing_statements(code: &str) -> usize {
+/// The statements in `code` that write one of `tables`.
+fn writing_statements(code: &str, tables: &[&str]) -> usize {
     ["insert into ", "update ", "delete from "]
         .into_iter()
         .flat_map(|verb| {
@@ -200,7 +204,7 @@ fn writing_statements(code: &str) -> usize {
             let whole = *at == 0 || !is_word(code.as_bytes()[at - 1]);
             let target = &code[*after..];
             let target = target.strip_prefix("only ").unwrap_or(target);
-            whole && TABLES.contains(&name(target))
+            whole && tables.contains(&name(target))
         })
         .count()
 }
@@ -219,8 +223,8 @@ fn called(code: &str) -> BTreeSet<&str> {
         .collect()
 }
 
-/// The functions of the migrations that write a table of [`TABLES`], also through each other.
-fn writing_functions(migrations: &[String]) -> BTreeSet<&str> {
+/// The functions of the migrations that write one of `tables`, also through each other.
+fn writing_functions<'a>(migrations: &'a [String], tables: &[&str]) -> BTreeSet<&'a str> {
     let mut bodies = BTreeMap::new();
     let mut triggers = BTreeSet::new();
     for text in migrations {
@@ -254,7 +258,7 @@ fn writing_functions(migrations: &[String]) -> BTreeSet<&str> {
     }
     let mut writers: BTreeSet<&str> = bodies
         .iter()
-        .filter(|(_, body)| writing_statements(body) > 0)
+        .filter(|(_, body)| writing_statements(body, tables) > 0)
         .map(|(function, _)| *function)
         .collect();
     let calls: BTreeMap<_, _> = bodies
@@ -329,20 +333,25 @@ fn sources(root: &Path) -> std::io::Result<Vec<(String, String)>> {
     Ok(found)
 }
 
-#[test]
-fn every_writer_of_items_says_how_it_sees_unsaved_actions() -> std::io::Result<()> {
-    let app = gameplay().join("../../apps/game-server");
-    let mut files = std::fs::read_dir(app.join("migrations"))?
+/// The migrations in the order in which they run.
+fn migrations() -> std::io::Result<Vec<String>> {
+    let mut files = std::fs::read_dir(gameplay().join(APP).join("migrations"))?
         .map(|entry| entry.map(|entry| entry.path()))
         .collect::<Result<Vec<_>, _>>()?;
     // A later migration replaces the function of an earlier one.
     files.sort();
-    let migrations = files
+    files
         .iter()
         .filter(|path| path.extension().is_some_and(|extension| extension == "sql"))
         .map(|path| std::fs::read_to_string(path).map(|text| compact(&text)))
-        .collect::<Result<Vec<_>, _>>()?;
-    let functions = writing_functions(&migrations);
+        .collect()
+}
+
+#[test]
+fn every_writer_of_items_says_how_it_sees_unsaved_actions() -> std::io::Result<()> {
+    let app = gameplay().join(APP);
+    let migrations = migrations()?;
+    let functions = writing_functions(&migrations, TABLES);
     assert!(
         functions.contains("game_torch_drain") && functions.contains("game_mail_posting_apply"),
         "the scan reads the migrations"
@@ -357,7 +366,7 @@ fn every_writer_of_items_says_how_it_sees_unsaved_actions() -> std::io::Result<(
         (app.join("src"), "apps/"),
     ] {
         for (path, code) in sources(&root)? {
-            let statements = writing_statements(&code);
+            let statements = writing_statements(&code, TABLES);
             let calls = called(&code)
                 .into_iter()
                 .filter(|call| functions.contains(call))
@@ -425,15 +434,18 @@ fn every_writer_that_the_server_starts_asks_the_list() -> std::io::Result<()> {
     Ok(())
 }
 
-/// A writer whose statements name the contents of corpses is in [`CORPSE_WRITERS`], and whoever
-/// starts one takes the guard of the copies.
+/// A writer of the contents of corpses, by its own statement or through a function of the database,
+/// is in [`CORPSE_WRITERS`], and whoever starts one takes the guard of the copies.
 #[test]
 fn every_writer_of_corpses_drops_the_copies_that_players_loot() -> std::io::Result<()> {
     let known: BTreeSet<_> = CORPSE_WRITERS.iter().map(|(path, ..)| *path).collect();
+    let migrations = migrations()?;
+    let corpses = ["game_item_corpse_container_entries"];
+    let functions = writing_functions(&migrations, &corpses);
+    assert!(functions.contains("game_server_save_retire_tree"));
     for (path, code) in sources(&gameplay().join("durability/src/durability"))? {
-        let writes = ["insert into ", "delete from ", "update "]
-            .iter()
-            .any(|verb| code.contains(&format!("{verb}game_item_corpse_container_entries")));
+        let writes = writing_statements(&code, &corpses) > 0
+            || called(&code).iter().any(|call| functions.contains(call));
         assert!(
             !writes || known.contains(path.as_str()),
             "{path} writes corpses: decide how it sees unsaved loot, then enter it"
@@ -472,14 +484,21 @@ fn the_scan_finds_writers_directly_and_through_functions() {
              CREATE FUNCTION d() RETURNS void AS $$ SELECT t() $$;",
         ),
     ];
-    assert_eq!(writing_functions(&migrations), BTreeSet::from(["a", "b"]));
     assert_eq!(
-        writing_statements("select 1 from game_item_instances for update of game_item_instances"),
+        writing_functions(&migrations, TABLES),
+        BTreeSet::from(["a", "b"])
+    );
+    assert_eq!(
+        writing_statements(
+            "select 1 from game_item_instances for update of game_item_instances",
+            TABLES
+        ),
         0
     );
     assert_eq!(
         writing_statements(
-            "insert into game_item_instances(x); update only game_item_instances_old"
+            "insert into game_item_instances(x); update only game_item_instances_old",
+            TABLES
         ),
         1
     );
