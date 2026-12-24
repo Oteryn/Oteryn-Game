@@ -82,6 +82,12 @@ pub(super) async fn own_operation<F: Future>(
         .await
 }
 
+/// For work that is one pass. It leaves the turn of its caller, which may have ended already, and
+/// keeps none itself: a returned holder goes to a waiting foreground owner without a delay.
+pub(super) fn single_pass<F: Future>(future: F) -> impl Future<Output = F::Output> {
+    BACKGROUND_OPERATION.scope(None, future)
+}
+
 /// Observe a scheduler branch without extending any of its unit grants.
 pub(super) async fn sweep_progress<F: Future>(priority: &Arc<HolderPriority>, future: F) -> (F::Output, bool) {
     let progress = Arc::new(AtomicBool::new(false));

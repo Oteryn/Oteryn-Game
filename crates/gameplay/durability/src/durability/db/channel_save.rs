@@ -9,7 +9,7 @@
 use super::pass_locks::{PassKey, PassKeys};
 use super::{
     DurabilityRoot, HolderCommitError, LaneUse, begin_semantic_transaction,
-    commit_holder_transaction, holder_wait_forbidden, lock_admission_relations,
+    commit_holder_transaction, foreground, holder_wait_forbidden, lock_admission_relations,
 };
 use crate::domain::{CharacterId, ItemInstanceId};
 use crate::durability::{DurabilityError, HolderBusy};
@@ -106,6 +106,14 @@ impl DurabilityRoot {
     /// by the ordinary pass deadline. The save waits for its connection, so it is refused at
     /// once where the caller holds a lock that forbids that wait.
     ///
+    /// The save is background work whoever calls it, and its order is fixed. While a foreground
+    /// owner waits, every returned holder goes to that owner and the save stays behind it, also
+    /// when the save asked first. Foreground owners without a gap keep a save out for one
+    /// recovery window (5 s) after the last background pass; the next return is then kept for
+    /// one background pass. So neither side starves. A foreground owner waits at most for the
+    /// transaction of a save that already runs. A save whose `deadline` comes first is refused
+    /// as busy, and repeating it does not start a new window.
+    ///
     /// Each row the operation writes still carries its own session-generation compare: the keys
     /// give the order of saves, not the right to write.
     pub async fn run_channel_save<T, F>(
@@ -123,6 +131,22 @@ impl DurabilityRoot {
         if holder_wait_forbidden() {
             return ChannelSaveOutcome::Refused(DurabilityError::HolderBusy(HolderBusy(())));
         }
+        let save = foreground::single_pass(self.save_once(keys, deadline, operation));
+        Self::with_background_holder(save).await
+    }
+
+    async fn save_once<T, F>(
+        &self,
+        keys: &ChannelSaveKeys,
+        deadline: Instant,
+        operation: F,
+    ) -> ChannelSaveOutcome<T>
+    where
+        T: Send + 'static,
+        F: for<'t, 'c> FnOnce(&'t mut Transaction<'c, Postgres>) -> ChannelSaveFuture<'t, T>
+            + Send
+            + 'static,
+    {
         let issued = self.issue_owned_pass_by(keys.pass_keys(), LaneUse::Background, deadline);
         let pass = match issued.await {
             Ok(pass) => pass,

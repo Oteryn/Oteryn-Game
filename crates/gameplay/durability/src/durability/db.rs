@@ -28,6 +28,7 @@ pub fn report_holder_tag_summary() {
 mod holder_queue;
 mod holder_recovery;
 mod metrics;
+mod owner_places;
 pub(super) mod pass_locks;
 pub(super) mod publisher_pass;
 #[cfg(any(test, feature = "test-support"))]
@@ -45,6 +46,8 @@ pub use holder_queue::HolderWaiter;
 use holder_queue::{HolderQueue, Turn};
 use holder_recovery::{HolderRecovery, RecoveryWorker};
 pub use metrics::HolderPoolMetrics;
+pub use owner_places::OwnerPlace;
+use owner_places::OwnerPlaces;
 pub use read_pool::MAX_READ_CONNECTIONS;
 use slot_fence::SlotFence;
 pub(super) use write_lanes::LaneUse;
@@ -211,6 +214,11 @@ fn note_holder_use(acquired: bool) {
         used.acquired = used.acquired.saturating_add(u32::from(acquired));
         used.refused_last = !acquired;
     });
+}
+
+/// The last pass of the attempt was rolled back as a whole, so it is no longer a possible write.
+fn note_undone_pass() {
+    update_holder_use(|used| used.acquired = used.acquired.saturating_sub(1));
 }
 
 fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
@@ -1773,6 +1781,7 @@ pub struct DurabilityRoot {
     recovery: Arc<HolderRecovery>,
     /// The connections of the passes that can run beside others; empty with one write connection.
     write_lanes: Arc<WriteLanes>,
+    owner_places: Arc<OwnerPlaces>,
     background_synchronous_commit: bool,
     holder_priority: Arc<HolderPriority>,
     /// Refused owners in arrival order; an idle holder is kept for the oldest waiting one.
@@ -1984,6 +1993,7 @@ impl DurabilityRoot {
                 writes.member_lock,
             ))),
             write_lanes: Arc::new(WriteLanes::new(writes.connections)),
+            owner_places: Arc::default(),
             background_synchronous_commit: writes.background_synchronous_commit,
             holder_owner: Arc::default(),
             holder_priority: Arc::default(),
@@ -2135,6 +2145,7 @@ impl DurabilityRoot {
             premium_checkout_probe: Arc::new(StdMutex::new(None)),
             recovery: Arc::new(HolderRecovery::new(SlotFence::new(holder_slot, false))),
             write_lanes: Arc::new(WriteLanes::new(1)),
+            owner_places: Arc::default(),
             background_synchronous_commit: true,
             holder_owner: Arc::default(),
             holder_priority: Arc::default(),

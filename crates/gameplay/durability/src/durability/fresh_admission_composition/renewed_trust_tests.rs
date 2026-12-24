@@ -23,6 +23,8 @@ use fixture::{TestResult, debug, id};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+mod player_pass_tests;
+
 const SOURCE: &str = "renewed-trust-platform";
 const OLD_KEY: &str = "key-old";
 const NEW_KEY: &str = "key-new";
@@ -340,22 +342,31 @@ impl Login {
     ) -> TestResult<FreshAdmissionDurableOutcomeV1> {
         let seal = self.h.recovery.seal_current().map_err(debug)?;
         let authority = self.h.root.open_character_authority(&seal).await.map_err(debug)?;
+        Ok(self
+            .commit_on(&self.h.root, &authority, login, inside)
+            .await?)
+    }
+
+    async fn commit_on(
+        &self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        login: &Prepared,
+        inside: impl Fn() + Send + Sync + 'static,
+    ) -> Result<FreshAdmissionDurableOutcomeV1> {
         let policy = self.policy.clone();
         let check: CurrentCapabilityCheck = Arc::new(move |_, generation, current: &str| {
             inside();
             generation == 1 && current == policy
         });
-        Ok(self
-            .h
-            .root
-            .commit_composed_fresh_admission(
-                &authority,
-                &self.h.node,
-                &login.composition,
-                &login.request,
-                check,
-            )
-            .await?)
+        root.commit_composed_fresh_admission(
+            authority,
+            &self.h.node,
+            &login.composition,
+            &login.request,
+            check,
+        )
+        .await
     }
 
     async fn assert_refused(&self, login: &Prepared, why: &str) -> TestResult {

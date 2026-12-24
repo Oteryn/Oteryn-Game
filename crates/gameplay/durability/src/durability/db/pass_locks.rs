@@ -91,7 +91,7 @@ impl PassKeys {
         self.0.iter()
     }
 
-    pub(super) fn contains(&self, key: &PassKey) -> bool {
+    pub(in crate::durability) fn contains(&self, key: &PassKey) -> bool {
         self.0.binary_search(key).is_ok()
     }
 

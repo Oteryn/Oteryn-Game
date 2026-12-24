@@ -17,7 +17,7 @@ use super::{
     HOLDER_RELEASE_FLOOR, HOLDER_RETURN_POLL, IssuedSemanticPass, PassBudget, PassOwner,
     ROOT_RECOVERY_WINDOW, ROOT_TOTAL_RESIDENT_BYTES, RootRuntime, Site, holder_deadline,
     holder_queue, holder_recovery, holder_wait_forbidden, note_checkout_refusal, note_holder_use,
-    pass_issuance_deadline, read_pool,
+    note_undone_pass, pass_issuance_deadline, read_pool,
 };
 use crate::durability::{DurabilityError, HolderBusy, SqlxFailureClass};
 use sqlx::pool::{PoolConnection, PoolConnectionReturnDisposition};
@@ -275,6 +275,29 @@ impl LaneCheckout {
 }
 
 impl DurabilityRoot {
+    pub(in crate::durability) fn has_write_lanes(&self) -> bool {
+        !self.write_lanes.is_empty()
+    }
+
+    /// PostgreSQL ended this pass to break a deadlock with another connection. It changed
+    /// nothing, so its owner repeats it as if no connection had been free. With one write
+    /// connection the error stays what it was.
+    pub(in crate::durability) fn busy_after_deadlock<T>(
+        &self,
+        result: Result<T, DurabilityError>,
+    ) -> Result<T, DurabilityError> {
+        if self.write_lanes.is_empty()
+            || !matches!(
+                result,
+                Err(DurabilityError::Database(SqlxFailureClass::Deadlock))
+            )
+        {
+            return result;
+        }
+        note_undone_pass();
+        Err(lane_busy())
+    }
+
     /// Issue the pass of `keys`. With one write connection it is the ordinary pass, refused at
     /// once when the holder is busy. With several, it waits for its owners, a lane and the
     /// group, except where the caller holds a lock that forbids a wait.
@@ -306,11 +329,53 @@ impl DurabilityRoot {
         let caller = std::panic::Location::caller();
         async move {
             if self.write_lanes.is_empty() {
-                return self
-                    .issue_ready_semantic_pass_at(caller, Some(deadline), None)
-                    .await;
+                return match usage {
+                    LaneUse::CommitFirst => {
+                        self.issue_ready_semantic_pass_at(caller, Some(deadline), None)
+                            .await
+                    }
+                    LaneUse::Background => self.issue_background_pass(caller, deadline).await,
+                };
             }
             Box::pin(self.issue_lane_pass(keys, usage, Some(deadline), caller)).await
+        }
+    }
+
+    /// The one write connection for a background save. It has no place in the holder queue, so
+    /// foreground owners go first. When their window is over, the save keeps the next return
+    /// for itself; otherwise the head of the queue would take each return before it.
+    async fn issue_background_pass(
+        &self,
+        caller: Site,
+        deadline: Instant,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        let deadline = holder_deadline().map_or(deadline, |outer| outer.min(deadline));
+        loop {
+            // Asking without a turn would only count as one more refused pass.
+            let turn = self.await_scheduled_holder_turn().await;
+            if turn || Instant::now() >= deadline || self.pool.is_closed() {
+                match self.try_issue_semantic_pass_by_at(deadline, caller) {
+                    Err(error) if error.is_holder_unavailable() && !self.pool.is_closed() => {}
+                    issued => return issued,
+                }
+            }
+            let now = Instant::now();
+            if self
+                .wait_holder_turn(now, (now + HOLDER_RETURN_POLL).min(deadline))
+                .await
+            {
+                continue;
+            }
+            match tokio::time::timeout_at(deadline, self.await_ready()).await {
+                Ok(Ok(())) | Ok(Err(DurabilityError::Database(SqlxFailureClass::Pool))) => {}
+                Ok(Err(error)) if error.is_holder_unavailable() => {}
+                Ok(Err(error)) => return Err(error),
+                Err(_) => {
+                    self.request_ready();
+                    return Err(DurabilityError::RootNotReady);
+                }
+            }
+            tokio::task::yield_now().await;
         }
     }
 
@@ -432,6 +497,11 @@ impl DurabilityRoot {
         loop {
             let mut changed = std::pin::pin!(self.write_lanes.changed.notified());
             changed.as_mut().enable();
+            // As with one connection: after the window of the foreground owners the next return
+            // of the holder is kept for a background save. It joins a running group without that.
+            if !self.write_lanes.has_holder() {
+                self.await_scheduled_holder_turn().await;
+            }
             match self.try_join_group(caller) {
                 Ok(place) => return Ok(place),
                 Err(error) if error.is_holder_unavailable() && !holder_wait_forbidden() => {}
@@ -509,10 +579,13 @@ impl DurabilityRoot {
     /// Whether the holder would go to this owner before every waiting ordinary pass.
     fn group_turn(&self, owner: holder_queue::OwnerKey) -> bool {
         let now = std::time::Instant::now();
-        if holder_queue::is_background() {
-            return self.holder_priority.background_can_attempt(now);
+        let background = holder_queue::is_background();
+        // A background save beside a running group takes nothing from a foreground owner, except
+        // from one that needs the holder alone. That owner waits longer for each pass that joins.
+        if background && self.holder_priority.background_can_attempt(now) {
+            return true;
         }
-        self.holder_priority.foreground_can_attempt(now)
+        (background || self.holder_priority.foreground_can_attempt(now))
             && self
                 .holder_queue
                 .lock()

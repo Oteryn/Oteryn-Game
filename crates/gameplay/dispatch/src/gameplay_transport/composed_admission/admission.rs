@@ -119,6 +119,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut premium_entry = None;
         let mut name = None;
         let mut evidence_holder_wait = None;
+        let mut place = None;
         let (request, reservation, mut source) = loop {
             // D4: the five-second source-age bound requires evidence fetched for
             // this attempt; S2 custody retains it and the composition decides.
@@ -278,6 +279,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(name.as_str())
                             .ok()
                     });
+            }
+            // Nothing else brings a result of this player into memory between the commit and
+            // the runtime player below.
+            if place.is_none() {
+                let started = tokio::time::Instant::now();
+                let taken = self.root.player_place(
+                    *record.account_id.as_bytes(),
+                    *attempt.character_id.as_bytes(),
+                    budget.deadline,
+                );
+                place =
+                    Some(
+                        taken
+                            .await
+                            .map_err(|_| AdmissionRefusal::PostgresHolderUnavailable {
+                                waited: started.elapsed(),
+                            })?,
+                    );
             }
             // Capacity is reserved only after every semantic/authentication check,
             // but before the durable GameSession mutation. M+1 therefore rejects
@@ -502,6 +521,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = self.commit_runtime_player(reservation).await?;
         source.runtime_actor = Some(actor);
         connection::join_recovery::retain_committed_session(source);
+        drop(place);
         if let Some(name) = name {
             connection::join_recovery::retain_join_name(actor, name);
         }

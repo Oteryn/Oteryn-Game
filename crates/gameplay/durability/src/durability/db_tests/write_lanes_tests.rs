@@ -304,3 +304,222 @@ fn one_write_connection_keeps_every_pass_on_the_holder() -> TestResult {
         database.cleanup(&root.pool).await
     })
 }
+
+fn save_keys(items: &[u64]) -> Result<ChannelSaveKeys, Box<dyn Error>> {
+    let items = items
+        .iter()
+        .map(|raw| crate::domain::ItemInstanceId::from_bytes(uuid_v7(*raw)))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "item id")?;
+    let scope = RuntimeScopeRefV1::channel(world(12)?, channel(13)?);
+    Ok(ChannelSaveKeys::new(scope, vec![character(11)?], items)?)
+}
+
+/// Save one row into `lane_probe` and return the rows that were there before it.
+async fn counted_save(
+    root: &super::DurabilityRoot,
+    keys: &ChannelSaveKeys,
+    id: i64,
+    wait: Duration,
+) -> ChannelSaveOutcome<i64> {
+    root.run_channel_save(keys, tokio::time::Instant::now() + wait, move |tx| {
+        Box::pin(async move {
+            let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM lane_probe")
+                .fetch_one(&mut **tx)
+                .await?;
+            sqlx::query("INSERT INTO lane_probe (id) VALUES ($1)")
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+            Ok(seen)
+        })
+    })
+    .await
+}
+
+/// On one connection a player's commit goes before a save that asked first. Without the
+/// background order the save has the older place in the queue and commits first.
+#[test]
+fn a_player_action_goes_before_a_background_save_that_waits() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("save_order").await?;
+        lane_probe(&url).await?;
+        let root = lane_root(&url, 1).await?;
+        let running = root.issue_owned_pass(PassKeys::new([owner(1)])).await?;
+        let save = tokio::spawn({
+            let root = root.clone();
+            let keys = save_keys(&[70])?;
+            async move { counted_save(&root, &keys, 2, Duration::from_secs(8)).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let action = tokio::spawn({
+            let root = root.clone();
+            async move {
+                let by = tokio::time::Instant::now() + Duration::from_secs(4);
+                let keys = PassKeys::new([owner(2)]);
+                let pass = root
+                    .issue_owned_pass_by(keys, super::LaneUse::CommitFirst, by)
+                    .await?;
+                counted(pass, 3, None).await
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(counted(running, 1, None).await?, 0);
+        assert_eq!(action.await??, 1, "the action is the next pass");
+        let save = save.await?;
+        assert!(
+            matches!(save, ChannelSaveOutcome::Committed(2)),
+            "the save follows as soon as no player waits: {save:?}"
+        );
+        eprintln!("HOLDER_PG save_order");
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
+    })
+}
+
+/// Players without a gap keep a save out for one window and no longer.
+#[test]
+fn a_background_save_gets_one_turn_when_the_window_of_the_players_is_over() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("save_window").await?;
+        lane_probe(&url).await?;
+        let root = lane_root(&url, 1).await?;
+        let _without_a_gap = root.foreground_demand()?;
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let players: Vec<_> = (0..3)
+            .map(|_| {
+                let root = root.clone();
+                let stop = std::sync::Arc::clone(&stop);
+                tokio::spawn(async move {
+                    while !stop.load(Ordering::Acquire) {
+                        root.issue_ready_semantic_pass()
+                            .await?
+                            .run(|_, _| {
+                                Box::pin(async {
+                                    tokio::time::sleep(Duration::from_millis(2)).await;
+                                    Ok(())
+                                })
+                            })
+                            .await?;
+                    }
+                    Ok::<(), crate::durability::DurabilityError>(())
+                })
+            })
+            .collect();
+        let keys = save_keys(&[70])?;
+        let early = counted_save(&root, &keys, 1, Duration::from_secs(1)).await;
+        // A refused save does not start the window again: the wait is not two windows long.
+        let rest = super::ROOT_RECOVERY_WINDOW;
+        let served = counted_save(&root, &keys, 2, rest).await;
+        stop.store(true, Ordering::Release);
+        for player in players {
+            player.await??;
+        }
+        assert!(
+            matches!(early, ChannelSaveOutcome::Refused(_)),
+            "players go first: {early:?}"
+        );
+        assert!(
+            matches!(served, ChannelSaveOutcome::Committed(0)),
+            "a save must not starve: {served:?}"
+        );
+        eprintln!("HOLDER_PG save_window");
+        root.close_test_pools().await;
+        database.cleanup(&root.pool).await
+    })
+}
+
+const BATCH: [u64; 3] = [70, 71, 72];
+
+/// Write every item of the batch that is not stored yet, as a repeated save does. The table has
+/// no unique key, so an item that two transactions write stays there twice.
+async fn save_items(
+    root: &super::DurabilityRoot,
+    keys: &ChannelSaveKeys,
+    wait: Duration,
+    marker: Option<i64>,
+) -> ChannelSaveOutcome<u64> {
+    let ids: Vec<_> = keys
+        .items()
+        .iter()
+        .map(|item| sqlx::types::Uuid::from_bytes(*item.as_bytes()))
+        .collect();
+    root.run_channel_save(keys, tokio::time::Instant::now() + wait, move |tx| {
+        Box::pin(async move {
+            if let Some(marker) = marker {
+                sqlx::raw_sql("SET LOCAL transaction_timeout = 0; SET LOCAL statement_timeout = 0")
+                    .execute(&mut **tx)
+                    .await?;
+                sqlx::query("INSERT INTO lane_probe (id) VALUES ($1)")
+                    .bind(marker)
+                    .execute(&mut **tx)
+                    .await?;
+            }
+            let written = sqlx::query(
+                "INSERT INTO lane_item (item_id) SELECT wanted.item_id \
+                   FROM unnest($1::uuid[]) AS wanted (item_id) \
+                  WHERE NOT EXISTS (SELECT FROM lane_item AS stored \
+                                     WHERE stored.item_id = wanted.item_id)",
+            )
+            .bind(ids)
+            .execute(&mut **tx)
+            .await?;
+            Ok(written.rows_affected())
+        })
+    })
+    .await
+}
+
+/// The answer of a COMMIT is lost and the same save is repeated at once. Whatever became of the
+/// first one, each item of the batch is stored exactly once, on one and on two connections.
+#[test]
+fn a_batch_repeated_after_a_lost_commit_stores_every_item_once() -> TestResult {
+    run_holder_postgres_test(async {
+        for connections in [1, 2] {
+            let (database, url) = migrated_database("save_lost_commit").await?;
+            lane_probe(&url).await?;
+            let mut admin = PgConnection::connect(&url).await?;
+            sqlx::raw_sql(
+                "CREATE TABLE lane_item (item_id uuid NOT NULL); \
+                 CREATE FUNCTION lane_probe_slow() RETURNS trigger LANGUAGE plpgsql AS \
+                 $$ BEGIN PERFORM pg_sleep(1.2); RETURN NULL; END $$; \
+                 CREATE CONSTRAINT TRIGGER lane_probe_slow AFTER INSERT ON lane_probe \
+                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION lane_probe_slow();",
+            )
+            .execute(&mut admin)
+            .await?;
+            let root = lane_root(&url, connections).await?;
+            let keys = save_keys(&BATCH)?;
+            let lost = save_items(&root, &keys, Duration::from_millis(600), Some(99)).await;
+            assert!(matches!(lost, ChannelSaveOutcome::Unknown), "{lost:?}");
+
+            let until = tokio::time::Instant::now() + Duration::from_secs(15);
+            let written = loop {
+                match save_items(&root, &keys, Duration::from_secs(3), None).await {
+                    ChannelSaveOutcome::Committed(written) => break written,
+                    ChannelSaveOutcome::Refused(error) if tokio::time::Instant::now() < until => {
+                        assert!(error.permanent_reason().is_none(), "{error:?}");
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    ended => return Err(format!("the repeated save ended as {ended:?}").into()),
+                }
+            };
+            assert_eq!(written, 0, "the lost COMMIT had stored the whole batch");
+            let stored: Vec<(sqlx::types::Uuid, i64)> = sqlx::query_as(
+                "SELECT item_id, count(*) FROM lane_item GROUP BY item_id ORDER BY item_id",
+            )
+            .fetch_all(&mut admin)
+            .await?;
+            let once: Vec<_> = BATCH
+                .iter()
+                .map(|raw| (sqlx::types::Uuid::from_bytes(uuid_v7(*raw)), 1))
+                .collect();
+            assert_eq!(stored, once, "with {connections} write connections");
+            admin.close().await?;
+            eprintln!("HOLDER_PG save_lost_commit connections={connections}");
+            root.close_test_pools().await;
+            database.cleanup(&root.pool).await?;
+        }
+        Ok(())
+    })
+}
