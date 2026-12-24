@@ -388,6 +388,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                            target,
                            kind,
                            value,
+                           element,
                            perfect_shot: bool| {
             if !super::outbound::movement_effect_visible(observer, position) {
                 return None;
@@ -418,7 +419,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                     attacker,
                     primary: wire::PresentationValue {
                         value,
-                        color: wire::PresentationColor::Red,
+                        color:
+                            crate::gameplay_transport::spell_presentation_publisher::damage_color(
+                                element,
+                            ),
                     },
                     secondary: None,
                     perfect_shot: perfect_shot && perfect_shot_selected,
@@ -489,6 +493,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         target,
                         wire::PresentationValueKind::DamageReceived,
                         u64::from(damage.applied),
+                        oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
                         false,
                     ),
                     CreatureVisualKind::PlayerSwingDamage {
@@ -496,6 +501,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                         attacker,
                         target,
                         applied,
+                        element,
                         perfect_shot,
                     } => damage_text(
                         position,
@@ -507,6 +513,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                             wire::PresentationValueKind::DamageReceived
                         },
                         applied.get(),
+                        element,
                         perfect_shot,
                     ),
                     _ => None,
