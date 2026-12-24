@@ -178,7 +178,11 @@ fn party_bytes(members: &[(u64, &str, bool)], invitation: bool) -> Result<String
             .map(|(handle, name, leader)| entry(*handle, name, *leader))
             .collect(),
         invitations: invitation
-            .then(|| entry(9, "Leader", false))
+            .then(|| wire::PartyEntry {
+                // The wire refuses an invitation without an expiry.
+                expires_at: 60,
+                ..entry(9, "Leader", false)
+            })
             .into_iter()
             .collect(),
     })

@@ -4651,10 +4651,10 @@ fn authored_spawn_path(
                 at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) == 1
             })
     };
-    hunt_approach_route(world, from, creature, &beside_spawn).or_else(|| {
+    hunt_approach_route(world, from, creature, beside_spawn).or_else(|| {
         // Poison spiders near town live underground, past a sewer grate or a ladder.
         (creature == "oteryn:creature.poison_spider")
-            .then(|| town_action_route(world, from, &beside_spawn, true))
+            .then(|| town_action_route(world, from, beside_spawn, true))
             .flatten()
     })
 }
