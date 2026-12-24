@@ -161,6 +161,77 @@ pub(super) async fn revision_changed(
     Ok(())
 }
 
+/// The effects are committed but the player never sees the reply, and the next login is on
+/// other content. The repeated command changes nothing, and a new one still works.
+/// `cutover`: the next content arrives by a complete World cutover to another map release and
+/// Channel owner, not only by the next content issuance of the same owner.
+pub(super) async fn revision_changed_after_commit(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    cutover: bool,
+) -> TestResult {
+    let action = request(Operation::DustToSlivers, 190);
+    let (status, lost) = exchange(owner, admitted, action).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(lost["applied"], true);
+    let paid = (40, 100, 3, 0);
+    assert_eq!(balances(h).await?, paid);
+    let old_lease = super::recovery::retire_session(h, owner, admitted).await?;
+    let (controller, next_deps, next_cells) = if cutover {
+        Box::pin(cutover_dependencies(h, owner)).await?
+    } else {
+        activated_dependencies(h, 2, true).await?
+    };
+    let next = controller.active().ok_or("next generation")?;
+    let mut next_owner = next_deps.owner(h, owner.character);
+    next_owner.active_generation = Some(next);
+    next_owner.movement_cells = (&next_cells).into();
+    super::recovery::admit_successor(h, &next_owner, &next_deps, admitted, old_lease, 110).await?;
+    assert_eq!(
+        admitted
+            .item_fence
+            .ok_or("successor Forge fence")?
+            .scope_ownership_generation
+            .get(),
+        if cutover { 2 } else { 1 }
+    );
+    cooldown_elapsed(h).await?;
+    for _ in 0..2 {
+        assert_eq!(
+            exchange(&next_owner, admitted, action).await?,
+            (CommandStatus::Rejected, Value::Null),
+            "the receipt belongs to the ended session"
+        );
+        assert_eq!(
+            balances(h).await?,
+            paid,
+            "nothing is charged or minted twice"
+        );
+    }
+    let stored: (Value, i64, i64) = sqlx::query_as("SELECT (SELECT reply FROM game_forge_operations WHERE occurrence_id=encode($1,'hex')::uuid),(SELECT count(*) FROM game_forge_operations),(SELECT count(*) FROM game_character_forge_dust_entries WHERE kind='CONVERT')")
+        .bind(action.occurrence.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(stored, (lost, 1, 1));
+    // The player sees the finished action in the history of the new release.
+    let (status, history) =
+        exchange(&next_owner, admitted, request(Operation::QueryHistory, 0)).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(history.as_array().ok_or("history")?.len(), 1);
+    assert_eq!(history[0]["receipt"], stored.0);
+    cooldown_elapsed(h).await?;
+    gain_dust(h, *admitted, 20).await?;
+    let (status, fresh) = exchange(
+        &next_owner,
+        admitted,
+        request(Operation::DustToSlivers, 191),
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(fresh["applied"], true);
+    assert_eq!(balances(h).await?, (0, 100, 6, 0));
+    Ok(())
+}
+
 /// The native boot/activation path from death_ml_loss_composed_fixtures's production
 /// generation helper, with the actual successor issuance sequence. The raw
 /// presentation section is length/hash bound (native_gameplay.rs:881–888), so
@@ -175,14 +246,91 @@ async fn activated_dependencies(
     super::super::Dependencies,
     crate::content::NativeEntryMovementCells,
 )> {
-    use crate::content::{
-        ContentActivationController, NativeEntryActivationIssuance, NodeBootQuiescence,
-        activate_native_entry_room_with_gameplay,
-    };
-    use sha2::Digest;
     assert!(matches!((sequence, repack), (2, true) | (3, false)));
-    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let (supplied, issuance) = supplied_content(sequence, repack)?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::numeric,$4::numeric,$5,$6,$7)")
+        .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(sequence).bind(sequence - 1)
+        .bind(issuance.server_artifact_digest.as_slice()).bind(issuance.client_artifact_digest.as_slice())
+        .bind(issuance.frame_binding_digest.as_slice()).execute(&h.pool).await?;
+    let booted = boot_dependencies(&supplied, &issuance, 1, false)?;
+    Ok((booted.controller, booted.deps, booted.cells))
+}
+
+/// The whole path of a release: the operator opens the World epoch and publishes the cutover
+/// once the old node stopped, and the next node takes the Channel over, activates the epoch
+/// and opens the Channel. The activation itself issues content sequence two.
+async fn cutover_dependencies(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<(
+    crate::content::ContentActivationController,
+    super::super::Dependencies,
+    crate::content::NativeEntryMovementCells,
+)> {
+    use super::super::world_cutover_fixtures as release;
+    use crate::durability::world_reset::WorldCutoverOutcome;
+    let served = owner.runtime.lock().await.content_pin().clone();
+    let world = served.world_id();
     let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+    let (supplied, issuance) = supplied_content(2, true)?;
+    let booted = boot_dependencies(&supplied, &issuance, 2, true)?;
+    let native = booted
+        .controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native gameplay")?;
+    // The first release is the served one: its map digest is the pin of the old owner.
+    let (first_pin, _, first) = super::support::forge_release(&booted.pin, native, false)?;
+    assert_eq!(
+        first_pin.map_revision_digest(),
+        served.map_revision_digest()
+    );
+    let old = first.content(
+        served.server_artifact_digest(),
+        served.client_artifact_digest(),
+        served.frame_binding_digest(),
+    );
+    let next = booted.release.content(
+        issuance.server_artifact_digest,
+        issuance.client_artifact_digest,
+        issuance.frame_binding_digest,
+    );
+    assert_ne!(old.target, next.target);
+    assert_ne!(old.server, next.server);
+    release::open_epoch(h, world, &first, old).await?;
+    release::publish_channel_readiness(h, false).await?;
+    let before = balances(h).await?;
+    assert_eq!(
+        h.root
+            .publish_world_cutover(world, booted.release.cutover(&next))
+            .await?,
+        WorldCutoverOutcome::Published
+    );
+    assert_eq!(release::jobs(h).await?, 1);
+    super::super::planned_world_reset_fixtures::reset_fixture::replace(h, world, channel, &h.node)
+        .await?;
+    release::activate(
+        h,
+        owner.character,
+        channel,
+        booted.pin.qualified_room(),
+        &booted.release,
+        &next,
+    )
+    .await?;
+    assert_eq!(balances(h).await?, before, "a cutover charges nothing");
+    Ok((booted.controller, booted.deps, booted.cells))
+}
+
+fn supplied_content(
+    sequence: i64,
+    repack: bool,
+) -> TestResult<(
+    crate::content::native_gameplay::NativeGameplayInput,
+    crate::content::NativeEntryActivationIssuance,
+)> {
+    use sha2::Digest;
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     // Use the original fixture's complete revision binding, including cosmetics;
     // only the explicit presentation repack below may change artifact identity.
     let mut supplied = super::super::death_ml_loss_composed_fixtures::production_input_with_source(
@@ -207,24 +355,43 @@ async fn activated_dependencies(
     }
     let room =
         crate::content::qualify_selected_native_gameplay_room(world, &supplied).map_err(debug)?;
-    let issuance = NativeEntryActivationIssuance {
+    let issuance = crate::content::NativeEntryActivationIssuance {
         world_id: world,
         activation_sequence: u64::try_from(sequence)?,
         server_artifact_digest: room.compiled().server_digest(),
         client_artifact_digest: room.compiled().client_digest(),
         frame_binding_digest: room.frame_binding().digest(),
     };
-    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::numeric,$4::numeric,$5,$6,$7)")
-        .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(sequence).bind(sequence - 1)
-        .bind(issuance.server_artifact_digest.as_slice()).bind(issuance.client_artifact_digest.as_slice())
-        .bind(issuance.frame_binding_digest.as_slice()).execute(&h.pool).await?;
+    Ok((supplied, issuance))
+}
+
+struct Booted {
+    controller: crate::content::ContentActivationController,
+    pin: crate::content::NativeEntryContentPin,
+    deps: super::super::Dependencies,
+    cells: crate::content::NativeEntryMovementCells,
+    release: super::super::world_cutover_fixtures::Release,
+}
+
+/// Boot the issued content on the owner `generation` of the Channel.
+fn boot_dependencies(
+    supplied: &crate::content::native_gameplay::NativeGameplayInput,
+    issuance: &crate::content::NativeEntryActivationIssuance,
+    generation: u64,
+    next_map: bool,
+) -> TestResult<Booted> {
+    use crate::content::{
+        ContentActivationController, NodeBootQuiescence, activate_native_entry_room_with_gameplay,
+    };
+    let world = issuance.world_id;
+    let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
     let mut controller = ContentActivationController::new();
     let pin = activate_native_entry_room_with_gameplay(
         &mut controller,
         &NodeBootQuiescence::before_channel_runtime(),
         world,
-        &issuance,
-        &supplied,
+        issuance,
+        supplied,
     )
     .map_err(debug)?;
     let room = pin.qualified_room().clone();
@@ -232,7 +399,7 @@ async fn activated_dependencies(
         .active()
         .and_then(|generation| generation.native_gameplay())
         .ok_or("native gameplay")?;
-    let (channel_pin, cells) = super::support::forge_world(&pin, native)?;
+    let (channel_pin, cells, release) = super::support::forge_release(&pin, native, next_map)?;
     let mut deps = super::super::Dependencies::with_content(
         channel_pin.clone(),
         room,
@@ -246,15 +413,21 @@ async fn activated_dependencies(
             channel,
             crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
             1,
-            1,
-            1,
-            "runtime-scope-assignment:1",
+            generation,
+            generation,
+            &format!("runtime-scope-assignment:{generation}"),
             2,
             channel_pin,
         )
         .map_err(debug)?,
     );
-    Ok((controller, deps, cells))
+    Ok(Booted {
+        controller,
+        pin,
+        deps,
+        cells,
+        release,
+    })
 }
 
 pub(super) async fn sql_guards(

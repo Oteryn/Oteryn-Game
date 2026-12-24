@@ -61,7 +61,7 @@ pub use quest_callbacks::{
     ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
     PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove,
     QuestPortalStep, QuestSceneMutation, QuestTimedPassage, RafzaneElevator,
-    SourceBossLeverProjection, TemporaryQuestPortal,
+    SourceBossLeverProjection, TemporaryQuestPortal, TimedSwapOwner, TimedSwapTile,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;

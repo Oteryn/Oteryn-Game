@@ -253,10 +253,8 @@ impl DurabilityRoot {
                     .bind(Uuid::from_bytes(purchase.character_id))
                     .bind(&purchase.offer_key)
                     .bind(&purchase.catalog_revision)
-                    .bind(
-                        i64::try_from(purchase.price)
-                            .map_err(|_| DurabilityError::InvalidConfiguration)?,
-                    )
+                    // A price no column can hold matches no purchase; the read did not fail.
+                    .bind(i64::try_from(purchase.price).ok())
                     .bind(binding_digest)
                     .fetch_optional(&mut *tx)
                     .await?;

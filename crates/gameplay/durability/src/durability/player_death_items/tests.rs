@@ -164,6 +164,27 @@ fn player_death_request_binding_is_exact_and_unambiguous() {
     );
 }
 
+/// Recovery may run on a later build than the one that wrote the first receipts of a death. The
+/// value is the binding of a row written by an earlier build.
+#[test]
+fn player_death_request_binding_of_an_earlier_build_matches_every_later_build() {
+    let mut request = request();
+    for build in [
+        "player-death-items-v1",
+        crate::durability::character_authority::SERVER_BUILD_ID,
+    ] {
+        request.server_build_id = build.into();
+        let binding: String = request
+            .binding(false, &id(1), &id(2), &id(3))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(
+            binding, "e031a242200a4da5a0c6eb7bd6324d3a0e7bfe09373d9223cf3865f083ee8e98",
+            "{build}"
+        );
+    }
+}
 #[test]
 fn player_death_audit_maximum_fields_and_oversize_rejection()
 -> std::result::Result<(), mint::AuditError> {

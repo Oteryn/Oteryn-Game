@@ -1,3 +1,4 @@
+use super::super::{checkout_outcome, operator_event, park_command};
 use super::*;
 use crate::durability::daily_reward_delivery::ReturnerOutcome;
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -57,7 +58,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(ReturnerOutcome::Announcement(reply)) => reply.encode().ok(),
             Ok(ReturnerOutcome::Claim(reply)) => reply.encode().ok(),
             Err(DailyRewardClaimError::AuthorityRejected) => fail(7),
-            Err(_) => fail(5),
+            Err(error) => {
+                if let DailyRewardClaimError::Durability(error) = &error
+                    && let Some(busy) = checkout_outcome(error)
+                {
+                    // The pass never ran, so nothing was granted: the command repeats later.
+                    park_command(busy);
+                } else {
+                    operator_event(&format!(
+                        "event=daily_reward_refused phase=returner error={error:?} command_id={}",
+                        command.command_id,
+                    ));
+                }
+                fail(5)
+            }
         }
     }
 }

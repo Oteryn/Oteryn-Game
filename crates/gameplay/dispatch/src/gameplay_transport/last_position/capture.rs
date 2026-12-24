@@ -421,6 +421,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// initialize `actor` and place it at the cell `decided` selects
     /// ([`initialize_first_entry_at`]), so every owner that reads its position after this step
     /// sees the placed cell.
+    #[cfg(test)]
     pub(super) async fn initialize_admitted_position(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -428,28 +429,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         decided: &AdmissionPosition,
     ) -> Result<FirstEntryPosition, CarrierError> {
-        let pin = runtime.content_pin();
-        let pinned_digest = pin.server_artifact_digest();
-        let frame_digest = pin.frame_binding_digest();
+        self.initialize_admitted_position_from(runtime, actor, session, decided, None)
+            .await
+    }
+
+    /// [`Self::initialize_admitted_position`] for a stored row that may have been saved in
+    /// `left_house`. The House was asked first and did not take the Character back, so the row
+    /// leads to the House entrance (HOUSE-RUNTIME-0 §6.3), its fallback and then step 4.
+    pub(super) async fn initialize_admitted_position_from(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        decided: &AdmissionPosition,
+        left_house: Option<&HouseLastPosition>,
+    ) -> Result<FirstEntryPosition, CarrierError> {
+        let pinned_digest = runtime.content_pin().server_artifact_digest();
         let cells = self.movement_cells();
-        let predecessor = if matches!(decided, AdmissionPosition::Stored(stored)
-            if stored.record.world_id == self.world_id
-                && stored.record.coordinate_frame_digest != frame_digest)
-        {
-            let bundle_scope = self
-                .bundle_map()
-                .filter(|map| {
-                    map.overlay.channel_id() == Some(self.channel_id)
-                        && map.overlay.runtime_scope() == runtime.binding().runtime_scope()
-                })
-                .map(|_| cells.scope());
-            bundle_position_predecessor(pin, bundle_scope)
-        } else {
-            None
-        };
-        let input = first_entry_input(decided, self.world_id, frame_digest, predecessor, |cell| {
-            house_cell(cells, cell)
+        let input = first_entry_input(decided, self.world_id, |cell| {
+            saved_cell_refused(cells, cell)
         });
+        let left_house = left_house.filter(|_| matches!(decided, AdmissionPosition::Stored(_)));
+        let entrance = left_house.and_then(|left| self.house_entrance(left));
+        let input = if left_house.is_some() {
+            FirstEntryInput::Recorded(entrance)
+        } else {
+            input
+        };
         // A respawn's fallback is DEATH-2b's; a stored cell's fallback never lands on a house
         // tile either.
         let stored = matches!(decided, AdmissionPosition::Stored(_));
@@ -488,7 +494,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ));
             }
         }
+        if let (Some(left), FirstEntryPosition::Initialized(placed)) = (left_house, &entry) {
+            let placed = placed.position();
+            let at_entrance = entrance.is_some_and(|entrance| {
+                ChannelRuntimeV1::placement_fallback_cells(entrance).any(|cell| cell == placed)
+            });
+            if !at_entrance {
+                operator_event(&format!(
+                    "event=house_entrance_unavailable house={} known={}",
+                    left.house.house_key(),
+                    entrance.is_some(),
+                ));
+            }
+        }
         Ok(entry)
+    }
+
+    /// The street tile a House puts a player out to, as its exit resolves it.
+    fn house_entrance(&self, left: &HouseLastPosition) -> Option<MovementLocalPosition> {
+        if self.bundle_map().is_none() {
+            return Some(position_of(left.origin));
+        }
+        super::house_query::entrance(left.house.house_key()).map(|entrance| MovementLocalPosition {
+            x: entrance.x,
+            y: entrance.y,
+            floor: entrance.floor,
+        })
     }
 
     /// §3.3 steps 3 and 4, once no pending respawn is left to consume: track `session` with the

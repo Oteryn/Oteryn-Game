@@ -859,6 +859,9 @@ fn gathering_scenario(
             use std::sync::Arc;
             use tokio::sync::Notify;
 
+            intent.target = UseTarget::Item(
+                std::num::NonZeroU64::new(counter + source_handle).ok_or("source handle")?,
+            );
             let outcome = {
                 let barrier = Arc::new((Notify::new(), Notify::new()));
                 let attempt = owner.use_craft(

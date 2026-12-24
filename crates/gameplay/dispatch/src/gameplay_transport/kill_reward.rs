@@ -519,6 +519,11 @@ struct RefusedSourceDrop {
 struct KillQueueState {
     #[cfg(any(test, feature = "qualification-clock"))]
     qualification_echo_portal: QualificationEchoPortal,
+    /// Hazard drops drawn at a death and not yet realized; bounded by `HAZARD_DROP_LIMIT`.
+    hazard_drops: Vec<super::hazard::HazardDeathDrop>,
+    /// The next deaths' (pod, Patriarch) draws, replacing the decision root's.
+    #[cfg(test)]
+    forced_hazard_draws: Option<(u32, u32)>,
     /// Advisory deduplication follows the already bounded, exact corpse projections.
     analyser: Vec<(ExactActorRef, Arc<Mutex<super::analyser::DeathReceipts>>)>,
     boss_contributions: boss_reward_contribution::BossContributions,
@@ -741,6 +746,23 @@ impl KillSettlementQueue {
     #[cfg(any(test, feature = "qualification-clock"))]
     pub(super) fn consume_qualification_echo_portal(&self) {
         self.state().qualification_echo_portal = QualificationEchoPortal::Disabled;
+    }
+
+    #[cfg(test)]
+    pub(super) fn force_hazard_draws(&self, pod: u32, patriarch: u32) {
+        self.state().forced_hazard_draws = Some((pod, patriarch));
+    }
+
+    fn push_hazard_drop(&self, drop: super::hazard::HazardDeathDrop) {
+        const HAZARD_DROP_LIMIT: usize = 64;
+        let mut state = self.state();
+        if state.hazard_drops.len() < HAZARD_DROP_LIMIT {
+            state.hazard_drops.push(drop);
+        }
+    }
+
+    pub(super) fn take_hazard_drops(&self) -> Vec<super::hazard::HazardDeathDrop> {
+        std::mem::take(&mut self.state().hazard_drops)
     }
 
     pub(super) fn bind_kill_notices(&self, hub: &Arc<super::raid_notices::ServerMessageHub>) {
@@ -2472,6 +2494,27 @@ fn record_quest_encounter_kill(
         refuse("damage_shares_unavailable", &creature);
         return;
     };
+    // Crystal hazard_primal.lua:99-135 runs once per death, whatever the reward admission.
+    #[cfg(test)]
+    let forced_hazard_draws = sink.queue.state().forced_hazard_draws;
+    #[cfg(not(test))]
+    let forced_hazard_draws = None;
+    if wild
+        && first_projection
+        && !personal_rewards
+        && let Some(drop) = super::hazard::death_drop(
+            runtime,
+            target,
+            facts.occurrence,
+            &damage_shares
+                .iter()
+                .map(|share| *share.character.as_bytes())
+                .collect(),
+            forced_hazard_draws,
+        )
+    {
+        sink.queue.push_hazard_drop(drop);
+    }
     let death_outfit_grant = if wild {
         match DeathOutfitGrant::capture(runtime, target) {
             Ok(grant) => grant,

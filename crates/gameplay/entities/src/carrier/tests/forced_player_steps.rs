@@ -57,6 +57,26 @@ fn m25_push_guard_rechecks_the_pusher_and_explicit_target_write_fence() -> Resul
     Ok(())
 }
 
+// Crystal 201189f8 src/game/game.cpp:1667-1770 has no cardinal restriction on a pushed player.
+#[test]
+fn m25_push_guard_admits_a_diagonal_destination_for_that_delta_only() -> Result<(), CarrierError>
+{
+    let mut fixture = m25_push_actors()?;
+    let (actor, session, at) = fixture.target;
+    let from = at.position();
+    let destination = MovementLocalPosition {
+        x: from.x + 1,
+        y: from.y + 1,
+        ..from
+    };
+    let _guard = fixture
+        .runtime
+        .prepare_player_push(fixture.pusher, fixture.target, destination)?;
+    assert!(fixture.runtime.player_step_allowed(actor, session, (1, 1)));
+    assert!(!fixture.runtime.player_step_allowed(actor, session, (0, 1)));
+    Ok(())
+}
+
 #[test]
 fn m25_push_guard_rejects_a_lost_pusher_and_non_cardinal_destination() -> Result<(), CarrierError> {
     let mut fixture = m25_push_actors()?;

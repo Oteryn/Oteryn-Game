@@ -300,7 +300,7 @@ fn a_sell_all_audits_every_burned_stack_and_its_units() {
         entry(12, 3, sword(), 100),
         entry(13, 1, sword(), 100),
     ];
-    let (plan, total, units) = plan_sell_all(&value, 20, &entries).unwrap();
+    let (plan, total, units) = plan_sell_all(&value, 20, &entries, &entries).unwrap();
     assert_eq!((total, units), (20_493, 207));
     let message = trade_message(
         &fence,
@@ -434,14 +434,10 @@ fn bundled_buy_and_sell_plans_encode_purchase_quantity_and_actual_item_units() {
                     Type2EventTuple::V1,
                     false,
                 )
-                .unwrap() } else { plan_sell(
-                    &value,
-                    total,
-                    units,
-                    20,
-                    &[entry(10, 1, sword(), expected_units)],
-                )
                 .unwrap()
+            } else {
+                let entries = [entry(10, 1, sword(), expected_units)];
+                plan_sell(&value, total, units, 20, (&entries, &entries)).unwrap()
             };
             let message = trade_message(
                 &fence,
@@ -760,8 +756,14 @@ fn item_currency_trade_prices_both_legs_in_the_authored_definition() {
         entry(10, 3, coin(Coin::Gold), 100),
         entry(11, 2, currency.definition.clone(), 10),
     ];
-    let (plan, gold, units) =
-        item_currency::plan(&buy, &currency, Some(priced(&buy).unwrap()), 20, &carried).unwrap();
+    let (plan, gold, units) = item_currency::plan(
+        &buy,
+        &currency,
+        Some(priced(&buy).unwrap()),
+        20,
+        (&carried, &[]),
+    )
+    .unwrap();
     assert_eq!((gold, units), (0, 2));
     assert_eq!(plan.lines.len(), 2);
     assert_eq!(plan.lines[0].item_instance_id, id(11));
@@ -771,8 +773,14 @@ fn item_currency_trade_prices_both_legs_in_the_authored_definition() {
 
     let sell = request(NpcTradeSide::Sell, 2, 3);
     let carried = [entry(12, 1, sell.item.definition.clone(), 2)];
-    let (plan, gold, units) =
-        item_currency::plan(&sell, &currency, Some(priced(&sell).unwrap()), 20, &carried).unwrap();
+    let (plan, gold, units) = item_currency::plan(
+        &sell,
+        &currency,
+        Some(priced(&sell).unwrap()),
+        20,
+        (&carried, &carried),
+    )
+    .unwrap();
     assert_eq!((gold, units), (0, 2));
     assert_eq!(plan.lines[1].quantity_after, 6);
     assert_eq!(trade_line_definition(&sell, &plan.lines[1], Some(&currency.definition)), &currency.definition);
@@ -789,7 +797,13 @@ fn item_currency_trade_refuses_missing_or_wrong_revision_without_a_debit_plan() 
     let buy = request(NpcTradeSide::Buy, 1, 6);
     for inventory in [vec![], vec![entry(10, 1, wrong, 100)], vec![entry(11, 1, coin(Coin::Gold), 100)]] {
         assert!(matches!(
-            item_currency::plan(&buy, &currency, Some(priced(&buy).unwrap()), 20, &inventory),
+            item_currency::plan(
+                &buy,
+                &currency,
+                Some(priced(&buy).unwrap()),
+                20,
+                (&inventory, &[])
+            ),
             Err(NpcTradeError::InsufficientFunds)
         ));
     }

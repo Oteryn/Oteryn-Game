@@ -109,6 +109,20 @@ async fn exercise(h: &Harness) -> TestResult {
     use wire::StorePurchaseCode::{OfferUnavailable, PaidAwaitingDelivery};
 
     prepare_current_session(h).await?;
+    // The wire does not bound a price: one no column can hold is a miss, not a failed read.
+    let unpriceable = crate::durability::store::StoreServicePurchase {
+        purchase_id: id(91),
+        account_id: id(92),
+        character_id: id(93),
+        offer_key: OFFER.to_owned(),
+        catalog_revision: "1".repeat(64),
+        price: u64::MAX,
+        binding: None,
+    };
+    assert!(matches!(
+        h.root.read_store_service_outcome(&unpriceable).await,
+        Ok(None)
+    ));
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root

@@ -273,7 +273,7 @@ impl DurabilityRoot {
                 let fee = FeeBurnRequest { cause, fee_gold_units: price,
                     transaction_id: request.transaction_id,
                     event_id: request.event_id,
-                    occurred_at_unix_ms: request.occurred_at_unix_ms, server_build_id: "oteryn-game-server".into(), change: request.coins.clone() };
+                    occurred_at_unix_ms: request.occurred_at_unix_ms, server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(), change: request.coins.clone() };
                 match burn_fee_in_transaction(&mut tx,&fence,&fee).await {
                     Ok(_) => (),
                     Err(FeeBurnError::InsufficientFunds | FeeBurnError::ChangeDoesNotFit | FeeBurnError::CapacityExceeded) => return Ok(Ok(PurchaseOutcome::Refused(PurchaseRefusal::InsufficientFunds))),

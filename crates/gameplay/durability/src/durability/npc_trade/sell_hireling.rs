@@ -101,17 +101,19 @@ pub(super) fn plan(
     priced: Option<(u64, u32)>,
     capacity: usize,
     entries: &[Entry],
+    stock: &[Entry],
 ) -> Result<(Plan, u64, u32)> {
     // The existing planner selects and validates exactly the same BURN lines. Zero proceeds
     // leave only those lines; this extension materializes their bounded denomination payout.
     let (native, total, units) = match priced {
         Some((total, units)) => (
-            rules::plan_sell(&plan_input(request), 0, units, capacity, entries)?,
+            rules::plan_sell(&plan_input(request), 0, units, capacity, entries, stock)?,
             total,
             units,
         ),
         None => {
-            let (native, units) = rules::plan_sell_all(&plan_input(request), 0, capacity, entries)?;
+            let (native, units) =
+                rules::plan_sell_all(&plan_input(request), 0, capacity, entries, stock)?;
             let total = request
                 .unit_price
                 .checked_mul(u64::from(units))
@@ -120,11 +122,7 @@ pub(super) fn plan(
         }
     };
     let payout = coins(total).ok_or(NpcTradeError::CapacityExceeded)?;
-    let whole = native
-        .lines
-        .iter()
-        .filter(|line| line.quantity_after == 0)
-        .count();
+    let whole = rules::freed_entries(&native.lines, entries);
     if entries
         .len()
         .checked_sub(whole)

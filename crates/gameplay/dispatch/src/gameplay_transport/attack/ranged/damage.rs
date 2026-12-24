@@ -78,12 +78,8 @@ pub(super) fn creature_damage(
                 == Some(crate::content::ReferenceAmmoType::Arrow)
     });
     let is_immune = |element| policy.damage_immunities.iter().any(|key| key == element);
-    let (physical, primary_block) = if matches!(ranged.damage, RangedDamage::Magic { .. }) {
-        (0, HitBlock::Unblocked)
-    } else if is_immune("physical") {
-        (0, HitBlock::Immunity)
-    } else {
-        let (physical, block) = swing_mitigated_with_block(
+    let after_armor = |damage: i64| -> Option<(i64, HitBlock)> {
+        swing_mitigated_with_block(
             root,
             constants,
             actor.placement_identity(),
@@ -92,10 +88,35 @@ pub(super) fn creature_damage(
                 lineage.command_id().get(),
             ),
             ordinal,
-            physical,
+            damage,
             None,
             policy.armor?,
-        )?;
+        )
+    };
+    // Crystal `blockHit` with BLOCKARMOR: a storm arrow's only primary meets armor
+    // whatever its element.
+    if ranged.storm_element().is_some() {
+        let key = element_key(element);
+        let (landed, block) = if is_immune(key) {
+            (0, HitBlock::Immunity)
+        } else {
+            let (landed, block) = after_armor(elemental)?;
+            (
+                creature_damage_response_with_reduction(policy, landed, key, 0)?,
+                block,
+            )
+        };
+        return Some(CreatureShot {
+            parts: [0, landed],
+            blocks: (None, block),
+        });
+    }
+    let (physical, primary_block) = if matches!(ranged.damage, RangedDamage::Magic { .. }) {
+        (0, HitBlock::Unblocked)
+    } else if is_immune("physical") {
+        (0, HitBlock::Immunity)
+    } else {
+        let (physical, block) = after_armor(physical)?;
         (
             creature_damage_response_with_reduction(
                 policy,
@@ -132,9 +153,9 @@ pub(super) fn creature_damage(
 }
 
 // Distance weapons keep their elemental contribution in the secondary slot;
-// wands/rods store their ONLY primary in the elemental slot instead.
+// wands/rods and elemental storm arrows store their ONLY primary in the elemental slot.
 pub(super) fn native_health_primary_components(
-    damage: RangedDamage,
+    elemental_primary: bool,
     [physical, elemental]: [i64; 2],
     observation: Option<&crate::foundation::NativeHealthChangeObservation>,
 ) -> Option<[i64; 2]> {
@@ -147,7 +168,7 @@ pub(super) fn native_health_primary_components(
             .ok()?
             .checked_neg()
     };
-    if matches!(damage, RangedDamage::Magic { .. }) {
+    if elemental_primary {
         Some([physical, primary(elemental)?])
     } else {
         Some([primary(physical)?, elemental])

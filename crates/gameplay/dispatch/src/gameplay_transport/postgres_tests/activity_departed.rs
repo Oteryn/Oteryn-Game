@@ -40,14 +40,32 @@ fn activity_departed_postgres_committed_return_survives_cancel_and_empty_registr
 
 #[test]
 fn activity_departed_postgres_ended_registration_retires_active_assignment_ground() -> TestResult {
-    run_with_departure(false, true)
+    run_with_departure(false, true, false)
+}
+
+/// The Character's only way back in is this return, so a release between the entry and the
+/// recovery must not refuse it for ever.
+#[test]
+fn activity_departed_postgres_return_finishes_after_a_content_release() -> TestResult {
+    run_with_departure(false, false, true)
+}
+
+/// The node ended after the COMMIT and before the answer: the same request arrives again.
+#[test]
+fn activity_departed_postgres_return_replayed_after_a_lost_answer_grants_nothing_twice()
+-> TestResult {
+    run_with_departure(true, false, true)
 }
 
 fn run(cancel_commit: bool) -> TestResult {
-    run_with_departure(cancel_commit, false)
+    run_with_departure(cancel_commit, false, false)
 }
 
-fn run_with_departure(cancel_commit: bool, registration_ended: bool) -> TestResult {
+fn run_with_departure(
+    cancel_commit: bool,
+    registration_ended: bool,
+    released_content: bool,
+) -> TestResult {
     let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
         eprintln!("ACTIVITY_DEPARTED POSTGRES_CASE_SKIPPED: no configured admin");
         return Ok(());
@@ -66,7 +84,12 @@ fn run_with_departure(cancel_commit: bool, registration_ended: bool) -> TestResu
                 ))
                 .map_err(|error| error.to_string())?;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                runtime.block_on(scenario(&h, cancel_commit, registration_ended))
+                runtime.block_on(scenario(
+                    &h,
+                    cancel_commit,
+                    registration_ended,
+                    released_content,
+                ))
             }));
             let cleanup = runtime
                 .block_on(h.cleanup())
@@ -84,7 +107,12 @@ fn run_with_departure(cancel_commit: bool, registration_ended: bool) -> TestResu
     Ok(())
 }
 
-async fn scenario(h: &Harness, cancel_commit: bool, registration_ended: bool) -> TestResult {
+async fn scenario(
+    h: &Harness,
+    cancel_commit: bool,
+    registration_ended: bool,
+    released_content: bool,
+) -> TestResult {
     let entered = super::activity_runtime_fixtures::enter_fixture(h).await?;
     let source = entered.fence;
     let origin = entered.request.participants[0].source.runtime_scope;
@@ -209,6 +237,9 @@ async fn scenario(h: &Harness, cancel_commit: bool, registration_ended: bool) ->
         revoke(h, source.runtime_scope).await?;
         (h.node.clone(), origin_generation)
     };
+    if released_content {
+        release_other_content(h, origin).await?;
+    }
     let mut owner = deps.owner(h, &authority);
     owner.holder = &node;
     owner.evidence = &entered.evidence.evidence;
@@ -230,6 +261,7 @@ async fn scenario(h: &Harness, cancel_commit: bool, registration_ended: bool) ->
                 .len(),
             1
         );
+        replay_committed_return(h, &durable, &authority, &node, &owner, source).await?;
     } else {
         owner
             .activity_lifecycle_pass()
@@ -249,6 +281,35 @@ async fn scenario(h: &Harness, cancel_commit: bool, registration_ended: bool) ->
         receipt.destination_lease_generation,
         source.character_lease_generation + 1
     );
+    if released_content {
+        let exit = entered.request.participants[0].exit_position;
+        let cell = (exit.cell.x, exit.cell.y, exit.cell.floor);
+        let digest = exit.server_artifact_digest.to_vec();
+        let kept: (i32, i32, i16, Vec<u8>) = sqlx::query_as(
+            "SELECT return_x,return_y,return_floor,return_server_artifact_digest \
+             FROM game_activity_runtime_returns WHERE handoff_id=encode($1,'hex')::uuid",
+        )
+        .bind(entered.request.handoff_id.as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            kept,
+            (cell.0, cell.1, cell.2, digest.clone()),
+            "the return row stays evidence of the exit the entry recorded"
+        );
+        let saved: (i32, i32, i16, Vec<u8>) = sqlx::query_as(
+            "SELECT tile_x,tile_y,tile_floor,server_artifact_digest \
+             FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(source.character_id.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            saved,
+            (cell.0, cell.1, cell.2, digest),
+            "the next login resolves the exit on the active content"
+        );
+    }
     let offline = store
         .current_session_at(receipt.destination_game_session_id)
         .await?
@@ -400,7 +461,120 @@ async fn scenario(h: &Harness, cancel_commit: bool, registration_ended: bool) ->
         );
     }
     eprintln!(
-        "ACTIVITY_DEPARTED POSTGRES_CASE_COMPLETED cancel_commit={cancel_commit} registration_ended={registration_ended}"
+        "ACTIVITY_DEPARTED POSTGRES_CASE_COMPLETED cancel_commit={cancel_commit} registration_ended={registration_ended} released_content={released_content}"
+    );
+    Ok(())
+}
+
+/// Activate a successor with another server artifact through the control issuer.
+async fn release_other_content(h: &Harness, origin: RuntimeScopeRefV1) -> TestResult {
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = origin
+    else {
+        return Err("Channel origin required".into());
+    };
+    let previous = h
+        .root
+        .read_current_content_activation(world_id, channel_id)
+        .await?
+        .ok_or("initial activation")?;
+    let next = previous
+        .activation_sequence
+        .checked_add(1)
+        .ok_or("activation overflow")?;
+    let released = [0xa3_u8; 32];
+    assert_ne!(previous.server_artifact_digest, released);
+    sqlx::query(
+        "SELECT game_content_record_activation(
+            encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5,$6,$7
+        )",
+    )
+    .bind(world_id.as_bytes().as_slice())
+    .bind(channel_id.as_bytes().as_slice())
+    .bind(next.to_string())
+    .bind(previous.activation_sequence.to_string())
+    .bind(released.as_slice())
+    .bind(previous.client_artifact_digest.as_slice())
+    .bind(previous.frame_binding_digest.as_slice())
+    .execute(&h.pool)
+    .await?;
+    assert_eq!(
+        h.root
+            .read_current_content_activation(world_id, channel_id)
+            .await?
+            .ok_or("successor activation")?
+            .server_artifact_digest,
+        released
+    );
+    Ok(())
+}
+
+/// Every row a return grants or moves.
+async fn granted_by_return(h: &Harness) -> TestResult<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT jsonb_build_object( \
+            'returns',(SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM game_activity_runtime_returns r), \
+            'positions',(SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM game_character_last_positions r), \
+            'sessions',(SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM game_durability_reconnect_sessions r), \
+            'characters',(SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM game_character_roots r), \
+            'items',(SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM game_item_instances r), \
+            'ground',(SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM game_item_ground_locations r), \
+            'audit',(SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)::text) FROM game_item_audit_outbox r))::text",
+    )
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+/// The retained proposal is the exact request whose answer was lost. A process that lost it too
+/// proposes another return of the same participant.
+async fn replay_committed_return(
+    h: &Harness,
+    durable: &ActivityHandoffOwner,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    source: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use crate::durability::activity_handoff::{ActivityRefusal, ActivityReturnOutcome};
+    let request = owner
+        .activity_runtimes
+        .departed_recoveries
+        .lock()
+        .map_err(|_| "pending proposals")?
+        .get(&source.game_session_id)
+        .cloned()
+        .ok_or("retained proposal")?;
+    let committed = granted_by_return(h).await?;
+    let lane = SpellLane::for_scope(source.runtime_scope);
+    let permit = lane.acquire().await.map_err(|_| "return lane")?;
+    let replayed = durable
+        .recover_departed_death(&permit, authority, node, request.clone())
+        .await?;
+    let ActivityReturnOutcome::Replayed(receipt) = &replayed else {
+        return Err(format!("the lost answer is replayed: {replayed:?}").into());
+    };
+    assert_eq!(receipt.return_id, request.return_id);
+    assert_eq!(
+        receipt.destination_game_session_id,
+        request.destination_game_session_id
+    );
+    let mut other = request;
+    other.return_id = id(121);
+    other.destination_game_session_id =
+        crate::foundation::GameSessionId::decode(&id(122)).map_err(debug)?;
+    let refused = durable
+        .recover_departed_death(&permit, authority, node, other)
+        .await?;
+    assert_eq!(
+        refused,
+        ActivityReturnOutcome::Refused(ActivityRefusal::ReplayConflict)
+    );
+    assert_eq!(
+        granted_by_return(h).await?,
+        committed,
+        "neither replay grants a second session, position, lease or item"
     );
     Ok(())
 }

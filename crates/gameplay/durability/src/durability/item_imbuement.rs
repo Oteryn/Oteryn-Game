@@ -6,6 +6,7 @@
 //! the same `(session, command)` with the same binding answers OK, another binding
 //! `REVISION_CHANGED`.
 use crate::durability::db::commit_semantic_read;
+use super::backpack_tree::{self, TreeEntry};
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence, uuid_text};
 use super::character_progression::{
     CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
@@ -13,7 +14,7 @@ use super::character_progression::{
 use super::db::{begin_type2_transaction, lock_admission_relations};
 use super::item_fee_burn::{FeeBurnCause, FeeBurnError, FeeBurnRequest, FeeChangeFacts};
 use super::item_fee_burn_audit::imbuement_cause::{
-    IMBUEMENT_ACTION_APPLY, IMBUEMENT_ACTION_CLEAR, IMBUEMENT_MATERIALS_MAX,
+    IMBUEMENT_ACTION_APPLY, IMBUEMENT_ACTION_CLEAR, IMBUEMENT_MATERIAL_LINES_MAX,
 };
 use super::item_fee_burn_audit::{OneItemImbuementMaterialV1, OneItemImbuementV1};
 use super::item_mint::TypedDefinitionRef;
@@ -28,7 +29,8 @@ use crate::foundation::GameSessionId;
 use oteryn_protocol_oteryn::imbuement::ImbuementResult;
 use sqlx::Row;
 
-/// One recipe material: `count` units from one plain direct backpack stack of the definition.
+/// One recipe material: `count` units of the definition from plain stacks of the main backpack
+/// and of every bag inside it (migration 5227).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImbuementMaterialNeed {
     pub production_key: String,
@@ -194,6 +196,78 @@ fn quantity(row: &sqlx::postgres::PgRow) -> Result<u32> {
         .map_err(|_| DurabilityError::InvalidStoredState.into())
 }
 
+/// A plain stack that a material may come from.
+struct MaterialStack {
+    entry: TreeEntry,
+    definition: TypedDefinitionRef,
+    quantity: u32,
+    before: serde_json::Value,
+}
+
+/// The plain stacks of one material in display order, without the imbued item and the stacks an
+/// earlier material took (Crystal 201189f8 player.cpp `removeItemOfType`). `carried` holds the
+/// locked backpack tree.
+async fn plain_stacks(
+    tx: &mut Type2Transaction<'_>,
+    carried: &[TreeEntry],
+    target: &[u8; 16],
+    production_key: &str,
+    taken: &[OneItemImbuementMaterialV1],
+) -> Result<Vec<MaterialStack>> {
+    let open: Vec<TreeEntry> = carried
+        .iter()
+        .filter(|entry| {
+            entry.item != *target
+                && !taken.iter().any(|line| {
+                    line.before
+                        .as_ref()
+                        .is_some_and(|before| before.item_instance_id == entry.item)
+                })
+        })
+        .copied()
+        .collect();
+    let ids: Vec<String> = open.iter().map(|entry| uuid_string(&entry.item)).collect();
+    let rows = sqlx::query(
+        "SELECT i.item_instance_id::text,i.definition_family,i.definition_production_key, \
+                i.definition_revision_ref,i.quantity,to_jsonb(i)::text AS before \
+           FROM game_item_instances i \
+          WHERE i.item_instance_id=ANY($1::text[]::uuid[]) \
+            AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$2 \
+            AND NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) \
+            AND NOT EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id) \
+            AND NOT EXISTS(SELECT 1 FROM game_item_texts t WHERE t.item_instance_id=i.item_instance_id) \
+            AND NOT EXISTS(SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id) \
+            AND NOT EXISTS(SELECT 1 FROM game_item_tiers r WHERE r.item_instance_id=i.item_instance_id) \
+            AND NOT EXISTS(SELECT 1 FROM game_item_bindings o WHERE o.item_instance_id=i.item_instance_id) \
+            AND NOT EXISTS(SELECT 1 FROM game_item_container_entries c WHERE c.parent_item_instance_id=i.item_instance_id) \
+            AND NOT EXISTS(SELECT 1 FROM game_item_nested_entries n WHERE n.parent_item_instance_id=i.item_instance_id)",
+    )
+    .bind(ids)
+    .bind(production_key)
+    .fetch_all(&mut ***tx)
+    .await?;
+    let mut plain = std::collections::BTreeMap::new();
+    for row in &rows {
+        plain.insert(
+            uuid_text(&row.try_get::<String, _>("item_instance_id")?)?,
+            row,
+        );
+    }
+    let mut stacks = Vec::with_capacity(rows.len());
+    for entry in open {
+        if let Some(row) = plain.get(&entry.item) {
+            stacks.push(MaterialStack {
+                entry,
+                definition: definition(row)?,
+                quantity: quantity(row)?,
+                before: serde_json::from_str(&row.try_get::<String, _>("before")?)
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+            });
+        }
+    }
+    Ok(stacks)
+}
+
 /// The command's writes inside the fenced transaction; `Ok(refusal)` leaves it to roll back.
 async fn apply(
     tx: &mut Type2Transaction<'_>,
@@ -215,6 +289,15 @@ async fn apply(
         return Ok(ImbuementResult::RevisionChanged);
     };
     let bag = uuid_text(&bag)?;
+    // The materials come out of the bags too. Their rows are locked before the item's own, in the
+    // order of their ids.
+    let carried = if matches!(command.write, ImbuementWrite::Clear { .. }) {
+        Vec::new()
+    } else {
+        backpack_tree::lock(tx, fence.character_id, fence.runtime_scope.world_id())
+            .await?
+            .ok_or(ImbuementWriteError::InvalidInput)?
+    };
     let Some(target) = sqlx::query(
         "SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref, \
                 i.quantity,e.placement_ordinal::text \
@@ -338,79 +421,64 @@ async fn apply(
                 )
             }
         };
-    // Each material from the first plain direct stack holding the whole count, in display order.
+    // Each material from the first plain stack that holds the whole count, else from as many as it
+    // spans, in display order. One that is missing leaves every stack as it was.
     let mut materials = Vec::with_capacity(needs.len());
     let mut lines: Vec<OneItemImbuementMaterialV1> = Vec::with_capacity(needs.len());
     for need in needs {
-        let taken: Vec<String> = lines
+        let stacks =
+            plain_stacks(tx, &carried, &command.item, &need.production_key, &lines).await?;
+        let first = stacks
             .iter()
-            .filter_map(|line| line.before.as_ref())
-            .map(|before| uuid_string(&before.item_instance_id))
-            .collect();
-        let Some(row) = sqlx::query(
-            "SELECT i.item_instance_id::text,i.definition_family,i.definition_production_key, \
-                    i.definition_revision_ref,i.quantity,e.placement_ordinal::text,to_jsonb(i)::text AS before \
-               FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id,world_id) \
-              WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid \
-                AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$3 \
-                AND i.quantity>=$4 AND i.item_instance_id<>encode($5,'hex')::uuid \
-                AND NOT (i.item_instance_id::text=ANY($6)) \
-                AND NOT EXISTS(SELECT 1 FROM game_item_keys k WHERE k.item_instance_id=i.item_instance_id) \
-                AND NOT EXISTS(SELECT 1 FROM game_item_timed_states t WHERE t.item_instance_id=i.item_instance_id) \
-                AND NOT EXISTS(SELECT 1 FROM game_item_texts t WHERE t.item_instance_id=i.item_instance_id) \
-                AND NOT EXISTS(SELECT 1 FROM game_item_imbuements b WHERE b.item_instance_id=i.item_instance_id) \
-                AND NOT EXISTS(SELECT 1 FROM game_item_container_entries c WHERE c.parent_item_instance_id=i.item_instance_id) \
-                AND NOT EXISTS(SELECT 1 FROM game_item_nested_entries n WHERE n.parent_item_instance_id=i.item_instance_id) \
-              ORDER BY e.placement_ordinal DESC LIMIT 1 FOR UPDATE OF i",
-        )
-        .bind(bag.as_slice())
-        .bind(character)
-        .bind(&need.production_key)
-        .bind(i64::from(need.count))
-        .bind(command.item.as_slice())
-        .bind(&taken)
-        .fetch_optional(&mut ***tx)
-        .await?
-        else {
+            .position(|stack| stack.quantity >= need.count)
+            .unwrap_or(0);
+        let mut remaining = need.count;
+        for stack in &stacks[first..] {
+            let count = remaining.min(stack.quantity);
+            let after = stack.quantity - count;
+            let mut material = serde_json::json!({
+                "item": uuid_string(&stack.entry.item),
+                "ordinal": stack.entry.ordinal.to_string(),
+                "count": count,
+                "before": stack.before,
+            });
+            // A stack of the backpack itself names no parent.
+            if let Some(parent) = stack.entry.bag {
+                material["parent"] = uuid_string(&parent).into();
+            }
+            materials.push(material);
+            let state = |quantity, lifecycle| {
+                state(
+                    &stack.entry.item,
+                    world,
+                    &stack.definition,
+                    quantity,
+                    lifecycle,
+                )
+            };
+            lines.push(OneItemImbuementMaterialV1 {
+                before: Some(state(stack.quantity, ITEM_LIFECYCLE_LIVE)),
+                after: Some(state(
+                    after,
+                    if after == 0 {
+                        ITEM_LIFECYCLE_RETIRED
+                    } else {
+                        ITEM_LIFECYCLE_LIVE
+                    },
+                )),
+                placement_ordinal: stack.entry.ordinal,
+                source_parent_item_instance_id: stack.entry.bag.map(|parent| parent.to_vec()),
+            });
+            remaining -= count;
+            if remaining == 0 {
+                break;
+            }
+        }
+        if remaining != 0 {
             return Ok(ImbuementResult::MaterialsMissing);
-        };
-        let item = uuid_text(&row.try_get::<String, _>("item_instance_id")?)?;
-        let ordinal = numeric_u64(&row, "placement_ordinal")?;
-        let before = quantity(&row)?;
-        let after = before - need.count;
-        let definition = definition(&row)?;
-        let before_json: serde_json::Value =
-            serde_json::from_str(&row.try_get::<String, _>("before")?)
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
-        materials.push(serde_json::json!({
-            "item": uuid_string(&item),
-            "ordinal": ordinal.to_string(),
-            "count": need.count,
-            "before": before_json,
-        }));
-        lines.push(OneItemImbuementMaterialV1 {
-            before: Some(state(
-                &item,
-                world,
-                &definition,
-                before,
-                ITEM_LIFECYCLE_LIVE,
-            )),
-            after: Some(state(
-                &item,
-                world,
-                &definition,
-                after,
-                if after == 0 {
-                    ITEM_LIFECYCLE_RETIRED
-                } else {
-                    ITEM_LIFECYCLE_LIVE
-                },
-            )),
-            placement_ordinal: ordinal,
-        });
+        }
     }
-    if lines.len() > IMBUEMENT_MATERIALS_MAX {
+    if lines.len() > IMBUEMENT_MATERIAL_LINES_MAX {
         return Err(ImbuementWriteError::InvalidInput);
     }
     sqlx::query(
@@ -462,7 +530,17 @@ async fn apply(
         .bind(i64::from(before.quantity))
         .execute(&mut ***tx)
         .await?;
-        if after.quantity == 0 {
+        if after.quantity == 0
+            && let Some(parent) = &line.source_parent_item_instance_id
+        {
+            backpack_tree::remove_from_bag(
+                tx,
+                &before.item_instance_id,
+                parent,
+                line.placement_ordinal,
+            )
+            .await?;
+        } else if after.quantity == 0 {
             sqlx::query(
                 "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
             )
@@ -495,7 +573,7 @@ async fn apply(
         transaction_id: command.transaction_id,
         event_id: command.event_id,
         occurred_at_unix_ms: command.occurred_at_unix_ms,
-        server_build_id: "oteryn-game-server".into(),
+        server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
         change: command.coins.clone(),
     };
     match super::item_fee_burn::burn_fee_in_transaction(tx, fence, &fee).await {

@@ -91,6 +91,9 @@ impl Provision {
         ] {
             create(root, name)?;
             directory(root, name, owner)?;
+            // Trusted, so ours. An interrupted run may have left it under the
+            // supervisor's umask, closed to the node's service account.
+            root.set_permissions(name, Permissions::from_mode(0o755))?;
         }
         stage_nodespec(root, &self.nodespec, bytes, owner)?;
         sync(root)?;

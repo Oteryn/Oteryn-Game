@@ -64,6 +64,48 @@ pub(super) async fn world_page(
     })
 }
 
+/// Every World in `worlds` with each GameNode that holds one of its Channels now.
+pub(super) async fn live_holders(
+    conn: &mut PgConnection,
+    worlds: &[Uuid],
+) -> Result<Vec<(Uuid, Uuid)>, E> {
+    let live: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT s.world_id, n.node_id
+         FROM admin_read.runtime_scope_assignments s
+         JOIN admin_read.node_registrations n ON n.node_id=s.holder_node_id
+          AND n.registration_revision=s.holder_registration_revision
+         WHERE s.state=1 AND n.state=1 AND s.world_id=ANY($1)
+         ORDER BY 1,2 LIMIT 101",
+    )
+    .bind(worlds)
+    .fetch_all(conn)
+    .await
+    .map_err(db_error)?;
+    if live.len() > 100 {
+        return Err(E::AdmLimitExceeded);
+    }
+    Ok(live)
+}
+
+/// The live Nodes of `worlds`, narrowed to the signed Node when there is one.
+pub(super) async fn live_targets(
+    conn: &mut PgConnection,
+    worlds: &[Uuid],
+    target: &Target,
+) -> Result<Vec<Uuid>, E> {
+    Ok(live_holders(conn, worlds)
+        .await?
+        .into_iter()
+        .map(|(_, node)| node)
+        .filter(|id| {
+            target
+                .node_id
+                .as_ref()
+                .is_none_or(|node| *node == id.to_string())
+        })
+        .collect())
+}
+
 pub(super) async fn node_page(
     conn: &mut PgConnection,
     nodes: &[Uuid],
@@ -126,7 +168,8 @@ pub(super) async fn overview(
     pool: Option<&PgPool>,
     worlds: &[String],
     world_ids: &[Uuid],
-    nodes: &[Uuid],
+    nodes: Option<&[Uuid]>,
+    target: &Target,
     deadline: Instant,
 ) -> Result<Overview, E> {
     let params = || Page {
@@ -159,6 +202,14 @@ pub(super) async fn overview(
         Err(e) => return Err(e),
     };
     let worlds = world_page(Some(&mut tx), worlds, params()).await?;
+    let live;
+    let nodes = match nodes {
+        Some(nodes) => nodes,
+        None => {
+            live = live_targets(&mut tx, world_ids, target).await?;
+            live.as_slice()
+        }
+    };
     let nodes = node_page(&mut tx, nodes, world_ids, params()).await?;
     if worlds.next_cursor.is_some() || nodes.next_cursor.is_some() {
         overview

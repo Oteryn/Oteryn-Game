@@ -5,7 +5,7 @@ use crate::durability::public_projections::house_catalogue::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SHARDS: [&str; 2] = [
     include_str!(concat!(
@@ -75,7 +75,7 @@ impl HouseCatalogue {
             records: metadata_over(map.map_revision(), map.facts().house_ids(), |pos| {
                 map.facts().house_id(pos)
             })
-            .map(|rows| HouseRecords {
+            .map(|(rows, _)| HouseRecords {
                 auctions: auction_properties(&rows, map.facts().tiles_by_house()),
                 metadata: rows.into_iter().map(|(_, row)| row).collect(),
             }),
@@ -102,18 +102,23 @@ impl HouseCatalogue {
     }
 }
 
+/// The served records of a map by source House id, sorted by House key.
+type ServedHouses = Vec<(u32, PublicHouseMetadata)>;
+
 /// The catalogue over the House ids of a checked map: every id it carries, and the id of a tile.
-fn metadata_over(
+/// The second value is the House key of every id of the map, retired Houses included.
+pub(super) fn metadata_over(
     map_revision: &str,
     house_ids: impl Iterator<Item = u32>,
     house_id: impl Fn(crate::map::overlay::TilePos) -> Option<u32>,
-) -> Result<Vec<(u32, PublicHouseMetadata)>, ()> {
+) -> Result<(ServedHouses, BTreeMap<u32, String>), ()> {
     // House catalogue owner contract §3: names/town/size/beds/rent are committed
     // client facts; engine house ids are a source join only, never public identity.
     let mut expected = house_ids.collect::<BTreeSet<_>>();
     let mut keys = BTreeSet::new();
     let mut source_ids = BTreeSet::new();
     let mut records = Vec::new();
+    let mut identities = BTreeMap::new();
     let mut digest = Sha256::new();
     digest.update(b"oteryn:public-house-catalogue:v2\0");
     digest.update(map_revision.as_bytes());
@@ -152,6 +157,7 @@ fn metadata_over(
             }) {
                 return Err(());
             }
+            identities.insert(source.house_id, h.identity.key.clone());
             if h.retired {
                 continue;
             }
@@ -181,14 +187,14 @@ fn metadata_over(
         return Err(());
     }
     records.sort_unstable_by(|(_, a), (_, b)| a.house_key.cmp(&b.house_key));
-    Ok(records)
+    Ok((records, identities))
 }
 
 pub(super) type AuctionProperty = (String, &'static str, u64, Vec<[i32; 3]>);
 
 fn auction_properties(
     rows: &[(u32, PublicHouseMetadata)],
-    mut tiles_by_house: std::collections::BTreeMap<u32, Vec<crate::map::overlay::TilePos>>,
+    mut tiles_by_house: BTreeMap<u32, Vec<crate::map::overlay::TilePos>>,
 ) -> Vec<AuctionProperty> {
     rows.iter()
         .filter_map(|(source, row)| {
@@ -559,10 +565,19 @@ epoch_fence_file = "/missing/public.fence"
             }
         }
         assert!(!regions.is_empty() && !houses.is_empty());
-        let rows = metadata_over("committed-map", houses.values().copied(), |pos| {
+        let (rows, identities) = metadata_over("committed-map", houses.values().copied(), |pos| {
             houses.get(&pos).copied()
         })
         .map_err(|()| "the catalogue refused the committed map".to_owned())?;
+        assert_eq!(
+            identities.keys().copied().collect::<BTreeSet<_>>(),
+            houses.values().copied().collect::<BTreeSet<_>>(),
+            "every House id of the map has its key"
+        );
+        assert!(
+            rows.iter()
+                .all(|(source, row)| identities.get(source) == Some(&row.house_key))
+        );
         let mut expected = 0;
         for raw in SHARDS {
             let shard: Shard = serde_json::from_str(raw).map_err(|e| e.to_string())?;

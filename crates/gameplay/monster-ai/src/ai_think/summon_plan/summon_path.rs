@@ -76,7 +76,11 @@ impl MonsterThinkReader for NativeMonsterThinkRead<'_, '_, '_> {
                 map: &mut self.map,
                 unknown: false,
                 runtime,
-                occupancy: crate::movement::path_search::PathOccupancy::current(runtime),
+                occupancy: crate::movement::path_search::PathOccupancy::for_creature(
+                    runtime,
+                    from.position(),
+                    false,
+                ),
                 start: from.position(),
                 target: to.position(),
             };

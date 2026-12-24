@@ -1,5 +1,5 @@
 //! Wake/mutex composition for the World-owned, session-independent respawn job.
-use super::{ComposedFreshAdmission, operator_event};
+use super::{ComposedFreshAdmission, connection, cyclopedia, operator_event};
 use crate::foundation::RuntimeScopeRefV1;
 use crate::foundation::owner_timer::{OwnerClock, SemanticTimeMicros};
 use crate::monster_owner_cycle::respawn_job::{MonsterRespawnJob, RespawnExit};
@@ -63,6 +63,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return ("unknown", RespawnExit::Shutdown);
         }
 
+        // A permanent refusal keeps the loop, as an operator can still repair the stored World,
+        // but names itself once: until it is repaired this Channel spawns nothing.
+        let mut reported = None;
         loop {
             let Some(initialized) = stopping_first(
                 self.root
@@ -73,8 +76,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return ("unknown", RespawnExit::Shutdown);
             };
-            if initialized.is_ok() {
-                break;
+            match initialized {
+                Ok(()) => break,
+                Err(cyclopedia::RespawnInitRefusal::Permanent(reason))
+                    if reported != Some(reason) =>
+                {
+                    reported = Some(reason);
+                    connection::report_permanent_admission_failure("world_respawns", reason);
+                }
+                Err(_) => {}
             }
             if stopping_first(
                 tokio::time::sleep(std::time::Duration::from_secs(1)),

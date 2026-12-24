@@ -121,7 +121,7 @@ impl DurabilityRoot {
                 .bind(fence.character_id.as_bytes().as_slice()).bind(after).execute(&mut **tx).await?;
             if paid>0 {
                 let Some(fee)=fee else {return Ok(Err(CharacterProgressionError::InvalidInput));};
-                let burn=FeeBurnRequest {cause:FeeBurnCause::BosstiarySlot {occurrence},fee_gold_units:paid,transaction_id:fee.transaction_id,event_id:fee.event_id,occurred_at_unix_ms:fee.occurred_at_unix_ms,server_build_id:"oteryn-game-server".into(),change:fee.change};
+                let burn=FeeBurnRequest {cause:FeeBurnCause::BosstiarySlot {occurrence},fee_gold_units:paid,transaction_id:fee.transaction_id,event_id:fee.event_id,occurred_at_unix_ms:fee.occurred_at_unix_ms,server_build_id:crate::durability::character_authority::SERVER_BUILD_ID.into(),change:fee.change};
                 match burn_fee_in_transaction(&mut tx,&fence,&burn).await {
                     Ok(crate::durability::item_fee_burn::FeeBurnOutcome::Burned(_))=>(),
                     Ok(_)=>return Err(DurabilityError::InvalidStoredState),
