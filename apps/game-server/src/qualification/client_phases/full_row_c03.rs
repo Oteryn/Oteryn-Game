@@ -428,7 +428,7 @@ async fn spawn(client: &mut DevClientSession, key: &str, at: TilePos) -> TestRes
             Err(_) => client.service_liveness(Duration::from_secs(1)).await?,
         }
     };
-    let entity = full_row_p05::parse_spawned_entity(&answer)?;
+    let entity = parse_spawned_entity(&answer)?;
     evidence(&format!(
         "FIXTURE_PLACEMENT row=C03.full creature={key} tile={at:?} entity={entity:?}"
     ));
