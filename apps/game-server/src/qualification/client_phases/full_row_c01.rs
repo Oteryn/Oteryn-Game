@@ -155,7 +155,7 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
     let starting_hp = client.actor_vitals().ok_or("step=armor observed=no-vitals")?.health;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
     let mut target_damage = false;
-    let mut attributed = None;
+    let mut attributed: Option<u64> = None;
     let mut armor_block = ArmorObservation::new(creature, own);
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -168,7 +168,10 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
             if let SessionEvent::Presentation(delta) = event {
                 for shown in delta.value {
                     if let PresentationEventKind::ValueText { target, attacker: Some(attacker), primary, .. } = shown.kind
-                        && target == own && attacker == creature && primary.value > 0 { attributed = Some(primary.value); }
+                        && target == own && attacker == creature && primary.value > 0 {
+                        // The vitals delta covers every hit taken in this window, not the last one.
+                        attributed = Some(attributed.map_or(primary.value, |sum| sum.saturating_add(primary.value)));
+                    }
                 }
             }
         }
@@ -253,10 +256,15 @@ fn inventory_signature(client: &DevClientSession) -> TestResult<Vec<(u32, u32)>>
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let mut client = connect_world(clients, 0xc1)
+    character_prep::declare_seeded(
+        "C01.full",
+        "3 carried platinum coins",
+        "the melee kit costs 205 gold, past the rat hunt",
+    );
+    let mut client = character_prep::connect_world_with_items(clients, 0xc1, &[(3035, 3)])
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
     let definitions = provisioning::item_index()?;
@@ -275,7 +283,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         {
             return Err(format!("step=equipment item={id} observed=no-carried-item").into());
         }
-        let outcome = client.session_mut().equip_item_definition(reference).await?;
+        let outcome = provisioning::equip_prepared(&mut client, reference).await?;
         if outcome.status != CommandStatus::Accepted || outcome.outcome != ItemMoveOutcome::Moved {
             return Err(format!("step=equipment item={id} slot={slot:?} observed={outcome:?} need=Moved").into());
         }
@@ -352,7 +360,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step=relog observed=session/xp/loot-mismatch xp={after_xp:?}->{durable_xp:?} need=durable-state").into());
     }
     row.pass("relog-xp-loot", "fresh-session-identical-xp-and-loot");
-    let _ = fresh.session_mut().logout().await;
+    super::full_row_p05::logout_after_combat(&mut fresh).await?;
     if let Some(gap) = row.armor_gap {
         return Err(gap.into());
     }

@@ -39,9 +39,9 @@ const STEPS: [&str; 10] = [
     "admission", "tabs", "baseline", "critical", "leech", "reflect", "cleave", "perfect-shot", "fatal", "refusal-relog",
 ];
 const FIGHT_SECONDS: u64 = 25;
-/// The attributed damage frames carry no critical, fatal or perfect-shot mark, so the client
-/// cannot tell those hits from ordinary damage.
-const UNMARKED: &str = "needed=server-mark-on-the-hit;ValueText-has-no-critical-fatal-or-perfect-shot-mark;source=crates/protocol-oteryn/src/presentation.rs:101";
+/// The server marks these hits (critical effect 173, fatal effect 230, the perfect-shot text),
+/// but this row neither grants the gear that produces them nor asserts those marks yet.
+const UNMARKED: &str = "needed=marking-gear-and-assertion-of-the-server-hit-marks;source=crates/gameplay/dispatch/src/gameplay_transport/attack/equipped_offence.rs:157";
 
 struct Row {
     started: std::time::Instant,
@@ -643,7 +643,7 @@ fn needed(stat: &str, projection: i64) -> String {
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
     let mut client = connect_world(clients, 0xc3).await?;
@@ -801,7 +801,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .filter(|s| s.1 == me && s.2 == Some(me))
         .collect();
     let inventory = custody(&client)?;
-    logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0xc4).await?;
     let after = Stats::read(&mut fresh).await?;
@@ -893,15 +893,22 @@ pub(super) async fn capacity_baseline(
         carried,
         first_sequence,
     )?;
-    let events = client
-        .wait_for_events(Duration::from_secs(10))
-        .await
-        .map_err(|error| {
-            format!(
-                "C03 waiting for InventoryCapacity at {first_sequence}, last sequence {}: {error}",
-                client.last_server_sequence()
-            )
-        })?;
+    let events = loop {
+        let mut events = client
+            .wait_for_events(Duration::from_secs(10))
+            .await
+            .map_err(|error| {
+                format!(
+                    "C03 waiting for InventoryCapacity at {first_sequence}, last sequence {}: {error}",
+                    client.last_server_sequence()
+                )
+            })?;
+        // Local negotiation marker the session queues at join (no server sequence or domain).
+        events.retain(|event| !matches!(event, SessionEvent::SpellParametersSelected));
+        if !events.is_empty() {
+            break events;
+        }
+    };
     if !matches!(events.first(), Some(SessionEvent::InventoryCapacity(delta)) if delta.server_sequence == first_sequence)
     {
         return Err(format!("C03 first post-admission event was not InventoryCapacity at {first_sequence}: {:?}, last sequence {}", events.first(), client.last_server_sequence()).into());

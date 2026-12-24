@@ -18,7 +18,7 @@ const STARTER_CONJURE: &str = "adori dis min vis";
 const ORDINARY_CONJURE: &str = "adori min vis";
 const CONJURED_CHARGES: u64 = 10;
 const XODET: &str = "oteryn:npc.xodet";
-const THAIS_XODET: (u16, u16, i8) = (32398, 32222, 7);
+const THAIS_XODET: (u16, u16, i8) = (32398, 32222, -7);
 const XODET_WANDER_RADIUS: u32 = 2;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -29,7 +29,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result = result.unwrap_or_else(|_| {
         Err("step=journey observed=timeout-240s need=all-native-replies-and-deltas".into())
     });
-    let result: TestResult = result.and(Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into()));
     if let Err(error) = &result {
         evidence(&format!("C06_GAP {error}"));
     }
@@ -52,11 +51,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let peer = character_prep::dedicated_character(&scope, "NODE_BOOT_C06_PEER_ACCOUNT").await?;
     let (accounts, characters) = peer.replace_slot(&scope, 0)?;
     let clients = &SeamClients { accounts: &accounts, characters: &characters, ..scope };
-    if clients.accounts.iter().any(|account| !requires_platform_grant(account)) {
+    // Only slots 0 and 1 hold C06 accounts; the other packet accounts are not used here.
+    if clients.accounts[..2].iter().any(|account| !requires_platform_grant(account)) {
         return Err(full_row_c02::PLATFORM_ADMISSION_GAP.into());
     }
+    // Both rune legs need level 15 and the healing rune needs magic level.
+    character_prep::declare_seeded("C06", "level-100-sorcerer-magic-level-4-500-gold", "use both runes");
+    character_prep::prepare_build(clients, 1, 100, "c16c-sorcerer").await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -68,12 +71,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let damage = provisioning::item_reference(&index, DAMAGE_RUNE_ID)?;
     let healing = provisioning::item_reference(&index, HEAL_RUNE_ID)?;
     let blank = provisioning::item_reference(&index, BLANK_RUNE_ID)?;
-    let mut client = connect_world(clients, 0xc6).await?;
+    let mut client = character_prep::connect_world_with_items(clients, 0xc6, &[(3035, 5)]).await?;
     // Xodet's pinned price is ten gold per blank rune. The second blank
     // makes the immediate repeat test cooldown rather than reagent absence.
-    super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 20)
-        .await
-        .map_err(|error| format!("step=1 observed=fund-blank-runes:{error}"))?;
     acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2)
         .await
         .map_err(|error| format!("step=1 item={BLANK_RUNE_ID} {error}"))?;
@@ -167,9 +167,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step=4 healing rune absent from pinned spell catalogue")?;
     let cooldown = spell.groups.iter().map(|group| group.cooldown_micros)
         .fold(spell.cooldown_micros, u64::max);
-    super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 190)
-        .await
-        .map_err(|e| format!("step=4 observed=fund-healing-runes:{e}"))?;
     acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2)
         .await
         .map_err(|error| format!("step=4 item={HEAL_RUNE_ID} {error}"))?;
@@ -225,7 +222,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                     cooldown_until = cooldown_until.max(tokio::time::Instant::now() + Duration::from_millis(remaining));
                 }
             }
-            matches!(event, SessionEvent::ActorVitals(delta) if delta.value.health > damaged)
+            // A regeneration tick is not the rune: require full health or a rune-sized gain.
+            matches!(event, SessionEvent::ActorVitals(delta) if delta.value.health > damaged
+                && (delta.value.health == delta.value.max_health
+                    || delta.value.health - damaged >= 20))
         },
     )
     .await?;
