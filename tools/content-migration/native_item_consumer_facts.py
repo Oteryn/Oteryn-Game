@@ -11,7 +11,7 @@ from pathlib import Path
 
 from authored_static_item_constructors import definitions
 from grizzly_shop_profiles import accepted_first
-from import_cyclopedia_global import apply_stats, load_capture
+from import_cyclopedia_global import SKILL_KINDS, apply_stats, load_capture
 
 ROOT = Path(__file__).resolve().parents[2]
 PATH = "tools/content-schema/native-gameplay/item-consumer-facts.json"
@@ -83,12 +83,7 @@ def crystal_names(xml, doors):
 
 
 def newly_admitted_marketability(root, prior, train):
-    from engine_items import load_appearance_objects
-
-    raw = (root / f"content/assets/files/appearances-{CLIENT_SHA}.dat").read_bytes()
-    if hashlib.sha256(raw).hexdigest() != CLIENT_SHA:
-        raise ValueError("Global Item appearance bank digest differs")
-    appearances = load_appearance_objects(raw)
+    appearances = client_objects(root)
     facts = {}
     for key, row in sorted(train.items()):
         if (
@@ -240,6 +235,135 @@ def apply(root, items, loot_admissions):
             )
 
     apply_equipment_details(root, items, records)
+
+
+def client_objects(root):
+    from engine_items import load_appearance_objects
+
+    raw = (root / f"content/assets/files/appearances-{CLIENT_SHA}.dat").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != CLIENT_SHA:
+        raise ValueError("Global Item appearance bank digest differs")
+    return load_appearance_objects(raw)
+
+
+def market_facts(root):
+    """Map each Crystal market Item to whether it is its own ware.
+
+    A filled or worn variant trades under another Item id: the butterfly kits
+    4865 and 4866 under 4863, the plant samples 4869 and 4870 under 4867, the
+    recorded resonance crystal 7315 under 7242 and the depth galea 14258 under
+    13995. Such a variant is known not to be a ware itself.
+    """
+    market = json.loads((root / CRYSTAL_MARKET).read_bytes())
+    if market["donor"]["revision"] != CRYSTAL:
+        raise ValueError("Crystal market evidence revision differs")
+    objects = client_objects(root)
+    return {
+        f"{PREFIX}{identifier}": ware == identifier
+        for identifier in market["crystal_market_ids"]
+        if (
+            ware := objects.get(identifier, {})
+            .get("flags", {})
+            .get("market.trade_as_object_id")
+        )
+        is not None
+    }
+
+
+def complete_marketability(records, facts):
+    """State the ware fact where a materializable profile does not know it."""
+    for row in records:
+        key = row["production_definition"]["production_key"]
+        if key not in facts or not row["admission"]["materializable"]:
+            continue
+        current = fact(row, "trade_restrictions", "marketable")
+        if current not in (None, UNKNOWN):
+            continue
+        semantics = row["semantics"]
+        trade = semantics.get("trade_restrictions", {}).get("value", {})
+        semantics["trade_restrictions"] = known(
+            {
+                "account_binding_policy": UNKNOWN,
+                "character_binding_policy": UNKNOWN,
+                "tradeable": UNKNOWN,
+                "vocations": UNKNOWN,
+                **trade,
+                "marketable": known(facts[key]),
+            }
+        )
+
+
+# Global Cyclopedia lines that the Skill Boost line does not repeat.
+CLIENT_MODIFIERS = {
+    "Damage Reflection": ("REFLECT_DAMAGE", "SIGNED_POINTS"),
+    "Cleave": ("CLEAVE_PERCENT", "RATIONAL_PERCENT"),
+    "Mantra": ("MANTRA", "SIGNED_POINTS"),
+}
+
+
+def client_modifiers(basic):
+    result = {}
+    for label, (kind, parameter) in CLIENT_MODIFIERS.items():
+        if label not in basic:
+            continue
+        percentage = parameter == "RATIONAL_PERCENT"
+        match = re.fullmatch(r"(\d+)(%?)", basic[label])
+        if match is None or bool(match[2]) != percentage:
+            raise ValueError(f"Unrecognized Cyclopedia {label}: {basic[label]}")
+        value = int(match[1])
+        result[kind] = {
+            "kind": parameter,
+            "value": {"numerator": value, "denominator": 1} if percentage else value,
+        }
+    return result
+
+
+def modifier_values(record):
+    rows = (fact(record, "skill_modifiers", "modifiers") or {}).get("value", [])
+    return {row["kind"]: row["parameter"].get("value") for row in rows}
+
+
+def complete_client_modifiers(records, captured):
+    """Give equipment the reflection, cleave and mantra that Global shows."""
+    for row in records:
+        key = row["production_definition"]["production_key"]
+        if not key.startswith(PREFIX):
+            continue
+        entry = captured.get(int(key.removeprefix(PREFIX)))
+        if entry is None or not row["admission"]["materializable"]:
+            continue
+        expected = client_modifiers(entry["basic"])
+        present = modifier_values(row)
+        if all(present.get(kind) == value for kind, value in expected.items()):
+            continue
+        rows = {
+            modifier["kind"]: modifier
+            for modifier in (fact(row, "skill_modifiers", "modifiers") or {}).get(
+                "value", []
+            )
+        }
+        for kind, value in expected.items():
+            rows[kind] = {
+                "evaluation_phase": UNKNOWN,
+                "priority": UNKNOWN,
+                "target_domain": UNKNOWN,
+                **rows.get(kind, {}),
+                "kind": kind,
+                "parameter": known(value),
+            }
+        row["semantics"]["skill_modifiers"] = known(
+            {
+                "modifiers": known(
+                    sorted(rows.values(), key=lambda m: SKILL_KINDS.index(m["kind"]))
+                )
+            }
+        )
+
+
+def complete(root, records):
+    """Fill the consumer facts after every source owner has added its records."""
+    complete_marketability(records, market_facts(root))
+    complete_client_modifiers(records, load_capture(root))
 
 
 def apply_equipment_details(root, items, records):
