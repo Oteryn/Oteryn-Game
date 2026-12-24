@@ -2177,6 +2177,45 @@ async fn sellable_item(
     Ok(None)
 }
 
+/// Leads both members to a place beside an authored spawn where nothing narrows the cave, so
+/// neither bars the other's way to the creature that comes to them.
+async fn meet_in_the_open(
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> TestResult {
+    let points = super::full_row_p05::spawn_points(spawns, creature);
+    let free = |at: TilePos| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
+    };
+    let open = |at: TilePos| {
+        points.iter().any(|(point, _)| {
+            at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 3
+        }) && (-1..=1)
+            .all(|dy| (-1..=1).all(|dx| town_actions::offset(at, dx, dy).is_some_and(&free)))
+    };
+    let from = tile(peer.world_spatial().actor_position)?;
+    let path = town_actions::town_action_route(world, from, open, true)
+        .ok_or("shared-xp-split: no open place beside an authored spawn")?;
+    keep_alive(client, walk_town_actions(peer, world, &path)).await?;
+    let spot = tile(peer.world_spatial().actor_position)?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let beside = |at: TilePos| {
+        at != spot
+            && free(at)
+            && at.floor == spot.floor
+            && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) == 1
+    };
+    let path = town_actions::town_action_route_avoiding(world, from, beside, true, |at| at != spot)
+        .ok_or("shared-xp-split: no way to the peer's open place")?;
+    keep_alive(peer, walk_town_actions(client, world, &path)).await
+}
+
 /// Brings both members beside one live creature and names it; nobody has attacked it yet.
 async fn surround_live_rat(
     client: &mut DevClientSession,
@@ -2185,7 +2224,7 @@ async fn surround_live_rat(
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
 ) -> TestResult<EntityRef> {
-    keep_alive(client, travel_to_spawn(peer, world, spawns, creature)).await?;
+    meet_in_the_open(client, peer, world, spawns, creature).await?;
     keep_alive(peer, travel_to_spawn(client, world, spawns, creature)).await?;
     let target = adjacent_creature(client)
         .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
