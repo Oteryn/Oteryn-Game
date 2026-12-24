@@ -978,7 +978,21 @@ impl MemoryScene<'_, '_, '_, '_> {
             "the Ground write precedes the step"
         );
         if expected.ground.first() != Some(&address(self.blocked)) {
-            self.load().await?;
+            if matches!(push, MemoryPush::HolderBusy) {
+                // The copy is refreshed beside the turns and was read before the push. The
+                // turn on it must ask for the tile again, not give the step up.
+                self.owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .native_profile_pass
+                    .note_refresh();
+                self.turn().await?;
+                assert_eq!(self.step_due().await?, due, "the step is retained");
+            } else {
+                self.load().await?;
+            }
             self.turn().await?;
             assert_eq!(self.position().await?, self.blocked, "the tile is free");
             assert_eq!(self.blocker().await?, expected, "one push only");

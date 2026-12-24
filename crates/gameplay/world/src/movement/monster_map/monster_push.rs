@@ -302,7 +302,7 @@ impl<'db> CurrentMonsterMap<'_, 'db> {
                 // A retained step may resume only after qualifying its current
                 // path. It can't transfer another cohort for the same timer.
                 if let Some(facts) = self.facts() {
-                    if facts.resolved_pushes().contains(key) {
+                    if facts.push_answered(key, step.next)? {
                         return Ok(MonsterPushPreparation::Blocked);
                     }
                     return self.plan_item_transfers(runtime, step, key, &source).await;

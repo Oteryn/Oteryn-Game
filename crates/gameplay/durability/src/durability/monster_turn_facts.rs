@@ -139,10 +139,12 @@ struct Wanted {
 
 /// Steps whose blockers were already handled by a committed or refused push.
 #[derive(Debug, Default)]
-pub struct ResolvedMonsterPushes(Mutex<VecDeque<([u8; 16], u64, u64)>>);
+pub struct ResolvedMonsterPushes(Mutex<VecDeque<(PushKey, Instant)>>);
+
+type PushKey = ([u8; 16], u64, u64);
 
 impl ResolvedMonsterPushes {
-    fn key(step: MonsterGroundStep) -> ([u8; 16], u64, u64) {
+    fn key(step: MonsterGroundStep) -> PushKey {
         (
             step.actor.placement_identity(),
             step.position_revision,
@@ -151,9 +153,17 @@ impl ResolvedMonsterPushes {
     }
 
     pub fn contains(&self, step: MonsterGroundStep) -> bool {
-        self.0
-            .lock()
-            .is_ok_and(|steps| steps.contains(&Self::key(step)))
+        self.answered_at(step).is_some()
+    }
+
+    /// When the push of this step was answered.
+    fn answered_at(&self, step: MonsterGroundStep) -> Option<Instant> {
+        let key = Self::key(step);
+        let steps = self.0.lock().ok()?;
+        steps
+            .iter()
+            .rev()
+            .find_map(|(known, at)| (*known == key).then_some(*at))
     }
 
     pub fn record(&self, step: MonsterGroundStep) {
@@ -161,7 +171,7 @@ impl ResolvedMonsterPushes {
             if steps.len() == RESOLVED_PUSHES {
                 steps.pop_front();
             }
-            steps.push_back(Self::key(step));
+            steps.push_back((Self::key(step), Instant::now()));
         }
     }
 }
@@ -414,6 +424,27 @@ impl MonsterTurnFacts {
 
     pub fn resolved_pushes(&self) -> &Arc<ResolvedMonsterPushes> {
         &self.pushes
+    }
+
+    /// Whether the push of this step was answered. A copy read before that answer still
+    /// shows the items where they were: it stops the turn, and `at` is read next.
+    pub fn push_answered(
+        &self,
+        step: MonsterGroundStep,
+        at: MovementLocalPosition,
+    ) -> Result<bool, SpellItemError> {
+        let Some(answered) = self.pushes.answered_at(step) else {
+            return Ok(false);
+        };
+        if self.loaded_at > answered {
+            return Ok(true);
+        }
+        if let Ok(mut wanted) = self.wanted.lock() {
+            wanted.tiles.insert(cell(at));
+        }
+        Err(SpellItemError::Rejected(
+            "ground tile was read before the push",
+        ))
     }
 }
 
