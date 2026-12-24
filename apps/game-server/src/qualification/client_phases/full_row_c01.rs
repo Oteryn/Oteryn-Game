@@ -170,13 +170,6 @@ async fn mode_attack(
     if reply.disposition != AttackIntentDisposition::Ok || changed.is_err() {
         return Err(format!("step=mode observed={reply:?}/state={:?} need=accepted-exact-delta", client.session_mut().combat_state()).into());
     }
-    let selected = client.session_mut().attack_target(Some(&creature)).await?;
-    let targeted = character_prep::await_state(client, "attack target", |client, _| {
-        client.session_mut().combat_state().is_some_and(|state| state.target == Some(creature)).then_some(())
-    }).await;
-    if selected.disposition != AttackIntentDisposition::Ok || targeted.is_err() {
-        return Err(format!("step=attack observed={selected:?} need=accepted-target-delta").into());
-    }
     let swing_hands = [EquipmentSlot::LeftHand, EquipmentSlot::RightHand].map(|slot| {
         client.inventory().and_then(|inventory| {
             inventory.equipment.iter().find(|entry| entry.slot == slot)
@@ -188,9 +181,27 @@ async fn mode_attack(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
     let mut target_damage = false;
     let mut attributed: Option<u64> = None;
+    let mut taken = 0_u64;
+    let mut attacking = None;
+    let mut targeted = false;
     let mut armor_block = ArmorObservation::new(creature, own);
     loop {
+        // The creature bites first: an offensive swing kills a rat before most of its bites land.
+        if attributed.is_some() && attacking.is_none() {
+            let selected = client.session_mut().attack_target(Some(&creature)).await?;
+            if selected.disposition != AttackIntentDisposition::Ok {
+                return Err(format!(
+                    "step=attack observed={selected:?} need=accepted-target-delta"
+                )
+                .into());
+            }
+            attacking = Some(tokio::time::Instant::now() + Duration::from_secs(5));
+        }
         client.service_liveness(Duration::from_millis(50)).await?;
+        targeted |= client
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| state.target == Some(creature));
         for event in client.take_events() {
             armor_block.observe(&event);
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
@@ -200,15 +211,21 @@ async fn mode_attack(
             if let SessionEvent::Presentation(delta) = event {
                 for shown in delta.value {
                     if let PresentationEventKind::ValueText { target, attacker: Some(attacker), primary, .. } = shown.kind
-                        && target == own && attacker == creature && primary.value > 0 {
-                        // The vitals delta covers every hit taken in this window, not the last one.
-                        attributed = Some(attributed.map_or(primary.value, |sum| sum.saturating_add(primary.value)));
+                        && target == own && primary.value > 0 {
+                        // The vitals delta covers every hit taken in this window, whoever dealt it.
+                        taken = taken.saturating_add(primary.value);
+                        if attacker == creature {
+                            attributed = Some(attributed.map_or(primary.value, |sum| sum.saturating_add(primary.value)));
+                        }
                     }
                 }
             }
         }
-        if target_damage && attributed.is_some() { break; }
+        if target_damage && attributed.is_some() && targeted { break; }
         if target_damage && target_died(client, creature) { return Ok(None); }
+        if !targeted && attacking.is_some_and(|until| tokio::time::Instant::now() >= until) {
+            return Err("step=attack observed=no-target-delta need=accepted-target-delta".into());
+        }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("step=damage observed=target:{target_damage}/incoming:{attributed:?} left_hand_ref_and_count={:?} right_hand_ref_and_count={:?} need=both-damage-deltas", swing_hands[0], swing_hands[1]).into());
         }
@@ -216,8 +233,8 @@ async fn mode_attack(
     let ending_hp = client.actor_vitals().ok_or("step=armor observed=post-vitals-absent")?.health;
     let shown = attributed.ok_or("step=armor observed=no-attributed-damage")?;
     let shown = u32::try_from(shown)?;
-    if starting_hp.checked_sub(shown) != Some(ending_hp) {
-        return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{shown} need=matching-observed-delta").into());
+    if starting_hp.checked_sub(u32::try_from(taken)?) != Some(ending_hp) {
+        return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken} need=matching-observed-delta").into());
     }
     if let Err(error) = chase_or_stand(client, world, creature, modes.chase, &mut armor_block).await
     {
