@@ -704,7 +704,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let states = self.states.spell_states.try_lock().ok()?;
         let mut phases = states.encounter_phases.active.lock().ok()?;
         let Some(player) = runtime
-            .visible_entities()
+            .visible_players_and_npcs()
             .players
             .into_iter()
             .find(|player| {

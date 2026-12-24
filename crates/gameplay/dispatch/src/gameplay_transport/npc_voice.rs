@@ -346,7 +346,7 @@ impl NpcVoiceState {
                 return Ok(VoiceThink::Replay);
             }
         }
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         let npc = visible
             .npcs
             .iter()

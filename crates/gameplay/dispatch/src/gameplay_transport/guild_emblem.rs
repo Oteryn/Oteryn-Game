@@ -43,7 +43,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                     .collect::<Option<Vec<_>>>()?
             } else {
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let mut players = Vec::new();
                 for (actor, _, session) in runtime.positioned_melee_player_census().ok()? {
                     let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {

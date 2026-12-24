@@ -319,7 +319,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .find(|l| entity(l.actor) == partner)
                     .ok_or_else(|| {
                         if runtime
-                            .visible_entities()
+                            .visible_players_and_npcs()
                             .players
                             .iter()
                             .any(|p| entity(p.actor) == partner)

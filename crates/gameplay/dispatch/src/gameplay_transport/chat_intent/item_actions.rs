@@ -133,7 +133,7 @@ impl ChatRuntime {
         if runtime.owner_fence().is_err() || runtime.npc_key(proposal.occurrence.actor).is_none() {
             return;
         }
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         let Some(npc) = visible
             .npcs
             .iter()
@@ -262,7 +262,7 @@ impl ChatRuntime {
         if runtime.player_control_facts(actor, session).is_err() {
             return;
         }
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         let Some(speaker) = visible.players.iter().find(|entry| entry.actor == actor) else {
             return;
         };

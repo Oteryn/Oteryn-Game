@@ -691,7 +691,7 @@ fn target_facts(
         companion.state.master.is_none() && !companion.state.policy.is_familiar
     } else {
         if !runtime
-            .visible_entities()
+            .visible_players_and_npcs()
             .players
             .iter()
             .any(|p| p.actor == target)

@@ -55,7 +55,7 @@ pub(super) fn speaker_position(
         });
     }
     runtime
-        .visible_entities()
+        .visible_players_and_npcs()
         .players
         .into_iter()
         .find(|entry| entry.actor == actor)
@@ -125,7 +125,7 @@ pub(in crate::gameplay_transport) fn live_npc(
             },
         });
     }
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let npc = visible.npcs.into_iter().find(|npc| {
         npc.actor.placement_identity() == named.identity && npc.generation == named.generation
     })?;

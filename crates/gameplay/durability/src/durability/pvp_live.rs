@@ -165,7 +165,7 @@ impl LivePvpActors {
             target_lease: runtime.bound_attacker_lease(target, target_session).ok()?,
             target_session,
             placements: runtime
-                .visible_entities()
+                .visible_players_and_npcs()
                 .players
                 .iter()
                 .map(|player| player.actor.placement_identity().to_vec())
@@ -174,7 +174,7 @@ impl LivePvpActors {
     }
 
     pub fn matches_current(&self, runtime: &ChannelRuntimeV1, session: GameSessionId) -> bool {
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         self.attacker.matches_current(runtime)
             && self.target.matches_current(runtime)
             && runtime.bound_attacker_lease(self.attacker_actor, session) == Ok(self.source_lease)

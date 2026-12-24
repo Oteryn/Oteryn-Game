@@ -570,7 +570,7 @@ impl NpcConversations {
             {
                 return Some(named);
             }
-            let visible = runtime.visible_entities();
+            let visible = runtime.visible_players_and_npcs();
             let npc = visible.npcs.iter().find(|npc| npc.actor == npc_ref)?;
             Some(EntityRef {
                 identity: npc.actor.placement_identity(),

@@ -53,7 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None
                 } else {
                     runtime
-                        .visible_entities()
+                        .visible_players_and_npcs()
                         .players
                         .into_iter()
                         .find_map(|player| {

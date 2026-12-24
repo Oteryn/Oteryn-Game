@@ -346,7 +346,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return refusal(TimedDisposition::Rejected);
             }
             if let Some(npc) = intent.npc {
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let Some(speaker) = visible.players.iter().find(|p| p.actor == actor) else {
                     return refusal(TimedDisposition::Rejected);
                 };
