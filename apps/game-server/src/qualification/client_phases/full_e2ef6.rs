@@ -1797,6 +1797,8 @@ async fn service_talk(
         text: text.into(),
     })
     .map_err(|error| format!("service talk encode: {error:?}"))?;
+    // The conversation change may be sent before or after the command's own result.
+    let sent_after = client.last_server_sequence();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let reply = loop {
         let reply = client
@@ -1825,11 +1827,17 @@ async fn service_talk(
         break reply;
     };
     loop {
-        let delta = client
-            .session_mut()
-            .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
-            .await?;
-        if delta.server_sequence <= reply.server_sequence {
+        let delta = tokio::time::timeout(
+            Duration::from_secs(5),
+            client
+                .session_mut()
+                .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1),
+        )
+        .await
+        .map_err(|_| {
+            format!("service talk {text}: accepted without a conversation change: {reply:?}")
+        })??;
+        if delta.server_sequence <= sent_after {
             continue;
         }
         let conversation = wire::decode_npc_conversation(&delta.payload)
@@ -2328,8 +2336,9 @@ async fn item_loss(
         let ground = ground_entries(&mut client, encounter).await?;
         let mut dropped = None;
         for entry in &ground {
-            let held = opened_container(&mut client, entry.handle).await?.unwrap_or_default();
-            dropped = held.into_iter().find(|item| item.item_definition_ref == original.item_definition_ref && item.count == original.count && item.sub_type == original.sub_type);
+            let held = opened_container(&mut client, entry.handle).await?;
+            evidence(&format!("E2EF6_GROUND C20b entry={entry:?} opened={held:?}"));
+            dropped = held.unwrap_or_default().into_iter().find(|item| item.item_definition_ref == original.item_definition_ref && item.count == original.count && item.sub_type == original.sub_type);
             if dropped.is_some() { break; }
         }
         let bag = dropped.ok_or_else(|| format!("lost original backpack is in no container on the death tile: {ground:?}"))?;

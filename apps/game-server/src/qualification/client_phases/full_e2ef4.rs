@@ -3353,6 +3353,9 @@ async fn finish_row(
     row: Row,
     result: TestResult,
 ) {
+    if let Err(error) = &result {
+        evidence(&format!("E2EF4_GAP row-error {error}"));
+    }
     if let Some(primary) = client.as_ref() {
         *previous = Some(primary.join_snapshot().game_session_id);
     }
