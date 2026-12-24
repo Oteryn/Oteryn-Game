@@ -21,7 +21,7 @@ pub(super) use serve::{
     ItemUseContention, regression_item_use_with_busy_holder, regression_world_use_with_busy_holder,
 };
 mod routing;
-pub(super) use routing::receipt::{original_wire, probed_wire};
+pub(super) use routing::receipt::{original_wire, probed, probed_wire};
 #[cfg(test)]
 pub(super) async fn route_wheel_gift_status_for_test(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,

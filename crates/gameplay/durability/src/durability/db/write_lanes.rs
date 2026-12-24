@@ -526,7 +526,7 @@ impl DurabilityRoot {
             queue.served(owner);
         }
         super::note_issued_pass();
-        note_holder_use(true);
+        note_holder_use(Some(caller));
         Ok(place())
     }
 

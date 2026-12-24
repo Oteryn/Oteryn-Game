@@ -396,6 +396,11 @@ fn changes_carried_items(callback: &Callback) -> bool {
             .is_some_and(|reward| reward.item_source_id.is_some())
 }
 
+/// Whether a step on this callback works on stored items.
+fn takes_stored_items(callback: &Callback) -> bool {
+    changes_carried_items(callback) || world_callbacks::phase::sea_ear_route(callback).is_some()
+}
+
 /// The boot refuses invalid embedded callbacks with the quest state catalogue.
 fn callbacks() -> &'static [Callback] {
     world_callbacks::embedded_callbacks().unwrap_or_default()
@@ -809,6 +814,29 @@ fn current_form(map: &BundleMap, key: u64) -> Option<u16> {
     map.facts
         .base_entry(pos, ordinal, id)
         .map(|facts| facts.appearance_id)
+}
+
+/// Whether a USE of this base object may belong to a quest or to a passage of its own. Known
+/// from Content and memory. Wide on purpose: stage, activation and tool are not asked here.
+pub(super) fn claims_use(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    map: &BundleMap,
+    position: TilePos,
+    key: u64,
+) -> bool {
+    use oteryn_gameplay_domain::domain::soulpit::{PassageTrigger, soulpit_passage};
+    rafzane_elevator::is_winch(position)
+        || soulpit_passage(PassageTrigger::Use, position).is_some()
+        || (22001..=22004).any(|unique| {
+            map.facts
+                .quest_callback_matches(key, Some(unique), None, None)
+        })
+        || map.facts.mummy_jar_step(map.overlay.base(), key).is_some()
+        || owner.scene_receipt_pending(map, key)
+        || owner
+            .callback_content()
+            .iter()
+            .any(|callback| callback.trigger == Trigger::Use && matches(map, callback, key))
 }
 
 pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
@@ -3282,6 +3310,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// Before a climb at the ladder on `spot`. Unlike a step, a climb is not taken up again after
+    /// its callbacks were put off, so what they need is saved first. `false`: it is not saved yet.
+    pub(super) async fn items_saved_for_steps_near(
+        &self,
+        session: GameSessionId,
+        spot: TilePos,
+    ) -> bool {
+        let Some(journal) = self
+            .states
+            .journal
+            .get()
+            .filter(|journal| journal.owes_items(session))
+        else {
+            return true;
+        };
+        let Some(map) = self.bundle_map() else {
+            return true;
+        };
+        // The player stands beside the ladder and comes out beside it, one floor up.
+        let mut near = [spot.floor, spot.floor.saturating_add(1)]
+            .into_iter()
+            .flat_map(|floor| {
+                (-1..=1).flat_map(move |dx| {
+                    (-1..=1).filter_map(move |dy| {
+                        Some(TilePos {
+                            x: spot.x.checked_add_signed(dx)?,
+                            y: spot.y.checked_add_signed(dy)?,
+                            floor,
+                        })
+                    })
+                })
+            });
+        let takes = near.any(|at| {
+            let Some(base) = map.overlay.base().tile(at.x, at.y, at.floor) else {
+                return false;
+            };
+            (0..base.depths().iter().filter(|depth| **depth == 0).count())
+                .filter_map(|ordinal| placement_key(at, u8::try_from(ordinal).ok()?))
+                .any(|key| {
+                    self.callback_content().iter().any(|callback| {
+                        matches!(callback.trigger, Trigger::StepIn | Trigger::StepOut)
+                            && takes_stored_items(callback)
+                            && matches(map, callback, key)
+                    })
+                })
+        });
+        if takes {
+            self.save_items_of(session).await;
+        }
+        !takes || !journal.owes_items(session)
+    }
+
     pub(super) async fn step_quest_callback(
         &self,
         permit: &SpellLanePermit,
@@ -3548,6 +3628,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return entered;
         }
+        // A callback that takes, gives or looks for carried items works on the stored rows. The
+        // step stays at this phase until what the player was shown is saved. Nobody waits here,
+        // because the lane is held.
+        let _writing = if selected
+            .iter()
+            .any(|(callback, _)| takes_stored_items(callback))
+        {
+            let writing = self.states.server_item_write(
+                session,
+                super::owner_copy::Part::Worn,
+                super::channel_journal::Unsaved::RefuseAny,
+            );
+            if writing.is_none() {
+                super::flag_busy(super::HolderBusy::deadline());
+                return entered;
+            }
+            writing
+        } else {
+            None
+        };
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut selected = selected;
         // A Rathleton civic result chooses between the alternative arrivals of

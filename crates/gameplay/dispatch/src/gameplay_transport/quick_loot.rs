@@ -1,4 +1,5 @@
 //! QUICKLOOT-1: manual commands delegate to the existing durable item loop.
+use super::channel_journal::Corpses;
 use super::{
     ComposedFreshAdmission,
     capabilities::OfferedCapability,
@@ -370,6 +371,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let Some(actor) = admitted.runtime_actor else {
             return refused(Refusal::Stale);
+        };
+        // The transaction finds the corpses itself, so none may be looted from memory meanwhile.
+        let Some(_corpse_write) = self.states.corpse_write_when_saved(Corpses::Any).await else {
+            return unavailable(&crate::durability::DurabilityError::RootNotReady);
         };
         let permit = match self.spell_lane_permit().await {
             Ok(permit) => permit,

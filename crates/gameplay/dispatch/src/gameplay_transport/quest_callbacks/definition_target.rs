@@ -4,6 +4,7 @@ use crate::durability::{item_use::ItemUseInventory, quest_world_callback::QuestW
 use crate::foundation::{
     SourceActorReservation, SourceActorReservationProof, source_reservation_seal,
 };
+use crate::gameplay_transport::channel_journal::Corpses;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent};
 
 struct GroundUseProof {
@@ -699,6 +700,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let request = QuestTransitionRequest {
             transition_key: callback.key.clone(),
             cause: QuestCause::Use(command_ref),
+        };
+        // The corpse changes under the lane, so the use is refused while loot from it is unsaved.
+        let used = [corpse.item.item_instance_id];
+        let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&used)) else {
+            return result(UseDisposition::Rejected);
         };
         let retained = self.states.command_ingress.pending(command_ref);
         let mut revision = self.revision_sequencer.acquire(current.character_id).await;

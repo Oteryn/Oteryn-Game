@@ -315,6 +315,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await;
         }
+        Box::pin(self.refresh_potion_bonuses()).await;
         self.load_wheel_gift(actor, game_session_id).await;
         // Creature work belongs to the shared source-owner cycle. A connection's
         // vitals refresh must not census or qualify the world's monster population.

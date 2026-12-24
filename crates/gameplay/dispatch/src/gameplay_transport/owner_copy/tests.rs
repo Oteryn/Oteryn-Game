@@ -395,6 +395,22 @@ async fn a_cancelled_write_drops_the_copy() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_command_answered_from_memory_keeps_the_copies_once() {
+    let copies = filled(1);
+    copies.keep_after_command(session(1));
+    copies.after_command(session(1));
+    assert_eq!(kept(&copies, 1), (true, true, true));
+    copies.after_command(session(1));
+    assert_eq!(kept(&copies, 1), (false, false, false));
+    // A write inside the kept command still reaches its own copy.
+    fill(&copies, 1);
+    copies.keep_after_command(session(1));
+    drop(copies.writing(Whose::Session(session(1)), Part::Pvp));
+    copies.after_command(session(1));
+    assert_eq!(kept(&copies, 1), (true, true, false));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_character_or_everyone_reaches_the_right_sessions() {
     let copies = filled(1);
     fill(&copies, 2);

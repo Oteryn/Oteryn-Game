@@ -65,11 +65,11 @@ impl ItemFluidChange {
 }
 
 impl ItemFluidRequest {
-    fn changes(&self) -> impl Iterator<Item = &ItemFluidChange> {
+    pub(super) fn changes(&self) -> impl Iterator<Item = &ItemFluidChange> {
         std::iter::once(&self.change).chain(&self.other)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         // A pour moves the whole fluid: one side empties, the other takes its sub-type.
         let pour = match &self.other {
             None => true,
@@ -385,7 +385,7 @@ async fn replay(
     }
 }
 
-async fn write_fluid(
+pub(super) async fn write_fluid(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
     request: &ItemFluidRequest,

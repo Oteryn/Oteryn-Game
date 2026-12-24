@@ -1,0 +1,268 @@
+//! Food and potions through the real command loop while no save runs at all.
+use super::*;
+use crate::durability::channel_batch::DurableChannelStore;
+use crate::durability::channel_batch::SaveSession;
+use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
+use crate::gameplay_transport::channel_journal::{
+    ChannelJournal, ChannelOwner, SaveReport, Timing, tests::rules,
+};
+use crate::gameplay_transport::container_view::ContainerObservation;
+use crate::gameplay_transport::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
+use crate::gameplay_transport::item_view::{ItemViewContinuity, SessionItemView};
+use oteryn_foundation::CancellationToken;
+use oteryn_protocol_oteryn::item_look::ItemLookResult;
+use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+
+struct Quiet;
+
+impl ChannelOwner for Quiet {
+    async fn collect(&self, _: &ChannelJournal) {}
+    fn report(&self, _: SaveReport) {}
+}
+
+async fn findings(harness: &Harness) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT item_instance_id::text || ' ' || finding FROM game_item_custody_findings() ORDER BY 1",
+    )
+    .fetch_all(&harness.pool)
+    .await?)
+}
+
+async fn quantities(harness: &Harness) -> TestResult<[i64; 2]> {
+    let mut found = [0; 2];
+    for (seed, quantity) in [100, 110].into_iter().zip(&mut found) {
+        *quantity = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
+            .bind(id(seed).as_slice())
+            .fetch_one(&harness.pool)
+            .await?;
+    }
+    Ok(found)
+}
+
+pub(super) async fn verify(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    admitted: AdmittedSession,
+    keys: [&str; 2],
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult {
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let session = SaveSession::of(&fence);
+    let journal = Arc::new(ChannelJournal::new(
+        true,
+        fence.runtime_scope,
+        fence.scope_ownership_generation,
+        rules(),
+        Timing::default(),
+    ));
+    owner
+        .states
+        .journal
+        .set(Arc::clone(&journal))
+        .map_err(|_| "one list for one Channel")?;
+    owner.refresh_potion_bonuses().await;
+    let before = findings(harness).await?;
+    let mut payloads = Vec::new();
+    for key in keys {
+        let definition = index
+            .definition_ref("Item", key, index.revision(key).ok_or("item revision")?)
+            .ok_or("wire definition")?;
+        payloads.push(
+            encode_item_use_intent(&UseIntent {
+                target: UseTarget::ItemByDefinition(definition),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            })
+            .map_err(debug)?,
+        );
+    }
+    let committed =
+        oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::Committed)
+            .map_err(debug)?;
+
+    // Nothing saves here, so an answer that waited for a commit would never come.
+    let (retained, output) =
+        wire_dispatch::exchange_retained(owner, admitted, (1..).zip(&payloads)).await?;
+    assert_eq!(
+        wire_results(&output)?,
+        [
+            (1, CommandStatus::Accepted, committed.clone()),
+            (2, CommandStatus::Accepted, committed.clone()),
+        ]
+    );
+    assert_eq!(harness.count("game_item_use_records").await?, 0);
+    assert_eq!(quantities(harness).await?, [3, 2], "nothing is saved yet");
+    let left = |journal: &ChannelJournal| -> TestResult<Vec<u32>> {
+        let carried = journal.carried(session).ok_or("memory knows the items")?;
+        Ok([100, 110]
+            .iter()
+            .map(|seed| {
+                carried
+                    .nested
+                    .iter()
+                    .find(|(_, entry)| entry.item.item_instance_id == id(*seed))
+                    .map_or(0, |(_, entry)| entry.item.quantity)
+            })
+            .collect())
+    };
+    assert_eq!(left(&journal)?, [2, 1]);
+
+    // The answer was lost and the same command comes again.
+    let actor = admitted.runtime_actor.ok_or("wire actor")?;
+    let definition = match oteryn_protocol_oteryn::world_object::decode_use_intent_target(
+        &admitted.continuity.selected_capabilities.to_vec(),
+        payloads.last().ok_or("potion")?,
+    )
+    .map_err(debug)?
+    .target
+    {
+        UseTarget::ItemByDefinition(definition) => definition,
+        _ => return Err("a hotkey".into()),
+    };
+    let again = owner
+        .use_from_memory(
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 2,
+                item_fence: retained.item_fence,
+            },
+            from_memory::CarriedUse::Definition(definition),
+        )
+        .await
+        .ok_or("memory answers its own command")?;
+    assert_eq!(again.disposition, UseDisposition::Committed);
+    assert_eq!(left(&journal)?, [2, 1], "a repeated command uses nothing");
+
+    // The food comes out of the nested bag while its use is not saved either. A move from
+    // memory changes the place that the next action starts from.
+    let command = |command_id| UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id,
+        item_fence: retained.item_fence,
+    };
+    let out = LoopMove {
+        item: ItemKey::Instance(id(100)),
+        count: None,
+        target: LoopTarget::MainBackpack,
+        slot: None,
+    };
+    assert_eq!(
+        owner.move_from_memory(actor, command(3), out).await,
+        Some(LoopMoveResult::Committed)
+    );
+    assert!(owner.moved_from_memory(actor, command(3)).await);
+    assert!(!owner.moved_from_memory(actor, command(4)).await);
+    let carried = journal.carried(session).ok_or("memory knows the items")?;
+    let backpack = carried.backpack.as_ref().ok_or("main backpack")?;
+    assert_eq!(backpack.entries.len(), 2, "the bag and the food");
+    assert_eq!(
+        owner.move_from_memory(actor, command(3), out).await,
+        Some(LoopMoveResult::Committed),
+        "the lost answer comes again"
+    );
+    assert!(Arc::ptr_eq(
+        &carried,
+        &journal.carried(session).ok_or("memory knows the items")?
+    ));
+    // A look and the open bag show what memory knows. The database still has one food more, and
+    // it lies in the inner bag there.
+    let mut views = SessionItemView::resume(ItemViewContinuity::default());
+    let from_memory::Remembered::Known(shown) = owner
+        .remembered_inventory(admitted.game_session_id, &views)
+        .await
+    else {
+        return Err("memory shows the backpack".into());
+    };
+    views.snapshot(shown, None).map_err(debug)?;
+    let handle = views
+        .table()
+        .handle(&ItemKey::Instance(id(100)))
+        .ok_or("the food has a handle")?;
+    let looked = owner
+        .look_item(
+            actor,
+            admitted.game_session_id,
+            retained.item_fence,
+            &views,
+            handle,
+        )
+        .await;
+    let food = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.item_policy(keys[0], index.revision(keys[0])?))
+        .ok_or("food policy")?;
+    let two = NonZeroU32::new(2).ok_or("two")?;
+    assert_eq!(
+        looked.result,
+        ItemLookResult::Text(
+            oteryn_gameplay_items::look::item_text(&food.record().semantics, two, -1)
+                .ok_or("food description")?
+        )
+    );
+    let Some(ContainerObservation::Container { entries, .. }) = owner
+        .observe_container(actor, retained.item_fence, ItemKey::Instance(id(90)))
+        .await
+    else {
+        return Err("the inner bag opens".into());
+    };
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.key != ItemKey::Instance(id(100)))
+    );
+    assert!(
+        Arc::ptr_eq(
+            &carried,
+            &journal.carried(session).ok_or("memory knows the items")?
+        ),
+        "a look changes nothing"
+    );
+
+    // A bag does not go into itself, and memory says so.
+    assert_eq!(
+        owner
+            .move_from_memory(
+                actor,
+                command(4),
+                LoopMove {
+                    item: ItemKey::Instance(id(80)),
+                    count: None,
+                    target: LoopTarget::Container(ItemKey::Instance(id(90))),
+                    slot: None,
+                }
+            )
+            .await,
+        Some(LoopMoveResult::Refused(LoopMoveRefusal::NotSupported))
+    );
+    assert_eq!(harness.count("game_item_loop_move_receipts").await?, 0);
+
+    let store = DurableChannelStore::new(owner.root, owner.character, owner.holder);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    tokio::select! {
+        end = journal.run(&store, &Quiet, &sequencer, &shutdown) => {
+            return Err(format!("the saver ended with {end:?}").into());
+        }
+        saved = journal.items_saved(&[session], &[], deadline) => {
+            assert!(saved, "every action is saved");
+        }
+    }
+    assert_eq!(harness.count("game_item_use_records").await?, 2);
+    let transactions: i64 =
+        sqlx::query_scalar("SELECT count(DISTINCT created_xact_id) FROM game_item_use_records")
+            .fetch_one(&harness.pool)
+            .await?;
+    assert_eq!(transactions, 1, "two stacks of one Character share a save");
+    assert_eq!(quantities(harness).await?, [2, 1]);
+    assert_eq!(harness.count("game_item_loop_move_receipts").await?, 1);
+    let parent: Vec<u8> = sqlx::query_scalar("SELECT decode(replace(parent_item_instance_id::text,'-',''),'hex') FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(id(100).as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+    assert_eq!(parent, id(70), "the food lies in the main backpack");
+    assert_eq!(findings(harness).await?, before);
+    Ok(())
+}

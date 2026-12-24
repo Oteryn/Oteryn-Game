@@ -1,0 +1,1440 @@
+//! The ordered list itself: what happened and is not saved yet. No lock, no clock, no database.
+//!
+//! The rule every function here keeps: what is durable is a prefix of the list. An entry may
+//! touch several Characters and is saved for all of them or for none. The one exception is a
+//! refused entry, which goes together with everything after it that could depend on it: every
+//! later entry of a Character, item or container that it touches, and so on.
+use super::{Change, Corpses, Ended, NotRecorded, Play, Timing};
+use crate::domain::CharacterId;
+use crate::durability::channel_batch::{
+    ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
+    ExperienceRules, KillFacts, MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, MAX_GROUP_ITEMS,
+    SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining, ShorterSaves,
+};
+use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::item_loop_move::LoopGroundItem;
+use crate::durability::item_queue::{GroupKeys, QueuedItem};
+use crate::durability::item_transfer::queued::CorpseCopy;
+use crate::durability::item_use::ItemUseInventory;
+use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// The most entries of one save. A longer list is saved in several, each a prefix.
+pub(super) const MAX_RUN: usize = 512;
+/// The most entries that may wait. The clock stops play long before; this bounds the memory.
+pub(super) const MAX_WAITING: usize = 20_000;
+/// So many sends of one save without a result, and its item actions are sent in smaller groups.
+const SLOW_SENDS: u8 = 3;
+/// The most corpses that are known. The oldest one goes first.
+const MAX_CORPSES: usize = 1_024;
+/// So long no loot is answered from memory after a writer of all corpses had to wait for some.
+/// Without it a Channel full of looters could keep that writer out for ever.
+const LOOT_PAUSE: Duration = Duration::from_secs(1);
+
+/// One thing that happened, with every Character it touches.
+#[derive(Debug, Clone)]
+pub(super) struct Entry {
+    number: u64,
+    /// When the oldest value in this entry was shown to a player.
+    born: Instant,
+    sessions: Vec<SaveSession>,
+    change: Change,
+}
+
+/// What an entry depends on, and what depends on it.
+#[derive(Default)]
+struct Touched {
+    characters: BTreeSet<CharacterId>,
+    /// Item instances. A container is one too.
+    items: BTreeSet<[u8; 16]>,
+}
+
+impl Entry {
+    fn items(&self) -> &[[u8; 16]] {
+        match &self.change {
+            Change::Item(item) => &item.touches,
+            _ => &[],
+        }
+    }
+
+    /// What this entry puts on the Ground.
+    fn dropped(&self) -> Option<&Arc<LoopGroundItem>> {
+        match &self.change {
+            Change::Item(item) => item.ground.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn touches(&self, touched: &Touched) -> bool {
+        self.sessions
+            .iter()
+            .any(|session| touched.characters.contains(&session.character))
+            || self.items().iter().any(|item| touched.items.contains(item))
+    }
+}
+
+/// How much of a Character stands still.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Freeze {
+    /// A commit-first action. HP, conditions and position go on; no action decides from them.
+    Values,
+    /// The session ends. Nothing of it may enter the list any more.
+    All,
+}
+
+/// What the unsaved entries of a Character agree on.
+#[derive(Debug, Clone, Copy)]
+struct Tail {
+    session: SaveSession,
+    /// The newest entry that touches the Character.
+    number: u64,
+    experience: Option<ExperiencePoint>,
+}
+
+/// The last session of a Character. It outlives its entries, so that a late value of an older
+/// session never stands beside the play of the new one.
+#[derive(Debug, Clone, Copy)]
+struct Newest {
+    session: SaveSession,
+    /// It was released, or its play went back.
+    ended: bool,
+}
+
+/// The carried items of a Character as its last recorded action left them.
+struct Carried {
+    session: SaveSession,
+    inventory: Arc<ItemUseInventory>,
+    /// The most that all of `inventory` may weigh. Read only when something is looted.
+    limit: Option<u64>,
+}
+
+/// What a corpse on the Ground holds, unsaved loot included. One copy for all players.
+struct KnownCorpse {
+    copy: Arc<CorpseCopy>,
+    /// From then on everybody may loot it.
+    free: Instant,
+}
+
+/// One writer of the server at work, see [`List::begin_carried_write`].
+struct ServerWrite {
+    number: u64,
+    game_session: GameSessionId,
+    /// Nothing is planned from the carried items meanwhile. They wait in `kept`.
+    alone: bool,
+    kept: Option<Carried>,
+}
+
+/// A save on its way. A resend passes the same save again.
+struct Flight {
+    entries: Arc<Vec<Entry>>,
+    save: ChannelSave,
+    /// The refusal of this save was answered with one repeat already.
+    repeated: bool,
+    /// The answer of a COMMIT is missing. Until the same save told it, nothing else may be sent.
+    unknown: bool,
+    /// Sends that surely wrote nothing.
+    failed: u8,
+}
+
+/// Where the refused entry is, as far as that is known.
+#[derive(Debug, Clone, Copy)]
+enum Suspect {
+    /// This item action. Everything before it goes out as one save, then it stands alone.
+    Item(u64),
+    /// Any entry up to this one. Halves follow, and no item action shares a save.
+    UpTo(u64),
+}
+
+/// What the answer to a save changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Settled {
+    Saved {
+        entries: usize,
+        characters: usize,
+    },
+    /// Send the same save again.
+    Again,
+    /// Smaller saves follow, to find the entry that is refused.
+    Halved,
+    Dropped {
+        characters: Vec<CharacterId>,
+        entries: usize,
+        reason: SaveRefusalReason,
+    },
+    LostRight,
+}
+
+/// How many of `entries` stand before item action `items + 1`.
+fn prefix(entries: &[Entry], items: usize) -> usize {
+    let mut left = items;
+    entries
+        .iter()
+        .take_while(|entry| {
+            if !matches!(entry.change, Change::Item(_)) {
+                return true;
+            }
+            let written = left > 0;
+            left = left.saturating_sub(1);
+            written
+        })
+        .count()
+}
+
+/// A run of entries with the plain ones folded: one value for each Character.
+struct Folded {
+    characters: Vec<CharacterSave>,
+    kills: Vec<KillFacts>,
+    items: Vec<Arc<QueuedItem>>,
+}
+
+/// `occurrence` names the reward of a Character that has one.
+fn fold<'e>(
+    entries: impl Iterator<Item = &'e Entry>,
+    occurrence: &mut dyn FnMut(CharacterId) -> Option<ExperienceRewardOccurrence>,
+) -> Option<Folded> {
+    let mut characters: BTreeMap<CharacterId, CharacterSave> = BTreeMap::new();
+    let (mut kills, mut items) = (Vec::new(), Vec::new());
+    for entry in entries {
+        if let Change::Item(item) = &entry.change {
+            items.push(Arc::clone(item));
+            continue;
+        }
+        for session in &entry.sessions {
+            characters
+                .entry(session.character)
+                .or_insert_with(|| CharacterSave::new(*session));
+        }
+        let own = entry
+            .sessions
+            .first()
+            .and_then(|session| characters.get_mut(&session.character));
+        match &entry.change {
+            Change::Kill { facts, steps } => {
+                for step in steps {
+                    let save = characters.get_mut(&step.character)?;
+                    if let Some(group) = &mut save.experience {
+                        group.after = step.after;
+                        group.rewards.push((step.occurrence, step.amount));
+                    } else {
+                        save.experience = Some(ExperienceGroup {
+                            occurrence: occurrence(step.character)?,
+                            before: step.before,
+                            after: step.after,
+                            rewards: vec![(step.occurrence, step.amount)],
+                        });
+                    }
+                }
+                kills.push(facts.clone());
+            }
+            Change::Training(change) => {
+                let save = own?;
+                // `push` checked that they join.
+                save.training = Some(match &save.training {
+                    Some(before) => before.then(change).unwrap_or_else(|| change.clone()),
+                    None => change.clone(),
+                });
+            }
+            Change::Position(value) => own?.position = Some(value.clone()),
+            Change::Conditions(value) => own?.conditions = Some(value.clone()),
+            Change::Item(_) => {}
+        }
+    }
+    Some(Folded {
+        characters: characters.into_values().collect(),
+        kills,
+        items,
+    })
+}
+
+/// The entries of one save, for the case that it has to end early. Only then they are folded
+/// again. Number and identities are those of the whole save, because only one of the two is ever
+/// committed.
+struct Prefixes {
+    entries: Arc<Vec<Entry>>,
+    whole: ChannelSave,
+}
+
+impl ShorterSaves for Prefixes {
+    fn up_to(&self, items: usize) -> Option<ChannelSave> {
+        let known = self.whole.batch.as_ref();
+        let count = prefix(&self.entries, items);
+        let folded = fold(self.entries.iter().take(count), &mut |character| {
+            known?
+                .characters
+                .iter()
+                .find(|save| save.session.character == character)?
+                .experience
+                .as_ref()
+                .map(|group| group.occurrence)
+        })?;
+        let batch = if folded.characters.is_empty() {
+            None
+        } else {
+            let whole = known?;
+            Some(Arc::new(ChannelBatch {
+                scope: whole.scope,
+                generation: whole.generation,
+                number: whole.number,
+                id: whole.id.with_items(items).ok()?,
+                rules: whole.rules.clone(),
+                characters: folded.characters,
+                kills: folded.kills,
+            }))
+        };
+        Some(ChannelSave {
+            batch,
+            items: folded.items,
+            shorter: None,
+            ..self.whole.clone()
+        })
+    }
+}
+
+pub(super) struct List {
+    scope: RuntimeScopeRefV1,
+    generation: ScopeOwnershipGeneration,
+    rules: Arc<dyn ExperienceRules>,
+    timing: Timing,
+    /// The number of the next entry.
+    next: u64,
+    /// Every entry up to this one is saved or dropped.
+    settled: u64,
+    /// The number of the last committed save.
+    saved_batch: u64,
+    waiting: VecDeque<Entry>,
+    flight: Option<Flight>,
+    tails: BTreeMap<CharacterId, Tail>,
+    /// The newest session of every Character that was here.
+    newest: BTreeMap<CharacterId, Newest>,
+    /// Characters of a commit-first action, with what of theirs may not change meanwhile.
+    frozen: BTreeMap<CharacterId, Freeze>,
+    /// What each Character carries, unsaved item actions included.
+    carried: BTreeMap<CharacterId, Carried>,
+    /// The writers of the server that work on carried items now.
+    writing: Vec<ServerWrite>,
+    writes: u64,
+    /// The corpses that players loot from memory.
+    corpses: BTreeMap<[u8; 16], KnownCorpse>,
+    /// Reads of corpses that run now. As `reading`.
+    corpse_reads: BTreeMap<[u8; 16], u64>,
+    /// How many writers work on corpses outside this list now.
+    corpse_writes: usize,
+    /// Until then all loot is left to its transaction.
+    loot_paused: Option<Instant>,
+    /// How often drops went back that players saw on the Ground.
+    drops_lost: u64,
+    /// Reads of carried items that run now. One is good only while its number still stands here.
+    reading: BTreeMap<CharacterId, (GameSessionId, u64)>,
+    reads: u64,
+    /// The last entry of the present round. Everything up to it is saved without a pause.
+    round: u64,
+    /// While a refused save is taken apart.
+    suspect: Option<Suspect>,
+    /// The most item actions of the next save. It halves while the store is too slow for a group
+    /// and doubles again with every save.
+    group_items: usize,
+    trained: BTreeMap<CharacterId, SavedTraining>,
+    drops: VecDeque<Instant>,
+    held_since: Option<Instant>,
+    resume_at: Option<Instant>,
+    early: bool,
+    stopping: bool,
+    lost: bool,
+}
+
+impl List {
+    pub(super) fn new(
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        rules: Arc<dyn ExperienceRules>,
+        timing: Timing,
+    ) -> Self {
+        Self {
+            scope,
+            generation,
+            rules,
+            timing,
+            next: 1,
+            settled: 0,
+            saved_batch: 0,
+            waiting: VecDeque::new(),
+            flight: None,
+            tails: BTreeMap::new(),
+            newest: BTreeMap::new(),
+            frozen: BTreeMap::new(),
+            carried: BTreeMap::new(),
+            writing: Vec::new(),
+            writes: 0,
+            corpses: BTreeMap::new(),
+            corpse_reads: BTreeMap::new(),
+            corpse_writes: 0,
+            loot_paused: None,
+            drops_lost: 0,
+            reading: BTreeMap::new(),
+            reads: 0,
+            round: 0,
+            suspect: None,
+            group_items: MAX_GROUP_ITEMS,
+            trained: BTreeMap::new(),
+            drops: VecDeque::new(),
+            held_since: None,
+            resume_at: None,
+            early: false,
+            stopping: false,
+            lost: false,
+        }
+    }
+
+    /// The store told the number of the last save of this owner.
+    pub(super) const fn opened(&mut self, saved_batch: u64) {
+        self.saved_batch = saved_batch;
+    }
+
+    pub(super) const fn scope(&self) -> (RuntimeScopeRefV1, ScopeOwnershipGeneration) {
+        (self.scope, self.generation)
+    }
+
+    /// Add one change of these sessions. Nothing is added unless all of them may go on.
+    pub(super) fn push(
+        &mut self,
+        sessions: Vec<SaveSession>,
+        change: Change,
+        now: Instant,
+    ) -> Result<(), NotRecorded> {
+        self.may_push(&sessions, &change, now)?;
+        // A newer value of the same kind takes the place of the one that still waits. It goes
+        // to the end, so that no prefix holds a value from after its last entry.
+        let mut born = now;
+        if change.is_state()
+            && let [session] = sessions.as_slice()
+            && let Some(index) = self.waiting.iter().rposition(|entry| {
+                entry.change.same_kind(&change) && entry.sessions.first() == Some(session)
+            })
+            && let Some(older) = self.waiting.remove(index)
+        {
+            born = older.born;
+        }
+        let number = self.next;
+        self.next += 1;
+        for session in &sessions {
+            self.newest.insert(
+                session.character,
+                Newest {
+                    session: *session,
+                    ended: false,
+                },
+            );
+            let tail = self.tails.entry(session.character).or_insert(Tail {
+                session: *session,
+                number,
+                experience: None,
+            });
+            tail.number = number;
+            if let Change::Kill { steps, .. } = &change
+                && let Some(step) = steps
+                    .iter()
+                    .find(|step| step.character == session.character)
+            {
+                tail.experience = Some(step.after);
+            }
+        }
+        self.waiting.push_back(Entry {
+            number,
+            born,
+            sessions,
+            change,
+        });
+        Ok(())
+    }
+
+    fn may_push(
+        &mut self,
+        sessions: &[SaveSession],
+        change: &Change,
+        now: Instant,
+    ) -> Result<(), NotRecorded> {
+        if self.stopping || self.lost {
+            return Err(NotRecorded::Closed);
+        }
+        match self.play(now) {
+            Play::Held | Play::HeldTooLong => return Err(NotRecorded::Held),
+            Play::Brake if matches!(change, Change::Item(_)) => return Err(NotRecorded::Brake),
+            Play::Brake | Play::Normal => {}
+        }
+        if self.unsaved() >= MAX_WAITING {
+            return Err(NotRecorded::Full);
+        }
+        for session in sessions {
+            if self.is_ended(*session) {
+                return Err(NotRecorded::Ended);
+            }
+            match self.frozen.get(&session.character) {
+                Some(Freeze::All) => return Err(NotRecorded::Frozen),
+                Some(Freeze::Values) if !change.is_state() => return Err(NotRecorded::Frozen),
+                _ => {}
+            }
+            if self
+                .tails
+                .get(&session.character)
+                .is_some_and(|tail| tail.session != *session)
+            {
+                return Err(NotRecorded::Differs);
+            }
+        }
+        if let Change::Kill { facts, steps } = change
+            && (steps.iter().any(|step| {
+                self.tails
+                    .get(&step.character)
+                    .and_then(|tail| tail.experience)
+                    .is_some_and(|known| known != step.before)
+            }) || self.entries().any(|entry| {
+                matches!(&entry.change, Change::Kill { facts: known, .. }
+                    if known.death_key == facts.death_key)
+            }))
+        {
+            return Err(NotRecorded::Differs);
+        }
+        // One action enters once. A repeated command is answered by the gate of its caller.
+        if let Change::Item(next) = change
+            && self
+                .entries()
+                .any(|entry| matches!(&entry.change, Change::Item(known) if known.id == next.id))
+        {
+            return Err(NotRecorded::Differs);
+        }
+        // Training continues the training that waits, so that a save can join them.
+        if let (Change::Training(next), [session]) = (change, sessions)
+            && self
+                .entries()
+                .filter_map(|entry| match &entry.change {
+                    Change::Training(known) if entry.sessions.first() == Some(session) => {
+                        Some(known)
+                    }
+                    _ => None,
+                })
+                .last()
+                .is_some_and(|known| known.then(next).is_none())
+        {
+            return Err(NotRecorded::Differs);
+        }
+        Ok(())
+    }
+
+    pub(super) fn award(
+        &self,
+        from: ExperiencePoint,
+        amount: i64,
+    ) -> Result<ExperiencePoint, NotRecorded> {
+        self.rules
+            .award(from, amount)
+            .map_err(|_| NotRecorded::Differs)
+    }
+
+    fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.flight
+            .iter()
+            .flat_map(|flight| flight.entries.iter())
+            .chain(&self.waiting)
+    }
+
+    pub(super) fn unsaved(&self) -> usize {
+        self.waiting.len()
+            + self
+                .flight
+                .as_ref()
+                .map_or(0, |flight| flight.entries.len())
+    }
+
+    /// The play went back for this session, or the whole list was thrown away.
+    pub(super) fn is_ended(&self, session: SaveSession) -> bool {
+        self.lost
+            || self.newest.get(&session.character).is_some_and(|newest| {
+                newest.session.lease_generation > session.lease_generation
+                    || (newest.ended && newest.session == session)
+            })
+    }
+
+    /// `session` is over. A newer one of the same Character is not.
+    fn end(&mut self, session: SaveSession) {
+        self.forget_carried(session.character);
+        if !self.is_ended(session) {
+            self.newest.insert(
+                session.character,
+                Newest {
+                    session,
+                    ended: true,
+                },
+            );
+        }
+    }
+
+    pub(super) fn save_early(&mut self) {
+        self.early = true;
+    }
+
+    /// Start of a planned stop: nothing new, then everything is saved.
+    pub(super) const fn stop(&mut self) {
+        self.stopping = true;
+    }
+
+    /// The clock ticked: what waits now is saved in one go, however many saves it takes. Entries
+    /// that come meanwhile wait for the next round.
+    pub(super) const fn begin_round(&mut self) {
+        self.early = false;
+        self.round = self.next - 1;
+    }
+
+    /// Whether the present round has entries left.
+    pub(super) const fn in_round(&self) -> bool {
+        !self.lost && self.settled < self.round
+    }
+
+    /// When the next save starts, if the last one started at `last`.
+    pub(super) fn due(&self, last: Instant) -> Instant {
+        let more = self.waiting.len() > MAX_RUN;
+        if self.in_round() || self.early || self.stopping || self.suspect.is_some() || more {
+            last
+        } else {
+            last + self.timing.save
+        }
+    }
+
+    /// How play may go on. The clock is the age of the oldest thing that is not saved.
+    pub(super) fn play(&mut self, now: Instant) -> Play {
+        let age = self
+            .entries()
+            .map(|entry| entry.born)
+            .min()
+            .map_or(std::time::Duration::ZERO, |born| {
+                now.saturating_duration_since(born)
+            });
+        if age >= self.timing.hold {
+            let since = *self.held_since.get_or_insert(now);
+            self.resume_at = None;
+            return if now.saturating_duration_since(since) >= self.timing.disconnect {
+                Play::HeldTooLong
+            } else {
+                Play::Held
+            };
+        }
+        if self.held_since.take().is_some() {
+            self.resume_at = Some(now + self.timing.countdown);
+        }
+        if self.resume_at.is_some_and(|resume| now < resume) {
+            return Play::Held;
+        }
+        self.resume_at = None;
+        if age >= self.timing.brake {
+            Play::Brake
+        } else {
+            Play::Normal
+        }
+    }
+
+    /// A new session may enter: no brake and fewer than three dropped entries in ten minutes.
+    pub(super) fn accepts_sessions(&mut self, now: Instant) -> bool {
+        while self
+            .drops
+            .front()
+            .is_some_and(|drop| now.saturating_duration_since(*drop) > self.timing.drop_window)
+        {
+            self.drops.pop_front();
+        }
+        !self.lost && !self.stopping && self.drops.len() < 3 && self.play(now) == Play::Normal
+    }
+
+    /// Freeze all of `parties` or none. The answer is the entry to wait for: the last one that
+    /// touches any of them, or any of `items`. Saves are prefixes, so with it everything is saved
+    /// that these Characters could have from anybody else.
+    pub(super) fn freeze(
+        &mut self,
+        parties: &[SaveSession],
+        items: &[[u8; 16]],
+        freeze: Freeze,
+    ) -> Option<u64> {
+        if self.lost || self.is_frozen(parties) {
+            return None;
+        }
+        self.frozen
+            .extend(parties.iter().map(|party| (party.character, freeze)));
+        Some(self.last_touching(parties, items))
+    }
+
+    /// The last unsaved entry that touches any of these, or 0.
+    pub(super) fn last_touching(&self, parties: &[SaveSession], items: &[[u8; 16]]) -> u64 {
+        let touched = Touched {
+            characters: parties.iter().map(|party| party.character).collect(),
+            items: items.iter().copied().collect(),
+        };
+        self.entries()
+            .filter(|entry| entry.touches(&touched))
+            .map(|entry| entry.number)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The action has ended. It may have changed what its parties carry, so that is read again.
+    pub(super) fn thaw(&mut self, parties: &[SaveSession]) {
+        for party in parties {
+            self.frozen.remove(&party.character);
+            self.forget_carried(party.character);
+        }
+    }
+
+    pub(super) fn forget_carried(&mut self, character: CharacterId) {
+        self.carried.remove(&character);
+        self.reading.remove(&character);
+        for write in &mut self.writing {
+            if write
+                .kept
+                .as_ref()
+                .is_some_and(|kept| kept.session.character == character)
+            {
+                write.kept = None;
+            }
+        }
+    }
+
+    pub(super) fn forget_all_carried(&mut self) {
+        self.carried.clear();
+        self.reading.clear();
+        for write in &mut self.writing {
+            write.kept = None;
+        }
+    }
+
+    /// The items of all unsaved actions.
+    pub(super) fn unsaved_items(&self) -> Vec<[u8; 16]> {
+        let items: BTreeSet<[u8; 16]> = self
+            .entries()
+            .filter_map(|entry| match &entry.change {
+                Change::Item(item) => Some(item.touches.iter().copied()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        items.into_iter().collect()
+    }
+
+    /// Whether an item action of `game_session` is not saved.
+    pub(super) fn has_unsaved_items(&self, game_session: GameSessionId) -> bool {
+        self.entries().any(|entry| {
+            matches!(entry.change, Change::Item(_))
+                && entry
+                    .sessions
+                    .iter()
+                    .any(|own| own.game_session == game_session)
+        })
+    }
+
+    /// A writer of the server begins on what `game_session` carries, and says so again with
+    /// [`Self::end_carried_write`]. `alone`: nothing is planned from the carried items meanwhile.
+    pub(super) fn begin_carried_write(&mut self, game_session: GameSessionId, alone: bool) -> u64 {
+        // A read that began before the write may find the rows as they were.
+        self.reading.retain(|_, (own, _)| *own != game_session);
+        let character = self
+            .carried
+            .iter()
+            .find(|(_, carried)| carried.session.game_session == game_session)
+            .map(|(character, _)| *character)
+            .filter(|_| alone);
+        let kept = character.and_then(|character| self.carried.remove(&character));
+        self.writes += 1;
+        self.writing.push(ServerWrite {
+            number: self.writes,
+            game_session,
+            alone,
+            kept,
+        });
+        self.writes
+    }
+
+    /// `changed` says whether what memory knows of the carried items may be another one now. Then
+    /// the next action reads them, else it goes on from memory.
+    pub(super) fn end_carried_write(
+        &mut self,
+        number: u64,
+        changed: impl FnOnce(&ItemUseInventory) -> bool,
+    ) {
+        let Some(at) = self.writing.iter().position(|write| write.number == number) else {
+            return;
+        };
+        let ServerWrite {
+            game_session, kept, ..
+        } = self.writing.swap_remove(at);
+        let mut others = self
+            .writing
+            .iter()
+            .filter(|write| write.game_session == game_session);
+        let known = kept
+            .as_ref()
+            .or_else(|| others.find_map(|write| write.kept.as_ref()))
+            .or_else(|| {
+                self.carried
+                    .values()
+                    .find(|carried| carried.session.game_session == game_session)
+            })
+            .map(|carried| (carried.session, changed(&carried.inventory)));
+        match known {
+            Some((session, true)) => self.forget_carried(session.character),
+            Some((session, false)) => {
+                let Some(kept) = kept else { return };
+                // Another writer that works alone brings them back.
+                let alone = self
+                    .writing
+                    .iter_mut()
+                    .find(|write| write.game_session == game_session && write.alone);
+                if let Some(other) = alone {
+                    other.kept = Some(kept);
+                } else if !self.is_ended(session) {
+                    self.carried.insert(session.character, kept);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// The session named `game_session`, unless its play is over.
+    pub(super) fn session_of(&self, game_session: GameSessionId) -> Option<SaveSession> {
+        let recorded = self.newest.values().map(|newest| newest.session);
+        let carried = self.carried.values();
+        let kept = self.writing.iter().filter_map(|write| write.kept.as_ref());
+        recorded
+            .chain(carried.chain(kept).map(|carried| carried.session))
+            .find(|session| session.game_session == game_session && !self.is_ended(*session))
+    }
+
+    /// What `session` carries, if memory knows it.
+    pub(super) fn carried(&self, session: SaveSession) -> Option<Arc<ItemUseInventory>> {
+        self.carried
+            .get(&session.character)
+            .filter(|carried| carried.session == session && !self.is_ended(session))
+            .map(|carried| Arc::clone(&carried.inventory))
+    }
+
+    /// Before a read of the stored carried items. `None` while the store is behind memory, or
+    /// while a commit-first action or a writer of the server may change them.
+    pub(super) fn begin_carried_read(&mut self, session: SaveSession) -> Option<u64> {
+        let character = session.character;
+        if self.is_ended(session)
+            || self.frozen.contains_key(&character)
+            || self
+                .writing
+                .iter()
+                .any(|write| write.game_session == session.game_session)
+            || self.entries().any(|entry| {
+                matches!(entry.change, Change::Item(_))
+                    && entry.sessions.iter().any(|own| own.character == character)
+            })
+        {
+            return None;
+        }
+        self.reads += 1;
+        self.reading
+            .insert(character, (session.game_session, self.reads));
+        Some(self.reads)
+    }
+
+    /// Keep what that read found, unless something forgot the carried items since it began.
+    pub(super) fn keep_carried(
+        &mut self,
+        session: SaveSession,
+        read: u64,
+        inventory: Arc<ItemUseInventory>,
+        limit: Option<u64>,
+    ) -> bool {
+        if self.reading.get(&session.character) != Some(&(session.game_session, read))
+            || self.is_ended(session)
+        {
+            return false;
+        }
+        self.reading.remove(&session.character);
+        self.carried.insert(
+            session.character,
+            Carried {
+                session,
+                inventory,
+                limit,
+            },
+        );
+        true
+    }
+
+    /// What `session` carries and the most that it may weigh, if memory knows both.
+    pub(super) fn carried_with_limit(
+        &self,
+        session: SaveSession,
+    ) -> Option<(Arc<ItemUseInventory>, u64)> {
+        let inventory = self.carried(session)?;
+        let limit = self.carried.get(&session.character)?.limit?;
+        Some((inventory, limit))
+    }
+
+    /// Add one item action that was planned from the carried items `from`, and take `after` in
+    /// their place. Both or neither.
+    pub(super) fn push_item(
+        &mut self,
+        item: QueuedItem,
+        from: &Arc<ItemUseInventory>,
+        after: ItemUseInventory,
+        now: Instant,
+    ) -> Result<(), NotRecorded> {
+        let session = item.session;
+        if self.is_ended(session) {
+            return Err(NotRecorded::Ended);
+        }
+        if (item.scope, item.generation) != self.scope()
+            || !self
+                .carried(session)
+                .is_some_and(|carried| Arc::ptr_eq(&carried, from))
+        {
+            return Err(NotRecorded::Differs);
+        }
+        self.push(vec![session], Change::Item(Arc::new(item)), now)?;
+        // A read that began before this action may have found the rows as they were.
+        self.reading.remove(&session.character);
+        // No action adds a weight that the inventory does not show, so the limit still holds.
+        let limit = self
+            .carried
+            .get(&session.character)
+            .and_then(|carried| carried.limit);
+        self.carried.insert(
+            session.character,
+            Carried {
+                session,
+                inventory: Arc::new(after),
+                limit,
+            },
+        );
+        Ok(())
+    }
+
+    /// As [`Self::push_item`] for loot that was planned from the corpse `from_corpse` as well,
+    /// and leaves `left` in it. Of two players who take from one copy the second plans again.
+    pub(super) fn push_loot(
+        &mut self,
+        item: QueuedItem,
+        (from, from_corpse): (&Arc<ItemUseInventory>, &Arc<CorpseCopy>),
+        (after, left): (ItemUseInventory, CorpseCopy),
+        now: Instant,
+    ) -> Result<(), NotRecorded> {
+        let id = from_corpse.corpse;
+        if left.corpse != id
+            || !self
+                .corpses
+                .get(&id)
+                .is_some_and(|known| Arc::ptr_eq(&known.copy, from_corpse))
+        {
+            return Err(NotRecorded::Differs);
+        }
+        self.push_item(item, from, after, now)?;
+        self.corpse_reads.remove(&id);
+        if let Some(known) = self.corpses.get_mut(&id) {
+            known.copy = Arc::new(left);
+        }
+        Ok(())
+    }
+
+    /// What the corpse holds, if memory knows it.
+    pub(super) fn corpse(&self, corpse: [u8; 16]) -> Option<Arc<CorpseCopy>> {
+        self.corpses
+            .get(&corpse)
+            .map(|known| Arc::clone(&known.copy))
+    }
+
+    /// Whether everybody may loot this known corpse now.
+    pub(super) fn is_free(&self, corpse: [u8; 16], now: Instant) -> bool {
+        self.corpses
+            .get(&corpse)
+            .is_some_and(|known| known.free <= now)
+    }
+
+    /// Whether loot may be answered from memory now.
+    pub(super) fn may_loot(&self, now: Instant) -> bool {
+        self.loot_paused.is_none_or(|until| until <= now)
+    }
+
+    /// Before a read of a stored corpse. `None` while unsaved loot is from it, or while a writer
+    /// outside this list may change any corpse: that one need not know in which corpse its item is.
+    pub(super) fn begin_corpse_read(&mut self, corpse: [u8; 16]) -> Option<u64> {
+        if self.corpse_writes > 0 || self.last_touching(&[], &[corpse]) > 0 {
+            return None;
+        }
+        self.reads += 1;
+        self.corpse_reads.insert(corpse, self.reads);
+        Some(self.reads)
+    }
+
+    /// Keep what that read found, unless a writer or loot came between.
+    pub(super) fn keep_corpse(&mut self, read: u64, copy: Arc<CorpseCopy>, free: Instant) -> bool {
+        let id = copy.corpse;
+        if self.corpse_reads.get(&id) != Some(&read) || self.lost {
+            return false;
+        }
+        self.corpse_reads.remove(&id);
+        if self.corpses.len() >= MAX_CORPSES && !self.corpses.contains_key(&id) {
+            // The identifiers begin with a time. A corpse with unsaved loot has to stay.
+            let unsaved: BTreeSet<_> = self.unsaved_items().into_iter().collect();
+            let oldest = self
+                .corpses
+                .keys()
+                .find(|known| !unsaved.contains(*known))
+                .copied();
+            let Some(oldest) = oldest else { return false };
+            self.corpses.remove(&oldest);
+        }
+        self.corpses.insert(id, KnownCorpse { copy, free });
+        true
+    }
+
+    /// The last unsaved loot from any of `corpses`, or 0.
+    pub(super) fn last_loot(&self, corpses: Corpses<'_>) -> u64 {
+        match corpses {
+            Corpses::These(ids) => self.last_touching(&[], ids),
+            Corpses::Any => self
+                .entries()
+                .filter(|entry| {
+                    matches!(&entry.change, Change::Item(item)
+                        if item.lane.is_some() && item.ground.is_none())
+                })
+                .map(|entry| entry.number)
+                .max()
+                .unwrap_or(0),
+        }
+    }
+
+    /// Every item that lies on the Ground and is not saved there, oldest first.
+    pub(super) fn unsaved_drops(&self) -> Vec<Arc<LoopGroundItem>> {
+        let mut drops: Vec<_> = self
+            .entries()
+            .filter_map(|entry| Some((entry.number, Arc::clone(entry.dropped()?))))
+            .collect();
+        drops.sort_unstable_by_key(|(number, _)| *number);
+        drops.into_iter().map(|(_, item)| item).collect()
+    }
+
+    /// The last unsaved drop on a cell that `near` accepts, or 0.
+    pub(super) fn last_drop(&self, near: &dyn Fn(&[u8]) -> bool) -> u64 {
+        self.entries()
+            .filter(|entry| {
+                entry
+                    .dropped()
+                    .is_some_and(|drop| near(&drop.item.ground.spatial_position))
+            })
+            .map(|entry| entry.number)
+            .max()
+            .unwrap_or(0)
+    }
+
+    pub(super) const fn drops_lost(&self) -> u64 {
+        self.drops_lost
+    }
+
+    /// A writer outside this list begins on `corpses`. `false`: loot from them is not saved, so it
+    /// may not. It says so with [`Self::end_corpse_write`]; until then no corpse is read.
+    pub(super) fn begin_corpse_write(&mut self, corpses: Corpses<'_>, now: Instant) -> bool {
+        if self.last_loot(corpses) > 0 {
+            if matches!(corpses, Corpses::Any) {
+                self.loot_paused = Some(now + LOOT_PAUSE);
+            }
+            self.save_early();
+            return false;
+        }
+        self.corpse_reads.clear();
+        match corpses {
+            Corpses::Any => self.corpses.clear(),
+            Corpses::These(ids) => self.corpses.retain(|corpse, known| {
+                !ids.contains(corpse)
+                    && !known
+                        .copy
+                        .entries
+                        .iter()
+                        .any(|entry| ids.contains(&entry.item.item_instance_id))
+            }),
+        }
+        self.corpse_writes += 1;
+        true
+    }
+
+    pub(super) const fn end_corpse_write(&mut self) {
+        self.corpse_writes = self.corpse_writes.saturating_sub(1);
+    }
+
+    /// Loot went back, or the scope is lost: no copy is what is stored any more.
+    fn forget_corpses(&mut self) {
+        self.corpses.clear();
+        self.corpse_reads.clear();
+    }
+
+    pub(super) fn is_frozen(&self, parties: &[SaveSession]) -> bool {
+        parties
+            .iter()
+            .any(|party| self.frozen.contains_key(&party.character))
+    }
+
+    /// The session is released. A late value of it finds the door closed.
+    pub(super) fn released(&mut self, session: SaveSession) {
+        self.end(session);
+    }
+
+    /// `None` while the entry waits, then whether the play of all `parties` still stands.
+    pub(super) fn reached(&self, number: u64, parties: &[SaveSession]) -> Option<bool> {
+        if self.lost {
+            return Some(false);
+        }
+        (self.settled >= number).then(|| parties.iter().all(|party| !self.is_ended(*party)))
+    }
+
+    /// The receipts of saved training, once.
+    pub(super) fn take_trained(&mut self) -> Vec<SavedTraining> {
+        std::mem::take(&mut self.trained).into_values().collect()
+    }
+
+    /// The save to send now: the one on its way, or the next prefix. `None` when nothing waits
+    /// or no identifier could be made.
+    pub(super) fn cut(
+        &mut self,
+        new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
+    ) -> Option<ChannelSave> {
+        if let Some(flight) = &self.flight {
+            return Some(flight.save.clone());
+        }
+        if self.lost {
+            return None;
+        }
+        let count = self.group_length();
+        if count == 0 {
+            return None;
+        }
+        let mut save = self.fold(count, new_id)?;
+        let entries: Arc<Vec<Entry>> = Arc::new(self.waiting.drain(..count).collect());
+        if save.items.len() > 1 {
+            save.shorter = Some(Arc::new(Prefixes {
+                entries: Arc::clone(&entries),
+                whole: save.clone(),
+            }));
+        }
+        self.flight = Some(Flight {
+            entries,
+            save: save.clone(),
+            repeated: false,
+            unknown: false,
+            failed: 0,
+        });
+        Some(save)
+    }
+
+    /// How many entries the next save takes. Plain entries are folded, and item actions share
+    /// the save as long as their [`GroupKeys`] allow it. The first one that may not ends it: the
+    /// save stays a prefix.
+    fn group_length(&mut self) -> usize {
+        let (mut limit, mut items_alone) = (MAX_RUN, false);
+        match self.suspect {
+            Some(Suspect::Item(number)) => {
+                let place = self
+                    .waiting
+                    .iter()
+                    .take_while(|entry| entry.number < number)
+                    .count();
+                if place > 0 {
+                    limit = place.min(MAX_RUN);
+                } else if self
+                    .waiting
+                    .front()
+                    .is_some_and(|entry| entry.number == number)
+                {
+                    return 1;
+                } else {
+                    self.suspect = None;
+                }
+            }
+            Some(Suspect::UpTo(last)) => {
+                let suspects = self
+                    .waiting
+                    .iter()
+                    .take_while(|entry| entry.number <= last)
+                    .count();
+                if suspects == 0 {
+                    self.suspect = None;
+                } else {
+                    limit = suspects.div_ceil(2).min(MAX_RUN);
+                    items_alone = true;
+                }
+            }
+            None => {}
+        }
+        let (mut characters, mut kills) = (BTreeSet::new(), 0);
+        let (mut keys, mut items, mut count) = (GroupKeys::default(), 0, 0);
+        for entry in self.waiting.iter().take(limit) {
+            if let Change::Item(item) = &entry.change {
+                // The saver takes the spell lane for it, so it is a save of its own.
+                if items_alone || item.lane.is_some() {
+                    return count.max(1);
+                }
+                if items == self.group_items || !keys.add(item) {
+                    break;
+                }
+                items += 1;
+            } else {
+                characters.extend(entry.sessions.iter().map(|session| session.character));
+                kills += usize::from(matches!(entry.change, Change::Kill { .. }));
+                if characters.len() > MAX_BATCH_CHARACTERS || kills > MAX_BATCH_KILLS {
+                    break;
+                }
+            }
+            count += 1;
+        }
+        count
+    }
+
+    /// The first `count` waiting entries as one save.
+    fn fold(
+        &self,
+        count: usize,
+        new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
+    ) -> Option<ChannelSave> {
+        let folded = fold(self.waiting.iter().take(count), &mut |_| {
+            ExperienceRewardOccurrence::from_bytes(new_id()?).ok()
+        })?;
+        let batch = if folded.characters.is_empty() {
+            None
+        } else {
+            let id = ChannelBatchId::from_bytes(new_id()?).ok()?;
+            Some(Arc::new(ChannelBatch {
+                scope: self.scope,
+                generation: self.generation,
+                number: self.saved_batch.checked_add(1)?,
+                id: id.with_items(folded.items.len()).ok()?,
+                rules: Some(Arc::clone(&self.rules)),
+                characters: folded.characters,
+                kills: folded.kills,
+            }))
+        };
+        Some(ChannelSave {
+            scope: self.scope,
+            generation: self.generation,
+            batch,
+            items: folded.items,
+            shorter: None,
+        })
+    }
+
+    /// Take the answer to the save on its way.
+    pub(super) fn settle(&mut self, outcome: SaveOutcome, now: Instant) -> Settled {
+        let Some(mut flight) = self.flight.take() else {
+            return Settled::Again;
+        };
+        match outcome {
+            SaveOutcome::Saved(saved) | SaveOutcome::AlreadySaved(saved) => {
+                // The store may have stopped before the last item action. What it wrote is a
+                // prefix, and the rest stays the front of the list.
+                let done = prefix(&flight.entries, saved.items);
+                let written = || flight.entries.iter().take(done);
+                if let Some(batch) = &flight.save.batch
+                    && written().any(|entry| !matches!(entry.change, Change::Item(_)))
+                {
+                    self.saved_batch = batch.number;
+                }
+                let characters: BTreeSet<_> = written()
+                    .flat_map(|entry| &entry.sessions)
+                    .map(|session| session.character)
+                    .collect();
+                if done == flight.entries.len() {
+                    self.group_items = (self.group_items * 2).min(MAX_GROUP_ITEMS);
+                } else {
+                    let rest = flight.entries.iter().skip(done).cloned().collect();
+                    self.put_back(Arc::new(rest));
+                }
+                self.trained.extend(
+                    saved
+                        .training
+                        .into_iter()
+                        .map(|training| (training.character, training)),
+                );
+                self.advance();
+                // Ends a hold at this moment, not when somebody asks next.
+                self.play(now);
+                Settled::Saved {
+                    entries: done,
+                    characters: characters.len(),
+                }
+            }
+            // Whether it was written is not known, so nothing newer may be sent before the same
+            // save told it.
+            SaveOutcome::Unknown => {
+                flight.unknown = true;
+                self.again(flight)
+            }
+            SaveOutcome::Retry => {
+                flight.failed = flight.failed.saturating_add(1);
+                let items = flight.save.items.len();
+                // A group that never ends within its time would stop the list for ever. It was
+                // not written, so its entries may go out in another way.
+                if items > 1 && flight.failed >= SLOW_SENDS && !flight.unknown {
+                    self.group_items = items / 2;
+                    self.put_back(flight.entries);
+                    return Settled::Again;
+                }
+                self.again(flight)
+            }
+            SaveOutcome::LostRight => {
+                self.lose();
+                Settled::LostRight
+            }
+            SaveOutcome::Refused(refusal) => self.refused(flight, refusal, now),
+        }
+    }
+
+    /// Send the same save again.
+    fn again(&mut self, mut flight: Flight) -> Settled {
+        if !flight.save.items.is_empty() {
+            flight.repeated = false;
+        }
+        self.flight = Some(flight);
+        Settled::Again
+    }
+
+    /// Nothing of the save was written. Find the entry that is to blame, and drop it only when it
+    /// stood alone or is a plain entry whose Characters have a name.
+    fn refused(&mut self, mut flight: Flight, refusal: SaveRefusal, now: Instant) -> Settled {
+        let alone = flight.entries.len() == 1;
+        let items = !flight.save.items.is_empty();
+        let last = flight.entries.last().map(|entry| entry.number);
+        let named = refusal.item.and_then(|id| {
+            flight
+                .entries
+                .iter()
+                .find(|entry| matches!(&entry.change, Change::Item(item) if item.id == id))
+                .map(|entry| entry.number)
+        });
+        if !alone {
+            // The item action goes alone next. The Characters of a refused batch would take
+            // their item actions with them, also those from before the bad entry, so a mixed
+            // group is taken apart first.
+            let suspect = match named {
+                Some(number) => Some(Suspect::Item(number)),
+                None if items && !refusal.characters.is_empty() => last.map(Suspect::UpTo),
+                None => None,
+            };
+            if suspect.is_some() {
+                self.suspect = suspect;
+                self.put_back(flight.entries);
+                return Settled::Halved;
+            }
+        }
+        if refusal.characters.is_empty() || items {
+            // One repeat before anything is taken apart or dropped. A deadlock is refused without
+            // a name as well, and an item action is dropped only when a send that began after its
+            // first refusal is refused too.
+            let halving = matches!(self.suspect, Some(Suspect::UpTo(_)));
+            if !flight.repeated && (alone || !halving) {
+                flight.repeated = true;
+                self.flight = Some(flight);
+                return Settled::Again;
+            }
+            if !alone {
+                self.suspect = last.map(Suspect::UpTo);
+                self.put_back(flight.entries);
+                return Settled::Halved;
+            }
+        }
+        self.drop_refused(flight, refusal, now)
+    }
+
+    fn put_back(&mut self, entries: Arc<Vec<Entry>>) {
+        for entry in Arc::unwrap_or_clone(entries).into_iter().rev() {
+            self.waiting.push_front(entry);
+        }
+    }
+
+    /// Drop the refused entries and every later entry of every Character, item and container they
+    /// touch, and so on until nothing is added. What stays never saw a dropped value: an item that
+    /// A drops and B picks up takes the later play of B with it.
+    fn drop_refused(&mut self, flight: Flight, refusal: SaveRefusal, now: Instant) -> Settled {
+        let characters = if refusal.characters.is_empty() {
+            flight
+                .entries
+                .iter()
+                .flat_map(|entry| &entry.sessions)
+                .map(|session| session.character)
+                .collect()
+        } else {
+            refusal.characters.iter().copied().collect()
+        };
+        let mut touched = Touched {
+            characters,
+            items: BTreeSet::new(),
+        };
+        self.put_back(flight.entries);
+        let mut dropped = 0;
+        let (mut kept, mut sessions) = (VecDeque::new(), BTreeMap::new());
+        for entry in self.waiting.drain(..) {
+            if entry.touches(&touched) {
+                dropped += 1;
+                self.drops_lost += u64::from(entry.dropped().is_some());
+                touched.items.extend(entry.items());
+                for session in entry.sessions {
+                    touched.characters.insert(session.character);
+                    sessions.insert(session.character, session);
+                }
+            } else {
+                kept.push_back(entry);
+            }
+        }
+        self.waiting = kept;
+        self.suspect = None;
+        self.forget_corpses();
+        for character in &touched.characters {
+            self.tails.remove(character);
+            self.forget_carried(*character);
+        }
+        for session in sessions.into_values() {
+            self.end(session);
+        }
+        self.drops.push_back(now);
+        self.advance();
+        Settled::Dropped {
+            characters: touched.characters.into_iter().collect(),
+            entries: dropped,
+            reason: refusal.reason,
+        }
+    }
+
+    /// Entries left the front of the list.
+    fn advance(&mut self) {
+        self.settled = self
+            .waiting
+            .front()
+            .map_or(self.next, |entry| entry.number)
+            .saturating_sub(1);
+        let settled = self.settled;
+        self.tails.retain(|_, tail| tail.number > settled);
+    }
+
+    /// Another owner has this scope: nothing of the list may be written any more.
+    pub(super) fn lose(&mut self) {
+        self.drops_lost += 1;
+        self.waiting.clear();
+        self.tails.clear();
+        self.forget_all_carried();
+        self.forget_corpses();
+        self.lost = true;
+        self.advance();
+    }
+
+    /// The reason to disconnect this session, if there is one.
+    pub(super) fn ending(&mut self, session: SaveSession, now: Instant) -> Option<Ended> {
+        if self.lost {
+            Some(Ended::LostRight)
+        } else if self.is_ended(session) {
+            Some(Ended::Over)
+        } else if self.play(now) == Play::HeldTooLong {
+            Some(Ended::HeldTooLong)
+        } else {
+            None
+        }
+    }
+}

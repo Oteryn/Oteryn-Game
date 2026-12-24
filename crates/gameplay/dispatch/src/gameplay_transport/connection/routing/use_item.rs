@@ -10,6 +10,8 @@ use super::super::{
 use super::Dispatch;
 #[path = "use_item/carried.rs"]
 mod carried;
+#[path = "use_item/from_memory.rs"]
+mod from_memory;
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::imbuement::CAPABILITY_IMBUE_V1;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -65,6 +67,18 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         ledger
             .remember_use_wire(reference, command.payload)
             .ok_or(not_issued)?;
+    }
+    if let Some(answer) = Box::pin(from_memory::answer(
+        authority,
+        actor,
+        admitted,
+        command,
+        decoded.as_ref().ok(),
+        item_view.as_ref(),
+    ))
+    .await?
+    {
+        return Ok(answer);
     }
     if let Ok(UseIntent {
         target: UseTarget::WorldObject(target),

@@ -5,6 +5,7 @@
 
 use super::ComposedFreshAdmission;
 use super::item_ref_admission::pinned_index;
+use super::item_use::from_memory::{Remembered, SAVED_BEFORE_COMMAND};
 use super::item_view::{ItemKey, SessionItemView, ViewItem};
 use super::world_spatial::ActorPosition;
 use crate::content::item_ref::{ITEM_FAMILY, ItemDefinitionIndex};
@@ -503,6 +504,9 @@ pub(super) async fn observe_item(
         }
         ItemKey::Instance(instance) => {
             if let Some(slot) = views.equipped_slot(&key) {
+                if !admission.saved_for_a_look(session).await {
+                    return Err(ItemObservationError::HolderBusy);
+                }
                 let equipment = admission
                     .worn_equipment(actor, session)
                     .await
@@ -518,8 +522,7 @@ pub(super) async fn observe_item(
                 (item.definition, item.quantity, -1)
             } else if let Some(corpse) = &corpse {
                 let contents = admission
-                    .root
-                    .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+                    .read_shown_corpse(corpse.item.item_instance_id)
                     .await
                     .map_err(ItemObservationError::corpse_read)?
                     .ok_or(unavailable)?;
@@ -529,16 +532,28 @@ pub(super) async fn observe_item(
                     .ok_or(unavailable)?;
                 (entry.item.definition, entry.item.quantity, -1)
             } else {
+                // What the player did a moment ago may not be saved, so memory comes first.
+                let remembered = match &fence {
+                    Some(fence) => tokio::time::timeout(
+                        SAVED_BEFORE_COMMAND,
+                        admission.remembered_container(fence, instance),
+                    )
+                    .await
+                    .unwrap_or(Remembered::Behind),
+                    None => Remembered::Stored,
+                };
                 // This fenced owner read admits only the Character's carried tree, including
                 // the main backpack. A handle may instead name a durable Ground item, which
                 // needs no carried-item fence: without one the look goes straight to the map.
-                let read = match fence {
-                    Some(fence) => admission
+                let read = match (remembered, fence) {
+                    (Remembered::Known(read), _) => Some(read),
+                    (Remembered::Behind, _) => return Err(ItemObservationError::HolderBusy),
+                    (Remembered::Stored, Some(fence)) => admission
                         .root
                         .read_item_loop_container(admission.character, fence.character_id, instance)
                         .await
                         .map_err(ItemObservationError::carried_read)?,
-                    None => None,
+                    (Remembered::Stored, None) => None,
                 };
                 match read {
                     Some(read) => (read.container.definition, read.container.quantity, -1),
@@ -683,6 +698,9 @@ async fn observe_look_item(
             .ok_or(unavailable)?;
         let pin = content_generation(&runtime);
         drop(runtime);
+        if !admission.saved_for_a_look(session).await {
+            return Err(ItemObservationError::HolderBusy);
+        }
         let inscription = admission
             .root
             .read_authored_item_text(
@@ -790,6 +808,9 @@ async fn observe_look_item(
         let shown = text.len();
         let pin = content_generation(&runtime);
         drop(runtime);
+        if !admission.saved_for_a_look(session).await {
+            return Err(ItemObservationError::HolderBusy);
+        }
         let Ok(Some((current_definition, inscription))) = admission
             .root
             .read_carried_item_text(

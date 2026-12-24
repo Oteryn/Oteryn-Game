@@ -63,6 +63,48 @@ pub(super) fn collect_probe(
     (!stages.is_empty()).then(|| Arc::new(CollectProbe { stages }))
 }
 
+/// Whether `carried` holds all items of some authored collection. Only then can a move complete
+/// the Collect stage of it, which its transaction decides from the stored tracks and level.
+pub(super) fn carries_a_collection(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    carried: &crate::durability::item_use::ItemUseInventory,
+) -> bool {
+    let Some(bindings) = owner
+        .quest_catalogue
+        .as_ref()
+        .and_then(|catalogue| catalogue.authored_bindings())
+    else {
+        return false;
+    };
+    let mut held = std::collections::BTreeMap::<&str, u64>::new();
+    for item in carried
+        .backpack
+        .iter()
+        .flat_map(|backpack| &backpack.entries)
+        .chain(carried.nested.iter().map(|(_, entry)| entry))
+        .map(|entry| &entry.item)
+        .chain(&carried.equipment)
+        .chain(carried.backpack.iter().map(|backpack| &backpack.backpack))
+    {
+        *held
+            .entry(item.definition.production_key.as_str())
+            .or_default() += u64::from(item.quantity);
+    }
+    bindings
+        .quests
+        .iter()
+        .flat_map(|quest| &quest.stages)
+        .any(|stage| {
+            let Trigger::Collect { collection } = &stage.trigger else {
+                return false;
+            };
+            collection.items.iter().all(|wanted| {
+                held.get(wanted.item.as_str())
+                    .is_some_and(|held| *held >= u64::from(wanted.count))
+            })
+        })
+}
+
 /// Reconstruct only from a proven legacy receipt, then settle the original command's rows.
 pub(super) async fn finish_replayed_move(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

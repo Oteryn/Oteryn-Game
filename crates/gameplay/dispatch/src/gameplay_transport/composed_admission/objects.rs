@@ -66,12 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         let action = inventory.key_action(instance)?;
-        let observes_door = self.quest_catalogue.as_ref()
-            .and_then(|catalogue| catalogue.authored_bindings())
-            .is_some_and(|bindings| bindings.quests.iter().flat_map(|quest| &quest.stages).any(|stage| {
-                matches!(&stage.trigger, oteryn_gameplay_quests::quest::authored_bindings::Trigger::DoorUse { usage }
-                    if usage.matches_opening(&target.placement,action))
-            }));
+        let observes_door = self.quest_observes_key(target, action);
         // Freeze source authority before the World action; a later scope/lease
         // change must not reframe this opening under a refreshed gameplay fence.
         let quest_fence = if observes_door {
@@ -102,59 +97,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let mut prepared = Ok(None);
-        let (outcome, opening) = {
-            let mut runtime = self.runtime.lock().await;
-            let Ok(states) = self.states.spell_states.try_lock() else {
-                return Some(UseOutcome::rejected());
-            };
-            if states.is_dead(actor)
-                || !runtime
-                    .player_control_facts(actor, command.game_session_id)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-            {
-                return Some(UseOutcome::rejected());
-            }
-            let expected = runtime.borrow_movement_position().read(actor).ok()?;
-            let position = expected.position();
-            let actor_tile = TilePos {
-                x: u16::try_from(position.x).ok()?,
-                y: u16::try_from(position.y).ok()?,
-                floor: i8::try_from(position.floor).ok()?.checked_neg()?,
-            };
-            map_door::use_key_checked(
-                &map.overlay,
-                &map.facts,
-                runtime.content_pin().client_artifact_digest(),
-                actor_tile,
-                action,
-                target,
-                (
-                    |pos| map_door::doorway_occupied(&runtime, actor, actor_tile, pos),
-                    || {
-                        self.states.world_gate.lock().is_ok_and(|mut gate| {
-                            gate.admit_use_with(actor, self.clock_origin.elapsed())
-                        })
-                    },
-                    |opening| {
-                        if let Some(fence) = quest_fence {
-                            prepared = quest_door_uses::prepare(
-                                self,
-                                fence,
-                                command,
-                                instance,
-                                &target.placement,
-                                opening,
-                            );
-                        }
-                        use crate::map::door::KeyDoorOpeningDecision;
-                        match &prepared {
-                            Ok(None) => KeyDoorOpeningDecision::Open,
-                            Ok(Some(_)) => KeyDoorOpeningDecision::Hold,
-                            Err(()) => KeyDoorOpeningDecision::Refuse,
-                        }
-                    },
-                ),
-            )
+        let turned = self
+            .turn_key(actor, command, map, target, action, |opening| {
+                if let Some(fence) = quest_fence {
+                    prepared = quest_door_uses::prepare(
+                        self,
+                        fence,
+                        command,
+                        instance,
+                        &target.placement,
+                        opening,
+                    );
+                }
+                use crate::map::door::KeyDoorOpeningDecision;
+                match &prepared {
+                    Ok(None) => KeyDoorOpeningDecision::Open,
+                    Ok(Some(_)) => KeyDoorOpeningDecision::Hold,
+                    Err(()) => KeyDoorOpeningDecision::Refuse,
+                }
+            })
+            .await;
+        let (outcome, opening) = match turned {
+            Ok(turned) => turned,
+            Err(refused) => return refused,
         };
         match (quest_fence, opening, prepared) {
             (Some(fence), Some(_), Ok(Some(receipt))) => {
@@ -171,6 +136,141 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => {}
         }
         Some(outcome)
+    }
+
+    /// Whether a quest stage waits for this key in this door.
+    fn quest_observes_key(
+        &self,
+        target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+        action: u16,
+    ) -> bool {
+        use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
+        self.quest_catalogue
+            .as_ref()
+            .and_then(|catalogue| catalogue.authored_bindings())
+            .is_some_and(|bindings| {
+                bindings
+                    .quests
+                    .iter()
+                    .flat_map(|quest| &quest.stages)
+                    .any(|stage| {
+                        matches!(&stage.trigger, Trigger::DoorUse { usage }
+                            if usage.matches_opening(&target.placement, action))
+                    })
+            })
+    }
+
+    /// The use of the carried key `instance` on a door, with the key from memory. `None`:
+    /// nothing has happened, and the owner that reads the stored key decides.
+    pub(in crate::gameplay_transport) async fn use_bundle_key_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        instance: [u8; 16],
+        target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        use crate::gameplay_transport::{composed_admission::current_item_actor, quest_callbacks};
+        let map = self.bundle_map()?;
+        let fence = command.item_fence?;
+        {
+            let runtime = self.runtime.lock().await;
+            let facts = map.facts.pinned();
+            let source = MapViewSource {
+                overlay: &map.overlay,
+                facts: &facts,
+                content_generation: runtime.content_pin().client_artifact_digest(),
+                reset_epoch: self.reset_epoch,
+            };
+            let door = resolve_map_target(&source, target, |_| None::<()>).ok()?;
+            if !map.facts.doors().contains(door.placement_key)
+                || quest_callbacks::claims_use(self, map, door.pos, door.placement_key)
+            {
+                return None;
+            }
+        }
+        let (journal, saved) = self.journal_of(&fence)?;
+        let action = self
+            .carried_copy(journal, saved, fence)
+            .await?
+            .key_action(instance)?;
+        if self.quest_observes_key(target, action) {
+            return None;
+        }
+        let _permit = self.optional_spell_lane_permit().await?;
+        // The key may have left the Character while this waited for the lane.
+        if journal.carried(saved)?.key_action(instance) != Some(action) {
+            return None;
+        }
+        {
+            let (runtime, states) = self.runtime_with_spell_states().await;
+            if !current_item_actor(&runtime, &states, actor, fence) {
+                return None;
+            }
+        }
+        match self
+            .turn_key(actor, command, map, target, action, |_| {
+                crate::map::door::KeyDoorOpeningDecision::Open
+            })
+            .await
+        {
+            Ok((outcome, _)) => Some(outcome),
+            Err(refused) => refused,
+        }
+    }
+
+    /// The door under a proven key, in one turn of the Channel. The caller holds the lane.
+    async fn turn_key(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        map: &crate::map::boot::BundleMap,
+        target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+        action: u16,
+        before_open: impl FnOnce(
+            crate::map::door::KeyDoorOpening,
+        ) -> crate::map::door::KeyDoorOpeningDecision,
+    ) -> Result<(UseOutcome, Option<crate::map::door::KeyDoorOpening>), Option<UseOutcome>> {
+        let mut runtime = self.runtime.lock().await;
+        let Ok(states) = self.states.spell_states.try_lock() else {
+            return Err(Some(UseOutcome::rejected()));
+        };
+        if states.is_dead(actor)
+            || !runtime
+                .player_control_facts(actor, command.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+        {
+            return Err(Some(UseOutcome::rejected()));
+        }
+        let position = runtime
+            .borrow_movement_position()
+            .read(actor)
+            .map_err(|_| None)?
+            .position();
+        let actor_tile = (|| {
+            Some(TilePos {
+                x: u16::try_from(position.x).ok()?,
+                y: u16::try_from(position.y).ok()?,
+                floor: i8::try_from(position.floor).ok()?.checked_neg()?,
+            })
+        })()
+        .ok_or(None)?;
+        Ok(map_door::use_key_checked(
+            &map.overlay,
+            &map.facts,
+            runtime.content_pin().client_artifact_digest(),
+            actor_tile,
+            action,
+            target,
+            (
+                |pos| map_door::doorway_occupied(&runtime, actor, actor_tile, pos),
+                || {
+                    self.states.world_gate.lock().is_ok_and(|mut gate| {
+                        gate.admit_use_with(actor, self.clock_origin.elapsed())
+                    })
+                },
+                before_open,
+            ),
+        ))
     }
 
     /// USE-WIRE-V1 reach (#162 5868482467): same floor, Chebyshev distance <=1 from any of the

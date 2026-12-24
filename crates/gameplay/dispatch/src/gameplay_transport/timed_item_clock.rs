@@ -1,5 +1,6 @@
 //! Server owner clock; independent of client packets and selected capabilities.
-use super::owner_copy::{Part, Whose};
+use super::channel_journal::Unsaved;
+use super::owner_copy::Part;
 use super::timed_item::*;
 use crate::durability::character_equipment::{EquipmentError, EquipmentSnapshot};
 use crate::durability::character_progression::CharacterProgressionError;
@@ -564,10 +565,13 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 if !self.states.player_trades.physical(session, None) {
                     return Err(ClockCheckpointError::rejected("trade custody"));
                 }
-                let _writing = self
-                    .states
-                    .owner_copies
-                    .writing(Whose::Session(session), Part::Worn);
+                let Some(_writing) = self.states.server_item_write(
+                    session,
+                    Part::Worn,
+                    Unsaved::RefuseItems(&[request.item]),
+                ) else {
+                    return Err(ClockCheckpointError::rejected("unsaved item action"));
+                };
                 match self
                     .root
                     .commit_timed_action_in_scope(
@@ -681,10 +685,17 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             let Some((request, at)) = lane.pending.clone() else {
                 continue;
             };
-            let _writing = self
-                .states
-                .owner_copies
-                .writing(Whose::Session(session), Part::Worn);
+            let Some(writing) = self.states.server_item_write(
+                session,
+                Part::Worn,
+                Unsaved::RefuseItems(&[request.item]),
+            ) else {
+                // The request stays pending. A forced stop has no later pass that would write it.
+                if force {
+                    return Err(ClockCheckpointError::rejected("unsaved item action"));
+                }
+                continue;
+            };
             match self
                 .root
                 .commit_timed_action_in_scope(
@@ -700,6 +711,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     if result.disposition
                         == oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok =>
                 {
+                    if !result.retired {
+                        writing.time_passed();
+                    }
                     retired_equipment |= result.retired;
                     clock.refresh_equipment |= result.retired;
                     if result.retired {

@@ -1,9 +1,5 @@
 //! Source personal kill counters ride the existing native death queue and revision slot.
-use super::{
-    ComposedFreshAdmission,
-    kill_reward::PendingKillSettlement,
-    owner_copy::{Part, Whose},
-};
+use super::{ComposedFreshAdmission, kill_reward::PendingKillSettlement, owner_copy::Part};
 use crate::durability::{
     DurabilityError,
     character_progression::{CharacterProgressionError, ExperienceRewardOccurrence},
@@ -110,13 +106,18 @@ pub(super) async fn settle(
             oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &death.transition)
                 .and_then(|counter| counter.outfit_reward)
                 .is_some_and(|reward| !reward.consume_equipped.is_empty());
+        // The reward takes worn items. The kill is settled again later if it must wait.
+        let writing = if consumes_worn {
+            let writing = owner.states.server_item_write(
+                recipient.session,
+                Part::Worn,
+                super::channel_journal::Unsaved::RefuseAny,
+            );
+            Some(writing.ok_or(DurabilityError::Unavailable)?)
+        } else {
+            None
+        };
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-        let writing = consumes_worn.then(|| {
-            owner
-                .states
-                .owner_copies
-                .writing(Whose::Session(recipient.session), Part::Worn)
-        });
         let outcome = slot
             .commit_native_quest_kill_with_admission(
                 owner.root,

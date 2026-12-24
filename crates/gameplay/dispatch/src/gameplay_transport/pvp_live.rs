@@ -1150,6 +1150,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if applied && let Some(session) = hit.expired_equipment_of {
             self.states.tutorial_sessions.inventory_changed(session);
+            self.worn_item_used_up(session);
         }
         applied
     }

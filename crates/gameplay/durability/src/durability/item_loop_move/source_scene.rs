@@ -117,7 +117,7 @@ impl DurabilityRoot {
                         } else {
                             apply_loop_move_with_source_policy(
                                 &mut tx, Some(permit), &record, &node, &fence, command, *content,
-                                &request, &intent, None, None, None, None, true, &[], None, exact_ground.as_ref(),
+                                &request, &intent, None, None, None, None, true, &[], None, exact_ground.as_ref(), None,
                             ).await?;
                         }
                     }

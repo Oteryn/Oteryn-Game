@@ -94,6 +94,7 @@ use crate::foundation::{
     ScopeOwnershipGeneration, WorldId,
 };
 mod container_slot_tree;
+pub mod queued;
 
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -567,59 +568,18 @@ impl DurabilityRoot {
                 {
                     return Ok(Err(ItemTransferError::ConflictingCandidate));
                 }
-                let identity_reused: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM game_item_transfer_receipts \
-                                         WHERE transaction_id = encode($1,'hex')::uuid \
-                                            OR event_id = encode($2,'hex')::uuid) \
-                             OR EXISTS (SELECT 1 FROM game_item_audit_outbox \
-                                         WHERE transaction_id = encode($1,'hex')::uuid \
-                                            OR event_id = encode($2,'hex')::uuid)",
-                )
-                .bind(frozen.transaction_id.as_slice())
-                .bind(frozen.event_id.as_slice())
-                .fetch_one(&mut **tx)
-                .await?;
-                if identity_reused {
-                    return Ok(Err(ItemTransferError::ConflictingCandidate));
-                }
-
-                let admitted = match admit(
-                    &mut tx,
-                    &node,
-                    &fence,
-                    &frozen.request,
-                    &reservation,
+                let writer = TransferWriter {
+                    permit,
+                    node: &node,
+                    fence: &fence,
                     weights,
-                )
-                .await?
-                {
-                    Ok(admitted) => admitted,
-                    Err(error) => return Ok(Err(error)),
-                };
-                let message = transfer_message(&frozen.request, &fence, &admitted);
-                let tuple = tx.tuple();
-                let envelope = match audit::encode_transfer_event(
-                    TransferEventIdentity {
-                        event_id: frozen.event_id,
-                        transaction_id: frozen.transaction_id,
-                        occurred_at_unix_ms: frozen.occurred_at_unix_ms,
-                        server_build_id: SERVER_BUILD_ID,
-                    },
-                    message,
-                    tuple.tuple(),
-                ) {
-                    Ok(envelope) => envelope,
-                    Err(error) => return Ok(Err(error.into())),
+                    expected: None,
                 };
                 let committed =
-                    apply_transfer(&mut tx, permit, &frozen, &admitted, &envelope, tuple).await?;
-                super::quest_state::collect_outcome::decide(
-                    &mut tx,
-                    &fence,
-                    frozen.request.command,
-                    super::quest_state::collect_outcome::CollectReceipt::Transfer,
-                )
-                .await?;
+                    match write_transfer(&mut tx, &writer, &frozen, &reservation).await? {
+                        Ok(committed) => committed,
+                        Err(error) => return Ok(Err(error)),
+                    };
                 tx.commit(deadline).await?;
                 Ok(Ok(ItemTransferOutcome::Committed(committed)))
             })
@@ -905,6 +865,80 @@ pub async fn with_refused_first_corpse_read<F: std::future::Future>(
             (result, !REFUSE_FIRST_CORPSE_READ.with(std::cell::Cell::get))
         })
         .await
+}
+
+/// Who writes a TRANSFER, and under what authority.
+struct TransferWriter<'a> {
+    permit: &'a SpellLanePermit,
+    node: &'a NodeIncarnationProof,
+    fence: &'a CurrentCharacterItemFence,
+    weights: &'a dyn ItemWeightLookup,
+    /// Whether the admitted result is the one the player was shown already.
+    expected: Option<&'a (dyn Fn(&Admitted) -> bool + Sync)>,
+}
+
+/// The TRANSFER of a command that has a reservation and no receipt, up to the COMMIT.
+async fn write_transfer(
+    tx: &mut mint_audit::Type2Transaction<'_>,
+    writer: &TransferWriter<'_>,
+    frozen: &FrozenTransfer,
+    reservation: &Reservation,
+) -> Pass<CommittedItemTransfer> {
+    let identity_reused: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_item_transfer_receipts \
+                             WHERE transaction_id = encode($1,'hex')::uuid \
+                                OR event_id = encode($2,'hex')::uuid) \
+                 OR EXISTS (SELECT 1 FROM game_item_audit_outbox \
+                             WHERE transaction_id = encode($1,'hex')::uuid \
+                                OR event_id = encode($2,'hex')::uuid)",
+    )
+    .bind(frozen.transaction_id.as_slice())
+    .bind(frozen.event_id.as_slice())
+    .fetch_one(&mut ***tx)
+    .await?;
+    if identity_reused {
+        return Ok(Err(ItemTransferError::ConflictingCandidate));
+    }
+    let admitted = match admit(
+        tx,
+        writer.node,
+        writer.fence,
+        &frozen.request,
+        reservation,
+        writer.weights,
+    )
+    .await?
+    {
+        Ok(admitted) => admitted,
+        Err(error) => return Ok(Err(error)),
+    };
+    if writer.expected.is_some_and(|expected| !expected(&admitted)) {
+        return Ok(Err(ItemTransferError::ConflictingCause));
+    }
+    let message = transfer_message(&frozen.request, writer.fence, &admitted);
+    let tuple = tx.tuple();
+    let envelope = match audit::encode_transfer_event(
+        TransferEventIdentity {
+            event_id: frozen.event_id,
+            transaction_id: frozen.transaction_id,
+            occurred_at_unix_ms: frozen.occurred_at_unix_ms,
+            server_build_id: SERVER_BUILD_ID,
+        },
+        message,
+        tuple.tuple(),
+    ) {
+        Ok(envelope) => envelope,
+        Err(error) => return Ok(Err(error.into())),
+    };
+    let committed = apply_transfer(tx, writer.permit, frozen, &admitted, &envelope, tuple).await?;
+    super::quest_state::collect_outcome::decide(
+        tx,
+        writer.fence,
+        frozen.request.command,
+        super::quest_state::collect_outcome::CollectReceipt::Transfer,
+    )
+    .await?;
+    Ok(Ok(committed))
 }
 
 /// The durable reservation row of one CommandRef.

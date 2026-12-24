@@ -209,6 +209,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             if result.disposition != oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok {
                 return Err(unavailable());
             }
+            if result.retired {
+                self.worn_item_used_up(read.fence().game_session_id);
+            }
         }
         u32::try_from(reduced).map_err(|_| unavailable())
     }

@@ -117,6 +117,19 @@ pub struct WorldItemTraining {
     pub formula: Box<dyn super::character_build::BuildFormula + Send + Sync>,
 }
 
+/// What one pass over the due Item deadlines of a scope did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemDeadlinePass {
+    pub changed: usize,
+    /// Whether it may have changed an item that a Character carries.
+    pub carried: bool,
+    /// An item with an unsaved action was due. The items of players keep their deadlines until
+    /// that action is saved.
+    pub put_off: bool,
+    /// How soon the next deadline is due, within a second.
+    pub next_ms: Option<u64>,
+}
+
 impl DurabilityRoot {
     /// One source-owned due pass; no caller event, caster cost or synthetic command.
     /// The live runtime scope owner must remain held around this await. Field
@@ -131,11 +144,13 @@ impl DurabilityRoot {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<usize> {
-        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 0)
+        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, None)
             .await
-            .map(|(changed, _)| changed)
+            .map(|pass| pass.changed)
     }
 
+    /// The same pass, and when the next one is due. `unsaved` are the items of actions that players
+    /// were shown and that are not saved yet: no such item ends before its action.
     pub async fn drain_spell_item_deadlines_with_next(
         &self,
         permit: &SpellLanePermit,
@@ -143,9 +158,17 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
-    ) -> Result<(usize, Option<u64>)> {
-        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 1_000)
-            .await
+        unsaved: &[[u8; 16]],
+    ) -> Result<ItemDeadlinePass> {
+        self.drain_spell_item_deadlines_inner(
+            permit,
+            recovery,
+            node,
+            scope,
+            generation,
+            Some(unsaved),
+        )
+        .await
     }
 
     async fn drain_spell_item_deadlines_inner(
@@ -155,8 +178,10 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
-        lookahead_ms: i64,
-    ) -> Result<(usize, Option<u64>)> {
+        unsaved: Option<&[[u8; 16]]>,
+    ) -> Result<ItemDeadlinePass> {
+        let lookahead_ms = if unsaved.is_some() { 1_000 } else { 0 };
+        let unsaved = unsaved.unwrap_or_default().to_vec();
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("due pass recovery authority"))?;
@@ -202,7 +227,9 @@ impl DurabilityRoot {
                         Ok(outcome) => outcome,
                         Err(error) => return Ok(Err(error)),
                     };
-                    if authority.channel_bytes().is_some() && changed < LIMIT {
+                    let mut carried = false;
+                    let put_off = super::spell_item_temporal::is_one_due(&mut tx, &unsaved).await?;
+                    if authority.channel_bytes().is_some() && changed < LIMIT && !put_off {
                         if changed > 0 {
                             // A refused or slow ordinary timer cannot roll back
                             // field receipts. The same holder budget still applies.
@@ -215,15 +242,22 @@ impl DurabilityRoot {
                                 Err(error) => return Ok(Err(error)),
                             };
                         }
-                        changed += match super::spell_item_temporal::drain_due_items_in_transaction(
+                        let items = match super::spell_item_temporal::drain_due_items_in_transaction(
                             &mut tx, &authority, LIMIT - changed,
                         ).await {
-                            Ok(count) => count,
+                            Ok(items) => items,
                             Err(error) => return Ok(Err(error)),
                         };
+                        changed += items.changed;
+                        carried = items.carried > 0;
                     }
                     super::db::commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok((changed, next_ms)))
+                    Ok(Ok(ItemDeadlinePass {
+                        changed,
+                        carried,
+                        put_off,
+                        next_ms,
+                    }))
                 })
             })
             .await?
