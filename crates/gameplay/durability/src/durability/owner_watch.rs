@@ -21,6 +21,10 @@ use oteryn_gameplay_quests::quest::task_board::TALISMAN_PATHS;
 use sqlx::Row;
 use sqlx::types::Uuid;
 
+#[path = "owner_watch/timer_facts.rs"]
+mod timer_facts;
+pub use timer_facts::{GuildStanding, TimerFacts};
+
 /// What the assignment says about the node that asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnerStanding {

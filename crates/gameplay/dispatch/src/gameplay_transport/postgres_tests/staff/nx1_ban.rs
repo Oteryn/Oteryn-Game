@@ -94,6 +94,19 @@ impl Chain<'_> {
         Ok((signed, outcome))
     }
 }
+/// One round of the Channel's owner watch: the proof read, then the timer facts.
+async fn watch(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+    let (scope, generation) = {
+        let runtime = owner.runtime.lock().await;
+        let binding = runtime.binding();
+        (binding.runtime_scope(), binding.scope_generation())
+    };
+    assert!(!owner.prove_owner(scope, generation).await.map_err(debug)?);
+    owner
+        .refresh_timer_facts(scope.world_id())
+        .await
+        .map_err(debug)
+}
 #[test]
 fn nx1_staff_ban_unban_character_scope_live_guard_replay_and_expiry_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -167,6 +180,15 @@ fn scenario() -> TestResult {
         assert!(
             owner.staff_refresh(target_admitted).await,
             "normal player initially passes live guard"
+        );
+        // Once the watch has read them, an ordinary player's guard makes no root pass, and a
+        // staff member is still read for itself.
+        watch(&owner).await?;
+        assert!(owner.states.owner_copies.ordinary(&target_fence));
+        assert!(!owner.states.owner_copies.ordinary(&fence));
+        assert_eq!(
+            crate::durability::observe_passes(owner.staff_refresh(target_admitted)).await,
+            (true, 0)
         );
         // A victim can obtain an operator's signed inspection of that victim.
         // The signed issuer prevents transporting it through the victim's own
@@ -309,6 +331,9 @@ fn scenario() -> TestResult {
             .staff_live_status(&authority, owner.holder, target_fence)
             .await?;
         assert!(target.banned && target.kicked);
+        // The next round of the watch ends the short cut.
+        watch(&owner).await?;
+        assert!(!owner.states.owner_copies.ordinary(&target_fence));
         assert!(
             !owner.staff_refresh(target_admitted).await,
             "ban reaches the real live connection guard"

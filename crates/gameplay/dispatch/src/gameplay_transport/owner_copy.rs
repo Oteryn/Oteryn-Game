@@ -217,6 +217,7 @@ struct Copies {
     /// Another owner holds the scope. Final for this channel.
     replaced: bool,
     world: World,
+    facts: timer_facts::Facts,
     sessions: HashMap<GameSessionId, Entry>,
     drops: u64,
 }
@@ -729,13 +730,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut failing = false;
         loop {
             let next = Instant::now() + READ_EVERY;
-            match self.prove_owner(scope, generation).await {
+            let read = match self.prove_owner(scope, generation).await {
                 Ok(true) => {
                     super::operator_event("event=owner_watch_replaced");
                     self.runtime.lock().await.retire_owner_cycle();
                     return;
                 }
-                Ok(false) => failing = false,
+                Ok(false) => self.refresh_timer_facts(scope.world_id()).await,
+                Err(error) => Err(error),
+            };
+            match read {
+                Ok(()) => failing = false,
                 Err(error) => {
                     if !failing {
                         super::operator_event(&format!(
@@ -749,6 +754,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
+
+#[path = "owner_copy/timer_facts.rs"]
+mod timer_facts;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "owner_copy/tests.rs"]

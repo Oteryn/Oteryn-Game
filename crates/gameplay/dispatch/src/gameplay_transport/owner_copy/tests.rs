@@ -5,8 +5,10 @@ use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::imbuement::EquippedImbuement;
 use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::owner_watch::{GuildStanding, TimerFacts};
 use crate::durability::spell_items_abi::{QualifiedItemDefinition, SpellFieldClass};
 use crate::foundation::{ChannelId, ConnectionGeneration, WorldId};
+use oteryn_protocol_oteryn::guild_emblem::Emblem;
 
 const OCCURRENCE: [u8; 16] = [3; 16];
 const ITEM: [u8; 16] = [4; 16];
@@ -693,4 +695,92 @@ async fn spent_ammunition_is_taken_only_from_its_exact_predecessor() {
         },
     );
     assert_eq!(swing(&copies), (false, false, false, false));
+}
+
+fn timer_facts(tag: u8, guild: Option<(u8, &[u8])>) -> TimerFacts {
+    TimerFacts {
+        session: session(tag),
+        character: id(tag),
+        connection_generation: 1,
+        ordinary: true,
+        guild: guild.map(|(guild, enemies)| GuildStanding {
+            guild: id(guild),
+            enemies: enemies.iter().map(|enemy| id(*enemy)).collect(),
+        }),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn timer_facts_answer_only_their_own_connection_and_only_while_fresh() {
+    let copies = OwnerCopies::default();
+    let asking = fence(1, 1).item_fence();
+    copies.install_facts(Instant::now(), vec![timer_facts(1, None)]);
+    assert!(!copies.ordinary(&asking), "nothing is proven yet");
+    assert!(!prove(&copies, Vec::new()));
+    copies.install_facts(Instant::now(), vec![timer_facts(1, None)]);
+    assert!(copies.ordinary(&asking));
+    assert!(!copies.ordinary(&fence(1, 2).item_fence()), "a reconnect");
+    assert!(!copies.ordinary(&fence(2, 1).item_fence()), "not read");
+    tokio::time::advance(Duration::from_secs(2)).await;
+    assert!(!copies.ordinary(&asking), "two seconds old");
+    let banned = TimerFacts {
+        ordinary: false,
+        ..timer_facts(1, None)
+    };
+    copies.install_facts(Instant::now(), vec![banned]);
+    assert!(!copies.ordinary(&asking));
+}
+
+#[tokio::test(start_paused = true)]
+async fn guild_emblems_follow_the_wars_of_both_guilds() {
+    let copies = OwnerCopies::default();
+    assert!(!prove(&copies, Vec::new()));
+    let read = vec![
+        timer_facts(1, Some((0x21, &[0x22]))),
+        timer_facts(2, Some((0x21, &[0x22]))),
+        timer_facts(3, Some((0x22, &[0x21]))),
+        timer_facts(4, Some((0x23, &[0x24]))),
+        timer_facts(5, Some((0x25, &[]))),
+        timer_facts(6, None),
+    ];
+    copies.install_facts(Instant::now(), read);
+    let viewed: Vec<[u8; 16]> = (1..=6).map(id).collect();
+    let seen = |observer: u8| {
+        copies
+            .guild_emblems(&fence(observer, 1).item_fence(), &viewed)
+            .map(|emblems| {
+                emblems
+                    .into_iter()
+                    .map(|(_, emblem)| emblem)
+                    .collect::<Vec<_>>()
+            })
+    };
+    let expected = |emblems: [Emblem; 5]| Some(emblems.to_vec());
+    assert_eq!(
+        seen(1),
+        expected([
+            Emblem::Ally,
+            Emblem::Ally,
+            Emblem::Enemy,
+            Emblem::Neutral,
+            Emblem::Other
+        ])
+    );
+    assert_eq!(
+        seen(6),
+        expected([
+            Emblem::Neutral,
+            Emblem::Neutral,
+            Emblem::Neutral,
+            Emblem::Neutral,
+            Emblem::Other
+        ]),
+        "an observer without a guild"
+    );
+    assert_eq!(seen(7), None, "the observer is not known");
+    assert_eq!(
+        copies.guild_emblems(&fence(1, 1).item_fence(), &[id(1), id(9)]),
+        None,
+        "a viewed Character is not known"
+    );
 }

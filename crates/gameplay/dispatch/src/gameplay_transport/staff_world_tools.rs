@@ -123,6 +123,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return false;
             }
+            // For an ordinary player without staff state the once-per-second read of the
+            // whole Channel has already answered. Everyone else is read here.
+            if admitted.item_fence.is_some_and(|fence| {
+                fence.game_session_id == admitted.game_session_id
+                    && fence.connection_generation.get()
+                        == admitted.continuity.connection_generation
+                    && self.states.owner_copies.ordinary(&fence)
+            }) && self.states.staff_world.group(actor) == 0
+                && runtime
+                    .actor_staff_visibility(actor)
+                    .is_ok_and(|(ghost, invisible, _)| !ghost && !invisible)
+            {
+                return true;
+            }
         }
         // Enrichment gets one attempt within the existing DB budget. Missing
         // facts or a transient read failure retain visibility until the next refresh.
