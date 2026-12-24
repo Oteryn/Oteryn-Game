@@ -430,13 +430,10 @@ async fn f4_walk_to(
     let from = tile(client.world_spatial().actor_position)?;
     // Stay in this town: the temple teleports reach another town's nearer depot, where the
     // later rows have no spawn route.
-    let path = find_route(from, goal, |at, direction| {
-        destination(world, at, direction).filter(|next| map_journey::in_town(*next, from))
-    })
-    .map_err(|visited| {
-        format!("F4 {purpose}: no route from {from:?} in {visited} reachable World tiles")
-    })?;
-    walk(client, world, &path).await
+    // Frodo's inn, where a row buys meat, is behind a door.
+    let path = town_actions::town_action_route(world, from, goal, false)
+        .ok_or_else(|| format!("F4 {purpose}: no route from {from:?}"))?;
+    walk_town_actions(client, world, &path).await
 }
 
 /// Returns to the entry tile shared by the town journeys.
@@ -1452,6 +1449,29 @@ async fn fund_market(
     locker(client, world).await
 }
 
+/// The Market refuses with action 0 and code 15 while its book is busy, and nothing changed
+/// (`dispatch/src/gameplay_transport/market.rs`); the player sends the request again.
+async fn market_send(
+    client: &mut DevClientSession,
+    command: &oteryn_dev_client::client_runtime::market::MarketCommand,
+) -> TestResult<oteryn_dev_client::client_runtime::market::MarketResponse> {
+    const BOOK_BUSY: u8 = 15;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let result =
+            oteryn_dev_client::client_runtime::market::send(client.session_mut(), command).await?;
+        let busy = result
+            .reply
+            .as_ref()
+            .is_some_and(|reply| reply.action == 0 && reply.code == BOOK_BUSY);
+        if !busy || tokio::time::Instant::now() >= deadline {
+            return Ok(result);
+        }
+        evidence("E2EF4_OBSERVATION E05 busy Market request repeated");
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+}
+
 async fn market(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -1460,14 +1480,14 @@ async fn market(
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
-    use oteryn_dev_client::{client_runtime::market as runtime, client_ui::market as ui};
+    use oteryn_dev_client::client_ui::market as ui;
     // The row walked to the depot locker before this journey.
     let mut panel = ui::MarketPanel {
         selected: true,
         ..Default::default()
     };
     let command = ui::request(&mut panel, ui::Intent::Wares).ok_or("market wares request input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) {
         return Err(format!("browse: market wares: {:?}", reply.reply).into());
     }
@@ -1478,7 +1498,7 @@ async fn market(
         .definition;
     panel.definition = definition;
     let command = ui::request(&mut panel, ui::Intent::Browse).ok_or("market book request input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) {
         return Err(format!(
             "browse: advertised marketable definition {definition} refused: {:?}",
@@ -1492,7 +1512,7 @@ async fn market(
     fund_market(client, clients, world, npcs, spawns, 2 * fee + 1).await?;
     panel.sell = false;
     let command = ui::request(&mut panel, ui::Intent::CreateOffer).ok_or("market create input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) {
         return Err(format!(
             "market-create-refused:{:?};no-minted-funds-or-premium",
@@ -1502,7 +1522,7 @@ async fn market(
     }
     let id = reply.reply.ok_or("market create receipt missing")?.offer;
     let command = ui::request(&mut panel, ui::Intent::OwnOffers).ok_or("market own input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply)
         || !panel.rows.iter().any(|r| {
             r.offer == id && r.amount == 1 && r.price == 1 && r.definition == panel.definition
@@ -1513,18 +1533,18 @@ async fn market(
     row.pass("create", "own-offers-exact-id-definition-amount-price");
     panel.selected_offer = Some(id);
     let command = ui::request(&mut panel, ui::Intent::CancelOffer).ok_or("market cancel input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) {
         return Err("market cancellation refused".into());
     }
     let command = ui::request(&mut panel, ui::Intent::OwnOffers).ok_or("market verify cancel")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) || panel.rows.iter().any(|r| r.offer == id) {
         return Err("cancelled offer remains active".into());
     }
     row.pass("cancel", "cancelled-id-absent-from-own-offers");
     let command = ui::request(&mut panel, ui::Intent::History).ok_or("market history input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) || !panel.rows.iter().any(|entry| entry.offer == id) {
         return Err("history: cancelled offer absent from personal history".into());
     }
@@ -2252,6 +2272,7 @@ async fn party(
             let boost = keep_alive(&mut peer, client_daily_boost::reward_selection(client)).await?;
             let base = i64::try_from(client_daily_boost::boosted_xp(u64::try_from(rat_xp)?, RAT, &boost)?)?;
             let expected = two_member_share(base, [first_vocation, second_vocation])?;
+            keep_alive(client, travel_to_spawn(&mut peer, world, spawns, RAT)).await?;
             keep_alive(&mut peer, travel_to_spawn(client, world, spawns, RAT)).await?;
             let target = adjacent_creature(client)
                 .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
@@ -2259,12 +2280,13 @@ async fn party(
                 .ok_or("shared-xp-split: visible rat disappeared before peer approach")?;
             let rat = tile(creature.position)?;
             let first = tile(client.world_spatial().actor_position)?;
-            let path = route(world, tile(peer.world_spatial().actor_position)?, |at| {
+            let from = tile(peer.world_spatial().actor_position)?;
+            let path = town_actions::town_action_route_avoiding(world, from, |at| {
                 at != first && at != rat && at.floor == rat.floor
                     && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) <= 1
                     && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            }).ok_or("shared-xp-split: no reachable second attack tile beside the live rat")?;
-            keep_alive(client, walk(&mut peer, world, &path)).await?;
+            }, true, |at| at != first && at != rat).ok_or("shared-xp-split: no reachable second attack tile beside the live rat")?;
+            keep_alive(client, walk_town_actions(&mut peer, world, &path)).await?;
             let attack = peer.session_mut().attack_target(Some(&target)).await?;
             if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
                 return Err(format!("shared-xp-split: peer contribution refused: {attack:?}").into());
@@ -3031,14 +3053,21 @@ fn adjacent_creature(client: &DevClientSession) -> Option<EntityRef> {
 }
 
 async fn return_to_pz(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
-    })
-    .ok_or("no reachable authored logout-capable PZ")?;
-    walk(client, world, &path).await
+    let from = tile(client.world_spatial().actor_position)?;
+    // A rat hunt ends in the sewer, one ladder below the town.
+    let path = town_actions::town_action_route(
+        world,
+        from,
+        |at| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
+        },
+        true,
+    )
+    .ok_or_else(|| format!("no reachable authored logout-capable PZ from {from:?}"))?;
+    walk_town_actions(client, world, &path).await
 }
 
 async fn speech(
