@@ -2172,6 +2172,44 @@ async fn sellable_item(
     Ok(None)
 }
 
+/// Brings both members beside one live creature and names it; nobody has attacked it yet.
+async fn surround_live_rat(
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> TestResult<EntityRef> {
+    keep_alive(client, travel_to_spawn(peer, world, spawns, creature)).await?;
+    keep_alive(peer, travel_to_spawn(client, world, spawns, creature)).await?;
+    let target = adjacent_creature(client)
+        .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
+    let at = client
+        .world_entities()
+        .and_then(|view| view.get(&target))
+        .ok_or("shared-xp-split: visible rat disappeared before peer approach")?
+        .position;
+    let rat = tile(at)?;
+    let first = tile(client.world_spatial().actor_position)?;
+    let from = tile(peer.world_spatial().actor_position)?;
+    let beside = |at: TilePos| {
+        at != first
+            && at != rat
+            && at.floor == rat.floor
+            && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) <= 1
+            && world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone())
+    };
+    let path = town_actions::town_action_route_avoiding(world, from, beside, true, |at| {
+        at != first && at != rat
+    })
+    .ok_or("shared-xp-split: no reachable second attack tile beside the live rat")?;
+    keep_alive(client, walk_town_actions(peer, world, &path)).await?;
+    Ok(target)
+}
+
 async fn party(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -2272,21 +2310,19 @@ async fn party(
             let boost = keep_alive(&mut peer, client_daily_boost::reward_selection(client)).await?;
             let base = i64::try_from(client_daily_boost::boosted_xp(u64::try_from(rat_xp)?, RAT, &boost)?)?;
             let expected = two_member_share(base, [first_vocation, second_vocation])?;
-            keep_alive(client, travel_to_spawn(&mut peer, world, spawns, RAT)).await?;
-            keep_alive(&mut peer, travel_to_spawn(client, world, spawns, RAT)).await?;
-            let target = adjacent_creature(client)
-                .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
-            let creature = client.world_entities().and_then(|view| view.get(&target))
-                .ok_or("shared-xp-split: visible rat disappeared before peer approach")?;
-            let rat = tile(creature.position)?;
-            let first = tile(client.world_spatial().actor_position)?;
-            let from = tile(peer.world_spatial().actor_position)?;
-            let path = town_actions::town_action_route_avoiding(world, from, |at| {
-                at != first && at != rat && at.floor == rat.floor
-                    && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) <= 1
-                    && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            }, true, |at| at != first && at != rat).ok_or("shared-xp-split: no reachable second attack tile beside the live rat")?;
-            keep_alive(client, walk_town_actions(&mut peer, world, &path)).await?;
+            let mut attempt = 1;
+            let target = loop {
+                match surround_live_rat(client, &mut peer, world, spawns, RAT).await {
+                    Ok(target) => break target,
+                    // The cave has one-tile corridors: a member who met the rat there bars the
+                    // other. Both walk on to the authored point and look for a rat again.
+                    Err(error) if attempt < 3 => {
+                        evidence(&format!("E2EF4_SHARED_XP approach={attempt} repeated after={error}"));
+                        attempt += 1;
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
             let attack = peer.session_mut().attack_target(Some(&target)).await?;
             if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
                 return Err(format!("shared-xp-split: peer contribution refused: {attack:?}").into());
@@ -2556,6 +2592,9 @@ async fn guild_motd(
     Ok(())
 }
 
+/// How long a guild line is repeated while the server answers that chat is unavailable.
+const GUILD_CHAT_RETRY: Duration = Duration::from_secs(10);
+
 async fn guild_chat(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -2570,9 +2609,22 @@ async fn guild_chat(
     ] {
         let speaker = if from_leader { &mut *client } else { &mut *peer };
         let rank = guild_summary(speaker, "chat").await?.own_rank;
-        let sent = speaker
-            .chat(&oteryn_dev_client::ChatIntent::Guild { text: text.into() })
-            .await?;
+        let deadline = tokio::time::Instant::now() + GUILD_CHAT_RETRY;
+        // A busy server cannot confirm the speaker's guild and sends nothing: say it again.
+        let sent = loop {
+            let sent = speaker
+                .chat(&oteryn_dev_client::ChatIntent::Guild { text: text.into() })
+                .await?;
+            if sent.disposition != oteryn_dev_client::ChatDisposition::ChatUnavailable
+                || tokio::time::Instant::now() >= deadline
+            {
+                break sent;
+            }
+            evidence(&format!(
+                "E2EF4_CHAT unavailable guild line repeated by={name}"
+            ));
+            speaker.service_liveness(Duration::from_millis(500)).await?;
+        };
         if sent.disposition != oteryn_dev_client::ChatDisposition::Ok {
             return Err(format!("chat: {name} refused: {sent:?}").into());
         }
