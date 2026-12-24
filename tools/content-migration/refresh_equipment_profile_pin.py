@@ -1048,7 +1048,6 @@ def main():
     )
     # Compare the independently generated source rows after replaying the same
     # qualified Global facts that supersede them in the final native provider.
-    import native_item_consumer_facts
     from forge_item_profiles import owners, project
     from import_cyclopedia_global import load_capture
     from item_detail_source_facts import apply_capture_stats
@@ -1076,8 +1075,6 @@ def main():
                 for row in document["records"]
             ]
     coowners = source_coowners(ROOT)
-    for _, document, _ in (*srx3, *coowners):
-        native_item_consumer_facts.complete(ROOT, document["records"])
     exact_keys = exact_source_keys(json.loads((ROOT / paths[2]).read_bytes()))
     for _, document, _ in (*srx3, *coowners):
         for row in document["records"]:

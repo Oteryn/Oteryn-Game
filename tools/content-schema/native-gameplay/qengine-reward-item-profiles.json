@@ -70981,25 +70981,6 @@
                   "evaluation_phase": {
                     "state": "UNKNOWN"
                   },
-                  "kind": "MANTRA",
-                  "parameter": {
-                    "state": "KNOWN",
-                    "value": {
-                      "kind": "SIGNED_POINTS",
-                      "value": 2
-                    }
-                  },
-                  "priority": {
-                    "state": "UNKNOWN"
-                  },
-                  "target_domain": {
-                    "state": "UNKNOWN"
-                  }
-                },
-                {
-                  "evaluation_phase": {
-                    "state": "UNKNOWN"
-                  },
                   "kind": "LIFE_LEECH_AMOUNT",
                   "parameter": {
                     "state": "KNOWN",
@@ -72003,25 +71984,6 @@
             "modifiers": {
               "state": "KNOWN",
               "value": [
-                {
-                  "evaluation_phase": {
-                    "state": "UNKNOWN"
-                  },
-                  "kind": "MANTRA",
-                  "parameter": {
-                    "state": "KNOWN",
-                    "value": {
-                      "kind": "SIGNED_POINTS",
-                      "value": 3
-                    }
-                  },
-                  "priority": {
-                    "state": "UNKNOWN"
-                  },
-                  "target_domain": {
-                    "state": "UNKNOWN"
-                  }
-                },
                 {
                   "evaluation_phase": {
                     "state": "UNKNOWN"
