@@ -389,7 +389,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-9/result-signer.json` | `2b5e6e7d997de2f016e8ba5b5eb6325946edfcf0e00323ec110b961bbaa4377d` |
 | `fixtures/gpo-9/snapshot.json` | `9e0e835e13e929678d28a3b361ba084977aaa37d90650b6e1cd76330143b062a` |
 | `gpo-0.md` | `81a056f0fff223e03757f701b4740d20ba79c885df851f267dc160c6edb98c3e` |
-| `gpo-1.md` | `09eb47de042ea93a448dc5db5d22c65107bfc9f4508a93a278e258c6746de52a` |
+| `gpo-1.md` | `9c8619d745502b53c16774d894b1e5f90cf2c440e39c8c2cea5349504298bc35` |
 | `gpo-10.md` | `76071c24b33d2e70bc41029b871ac112b13024eaab826c6822f5912502f409d9` |
 | `gpo-11.md` | `a6b2aa0559e8d8634461fac353c52efea492a92d6300be0728be07c0f97071bb` |
 | `gpo-12.md` | `4913857793f723e2f3b821e03bcc45f32a1c6bdde80da21a4479f897564ef7ef` |
