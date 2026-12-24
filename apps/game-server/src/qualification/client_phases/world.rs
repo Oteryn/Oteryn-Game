@@ -965,6 +965,74 @@ fn check_route_deadline(deadline: Option<tokio::time::Instant>) -> TestResult {
 /// How often a walk waits half a second for one occupied tile before it fails.
 const BLOCKED_STEP_WAITS: u32 = 6;
 
+/// How many creatures one walk may fight out of its way before it fails.
+const BLOCKING_CREATURE_FIGHTS: u32 = 4;
+
+/// The creature this client sees on `at`, if any.
+fn blocking_creature(
+    client: &oteryn_dev_client::DevClientSession,
+    at: TilePos,
+) -> Option<oteryn_dev_client::WorldSpatialEntity> {
+    client
+        .world_entities()?
+        .others()
+        .find(|entry| {
+            entry.kind == oteryn_dev_client::EntityKind::Creature
+                && tile(entry.position).is_ok_and(|position| position == at)
+        })
+        .copied()
+}
+
+/// A monster that chases the character stands still beside it, so in a corridor it never
+/// leaves the way. Attack it, as a player does, until it dies or moves off `occupied`.
+/// Returns false when the server refuses the attack; the caller then reports the blocked step.
+async fn fight_blocking_creature(
+    client: &mut oteryn_dev_client::DevClientSession,
+    creature: oteryn_dev_client::WorldSpatialEntity,
+    occupied: TilePos,
+    route_deadline: Option<tokio::time::Instant>,
+    observe: &mut impl FnMut(&oteryn_dev_client::SessionEvent),
+) -> TestResult<bool> {
+    let target = creature.entity;
+    let attack = client.session_mut().attack_target(Some(&target)).await?;
+    evidence(&format!(
+        "town_route blocker_attack occupied={occupied:?} target={target:?} status={:?} disposition={:?}",
+        attack.status, attack.disposition,
+    ));
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
+        return Ok(false);
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        check_route_deadline(route_deadline)?;
+        verdict::Harness::global().bounded_wait(deadline, "town-route-blocker");
+        client.service_liveness(Duration::from_millis(100)).await?;
+        for event in client.take_events() {
+            observe(&event);
+        }
+        let position = client
+            .world_entities()
+            .and_then(|entities| entities.get(&target))
+            .map(|entry| entry.position);
+        if position.is_none_or(|position| tile(position).is_ok_and(|at| at != occupied)) {
+            client.session_mut().attack_target(None).await?;
+            evidence(&format!(
+                "town_route blocker_cleared occupied={occupied:?} target={target:?} moved_to={position:?}"
+            ));
+            return Ok(true);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            client.session_mut().attack_target(None).await?;
+            return Err(format!(
+                "town route blocker at {occupied:?} survived a 60 s fight: {target:?}"
+            )
+            .into());
+        }
+    }
+}
+
 async fn walk_with_landing_budget(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
@@ -977,6 +1045,7 @@ async fn walk_with_landing_budget(
     let mut path = VecDeque::from(path.to_vec());
     let mut blocked = std::collections::BTreeSet::new();
     let mut waits = 0;
+    let mut fights = 0;
     while let Some(direction) = path.pop_front() {
         check_route_deadline(route_deadline)?;
         let before = client.world_spatial().actor_position;
@@ -1053,6 +1122,18 @@ async fn walk_with_landing_budget(
                 client.service_liveness(Duration::from_millis(500)).await?;
                 path.push_front(direction);
                 continue;
+            }
+            if fights < BLOCKING_CREATURE_FIGHTS
+                && let Some(creature) = blocking_creature(client, occupied)
+            {
+                fights += 1;
+                if fight_blocking_creature(client, creature, occupied, route_deadline, &mut observe)
+                    .await?
+                {
+                    waits = 0;
+                    path.push_front(direction);
+                    continue;
+                }
             }
         }
         if outcome.disposition != StepDisposition::Moved || outcome.world_spatial_delta.is_none() {

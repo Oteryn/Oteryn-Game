@@ -210,7 +210,7 @@ pub(super) async fn run(
         finish_row(client, &mut previous_session, row, result).await;
     }
     row!("E03", E03, coins, world, spawns);
-    row!("E04", E04, trade, clients, world, spawns);
+    row!(travel town, "E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
     row!(travel locker, "E07", E07, storage, clients);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
@@ -351,6 +351,10 @@ async fn relog(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Test
 }
 
 async fn locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    // A failed hunt can leave the character below the town, where no STEP route reaches a locker.
+    if tile(client.world_spatial().actor_position)?.floor != TOWN.floor {
+        town(client, world).await?;
+    }
     f4_walk_to(client, world, "depot locker", |at| near_locker(world, at)).await
 }
 

@@ -137,7 +137,14 @@ pub(super) async fn hunt_with_loot(
     if used.status != CommandStatus::Accepted
         || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
-        return Err("hunt corpse USE refused".into());
+        return Err(format!(
+            "hunt corpse USE refused status={:?} disposition={:?} actor={:?} corpse={:?}",
+            used.status,
+            used.disposition,
+            client.world_spatial().actor_position,
+            corpse.position,
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while client
