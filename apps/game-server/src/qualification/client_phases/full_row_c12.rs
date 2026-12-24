@@ -1857,7 +1857,7 @@ async fn acquire_pema(
         )
         .into());
     }
-    use_blue_valley_portal(client, world, portals.exit, 50_227, portals.guild_landing).await?;
+    use_blue_valley_portal(client, world, portals.exit, 49_948, portals.guild_landing).await?;
     Ok(gold_after)
 }
 
