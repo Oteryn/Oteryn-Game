@@ -2540,7 +2540,11 @@ async fn player_spell(
             || Some(delta.value.mana) != before.mana.checked_sub(cost)
             || Some(delta.value.soul) != before.soul.checked_sub(spell.soul)
     }) {
-        return Err(format!("{words}: cast reply lacks exact mana/soul payment frame").into());
+        return Err(format!(
+            "{words}: cast reply lacks exact mana/soul payment frame: before={before:?} mana_cost={cost} soul_cost={} delta={:?}",
+            spell.soul, result.actor_vitals_delta
+        )
+        .into());
     }
     Ok(result)
 }
