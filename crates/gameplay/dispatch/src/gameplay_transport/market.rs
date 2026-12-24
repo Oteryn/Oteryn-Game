@@ -325,18 +325,42 @@ pub(super) async fn execute(
             .states
             .command_ingress
             .retain_committed_receipt(&admitted, mutation.receipt_key(fence).ok()?);
-        let reply = match owner
+        // The entitlement is now in memory. Check it together with
+        // the account binding while re-proving the runtime admission.
+        let current = || reprove(premium_account).err();
+        let mut committed = owner
             .root
-            .commit_market_checked(owner.character, owner.holder, fence, mutation, end, &|| {
-                // The entitlement is now in memory. Check it together with
-                // the account binding while re-proving the runtime admission.
-                reprove(premium_account).err()
-            },
-        ).await {
-            Ok(reply) => reply,
-            Err(error) if market_retryable(&error) => return refusal(BUSY),
+            .commit_market_checked(
+                owner.character, owner.holder, fence, mutation.clone(), end, &current,
+            ).await;
+        let unknown = matches!(
+            &committed,
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        );
+        if unknown {
+            // The first commit may have landed. The same command reads its receipt, or
+            // writes once when nothing was stored.
+            committed = owner
+                .root
+                .commit_market_checked(
+                    owner.character, owner.holder, fence, mutation, end, &current,
+                ).await;
+        }
+        let reply = match committed {
+            // A refusal without a stored outcome (action 0) cannot settle an unknown commit.
+            Ok(reply) if !unknown || reply.action != 0 => reply,
+            Err(error) if !unknown && market_retryable(&error) => return refusal(BUSY),
             // Preserve command replay when the mutation cannot supply a receipt.
-            Err(_) => return None,
+            unresolved => {
+                let error = unresolved.err().map_or("commit_outcome_unknown", |error| {
+                    super::durability_error_token(&error)
+                });
+                super::operator_event(&format!(
+                    "event=market_command_unresolved action={} error={error} command_id={id}",
+                    request.action,
+                ));
+                return None;
+            }
         };
         if reply.code == 1 && matches!(request.action, 5 | 6) {
             // Placement has committed. Matching can also resume on the World

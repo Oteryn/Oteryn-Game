@@ -799,8 +799,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         lane: Option<&mut SpellLanePermit>,
     ) -> NativeCastDispatch {
         use super::super::spell_access_facts::load_owned_cast_facts_in_transaction;
-        use crate::durability::fresh_admission::FreshAdmissionStore;
-        use crate::foundation::{CommandId, GameSessionState};
+        use crate::foundation::CommandId;
         let Some((spell, active_spell)) = self.spells.source_indexed(intent.spell) else {
             return NativeCastDispatch::NotApplicable;
         };
@@ -846,60 +845,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
             return rejected();
         };
-        let (current, _) = match FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
-            .await
-        {
-            Ok(current) => current,
+        // Like a native cast, a fresh cast waits for its holder turn before it takes the lane.
+        let waits = caller == CastCaller::Foreground && lane.is_none();
+        let fence = match self.read_cast_fence_in_turn(session, waits).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return rejected(),
             Err(error) => {
                 return self
-                    .settle_unreached_cast(
-                        caller,
-                        "item_session",
-                        &error.into(),
-                        actor,
-                        command,
-                        content,
-                    )
+                    .settle_unreached_cast(caller, "item_fence", &error, actor, command, content)
                     .await;
             }
         };
-        if current.session_state() != GameSessionState::Active {
-            return rejected();
-        }
-        let Ok(character) =
-            crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-        else {
-            return rejected();
-        };
-        let record = match self
-            .root
-            .read_current_character(self.character, character)
-            .await
-        {
-            Ok(record) => record,
-            Err(error) => {
-                return self
-                    .settle_unreached_cast(
-                        caller,
-                        "item_character",
-                        &error,
-                        actor,
-                        command,
-                        content,
-                    )
-                    .await;
-            }
-        };
-        let fence = CurrentCharacterGameplayFence {
-            character_id: character,
-            game_session_id: session,
-            connection_generation: current.current_connection_generation(),
-            character_lease_generation: current.current_character_lease().generation(),
-            runtime_scope: current.current_runtime_scope(),
-            scope_ownership_generation: current.current_scope_generation(),
-            expected_character_revision: record.revision,
-        };
+        let character = fence.character_id;
         // Lock order (§1.2): the lane before any Channel guard.
         let mut acquired;
         let permit = match lane {

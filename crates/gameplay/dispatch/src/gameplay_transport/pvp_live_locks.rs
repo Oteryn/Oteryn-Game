@@ -164,6 +164,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    /// The refresh of a USE that moves its actor, such as a ladder: the channel's copy while it
+    /// is proven, like a step, otherwise the stored row. A House actor has no channel copy.
+    pub(in crate::gameplay_transport) async fn refresh_pvp_locks_for_use(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        let generation = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            runtime
+                .house_actor_state(actor, session)
+                .is_err()
+                .then(|| states.cooldown_transport_generation(actor, session))
+        };
+        if let Some(generation) = generation
+            && let Some(copy) = self
+                .states
+                .owner_copies
+                .pvp(session)
+                .filter(|copy| copy.fence.connection_generation.get() == generation)
+            && self
+                .apply_pvp_locks(actor, session, false, Some(generation), generation, copy)
+                .await
+                .is_ok()
+        {
+            return true;
+        }
+        self.refresh_pvp_locks(actor, session).await
+    }
+
     pub(in crate::gameplay_transport) async fn refresh_pvp_locks_for_logout(
         &self,
         actor: ExactActorRef,
