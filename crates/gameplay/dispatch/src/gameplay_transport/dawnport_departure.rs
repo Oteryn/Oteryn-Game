@@ -67,7 +67,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(UseOutcome::rejected());
         }
-        let _permit = self.optional_spell_lane_permit().await?;
         // Resolve only the immutable authored identity before the historical receipt check.
         let (unique, digest) = {
             let runtime = self.runtime.lock().await;
@@ -85,6 +84,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })?;
             (unique, runtime.content_pin().server_artifact_digest())
         };
+        let _permit = self.optional_spell_lane_permit().await?;
         let Some(fence) = command.item_fence else {
             return Some(UseOutcome::rejected());
         };

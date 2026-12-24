@@ -556,6 +556,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let native = self.active_generation?.native_gameplay()?;
         let candidate = self.immutable_cake_candidate(target);
         if !candidate {
+            // The route has looked for the receipt of this command already, cake bites included.
+            if super::connection::probed(reference) {
+                return None;
+            }
             let budget = super::AdmissionRetryBudget::for_command(self.root);
             let has_receipt = match self
                 .root
