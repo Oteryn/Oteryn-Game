@@ -878,11 +878,7 @@ async fn shoot(client: &mut DevClientSession, town: &Town) -> TestResult<(Vec<Hi
 async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestResult {
     let (accounts, characters) =
         character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C03_KNIGHT_ACCOUNT")]).await?;
-    let gear = [
-        (SOULBITER, 1),
-        (ELDRITCH_GREATAXE, 1),
-        (ELDRITCH_SHIELD, 1),
-    ];
+    let gear = [(SOULBITER, 1), (ELDRITCH_GREATAXE, 1), (ELDRITCH_SHIELD, 1)];
     let (clients, mut seed) = prepared(
         clients,
         (&accounts, &characters),
