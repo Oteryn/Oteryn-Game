@@ -33,6 +33,7 @@ use super::character_progression::{
     CharacterProgressionError, ExperienceRewardOccurrence, policy_digest,
 };
 use super::hunting_xp::HuntingXpModifiers;
+use super::item_transfer::CurrentCharacterItemFence;
 use super::party_kill_xp::decoded_death_scope;
 use crate::domain::progression::{
     CurrentProgressionSnapshot, FiniteProgressionPolicy, ProgressionOperation,
@@ -77,6 +78,18 @@ pub struct SaveSession {
     pub character: CharacterId,
     pub game_session: GameSessionId,
     pub lease_generation: u64,
+}
+
+impl SaveSession {
+    /// The session that `fence` names, whichever connection it has now.
+    #[must_use]
+    pub const fn of(fence: &CurrentCharacterItemFence) -> Self {
+        Self {
+            character: fence.character_id,
+            game_session: fence.game_session_id,
+            lease_generation: fence.character_lease_generation,
+        }
+    }
 }
 
 /// A level with the total experience it belongs to.
@@ -473,6 +486,8 @@ pub enum SaveRefusalReason {
     ValuesChanged,
     /// These Characters wait for their respawn.
     RespawnPending,
+    /// An item, its place or its owner is not what the action was planned from.
+    ItemChanged,
     /// A constraint or a trigger refused the save.
     Database,
 }
@@ -486,6 +501,7 @@ impl SaveRefusalReason {
             Self::ContextChanged => "context_changed",
             Self::ValuesChanged => "values_changed",
             Self::RespawnPending => "respawn_pending",
+            Self::ItemChanged => "item_changed",
             Self::Database => "database",
         }
     }

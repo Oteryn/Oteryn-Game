@@ -1,12 +1,15 @@
 //! Where the saves of a scope go: PostgreSQL in the server, a map in the tests of the owner.
 use super::super::character_authority::{ReconciledCharacterAuthority, recovery_fence_is_current};
 use super::super::character_progression::{assert_runtime_scope_fence, numeric_u64};
+use super::super::item_mint_audit::Type2Transaction;
+use super::super::item_queue::{QueuedItem, QueuedItemError, QueuedWriteContext};
+use super::super::item_transfer::CurrentCharacterItemFence;
 use super::super::runtime_scope_assignment::{NodeIncarnationProof, assignment_scope_key};
 use super::super::{DurabilityError, DurabilityRoot, SqlxFailureClass};
 use super::pass::{self, PassOutcome};
 use super::write::{Stop, Stopped, uuid, write_batch};
 use super::{ChannelBatch, SaveRefusal, SaveRefusalReason, SavedBatch};
-use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -40,7 +43,7 @@ pub enum OpenFailure {
 /// How long a refused save may ask whether the database serves this owner at all.
 const PROBE: Duration = Duration::from_secs(2);
 
-/// The two calls the owner of a list makes.
+/// The calls the owner of a list makes.
 pub trait ChannelStore {
     /// Begin saving `scope`. The answer is the number of its last save.
     fn open(
@@ -54,6 +57,14 @@ pub trait ChannelStore {
     fn save(
         &self,
         batch: &Arc<ChannelBatch>,
+        deadline: Instant,
+    ) -> impl Future<Output = SaveOutcome>;
+
+    /// Commit one item action in a transaction of its own. The same `item` may be sent again after
+    /// every answer: its receipt tells whether an earlier send was committed.
+    fn save_item(
+        &self,
+        item: &Arc<QueuedItem>,
         deadline: Instant,
     ) -> impl Future<Output = SaveOutcome>;
 }
@@ -83,10 +94,34 @@ impl<'a, 'f, 's> DurableChannelStore<'a, 'f, 's> {
     /// this connection, also answers with a database error, and that says nothing about the save:
     /// play is dropped for a refusal only while another write of the same owner succeeds. Opening
     /// the same generation again keeps the number of the last save.
-    async fn answers(&self, batch: &ChannelBatch) -> bool {
-        self.open(batch.scope, batch.generation, Instant::now() + PROBE)
+    async fn answers(
+        &self,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+    ) -> bool {
+        self.open(scope, generation, Instant::now() + PROBE)
             .await
             .is_ok()
+    }
+
+    /// What a transaction that was not committed means for its save.
+    async fn not_saved(
+        &self,
+        (scope, generation): (RuntimeScopeRefV1, ScopeOwnershipGeneration),
+        error: &DurabilityError,
+        stopped: Option<Stopped>,
+    ) -> SaveOutcome {
+        match stopped {
+            Some(Stopped::LostRight) => SaveOutcome::LostRight,
+            Some(Stopped::Refused(refusal)) => SaveOutcome::Refused(refusal),
+            None if !may_pass_later(error) && self.answers(scope, generation).await => {
+                SaveOutcome::Refused(SaveRefusal {
+                    characters: Vec::new(),
+                    reason: SaveRefusalReason::Database,
+                })
+            }
+            None => SaveOutcome::Retry,
+        }
     }
 }
 
@@ -158,24 +193,105 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             })
         })
         .await;
-        match (outcome, stopped.take()) {
-            (PassOutcome::Committed((true, saved)), _) => SaveOutcome::AlreadySaved(saved),
-            (PassOutcome::Committed((false, saved)), _) => SaveOutcome::Saved(saved),
-            (PassOutcome::Unknown, _) => SaveOutcome::Unknown,
-            (PassOutcome::Refused(_), Some(Stopped::LostRight)) => SaveOutcome::LostRight,
-            (PassOutcome::Refused(_), Some(Stopped::Refused(refusal))) => {
-                SaveOutcome::Refused(refusal)
+        match outcome {
+            PassOutcome::Committed((true, saved)) => SaveOutcome::AlreadySaved(saved),
+            PassOutcome::Committed((false, saved)) => SaveOutcome::Saved(saved),
+            PassOutcome::Unknown => SaveOutcome::Unknown,
+            PassOutcome::Refused(error) => {
+                self.not_saved((batch.scope, batch.generation), &error, stopped.take())
+                    .await
             }
-            (PassOutcome::Refused(error), None) if may_pass_later(&error) => SaveOutcome::Retry,
-            (PassOutcome::Refused(_), None) if self.answers(batch).await => {
-                SaveOutcome::Refused(SaveRefusal {
-                    characters: Vec::new(),
-                    reason: SaveRefusalReason::Database,
-                })
-            }
-            (PassOutcome::Refused(_), None) => SaveOutcome::Retry,
         }
     }
+
+    async fn save_item(&self, item: &Arc<QueuedItem>, deadline: Instant) -> SaveOutcome {
+        let Ok(recovery) = self.authority.record_for(self.root) else {
+            return SaveOutcome::LostRight;
+        };
+        let (node, sent, stop) = (self.node.clone(), Arc::clone(item), Stop::default());
+        let stopped = stop.clone();
+        let outcome = pass::run_item(self.root, deadline, move |tx| {
+            Box::pin(async move {
+                if !recovery_fence_is_current(tx, &recovery, true).await? {
+                    return Err(stop.set(Stopped::LostRight));
+                }
+                let refuse = |reason| {
+                    stop.set(Stopped::Refused(SaveRefusal {
+                        characters: vec![sent.session.character],
+                        reason,
+                    }))
+                };
+                let Some(fence) = current_fence(tx, &sent).await? else {
+                    return Err(refuse(SaveRefusalReason::SessionEnded));
+                };
+                if !assert_runtime_scope_fence(tx, sent.scope, sent.generation, &node).await? {
+                    return Err(stop.set(Stopped::LostRight));
+                }
+                let context = QueuedWriteContext {
+                    recovery,
+                    node,
+                    fence,
+                };
+                match sent.write.write(tx, &context).await {
+                    Ok(()) => Ok(()),
+                    Err(QueuedItemError::Unavailable(error)) => Err(error),
+                    Err(QueuedItemError::Refused) => Err(refuse(SaveRefusalReason::ItemChanged)),
+                }
+            })
+        })
+        .await;
+        match outcome {
+            PassOutcome::Committed(()) => SaveOutcome::Saved(SavedBatch::default()),
+            PassOutcome::Unknown => SaveOutcome::Unknown,
+            PassOutcome::Refused(error) => {
+                self.not_saved((item.scope, item.generation), &error, stopped.take())
+                    .await
+            }
+        }
+    }
+}
+
+/// The fence of the session of this action as it stands now, with its row locked.
+///
+/// The writers compare the connection generation as well. It moves with every short reconnect, and
+/// the session, its lease and the owner of the scope stay the same, so what was done before the
+/// reconnect is still the play of this session. A session that ended, or that another lease or
+/// owner took over, has no row here.
+async fn current_fence(
+    tx: &mut Type2Transaction<'_>,
+    item: &QueuedItem,
+) -> Result<Option<CurrentCharacterItemFence>, DurabilityError> {
+    let session = item.session;
+    let generation: Option<String> = sqlx::query_scalar(
+        "SELECT current_generation::text FROM game_durability_reconnect_sessions \
+          WHERE game_session_id = encode($1,'hex')::uuid \
+            AND character_id = encode($2,'hex')::uuid \
+            AND character_lease_generation = $3::text::numeric(20,0) \
+            AND scope_ownership_generation = $4::text::numeric(20,0) \
+            AND session_state IN (1,2) FOR SHARE",
+    )
+    .bind(session.game_session.as_bytes().as_slice())
+    .bind(session.character.as_bytes().as_slice())
+    .bind(session.lease_generation.to_string())
+    .bind(item.generation.get().to_string())
+    .fetch_optional(&mut ***tx)
+    .await?;
+    let Some(generation) = generation else {
+        return Ok(None);
+    };
+    let connection_generation = generation
+        .parse()
+        .ok()
+        .and_then(|generation| ConnectionGeneration::new(generation).ok())
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    Ok(Some(CurrentCharacterItemFence {
+        character_id: session.character,
+        game_session_id: session.game_session,
+        connection_generation,
+        character_lease_generation: session.lease_generation,
+        runtime_scope: item.scope,
+        scope_ownership_generation: item.generation,
+    }))
 }
 
 /// The first statements of every save: the row of the scope under its lock, then its number.

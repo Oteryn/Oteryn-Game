@@ -12,7 +12,7 @@ use oteryn_gameplay_items::hotkey_search::{HotkeyRefusal, first_source};
 
 /// BAGS-0 §8 fallback until a complete runtime inventory projection exists. One fenced read
 /// includes closed bags; entries keep their parent and display ordinal. No partial tree is usable.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemUseInventory {
     pub content_revision: String,
     pub ruleset_revision: String,

@@ -103,6 +103,7 @@ pub mod item_imbuement;
 pub mod item_loop_move;
 pub mod item_mint;
 pub mod item_mint_audit;
+pub mod item_queue;
 pub mod item_text;
 pub mod item_timed_repair;
 pub mod item_timed_runtime;

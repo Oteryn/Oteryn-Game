@@ -2,7 +2,8 @@
 //!
 //! The rule every function here keeps: what is durable is a prefix of the list. An entry may
 //! touch several Characters and is saved for all of them or for none. The one exception is a
-//! refused entry, which goes together with everything after it that could depend on it.
+//! refused entry, which goes together with everything after it that could depend on it: every
+//! later entry of a Character, item or container that it touches, and so on.
 use super::{Change, Ended, NotRecorded, Play, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
@@ -11,6 +12,8 @@ use crate::durability::channel_batch::{
     SaveSession, SavedTraining,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::item_queue::QueuedItem;
+use crate::durability::item_use::ItemUseInventory;
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -31,11 +34,27 @@ pub(super) struct Entry {
     change: Change,
 }
 
+/// What an entry depends on, and what depends on it.
+#[derive(Default)]
+struct Touched {
+    characters: BTreeSet<CharacterId>,
+    /// Item instances. A container is one too.
+    items: BTreeSet<[u8; 16]>,
+}
+
 impl Entry {
-    fn touches(&self, characters: &BTreeSet<CharacterId>) -> bool {
+    fn items(&self) -> &[[u8; 16]] {
+        match &self.change {
+            Change::Item(item) => &item.touches,
+            _ => &[],
+        }
+    }
+
+    fn touches(&self, touched: &Touched) -> bool {
         self.sessions
             .iter()
-            .any(|session| characters.contains(&session.character))
+            .any(|session| touched.characters.contains(&session.character))
+            || self.items().iter().any(|item| touched.items.contains(item))
     }
 }
 
@@ -66,11 +85,26 @@ struct Newest {
     ended: bool,
 }
 
-/// A save on its way. A resend passes the same batch again.
+/// The carried items of a Character as its last recorded action left them.
+struct Carried {
+    session: SaveSession,
+    inventory: Arc<ItemUseInventory>,
+}
+
+/// One transaction of the saver.
+#[derive(Clone)]
+pub(super) enum Save {
+    /// The final values of a run of entries.
+    Batch(Arc<ChannelBatch>),
+    /// One item action, alone.
+    Item(Arc<QueuedItem>),
+}
+
+/// A save on its way. A resend passes the same save again.
 struct Flight {
     entries: Vec<Entry>,
-    batch: Arc<ChannelBatch>,
-    /// The unnamed refusal of this save was answered with one repeat already.
+    save: Save,
+    /// The refusal of this save was answered with one repeat already.
     repeated: bool,
 }
 
@@ -110,6 +144,13 @@ pub(super) struct List {
     newest: BTreeMap<CharacterId, Newest>,
     /// Characters of a commit-first action, with what of theirs may not change meanwhile.
     frozen: BTreeMap<CharacterId, Freeze>,
+    /// What each Character carries, unsaved item actions included.
+    carried: BTreeMap<CharacterId, Carried>,
+    /// Reads of carried items that run now. One is good only while its number still stands here.
+    reading: BTreeMap<CharacterId, u64>,
+    reads: u64,
+    /// The last entry of the present round. Everything up to it is saved without a pause.
+    round: u64,
     /// While a refused save is taken apart: the last entry of it.
     suspect: Option<u64>,
     trained: BTreeMap<CharacterId, SavedTraining>,
@@ -141,6 +182,10 @@ impl List {
             tails: BTreeMap::new(),
             newest: BTreeMap::new(),
             frozen: BTreeMap::new(),
+            carried: BTreeMap::new(),
+            reading: BTreeMap::new(),
+            reads: 0,
+            round: 0,
             suspect: None,
             trained: BTreeMap::new(),
             drops: VecDeque::new(),
@@ -223,8 +268,10 @@ impl List {
         if self.stopping || self.lost {
             return Err(NotRecorded::Closed);
         }
-        if matches!(self.play(now), Play::Held | Play::HeldTooLong) {
-            return Err(NotRecorded::Held);
+        match self.play(now) {
+            Play::Held | Play::HeldTooLong => return Err(NotRecorded::Held),
+            Play::Brake if matches!(change, Change::Item(_)) => return Err(NotRecorded::Brake),
+            Play::Brake | Play::Normal => {}
         }
         if self.unsaved() >= MAX_WAITING {
             return Err(NotRecorded::Full);
@@ -256,6 +303,14 @@ impl List {
                 matches!(&entry.change, Change::Kill { facts: known, .. }
                     if known.death_key == facts.death_key)
             }))
+        {
+            return Err(NotRecorded::Differs);
+        }
+        // One action enters once. A repeated command is answered by the gate of its caller.
+        if let Change::Item(next) = change
+            && self
+                .entries()
+                .any(|entry| matches!(&entry.change, Change::Item(known) if known.id == next.id))
         {
             return Err(NotRecorded::Differs);
         }
@@ -313,6 +368,7 @@ impl List {
 
     /// `session` is over. A newer one of the same Character is not.
     fn end(&mut self, session: SaveSession) {
+        self.forget_carried(session.character);
         if !self.is_ended(session) {
             self.newest.insert(
                 session.character,
@@ -333,10 +389,22 @@ impl List {
         self.stopping = true;
     }
 
+    /// The clock ticked: what waits now is saved in one go, however many saves it takes. Entries
+    /// that come meanwhile wait for the next round.
+    pub(super) const fn begin_round(&mut self) {
+        self.early = false;
+        self.round = self.next - 1;
+    }
+
+    /// Whether the present round has entries left.
+    pub(super) const fn in_round(&self) -> bool {
+        !self.lost && self.settled < self.round
+    }
+
     /// When the next save starts, if the last one started at `last`.
     pub(super) fn due(&self, last: Instant) -> Instant {
         let more = self.waiting.len() > MAX_RUN;
-        if self.flight.is_some() || self.early || self.stopping || self.suspect.is_some() || more {
+        if self.in_round() || self.early || self.stopping || self.suspect.is_some() || more {
             last
         } else {
             last + self.timing.save
@@ -387,29 +455,120 @@ impl List {
         !self.lost && !self.stopping && self.drops.len() < 3 && self.play(now) == Play::Normal
     }
 
-    /// Freeze all of `characters` or none. The answer is the entry to wait for: the last one that
-    /// touches any of them. Saves are prefixes, so with it everything is saved that these
-    /// Characters could have from anybody else.
-    pub(super) fn freeze(&mut self, parties: &[SaveSession], freeze: Freeze) -> Option<u64> {
+    /// Freeze all of `parties` or none. The answer is the entry to wait for: the last one that
+    /// touches any of them, or any of `items`. Saves are prefixes, so with it everything is saved
+    /// that these Characters could have from anybody else.
+    pub(super) fn freeze(
+        &mut self,
+        parties: &[SaveSession],
+        items: &[[u8; 16]],
+        freeze: Freeze,
+    ) -> Option<u64> {
         if self.lost || self.is_frozen(parties) {
             return None;
         }
-        let characters: BTreeSet<_> = parties.iter().map(|party| party.character).collect();
         self.frozen
-            .extend(characters.iter().map(|character| (*character, freeze)));
-        Some(
-            self.entries()
-                .filter(|entry| entry.touches(&characters))
-                .map(|entry| entry.number)
-                .max()
-                .unwrap_or(0),
-        )
+            .extend(parties.iter().map(|party| (party.character, freeze)));
+        Some(self.last_touching(parties, items))
     }
 
+    /// The last unsaved entry that touches any of these, or 0.
+    pub(super) fn last_touching(&self, parties: &[SaveSession], items: &[[u8; 16]]) -> u64 {
+        let touched = Touched {
+            characters: parties.iter().map(|party| party.character).collect(),
+            items: items.iter().copied().collect(),
+        };
+        self.entries()
+            .filter(|entry| entry.touches(&touched))
+            .map(|entry| entry.number)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The action has ended. It may have changed what its parties carry, so that is read again.
     pub(super) fn thaw(&mut self, parties: &[SaveSession]) {
         for party in parties {
             self.frozen.remove(&party.character);
+            self.forget_carried(party.character);
         }
+    }
+
+    pub(super) fn forget_carried(&mut self, character: CharacterId) {
+        self.carried.remove(&character);
+        self.reading.remove(&character);
+    }
+
+    /// What `session` carries, if memory knows it.
+    pub(super) fn carried(&self, session: SaveSession) -> Option<Arc<ItemUseInventory>> {
+        self.carried
+            .get(&session.character)
+            .filter(|carried| carried.session == session && !self.is_ended(session))
+            .map(|carried| Arc::clone(&carried.inventory))
+    }
+
+    /// Before a read of the stored carried items. `None` while the store is behind memory, or
+    /// while a commit-first action may change them.
+    pub(super) fn begin_carried_read(&mut self, session: SaveSession) -> Option<u64> {
+        let character = session.character;
+        if self.is_ended(session)
+            || self.frozen.contains_key(&character)
+            || self.entries().any(|entry| {
+                matches!(entry.change, Change::Item(_))
+                    && entry.sessions.iter().any(|own| own.character == character)
+            })
+        {
+            return None;
+        }
+        self.reads += 1;
+        self.reading.insert(character, self.reads);
+        Some(self.reads)
+    }
+
+    /// Keep what that read found, unless something forgot the carried items since it began.
+    pub(super) fn keep_carried(
+        &mut self,
+        session: SaveSession,
+        read: u64,
+        inventory: Arc<ItemUseInventory>,
+    ) -> bool {
+        if self.reading.get(&session.character) != Some(&read) || self.is_ended(session) {
+            return false;
+        }
+        self.reading.remove(&session.character);
+        self.carried
+            .insert(session.character, Carried { session, inventory });
+        true
+    }
+
+    /// Add one item action that was planned from the carried items `from`, and take `after` in
+    /// their place. Both or neither.
+    pub(super) fn push_item(
+        &mut self,
+        item: QueuedItem,
+        from: &Arc<ItemUseInventory>,
+        after: ItemUseInventory,
+        now: Instant,
+    ) -> Result<(), NotRecorded> {
+        let session = item.session;
+        if self.is_ended(session) {
+            return Err(NotRecorded::Ended);
+        }
+        if (item.scope, item.generation) != self.scope()
+            || !self
+                .carried(session)
+                .is_some_and(|carried| Arc::ptr_eq(&carried, from))
+        {
+            return Err(NotRecorded::Differs);
+        }
+        self.push(vec![session], Change::Item(Arc::new(item)), now)?;
+        self.carried.insert(
+            session.character,
+            Carried {
+                session,
+                inventory: Arc::new(after),
+            },
+        );
+        Ok(())
     }
 
     pub(super) fn is_frozen(&self, parties: &[SaveSession]) -> bool {
@@ -438,34 +597,39 @@ impl List {
 
     /// The save to send now: the one on its way, or the next prefix. `None` when nothing waits
     /// or no identifier could be made.
-    pub(super) fn cut(
-        &mut self,
-        new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
-    ) -> Option<Arc<ChannelBatch>> {
+    pub(super) fn cut(&mut self, new_id: &mut dyn FnMut() -> Option<[u8; 16]>) -> Option<Save> {
         if let Some(flight) = &self.flight {
-            return Some(Arc::clone(&flight.batch));
+            return Some(flight.save.clone());
         }
         if self.lost {
             return None;
         }
         let count = self.run_length();
         if count == 0 {
-            self.early = false;
             return None;
         }
-        let batch = Arc::new(self.fold(count, new_id)?);
-        // An early save covers the list of this moment; what is left goes directly after it.
-        self.early = self.early && count < self.waiting.len();
+        let save = match self.waiting.front().map(|entry| &entry.change) {
+            Some(Change::Item(item)) => Save::Item(Arc::clone(item)),
+            _ => Save::Batch(Arc::new(self.fold(count, new_id)?)),
+        };
         self.flight = Some(Flight {
             entries: self.waiting.drain(..count).collect(),
-            batch: Arc::clone(&batch),
+            save: save.clone(),
             repeated: false,
         });
-        Some(batch)
+        Some(save)
     }
 
-    /// How many entries the next save takes.
+    /// How many entries the next save takes. An item action is always a save of its own, because
+    /// the guards of its tables compare its receipt with the item as the transaction leaves it.
     fn run_length(&mut self) -> usize {
+        if self
+            .waiting
+            .front()
+            .is_some_and(|entry| matches!(entry.change, Change::Item(_)))
+        {
+            return 1;
+        }
         let mut limit = MAX_RUN;
         if let Some(last) = self.suspect {
             let suspects = self
@@ -481,6 +645,9 @@ impl List {
         }
         let (mut characters, mut kills, mut count) = (BTreeSet::new(), 0, 0);
         for entry in self.waiting.iter().take(limit) {
+            if matches!(entry.change, Change::Item(_)) {
+                break;
+            }
             characters.extend(entry.sessions.iter().map(|session| session.character));
             kills += usize::from(matches!(entry.change, Change::Kill { .. }));
             if characters.len() > MAX_BATCH_CHARACTERS || kills > MAX_BATCH_KILLS {
@@ -538,6 +705,8 @@ impl List {
                 }
                 Change::Position(value) => own?.position = Some(value.clone()),
                 Change::Conditions(value) => own?.conditions = Some(value.clone()),
+                // `run_length` ends a run before an item action.
+                Change::Item(_) => return None,
             }
         }
         Some(ChannelBatch {
@@ -558,7 +727,9 @@ impl List {
         };
         match outcome {
             SaveOutcome::Saved(saved) | SaveOutcome::AlreadySaved(saved) => {
-                self.saved_batch = flight.batch.number;
+                if let Save::Batch(batch) = &flight.save {
+                    self.saved_batch = batch.number;
+                }
                 self.trained.extend(
                     saved
                         .training
@@ -575,12 +746,34 @@ impl List {
             // Whether it was written is not known, so nothing newer may be sent before the same
             // save told it.
             SaveOutcome::Retry | SaveOutcome::Unknown => {
+                if matches!(flight.save, Save::Item(_)) {
+                    flight.repeated = false;
+                }
                 self.flight = Some(flight);
                 Settled::Again
             }
             SaveOutcome::LostRight => {
                 self.lose();
                 Settled::LostRight
+            }
+            SaveOutcome::Refused(refusal) if matches!(flight.save, Save::Item(_)) => {
+                // A send whose COMMIT got no answer may still have been running while this one
+                // looked for its receipt. This send then waited for the locks of that one and
+                // found the item changed by the action itself. So a refusal counts only when a
+                // send that began after it is refused too.
+                if !flight.repeated {
+                    flight.repeated = true;
+                    self.flight = Some(flight);
+                    return Settled::Again;
+                }
+                let characters = flight
+                    .entries
+                    .iter()
+                    .flat_map(|entry| &entry.sessions)
+                    .map(|session| session.character)
+                    .collect();
+                let reason = refusal.reason;
+                self.drop_refused(flight, SaveRefusal { characters, reason }, now)
             }
             SaveOutcome::Refused(refusal) => {
                 let alone = flight.entries.len() == 1;
@@ -609,10 +802,11 @@ impl List {
         }
     }
 
-    /// Drop the refused entries and every later entry of every Character they touch, and so on
-    /// until nothing is added. What stays never saw a dropped value.
+    /// Drop the refused entries and every later entry of every Character, item and container they
+    /// touch, and so on until nothing is added. What stays never saw a dropped value: an item that
+    /// A drops and B picks up takes the later play of B with it.
     fn drop_refused(&mut self, flight: Flight, refusal: SaveRefusal, now: Instant) -> Settled {
-        let mut touched: BTreeSet<CharacterId> = if refusal.characters.is_empty() {
+        let characters = if refusal.characters.is_empty() {
             flight
                 .entries
                 .iter()
@@ -622,14 +816,19 @@ impl List {
         } else {
             refusal.characters.iter().copied().collect()
         };
+        let mut touched = Touched {
+            characters,
+            items: BTreeSet::new(),
+        };
         self.put_back(flight.entries);
         let mut dropped = 0;
         let (mut kept, mut sessions) = (VecDeque::new(), BTreeMap::new());
         for entry in self.waiting.drain(..) {
             if entry.touches(&touched) {
                 dropped += 1;
+                touched.items.extend(entry.items());
                 for session in entry.sessions {
-                    touched.insert(session.character);
+                    touched.characters.insert(session.character);
                     sessions.insert(session.character, session);
                 }
             } else {
@@ -638,8 +837,9 @@ impl List {
         }
         self.waiting = kept;
         self.suspect = None;
-        for character in &touched {
+        for character in &touched.characters {
             self.tails.remove(character);
+            self.forget_carried(*character);
         }
         for session in sessions.into_values() {
             self.end(session);
@@ -647,7 +847,7 @@ impl List {
         self.drops.push_back(now);
         self.advance();
         Settled::Dropped {
-            characters: touched.into_iter().collect(),
+            characters: touched.characters.into_iter().collect(),
             entries: dropped,
             reason: refusal.reason,
         }
@@ -668,6 +868,8 @@ impl List {
     pub(super) fn lose(&mut self) {
         self.waiting.clear();
         self.tails.clear();
+        self.carried.clear();
+        self.reading.clear();
         self.lost = true;
         self.advance();
     }

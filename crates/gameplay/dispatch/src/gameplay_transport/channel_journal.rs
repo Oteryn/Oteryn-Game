@@ -9,6 +9,12 @@
 //! In this stage (C1) the list carries experience from ordinary kills, skill and magic tries
 //! with the hunting stamina, position with HP and mana, and conditions with cooldowns.
 //!
+//! An item action enters the list as one entry that is one of the ordinary item transactions
+//! with all its proofs ([`QueuedItem`]). The saver commits these one after the other, in the order
+//! of the list. What a Character carries is kept here as well ([`ChannelJournal::carried`]),
+//! because it must change in the same moment as the list: the next action is planned from it and
+//! never from the database, which is behind while an entry waits.
+//!
 //! Everything else still commits by itself. Such a commit-first action calls
 //! [`ChannelJournal::commit_first`] with every Character it reads or changes: their waiting play
 //! is saved before it, and nothing of them changes until it has ended. The caller must not hold
@@ -30,6 +36,8 @@ use crate::durability::channel_batch::{
     SavedTraining, TrainingChange,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::item_queue::QueuedItem;
+use crate::durability::item_use::ItemUseInventory;
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use list::{Freeze, List};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -105,11 +113,14 @@ pub enum NotRecorded {
     Off,
     /// A commit-first action has the Character: wait for [`ChannelJournal::thawed`], then again.
     Frozen,
+    /// Unsaved play is too old for a new item action. Refuse it; moving and fighting go on.
+    Brake,
     /// The Channel is held: nothing may happen now.
     Held,
     /// The list is full. As `Held`.
     Full,
-    /// The values do not continue the unsaved ones: a commit-first action with fresh values.
+    /// The values do not continue the unsaved ones: a commit-first action with fresh values. For
+    /// an item action: the carried items moved since it was planned, so plan it again.
     Differs,
     /// The play of this session is over. It is about to be disconnected.
     Ended,
@@ -157,6 +168,7 @@ enum Change {
     Training(TrainingChange),
     Position(PositionValue),
     Conditions(ConditionValue),
+    Item(Arc<QueuedItem>),
 }
 
 impl Change {
@@ -296,6 +308,75 @@ impl ChannelJournal {
         self.push(vec![session], Change::Conditions(value))
     }
 
+    /// One item action that was planned from the carried items `from` and leaves `after`. It is
+    /// answered to the player at once. Every entry of an action comes from here, so the list and
+    /// the carried items never differ.
+    pub fn record_item(
+        &self,
+        item: QueuedItem,
+        from: &Arc<ItemUseInventory>,
+        after: ItemUseInventory,
+    ) -> Result<(), NotRecorded> {
+        self.lock()
+            .ok_or(NotRecorded::Off)?
+            .push_item(item, from, after, Instant::now())
+    }
+
+    /// What `session` carries now, unsaved actions included.
+    #[must_use]
+    pub fn carried(&self, session: SaveSession) -> Option<Arc<ItemUseInventory>> {
+        self.lock()?.carried(session)
+    }
+
+    /// Start a read of the carried items in the database. `None` while something of the Character
+    /// is unsaved or frozen: the database is behind then, so wait with
+    /// [`ChannelJournal::items_saved`] or [`ChannelJournal::thawed`] first.
+    #[must_use]
+    pub fn begin_carried_read(&self, session: SaveSession) -> Option<CarriedRead> {
+        let read = self.lock()?.begin_carried_read(session)?;
+        Some(CarriedRead { session, read })
+    }
+
+    /// Keep what the read found. `false` when the carried items may have changed meanwhile; read
+    /// again then.
+    pub fn keep_carried(&self, read: CarriedRead, inventory: Arc<ItemUseInventory>) -> bool {
+        self.lock()
+            .is_some_and(|mut list| list.keep_carried(read.session, read.read, inventory))
+    }
+
+    /// A writer outside this list changed what `character` carries, or may have.
+    pub fn forget_carried(&self, character: CharacterId) {
+        if let Some(mut list) = self.lock() {
+            list.forget_carried(character);
+        }
+    }
+
+    /// Wait until every unsaved entry of `parties` and `items` is saved, without a freeze. For a
+    /// read of stored rows, and for a writer that no Character owns. `false` when they are not
+    /// saved by `deadline` or were dropped.
+    pub async fn items_saved(
+        &self,
+        parties: &[SaveSession],
+        items: &[[u8; 16]],
+        deadline: Instant,
+    ) -> bool {
+        let Some(until) = self.lock().map(|mut list| {
+            let until = list.last_touching(parties, items);
+            if until > 0 {
+                list.save_early();
+            }
+            until
+        }) else {
+            return true;
+        };
+        self.wake.notify_one();
+        let reached = self.until(|list| list.reached(until, parties));
+        matches!(
+            tokio::time::timeout_at(deadline, reached).await,
+            Ok(Some(true))
+        )
+    }
+
     /// Save the whole list now instead of at its time, for rare loot, a level-up, a death or a
     /// completed quest. Never one Character alone. Nobody waits for it.
     pub fn save_early(&self) {
@@ -341,10 +422,21 @@ impl ChannelJournal {
         parties: &[SaveSession],
         deadline: Instant,
     ) -> Result<CommitFirst<'_>, NotReady> {
+        self.commit_first_on(parties, &[], deadline).await
+    }
+
+    /// As [`ChannelJournal::commit_first`], for an action that also reads or changes `items` that
+    /// none of its parties carries, such as an item on the floor that another player dropped.
+    pub async fn commit_first_on(
+        &self,
+        parties: &[SaveSession],
+        items: &[[u8; 16]],
+        deadline: Instant,
+    ) -> Result<CommitFirst<'_>, NotReady> {
         if matches!(self.play(), Play::Held | Play::HeldTooLong) {
             return Err(NotReady::TryAgain);
         }
-        let ready = self.freeze(parties, Freeze::Values)?;
+        let ready = self.freeze(parties, items, Freeze::Values)?;
         // An action never builds on play that was dropped before it.
         if ready.saved(deadline).await == Some(true) {
             Ok(ready)
@@ -361,7 +453,7 @@ impl ChannelJournal {
         session: SaveSession,
         deadline: Instant,
     ) -> Result<CommitFirst<'_>, NotReady> {
-        let ready = self.freeze(&[session], Freeze::All)?;
+        let ready = self.freeze(&[session], &[], Freeze::All)?;
         if ready.saved(deadline).await.is_some() && self.ending(session) != Some(Ended::LostRight) {
             Ok(ready)
         } else {
@@ -369,10 +461,15 @@ impl ChannelJournal {
         }
     }
 
-    fn freeze(&self, parties: &[SaveSession], freeze: Freeze) -> Result<CommitFirst<'_>, NotReady> {
+    fn freeze(
+        &self,
+        parties: &[SaveSession],
+        items: &[[u8; 16]],
+        freeze: Freeze,
+    ) -> Result<CommitFirst<'_>, NotReady> {
         let until = match self.lock() {
             Some(mut list) => {
-                let until = list.freeze(parties, freeze).ok_or(NotReady::Busy)?;
+                let until = list.freeze(parties, items, freeze).ok_or(NotReady::Busy)?;
                 list.save_early();
                 until
             }
@@ -404,6 +501,14 @@ impl ChannelJournal {
             moved.await;
         }
     }
+}
+
+/// A read of carried items on its way. See [`ChannelJournal::begin_carried_read`].
+#[derive(Debug)]
+#[must_use]
+pub struct CarriedRead {
+    session: SaveSession,
+    read: u64,
 }
 
 /// The Characters of a commit-first action stand still while this lives.

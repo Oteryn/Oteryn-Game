@@ -1,11 +1,9 @@
 //! The background task that saves the list: one save at a time, the same one again until its
 //! result is known.
-use super::list::{List, Settled};
+use super::list::{List, Save, Settled};
 use super::{ChannelJournal, new_id};
 use crate::domain::CharacterId;
-use crate::durability::channel_batch::{
-    ChannelBatch, ChannelStore, OpenFailure, SaveRefusalReason,
-};
+use crate::durability::channel_batch::{ChannelStore, OpenFailure, SaveRefusalReason};
 use crate::durability::character_revision_sequencer::{CharacterRevisionSequencer, RevisionSlot};
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
@@ -13,8 +11,8 @@ use tokio::time::Instant;
 
 /// The running Channel, as the saver needs it.
 pub trait ChannelOwner {
-    /// Record the present positions, conditions and training of all actors. Runs before each
-    /// save, so these values are never older than the save.
+    /// Record the present positions, conditions and training of all actors. Runs once before
+    /// each round of saves, so these values are never older than the round.
     fn collect(&self, journal: &ChannelJournal) -> impl Future<Output = ()>;
 
     /// One line for the log and the counters. A dropped entry and a lost right are alarms: both
@@ -106,9 +104,14 @@ impl ChannelJournal {
         loop {
             self.wait(last, shutdown, stop_by.is_some()).await;
             last = Instant::now();
-            // Also before a stop closes the list: these are the last values of everybody.
-            if stop_by.is_none() {
+            // Once for a round, however many saves it takes. Also before a stop closes the list:
+            // these are the last values of everybody.
+            let next_round = !self.with(|list| list.in_round()).unwrap_or(false);
+            if stop_by.is_none() && (next_round || shutdown.is_cancelled()) {
                 owner.collect(self).await;
+            }
+            if next_round {
+                self.with(List::begin_round);
             }
             let late = self.stopping(shutdown, &mut stop_by);
             if late || (stop_by.is_some() && self.unsaved() == 0) {
@@ -174,9 +177,9 @@ impl ChannelJournal {
         owner: &O,
         sequencer: &CharacterRevisionSequencer,
     ) -> Option<Settled> {
-        let batch = self.with(|list| list.cut(&mut new_id))??;
+        let save = self.with(|list| list.cut(&mut new_id))??;
         let started = Instant::now();
-        let mut slots = match revision_slots(&batch, sequencer, started + self.timing.attempt).await
+        let mut slots = match revision_slots(&save, sequencer, started + self.timing.attempt).await
         {
             Ok(slots) => slots,
             // The save stays the next one. The slots that were taken are free again meanwhile.
@@ -188,9 +191,11 @@ impl ChannelJournal {
                 return Some(Settled::Again);
             }
         };
-        let outcome = store
-            .save(&batch, Instant::now() + self.timing.attempt)
-            .await;
+        let deadline = Instant::now() + self.timing.attempt;
+        let (outcome, saved) = match &save {
+            Save::Batch(batch) => (store.save(batch, deadline).await, batch.characters.len()),
+            Save::Item(item) => (store.save_item(item, deadline).await, 1),
+        };
         // The save moved these revisions, or may have. The next writer reads them again.
         for slot in &mut slots {
             slot.observe_committed_action();
@@ -201,7 +206,7 @@ impl ChannelJournal {
         owner.report(match &settled {
             Settled::Saved { entries } => SaveReport::Saved {
                 entries: *entries,
-                characters: batch.characters.len(),
+                characters: saved,
                 took: started.elapsed(),
             },
             Settled::Again => SaveReport::Again {
@@ -225,22 +230,29 @@ impl ChannelJournal {
     }
 }
 
-/// The revision slots of every Character whose revision the save moves, in Character order. All
+/// The revision slots of every Character whose revision the save moves, in Character order. An
+/// item action takes the slot of its Character always: some of them move or name the revision. All
 /// other writers of a Character wait in the same queue, and none of them holds two slots out of
 /// this order. `Err` names the Character whose slot was not free by `deadline`: a caller that holds
 /// it while it waits in `commit_first` waits for this save, so this must not wait for ever.
 async fn revision_slots(
-    batch: &ChannelBatch,
+    save: &Save,
     sequencer: &CharacterRevisionSequencer,
     deadline: Instant,
 ) -> Result<Vec<RevisionSlot>, CharacterId> {
     let mut slots = Vec::new();
-    for save in &batch.characters {
-        if save.experience.is_some() || save.training.is_some() {
-            let character = save.session.character;
-            let slot = tokio::time::timeout_at(deadline, sequencer.acquire(character)).await;
-            slots.push(slot.map_err(|_| character)?);
-        }
+    let characters: Vec<_> = match save {
+        Save::Batch(batch) => batch
+            .characters
+            .iter()
+            .filter(|save| save.experience.is_some() || save.training.is_some())
+            .map(|save| save.session.character)
+            .collect(),
+        Save::Item(item) => vec![item.session.character],
+    };
+    for character in characters {
+        let slot = tokio::time::timeout_at(deadline, sequencer.acquire(character)).await;
+        slots.push(slot.map_err(|_| character)?);
     }
     Ok(slots)
 }

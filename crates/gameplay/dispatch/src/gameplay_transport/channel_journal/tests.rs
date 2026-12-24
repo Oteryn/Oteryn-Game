@@ -13,6 +13,10 @@ use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
 use crate::durability::character_last_position::{LastPositionCell, LastPositionRecord};
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::hunting_xp::HuntingXpModifiers;
+use crate::durability::item_mint_audit::Type2Transaction;
+use crate::durability::item_queue::{
+    QueuedFuture, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
+};
 use crate::foundation::{ChannelId, GameSessionId, WorldId};
 use oteryn_foundation::CancellationToken;
 use oteryn_simulation_determinism::{ExactI64, RoundingMode};
@@ -194,6 +198,65 @@ fn conditions() -> ConditionValue {
     }
 }
 
+/// An action whose statements are never run here: the store below only orders and counts.
+#[derive(Debug)]
+struct NoStatements;
+
+impl QueuedItemWrite for NoStatements {
+    fn write<'t>(
+        &'t self,
+        _: &'t mut Type2Transaction<'_>,
+        _: &'t QueuedWriteContext,
+    ) -> QueuedFuture<'t> {
+        Box::pin(std::future::ready(Err(QueuedItemError::Refused)))
+    }
+}
+
+/// Action `number` of `actor` on these items.
+fn item(number: u8, actor: u8, touches: &[u8]) -> QueuedItem {
+    QueuedItem {
+        id: id(number),
+        session: session(actor),
+        scope: scope(),
+        generation: generation(),
+        touches: touches.iter().map(|seed| id(*seed)).collect(),
+        write: Arc::new(NoStatements),
+    }
+}
+
+/// Carried items that differ by `sign`.
+fn inventory(sign: u16) -> ItemUseInventory {
+    ItemUseInventory {
+        content_revision: "content-1".into(),
+        ruleset_revision: "ruleset-1".into(),
+        equipment: Vec::new(),
+        backpack: None,
+        nested: Vec::new(),
+        keys: vec![([9; 16], sign)],
+        fluids: BTreeMap::new(),
+    }
+}
+
+/// Read the carried items of `actor`, as after a login.
+fn load(journal: &ChannelJournal, actor: u8) {
+    let read = journal
+        .begin_carried_read(session(actor))
+        .expect("nothing is unsaved");
+    assert!(journal.keep_carried(read, Arc::new(inventory(0))));
+}
+
+/// Do action `number` from what memory shows now.
+fn act(journal: &ChannelJournal, number: u8, actor: u8, touches: &[u8]) -> Result<(), NotRecorded> {
+    let from = journal
+        .carried(session(actor))
+        .expect("the carried items are known");
+    journal.record_item(
+        item(number, actor, touches),
+        &from,
+        inventory(u16::from(number)),
+    )
+}
+
 /// What happens to one send of a save.
 #[derive(Debug, Clone, Copy)]
 enum Fault {
@@ -205,6 +268,8 @@ enum Fault {
     LostAfter,
     /// Another owner writes now.
     LostRight,
+    /// The item is not as the action expects, although nothing was wrong with the action.
+    Refused,
 }
 
 /// What is durable.
@@ -217,6 +282,10 @@ struct Durable {
     /// The Characters with stored conditions.
     conditions: Vec<CharacterId>,
     deaths: Vec<Vec<u8>>,
+    /// The committed item actions, in the order of their transactions.
+    items: Vec<[u8; 16]>,
+    /// The guards refuse this item action.
+    bad_item: Option<[u8; 16]>,
     faults: VecDeque<Fault>,
     /// No answer before this moment.
     down_until: Option<Instant>,
@@ -340,7 +409,7 @@ impl ChannelStore for Store {
                 Some(Fault::NotSent) => return SaveOutcome::Retry,
                 Some(Fault::LostBefore) => return SaveOutcome::Unknown,
                 Some(Fault::LostRight) => return SaveOutcome::LostRight,
-                Some(Fault::LostAfter) | None => {}
+                Some(Fault::Refused | Fault::LostAfter) | None => {}
             }
             if durable.id == Some(batch.id) {
                 return SaveOutcome::AlreadySaved(SavedBatch::default());
@@ -349,6 +418,46 @@ impl ChannelStore for Store {
                 return SaveOutcome::Refused(refusal);
             }
             durable.apply(batch);
+            match fault {
+                Some(_) => SaveOutcome::Unknown,
+                None => SaveOutcome::Saved(SavedBatch::default()),
+            }
+        })
+    }
+
+    async fn save_item(&self, item: &Arc<QueuedItem>, _: Instant) -> SaveOutcome {
+        let latency = self.with(|durable| {
+            durable.sends += 1;
+            durable.latency
+        });
+        tokio::time::sleep(latency).await;
+        self.with(|durable| {
+            if durable
+                .down_until
+                .is_some_and(|until| Instant::now() < until)
+            {
+                return SaveOutcome::Retry;
+            }
+            let refused = SaveOutcome::Refused(SaveRefusal {
+                characters: Vec::new(),
+                reason: SaveRefusalReason::ItemChanged,
+            });
+            let fault = durable.faults.pop_front();
+            match fault {
+                Some(Fault::NotSent) => return SaveOutcome::Retry,
+                Some(Fault::LostBefore) => return SaveOutcome::Unknown,
+                Some(Fault::LostRight) => return SaveOutcome::LostRight,
+                Some(Fault::Refused) => return refused,
+                Some(Fault::LostAfter) | None => {}
+            }
+            // The receipt answers first, as every writer does it.
+            if durable.items.contains(&item.id) {
+                return SaveOutcome::Saved(SavedBatch::default());
+            }
+            if durable.bad_item == Some(item.id) {
+                return refused;
+            }
+            durable.items.push(item.id);
             match fault {
                 Some(_) => SaveOutcome::Unknown,
                 None => SaveOutcome::Saved(SavedBatch::default()),
@@ -872,4 +981,176 @@ async fn a_slot_held_during_a_commit_first_blocks_nobody_for_ever() {
             assert_eq!(store.with(|durable| durable.number), 1, "one save");
         } => {}
     }
+}
+
+/// Ten potions in a row are ten transactions in their order, and all of them follow each other in
+/// one round. Kills between them keep their place.
+#[tokio::test(start_paused = true)]
+async fn item_actions_are_saved_one_by_one_in_the_order_of_play() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let mut memory = Memory::new();
+    load(&journal, A);
+    beside(&journal, &store, &owner, async {
+        for number in 1..=10 {
+            act(&journal, number, A, &[50]).expect("potion");
+            memory.kill(&journal, &[A, B], 1).expect("kill");
+        }
+        assert_eq!(store.with(|durable| durable.sends), 0, "nobody waited");
+        assert_eq!(
+            journal.carried(session(A)).as_deref(),
+            Some(&inventory(10)),
+            "memory shows the last action at once"
+        );
+        seconds(6).await;
+    })
+    .await;
+    store.with(|durable| {
+        assert_eq!(durable.items, (1..=10).map(id).collect::<Vec<_>>());
+        assert_eq!(durable.number, 10, "a run of kills ends before each potion");
+    });
+    assert_eq!((store.total(A), store.total(B)), (10, 10));
+}
+
+/// A drops an item and B picks it up. Whatever a crash leaves, B never has it while A still does.
+#[tokio::test(start_paused = true)]
+async fn a_pickup_is_never_durable_without_the_drop_before_it() {
+    for fault in [Fault::NotSent, Fault::LostBefore, Fault::LostAfter] {
+        for at_send in 0..3 {
+            for crash_after_ms in (4_800..7_000).step_by(100) {
+                let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+                store.with(|durable| {
+                    durable.latency = Duration::from_millis(200);
+                    durable.faults = vec![fault; at_send].into();
+                });
+                load(&journal, A);
+                load(&journal, B);
+                act(&journal, 1, A, &[50, 60]).expect("drop");
+                act(&journal, 2, B, &[50, 61]).expect("pickup");
+                let crash = Duration::from_millis(crash_after_ms);
+                let crashed =
+                    tokio::time::timeout(crash, beside(&journal, &store, &owner, seconds(60)));
+                assert!(crashed.await.is_err());
+                let durable = store.with(|durable| durable.items.clone());
+                assert!(
+                    [id(1), id(2)].starts_with(&durable),
+                    "{fault:?} at {at_send}, crash after {crash_after_ms} ms: {durable:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The COMMIT got no answer but took effect. The second send finds the item changed by the action
+/// itself, because it looked for the receipt too early. The third send finds the receipt.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_after_an_unknown_commit_drops_nothing() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.faults = [Fault::LostAfter, Fault::Refused].into());
+    load(&journal, A);
+    act(&journal, 1, A, &[50]).expect("potion");
+    act(&journal, 2, A, &[50]).expect("potion");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1), id(2)]);
+    assert!(owner.dropped().is_empty());
+    assert_eq!(journal.ending(session(A)), None);
+}
+
+/// The database refuses the drop of A for good. The pickup of the same item by B goes with it, and
+/// so does what B did afterwards. C shares nothing with them and is saved.
+#[tokio::test(start_paused = true)]
+async fn a_refused_item_action_takes_everything_that_depends_on_it() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(1)));
+    let mut memory = Memory::new();
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    memory.kill(&journal, &[A, B], 5).expect("kill before");
+    act(&journal, 1, A, &[50]).expect("drop");
+    act(&journal, 2, C, &[70]).expect("independent");
+    act(&journal, 3, B, &[50, 61]).expect("pickup of the same item");
+    memory.kill(&journal, &[B], 5).expect("kill of B after it");
+    act(&journal, 4, C, &[70]).expect("independent");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(2), id(4)]);
+    assert_eq!((store.total(A), store.total(B)), (5, 5));
+    let lost = vec![session(A).character, session(B).character];
+    assert_eq!(owner.dropped(), [(lost, 3)]);
+    for actor in [A, B] {
+        assert_eq!(journal.ending(session(actor)), Some(Ended::Over));
+        assert!(journal.carried(session(actor)).is_none());
+    }
+    assert_eq!(journal.ending(session(C)), None);
+    assert!(journal.carried(session(C)).is_some());
+}
+
+/// New item actions stop at the brake, three seconds before the hold. Fighting goes on.
+#[tokio::test(start_paused = true)]
+async fn the_brake_stops_item_actions_first() {
+    let journal = journal();
+    let mut memory = Memory::new();
+    load(&journal, A);
+    act(&journal, 1, A, &[50]).expect("potion");
+    seconds(8).await;
+    assert_eq!(act(&journal, 2, A, &[50]), Err(NotRecorded::Brake));
+    assert_eq!(memory.kill(&journal, &[A], 5), Ok(()));
+    seconds(3).await;
+    assert_eq!(act(&journal, 3, A, &[50]), Err(NotRecorded::Held));
+}
+
+/// The carried items in memory and the list move together, and memory is never filled from a
+/// database that is behind.
+#[tokio::test(start_paused = true)]
+async fn carried_items_are_read_only_when_nothing_is_unsaved() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    let stale = journal.carried(session(A)).expect("loaded");
+    act(&journal, 1, A, &[50]).expect("potion");
+    assert_eq!(
+        journal.record_item(item(2, A, &[50]), &stale, inventory(2)),
+        Err(NotRecorded::Differs),
+        "planned from what is no longer true"
+    );
+    assert_eq!(
+        act(&journal, 1, A, &[50]),
+        Err(NotRecorded::Differs),
+        "one action enters once"
+    );
+    assert!(journal.begin_carried_read(session(A)).is_none());
+    beside(&journal, &store, &owner, async {
+        assert!(journal.items_saved(&[session(A)], &[], soon()).await);
+        assert_eq!(store.with(|durable| durable.items.len()), 1);
+        // A trade freezes A. Nothing is read meanwhile, and it is read again afterwards.
+        let trade = journal
+            .commit_first(&[session(A)], soon())
+            .await
+            .expect("free");
+        assert_eq!(act(&journal, 3, A, &[50]), Err(NotRecorded::Frozen));
+        assert!(journal.begin_carried_read(session(A)).is_none());
+        drop(trade);
+        assert!(journal.carried(session(A)).is_none());
+        let read = journal.begin_carried_read(session(A)).expect("saved");
+        journal.forget_carried(session(A).character);
+        assert!(
+            !journal.keep_carried(read, Arc::new(inventory(7))),
+            "a writer came between"
+        );
+    })
+    .await;
+}
+
+/// A commit-first action on an item that lies on the floor waits for the player who dropped it.
+#[tokio::test(start_paused = true)]
+async fn an_action_waits_for_the_items_it_names() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    act(&journal, 1, A, &[50]).expect("drop");
+    beside(&journal, &store, &owner, async {
+        let ready = journal
+            .commit_first_on(&[session(B)], &[id(50)], soon())
+            .await;
+        assert!(ready.is_ok());
+        assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+    })
+    .await;
 }
