@@ -3164,11 +3164,15 @@ async fn combat_rejoin(
     tag: u8,
 ) -> TestResult {
     select_monster(client, None).await?;
-    let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("combat row cannot return to TOWN for fresh admission")?;
-    walk(client, world, &back).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    if let Some(back) = route(world, from, |at| at == TOWN) {
+        walk(client, world, &back).await?;
+    } else {
+        // Only a ladder leaves the rat sewer.
+        let back = rat_followup_route(world, from, |at| at == TOWN)
+            .ok_or("combat row cannot return to TOWN for fresh admission")?;
+        walk_town_actions(client, world, &back).await?;
+    }
     let before = client
         .actor_vitals()
         .copied()
