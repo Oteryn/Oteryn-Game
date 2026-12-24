@@ -599,8 +599,6 @@ pub(super) struct Row {
     invalid: Vec<&'static str>,
     started: std::time::Instant,
     evidence: Option<(&'static str, &'static str)>,
-    /// A known absent server route turns an incomplete row into MISSING-SERVER.
-    pub(super) missing_server: Option<&'static str>,
     watch: Watch,
 }
 
@@ -628,7 +626,6 @@ impl Row {
             invalid: Vec::new(),
             started: std::time::Instant::now(),
             evidence: None,
-            missing_server: None,
             watch: Watch::new(id, harness),
         }
     }
@@ -769,10 +766,9 @@ impl Row {
         if let Err(error) = result {
             evidence(&format!("{}_GAP {} {error}", self.family, self.id));
         }
-        let (status, field) = match (&failure, self.missing_server) {
-            (None, _) => ("PASS", self.evidence.map(|(pass, _)| pass)),
-            (Some(_), Some(source)) => ("MISSING-SERVER", Some(source)),
-            (Some(_), None) => ("FAIL", self.evidence.map(|(_, fail)| fail)),
+        let (status, field) = match &failure {
+            None => ("PASS", self.evidence.map(|(pass, _)| pass)),
+            Some(_) => ("FAIL", self.evidence.map(|(_, fail)| fail)),
         };
         self.report(status, field, failure);
     }
@@ -881,22 +877,6 @@ impl Groups {
             .as_ref()
             .is_none_or(|selected| selected.contains(group))
     }
-}
-
-/// S03's MOTD gap is reported only once the server accepted and answered the guild query;
-/// a timeout, lost transport or refusal stays an ordinary FAIL.
-pub(crate) fn guild_motd_missing(
-    reply: &oteryn_dev_client::client_runtime::guild::GuildReply,
-) -> Option<&'static str> {
-    use oteryn_dev_client::client_runtime::guild::{CommandStatus, GuildReply};
-    matches!(
-        reply,
-        GuildReply::Query {
-            status: CommandStatus::Accepted,
-            result: Some(_),
-        }
-    )
-    .then_some("source:crates/protocol-oteryn/src/guild.rs:17")
 }
 
 #[cfg(test)]
@@ -1322,43 +1302,5 @@ mod verdict_tests {
         let chained = Groups::parse(Some("a"), CHAIN)?;
         assert!(chained.runs("a") && chained.runs("b") && chained.runs("c") && !chained.runs("d"));
         Ok(())
-    }
-
-    #[test]
-    fn failed_guild_query_is_not_reported_as_missing_server() {
-        use oteryn_dev_client::client_runtime::guild::{CommandStatus, GuildReply, guild};
-        for (status, result) in [
-            (CommandStatus::Rejected, None),
-            (CommandStatus::Accepted, None),
-            (
-                CommandStatus::Rejected,
-                Some(guild::GuildQueryResult::Own(None)),
-            ),
-        ] {
-            assert_eq!(
-                guild_motd_missing(&GuildReply::Query { status, result }),
-                None
-            );
-        }
-        assert_eq!(
-            guild_motd_missing(&GuildReply::Intent {
-                status: CommandStatus::Accepted,
-                result: None,
-            }),
-            None
-        );
-    }
-
-    #[test]
-    fn answered_guild_query_reports_the_missing_motd_route() {
-        use oteryn_dev_client::client_runtime::guild::{CommandStatus, GuildReply, guild};
-        let reply = GuildReply::Query {
-            status: CommandStatus::Accepted,
-            result: Some(guild::GuildQueryResult::Own(None)),
-        };
-        assert_eq!(
-            guild_motd_missing(&reply),
-            Some("source:crates/protocol-oteryn/src/guild.rs:17")
-        );
     }
 }
