@@ -39,6 +39,7 @@ mod cake_event;
 mod capabilities;
 mod carried_recipes;
 mod cast_observer;
+pub mod channel_journal;
 mod channel_states;
 mod character_gameplay_fence;
 mod character_home_town;

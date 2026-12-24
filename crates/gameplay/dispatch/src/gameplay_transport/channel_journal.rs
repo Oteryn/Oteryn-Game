@@ -1,0 +1,453 @@
+//! Play in memory, one save per Channel (channel memory save design, DUR-02 section 6.1).
+//!
+//! What happens in a Channel or Instance is shown at once and put into one ordered list, the
+//! journal. About every five seconds the list is folded and written by one transaction in the
+//! background, so no player and no monster waits for PostgreSQL. A crash loses the end of the
+//! list and never the middle: whatever two Characters gave each other is durable for both or for
+//! neither.
+//!
+//! In this stage (C1) the list carries experience from ordinary kills, skill and magic tries
+//! with the hunting stamina, position with HP and mana, and conditions with cooldowns.
+//!
+//! Everything else still commits by itself. Such a commit-first action calls
+//! [`ChannelJournal::commit_first`] with every Character it reads or changes: their waiting play
+//! is saved before it, and nothing of them changes until it has ended. The caller must not hold
+//! a `RevisionSlot` while it waits there, because the save takes the slots itself.
+//!
+//! The whole thing is behind [`SWITCH`], which is off by default. While it is off every `record`
+//! function answers [`NotRecorded::Off`], and the caller writes at once as it always did.
+mod list;
+mod saver;
+#[cfg(test)]
+mod tests;
+
+pub use saver::{ChannelOwner, RunEnd, SaveReport};
+
+use super::SecureIdentifiers;
+use crate::domain::CharacterId;
+use crate::durability::channel_batch::{
+    ConditionValue, ExperiencePoint, ExperienceRules, KillFacts, PositionValue, SaveSession,
+    SavedTraining, TrainingChange,
+};
+use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use list::{Freeze, List};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+use tokio::sync::Notify;
+use tokio::time::Instant;
+
+/// The background save is used only when this variable is exactly `1`. Default: off.
+pub const SWITCH: &str = "OTERYN_CHANNEL_SAVE_ENABLED";
+
+/// Whether the value of [`SWITCH`] turns the background save on.
+#[must_use]
+pub fn switched_on(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|value| value == "1")
+}
+
+/// The clock of the list (design 3.1 and 3.2).
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    /// From one save to the next.
+    pub save: Duration,
+    /// Unsaved play of this age stops new item actions and new sessions.
+    pub brake: Duration,
+    /// Unsaved play of this age stops the Channel. Nothing older can be lost.
+    pub hold: Duration,
+    /// A hold of this length disconnects the players.
+    pub disconnect: Duration,
+    /// From the save that ends a hold until play goes on.
+    pub countdown: Duration,
+    /// Three dropped entries in this time close the Channel for new sessions.
+    pub drop_window: Duration,
+    /// How long one attempt to save may take.
+    pub attempt: Duration,
+    /// Between two attempts of one save.
+    pub retry: Duration,
+    /// How long a planned stop may save.
+    pub stop: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            save: Duration::from_secs(5),
+            brake: Duration::from_secs(7),
+            hold: Duration::from_secs(10),
+            disconnect: Duration::from_secs(60),
+            countdown: Duration::from_secs(3),
+            drop_window: Duration::from_secs(600),
+            attempt: Duration::from_secs(5),
+            retry: Duration::from_millis(100),
+            stop: Duration::from_secs(60),
+        }
+    }
+}
+
+/// How play may go on now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Play {
+    Normal,
+    /// Moving and fighting go on. Item actions and new sessions wait.
+    Brake,
+    /// The Channel stands still: no damage, steps, monsters or timers.
+    Held,
+    /// As `Held`, and the players are disconnected with a message.
+    HeldTooLong,
+}
+
+/// Why a change is not in the list. The caller keeps it and does what the variant says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotRecorded {
+    /// The background save is off: write at once, as before.
+    Off,
+    /// A commit-first action has the Character: wait for [`ChannelJournal::thawed`], then again.
+    Frozen,
+    /// The Channel is held: nothing may happen now.
+    Held,
+    /// The list is full. As `Held`.
+    Full,
+    /// The values do not continue the unsaved ones: a commit-first action with fresh values.
+    Differs,
+    /// The play of this session is over. It is about to be disconnected.
+    Ended,
+    /// The Channel stops or another owner has it.
+    Closed,
+}
+
+/// Why a commit-first action may not start. Nothing is frozen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotReady {
+    /// Another action has one of the Characters. Never waited for, so two cannot block each other.
+    Busy,
+    /// The play before the action is not saved in time, or was dropped.
+    TryAgain,
+}
+
+/// Why the owner disconnects a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// The session is released, or its unsaved play was dropped and must be loaded again.
+    Over,
+    /// The hold took too long.
+    HeldTooLong,
+    /// Another owner has the scope.
+    LostRight,
+}
+
+/// The experience of one member of a kill, before and after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExperienceStep {
+    pub character: CharacterId,
+    pub occurrence: ExperienceRewardOccurrence,
+    pub amount: i64,
+    pub before: ExperiencePoint,
+    pub after: ExperiencePoint,
+}
+
+/// One kind of change, as it waits in the list.
+#[derive(Debug, Clone)]
+enum Change {
+    Kill {
+        facts: KillFacts,
+        steps: Vec<ExperienceStep>,
+    },
+    Training(TrainingChange),
+    Position(PositionValue),
+    Conditions(ConditionValue),
+}
+
+impl Change {
+    /// A value of which only the newest matters and from which nobody else can gain.
+    const fn is_state(&self) -> bool {
+        matches!(self, Self::Position(_) | Self::Conditions(_))
+    }
+
+    fn same_kind(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+}
+
+/// The unsaved play of one Channel or Instance.
+pub struct ChannelJournal {
+    /// `None` while the switch is off. Held only for short, synchronous work.
+    list: Option<Mutex<List>>,
+    timing: Timing,
+    /// Something is due before its time. One saver waits here.
+    wake: Notify,
+    /// A save was answered or a freeze ended. Commit-first actions wait here.
+    moved: Notify,
+}
+
+impl ChannelJournal {
+    /// The list of `scope`, empty. `on` is [`switched_on`] of [`SWITCH`], read once at start.
+    #[must_use]
+    pub fn new(
+        on: bool,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        rules: Arc<dyn ExperienceRules>,
+        timing: Timing,
+    ) -> Self {
+        Self {
+            list: on.then(|| Mutex::new(List::new(scope, generation, rules, timing))),
+            timing,
+            wake: Notify::new(),
+            moved: Notify::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn is_on(&self) -> bool {
+        self.list.is_some()
+    }
+
+    fn lock(&self) -> Option<MutexGuard<'_, List>> {
+        // The list is changed in steps that cannot panic half way.
+        self.list
+            .as_ref()
+            .map(|list| list.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn push(&self, sessions: Vec<SaveSession>, change: Change) -> Result<(), NotRecorded> {
+        self.lock()
+            .ok_or(NotRecorded::Off)?
+            .push(sessions, change, Instant::now())
+    }
+
+    /// An ordinary kill: one entry for all its members. `starts` has the experience in memory of
+    /// every member with a reward. The answer is what memory holds now, a level-up included.
+    ///
+    /// Every kill whose transaction records anything else (boss room, Soul War, Primal hazard,
+    /// Rotten Blood, a quest objective, a world event, forge or bounty dust), and every kind that
+    /// is not known to be ordinary, is a commit-first action instead (design 8.2 rule 6).
+    pub fn record_kill(
+        &self,
+        facts: KillFacts,
+        starts: &[(CharacterId, ExperiencePoint)],
+    ) -> Result<Vec<ExperienceStep>, NotRecorded> {
+        let mut list = self.lock().ok_or(NotRecorded::Off)?;
+        let (scope, generation) = list.scope();
+        if !facts.valid(scope, generation) {
+            return Err(NotRecorded::Differs);
+        }
+        let mut steps = Vec::with_capacity(facts.members.len());
+        for member in &facts.members {
+            let Some((occurrence, amount)) = member.reward else {
+                continue;
+            };
+            let character = member.session.character;
+            let before = starts
+                .iter()
+                .find(|(start, _)| *start == character)
+                .map(|(_, point)| *point)
+                .ok_or(NotRecorded::Differs)?;
+            steps.push(ExperienceStep {
+                character,
+                occurrence,
+                amount,
+                before,
+                after: list.award(before, amount)?,
+            });
+        }
+        let sessions = facts.members.iter().map(|member| member.session).collect();
+        let change = Change::Kill {
+            facts,
+            steps: steps.clone(),
+        };
+        list.push(sessions, change, Instant::now())?;
+        drop(list);
+        if steps
+            .iter()
+            .any(|step| step.after.level > step.before.level)
+        {
+            self.save_early();
+        }
+        Ok(steps)
+    }
+
+    /// Skill tries, magic level progress and the stamina that hunting used, from the values of
+    /// the last recorded change to the present ones.
+    pub fn record_training(
+        &self,
+        session: SaveSession,
+        change: TrainingChange,
+    ) -> Result<(), NotRecorded> {
+        self.push(vec![session], Change::Training(change))
+    }
+
+    /// The place, HP, mana and rest of a living Character on this Channel.
+    pub fn record_position(
+        &self,
+        session: SaveSession,
+        value: PositionValue,
+    ) -> Result<(), NotRecorded> {
+        self.push(vec![session], Change::Position(value))
+    }
+
+    /// The conditions, the logout block and the spell cooldowns.
+    pub fn record_conditions(
+        &self,
+        session: SaveSession,
+        value: ConditionValue,
+    ) -> Result<(), NotRecorded> {
+        self.push(vec![session], Change::Conditions(value))
+    }
+
+    /// Save the whole list now instead of at its time, for rare loot, a level-up, a death or a
+    /// completed quest. Never one Character alone. Nobody waits for it.
+    pub fn save_early(&self) {
+        if let Some(mut list) = self.lock() {
+            list.save_early();
+            drop(list);
+            self.wake.notify_one();
+        }
+    }
+
+    /// How play may go on. Every loop that moves or hurts anybody asks this first.
+    #[must_use]
+    pub fn play(&self) -> Play {
+        self.lock()
+            .map_or(Play::Normal, |mut list| list.play(Instant::now()))
+    }
+
+    #[must_use]
+    pub fn accepts_sessions(&self) -> bool {
+        self.lock()
+            .is_none_or(|mut list| list.accepts_sessions(Instant::now()))
+    }
+
+    /// Why this session must be disconnected, if it must.
+    #[must_use]
+    pub fn ending(&self, session: SaveSession) -> Option<Ended> {
+        self.lock()
+            .and_then(|mut list| list.ending(session, Instant::now()))
+    }
+
+    /// The receipts of saved training since the last call, for the checkpoints in memory.
+    pub fn take_saved_training(&self) -> Vec<SavedTraining> {
+        self.lock()
+            .map_or_else(Vec::new, |mut list| list.take_trained())
+    }
+
+    /// Prepare an action that commits by itself: freeze all `parties`, then save everything that
+    /// touches them. Name every session whose stored rows the action reads or changes, both sides
+    /// of a trade included. The freeze ends when the answer is dropped, so keep it until the
+    /// result of the action is known and memory shows it.
+    pub async fn commit_first(
+        &self,
+        parties: &[SaveSession],
+        deadline: Instant,
+    ) -> Result<CommitFirst<'_>, NotReady> {
+        if matches!(self.play(), Play::Held | Play::HeldTooLong) {
+            return Err(NotReady::TryAgain);
+        }
+        let ready = self.freeze(parties, Freeze::Values)?;
+        // An action never builds on play that was dropped before it.
+        if ready.saved(deadline).await == Some(true) {
+            Ok(ready)
+        } else {
+            Err(NotReady::TryAgain)
+        }
+    }
+
+    /// Prepare the end of a session (logout, Channel change, or an end asked for by others):
+    /// nothing more enters the list, and what is there is saved. After the release is committed
+    /// call [`CommitFirst::released`]. This also works in a hold, and after a dropped entry.
+    pub async fn leave(
+        &self,
+        session: SaveSession,
+        deadline: Instant,
+    ) -> Result<CommitFirst<'_>, NotReady> {
+        let ready = self.freeze(&[session], Freeze::All)?;
+        if ready.saved(deadline).await.is_some() && self.ending(session) != Some(Ended::LostRight) {
+            Ok(ready)
+        } else {
+            Err(NotReady::TryAgain)
+        }
+    }
+
+    fn freeze(&self, parties: &[SaveSession], freeze: Freeze) -> Result<CommitFirst<'_>, NotReady> {
+        let until = match self.lock() {
+            Some(mut list) => {
+                let until = list.freeze(parties, freeze).ok_or(NotReady::Busy)?;
+                list.save_early();
+                until
+            }
+            None => 0,
+        };
+        self.wake.notify_one();
+        Ok(CommitFirst {
+            journal: self,
+            parties: parties.to_vec(),
+            until,
+        })
+    }
+
+    /// Wait until no commit-first action has any of `parties`.
+    pub async fn thawed(&self, parties: &[SaveSession]) {
+        self.until(|list| (!list.is_frozen(parties)).then_some(()))
+            .await;
+    }
+
+    /// Wait until `ready` has an answer. It looks again after every save and every thaw.
+    async fn until<T>(&self, ready: impl Fn(&List) -> Option<T>) -> Option<T> {
+        loop {
+            let mut moved = std::pin::pin!(self.moved.notified());
+            // Registered before the look, so nothing between the two is missed.
+            moved.as_mut().enable();
+            if let Some(answer) = ready(&*self.lock()?) {
+                return Some(answer);
+            }
+            moved.await;
+        }
+    }
+}
+
+/// The Characters of a commit-first action stand still while this lives.
+#[must_use]
+pub struct CommitFirst<'a> {
+    journal: &'a ChannelJournal,
+    parties: Vec<SaveSession>,
+    until: u64,
+}
+
+impl CommitFirst<'_> {
+    /// `None` when the play before the action is not settled by `deadline`, else whether all of it
+    /// is saved.
+    async fn saved(&self, deadline: Instant) -> Option<bool> {
+        if !self.journal.is_on() {
+            return Some(true);
+        }
+        let reached = self
+            .journal
+            .until(|list| list.reached(self.until, &self.parties));
+        tokio::time::timeout_at(deadline, reached).await.ok()?
+    }
+
+    /// The release of `session` is committed. A late change of it is refused from now on.
+    pub fn released(self, session: SaveSession) {
+        if let Some(mut list) = self.journal.lock() {
+            list.released(session);
+        }
+    }
+}
+
+impl Drop for CommitFirst<'_> {
+    fn drop(&mut self) {
+        if let Some(mut list) = self.journal.lock() {
+            list.thaw(&self.parties);
+            drop(list);
+            self.journal.moved.notify_waiters();
+        }
+    }
+}
+
+/// UUIDv7 bytes for a save or a receipt.
+fn new_id() -> Option<[u8; 16]> {
+    let mut bytes = SecureIdentifiers::random::<16>()?;
+    bytes[6] = (bytes[6] & 15) | 0x70;
+    bytes[8] = (bytes[8] & 63) | 0x80;
+    Some(bytes)
+}

@@ -1,0 +1,802 @@
+#![allow(clippy::expect_used)]
+//! The list against a store that fails at every point. The store keeps what a database would
+//! have after a crash at that moment, so looking into it is the restart.
+use super::*;
+use crate::domain::progression::{
+    FiniteProgressionPolicy, LevelThreshold, ProgressionRevisionContext,
+};
+use crate::durability::DurabilityError;
+use crate::durability::channel_batch::{
+    ChannelBatch, ChannelBatchId, ChannelStore, KillMember, SaveOutcome, SaveRefusal,
+    SaveRefusalReason, SavedBatch,
+};
+use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
+use crate::durability::character_last_position::{LastPositionCell, LastPositionRecord};
+use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
+use crate::durability::hunting_xp::HuntingXpModifiers;
+use crate::foundation::{ChannelId, GameSessionId, WorldId};
+use oteryn_foundation::CancellationToken;
+use oteryn_simulation_determinism::{ExactI64, RoundingMode};
+use std::collections::{BTreeMap, VecDeque};
+
+const A: u8 = 1;
+const B: u8 = 2;
+const C: u8 = 3;
+
+const fn id(seed: u8) -> [u8; 16] {
+    let mut bytes = [seed; 16];
+    bytes[6] = 0x70;
+    bytes[8] = 0x80;
+    bytes
+}
+
+fn session(seed: u8) -> SaveSession {
+    SaveSession {
+        character: CharacterId::from_bytes(id(seed)).expect("character"),
+        game_session: GameSessionId::decode(&id(seed + 100)).expect("session"),
+        lease_generation: 1,
+    }
+}
+
+fn scope() -> RuntimeScopeRefV1 {
+    RuntimeScopeRefV1::channel(
+        WorldId::decode(&id(42)).expect("world"),
+        ChannelId::decode(&id(43)).expect("channel"),
+    )
+}
+
+fn generation() -> ScopeOwnershipGeneration {
+    ScopeOwnershipGeneration::new(1).expect("generation")
+}
+
+/// Level 2 begins at 1000.
+fn rules() -> Arc<dyn ExperienceRules> {
+    let revision = |name: &str| format!("{name}-1");
+    let level = |level, minimum| LevelThreshold {
+        level,
+        minimum_experience: ExactI64::new(minimum),
+    };
+    Arc::new(FiniteProgressionPolicy {
+        context: ProgressionRevisionContext {
+            profile: revision("profile"),
+            ruleset: revision("ruleset"),
+            content: revision("content"),
+            simulation: revision("simulation"),
+            evidence: revision("evidence"),
+            declaration: revision("declaration"),
+        },
+        policy_revision: revision("policy"),
+        reward_revision: revision("reward"),
+        death_policy_revision: revision("death"),
+        declared_difference_revision: revision("declaration"),
+        thresholds: [level(1, 0), level(2, 1_000)],
+        terminal_exclusive_experience: ExactI64::new(1_000_000),
+        death_loss_numerator: 1,
+        death_loss_denominator: 1,
+        death_loss_rounding: RoundingMode::Floor,
+    })
+}
+
+fn journal() -> ChannelJournal {
+    ChannelJournal::new(true, scope(), generation(), rules(), Timing::default())
+}
+
+/// The Characters in memory, and the kills that reward them.
+struct Memory {
+    points: BTreeMap<u8, ExperiencePoint>,
+    kills: u8,
+}
+
+impl Memory {
+    fn new() -> Self {
+        let start = ExperiencePoint { level: 1, total: 0 };
+        Self {
+            points: [A, B, C].map(|seed| (seed, start)).into(),
+            kills: 0,
+        }
+    }
+
+    /// A kill that gives each of `members` the same `amount`.
+    fn kill(
+        &mut self,
+        journal: &ChannelJournal,
+        members: &[u8],
+        amount: i64,
+    ) -> Result<(), NotRecorded> {
+        self.kills += 1;
+        let facts = kill(self.kills, members, amount);
+        let starts: Vec<_> = members
+            .iter()
+            .map(|seed| (session(*seed).character, self.points[seed]))
+            .collect();
+        let steps = journal.record_kill(facts, &starts)?;
+        for (seed, step) in members.iter().zip(steps) {
+            self.points.insert(*seed, step.after);
+        }
+        Ok(())
+    }
+
+    fn total(&self, seed: u8) -> i64 {
+        self.points[&seed].total
+    }
+}
+
+fn kill(sequence: u8, members: &[u8], amount: i64) -> KillFacts {
+    let mut death_key = Vec::with_capacity(52);
+    death_key.extend_from_slice(&id(42));
+    death_key.extend_from_slice(&id(43));
+    death_key.extend_from_slice(&1_u64.to_be_bytes());
+    death_key.extend_from_slice(&7_u32.to_be_bytes());
+    death_key.extend_from_slice(&u64::from(sequence).to_be_bytes());
+    let shared = members.len() > 1;
+    let party = shared.then_some((id(200), 1));
+    KillFacts {
+        death_key,
+        principal: session(members[0]).character,
+        creature: "rat".into(),
+        base_xp: amount,
+        death_at_us: 1_700_000_000_000_000,
+        shared,
+        party,
+        members: members
+            .iter()
+            .map(|seed| {
+                let mut occurrence = id(sequence);
+                occurrence[0] = *seed;
+                KillMember {
+                    session: session(*seed),
+                    raw_share: amount,
+                    shared,
+                    party,
+                    modifiers: HuntingXpModifiers {
+                        prey_slot: None,
+                        prey_epoch: None,
+                        prey_grade: None,
+                        prey_percent: 100,
+                        xp_boost_percent: 0,
+                        stamina_minutes: 2_520,
+                        level: 1,
+                    },
+                    reward: Some((
+                        ExperienceRewardOccurrence::from_bytes(occurrence).expect("reward"),
+                        amount,
+                    )),
+                }
+            })
+            .collect(),
+    }
+}
+
+fn position(sequence: u64, x: i32) -> PositionValue {
+    PositionValue {
+        write_sequence: sequence,
+        record: LastPositionRecord {
+            world_id: scope().world_id(),
+            cell: LastPositionCell { x, y: 6, floor: 7 },
+            coordinate_frame_digest: [1; 32],
+            map_revision_digest: [2; 32],
+            server_artifact_digest: [3; 32],
+            vitals: None,
+            rest: None,
+        },
+    }
+}
+
+fn conditions() -> ConditionValue {
+    ConditionValue {
+        taken_at: std::time::Instant::now(),
+        snapshot: CharacterConditionSnapshot {
+            lease_generation: 1,
+            content_digest: [4; 32],
+            conditions: serde_json::json!({"schema": 1, "conditions": []}),
+            pve_logout_deadline: None,
+            spell_cooldowns: Vec::new(),
+        },
+    }
+}
+
+/// What happens to one send of a save.
+#[derive(Debug, Clone, Copy)]
+enum Fault {
+    /// The database is not reached.
+    NotSent,
+    /// The connection breaks before the COMMIT arrives.
+    LostBefore,
+    /// The connection breaks after the COMMIT.
+    LostAfter,
+    /// Another owner writes now.
+    LostRight,
+}
+
+/// What is durable.
+#[derive(Default)]
+struct Durable {
+    number: u64,
+    id: Option<ChannelBatchId>,
+    totals: BTreeMap<CharacterId, i64>,
+    positions: BTreeMap<CharacterId, i32>,
+    /// The Characters with stored conditions.
+    conditions: Vec<CharacterId>,
+    deaths: Vec<Vec<u8>>,
+    faults: VecDeque<Fault>,
+    /// No answer before this moment.
+    down_until: Option<Instant>,
+    /// Every COMMIT takes this long.
+    latency: Duration,
+    /// A constraint refuses the kill with this sequence, without a name.
+    bad_kill: Option<u8>,
+    /// The sessions of this Character are over in the database.
+    ended: Option<u8>,
+    sends: usize,
+}
+
+#[derive(Default)]
+struct Store(Mutex<Durable>);
+
+impl Store {
+    fn with<T>(&self, work: impl FnOnce(&mut Durable) -> T) -> T {
+        work(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn total(&self, seed: u8) -> i64 {
+        self.with(|durable| {
+            durable
+                .totals
+                .get(&session(seed).character)
+                .copied()
+                .unwrap_or(0)
+        })
+    }
+}
+
+impl Durable {
+    fn refusal(&self, batch: &ChannelBatch) -> Option<SaveRefusal> {
+        let named = self.ended.map(|seed| session(seed).character);
+        if let Some(character) = named
+            && batch
+                .characters
+                .iter()
+                .any(|save| save.session.character == character)
+        {
+            return Some(SaveRefusal {
+                characters: vec![character],
+                reason: SaveRefusalReason::SessionEnded,
+            });
+        }
+        batch
+            .kills
+            .iter()
+            .any(|kill| kill.death_key.last() == self.bad_kill.as_ref())
+            .then_some(SaveRefusal {
+                characters: Vec::new(),
+                reason: SaveRefusalReason::Database,
+            })
+    }
+
+    /// The whole save or nothing, as one transaction.
+    fn apply(&mut self, batch: &ChannelBatch) {
+        assert_eq!(batch.number, self.number + 1, "one save after the other");
+        for save in &batch.characters {
+            let character = save.session.character;
+            if let Some(group) = &save.experience {
+                let total = self.totals.entry(character).or_insert(0);
+                assert_eq!(
+                    *total, group.before.total,
+                    "the play starts from what is stored"
+                );
+                *total = group.after.total;
+            }
+            if let Some(position) = &save.position {
+                self.positions.insert(character, position.record.cell.x);
+            }
+            if save.conditions.is_some() {
+                self.conditions.push(character);
+            }
+        }
+        for kill in &batch.kills {
+            assert!(
+                !self.deaths.contains(&kill.death_key),
+                "a kill is paid once"
+            );
+            self.deaths.push(kill.death_key.clone());
+        }
+        self.number = batch.number;
+        self.id = Some(batch.id);
+    }
+}
+
+impl ChannelStore for Store {
+    async fn open(
+        &self,
+        _: RuntimeScopeRefV1,
+        _: ScopeOwnershipGeneration,
+        _: Instant,
+    ) -> Result<u64, DurabilityError> {
+        Ok(self.with(|durable| durable.number))
+    }
+
+    async fn save(&self, batch: &Arc<ChannelBatch>, _: Instant) -> SaveOutcome {
+        assert!(batch.valid(), "the owner sends only well formed saves");
+        let latency = self.with(|durable| {
+            durable.sends += 1;
+            durable.latency
+        });
+        tokio::time::sleep(latency).await;
+        self.with(|durable| {
+            if durable
+                .down_until
+                .is_some_and(|until| Instant::now() < until)
+            {
+                return SaveOutcome::Retry;
+            }
+            let fault = durable.faults.pop_front();
+            match fault {
+                Some(Fault::NotSent) => return SaveOutcome::Retry,
+                Some(Fault::LostBefore) => return SaveOutcome::Unknown,
+                Some(Fault::LostRight) => return SaveOutcome::LostRight,
+                Some(Fault::LostAfter) | None => {}
+            }
+            if durable.id == Some(batch.id) {
+                return SaveOutcome::AlreadySaved(SavedBatch::default());
+            }
+            if let Some(refusal) = durable.refusal(batch) {
+                return SaveOutcome::Refused(refusal);
+            }
+            durable.apply(batch);
+            match fault {
+                Some(_) => SaveOutcome::Unknown,
+                None => SaveOutcome::Saved(SavedBatch::default()),
+            }
+        })
+    }
+}
+
+#[derive(Default)]
+struct Owner(Mutex<Vec<SaveReport>>);
+
+impl Owner {
+    fn dropped(&self) -> Vec<(Vec<CharacterId>, usize)> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter_map(|report| match report {
+                SaveReport::Dropped {
+                    characters,
+                    entries,
+                    ..
+                } => Some((characters.clone(), *entries)),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+impl ChannelOwner for Owner {
+    async fn collect(&self, _: &ChannelJournal) {}
+
+    fn report(&self, report: SaveReport) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(report);
+    }
+}
+
+/// Run `play` beside the saver. The saver is gone when it returns, as in a crash.
+async fn beside<T>(
+    journal: &ChannelJournal,
+    store: &Store,
+    owner: &Owner,
+    play: impl Future<Output = T>,
+) -> T {
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    tokio::select! {
+        biased;
+        result = play => result,
+        end = journal.run(store, owner, &sequencer, &shutdown) => {
+            unreachable!("the saver ended with {end:?}")
+        }
+    }
+}
+
+async fn seconds(count: u64) {
+    tokio::time::sleep(Duration::from_secs(count)).await;
+}
+
+fn soon() -> Instant {
+    Instant::now() + Duration::from_secs(2)
+}
+
+#[test]
+fn only_exactly_one_turns_the_background_save_on() {
+    assert!(switched_on(Some("1".as_ref())));
+    for value in [None, Some(""), Some("0"), Some("true"), Some("1 ")] {
+        assert!(!switched_on(value.map(AsRef::as_ref)), "{value:?}");
+    }
+}
+
+/// Off is the default: every change is refused with the order to write at once, an action that
+/// commits by itself waits for nothing, and there is no saver.
+#[tokio::test(start_paused = true)]
+async fn while_it_is_off_everything_is_written_at_once() {
+    let journal = ChannelJournal::new(false, scope(), generation(), rules(), Timing::default());
+    assert_eq!(
+        Memory::new().kill(&journal, &[A], 10),
+        Err(NotRecorded::Off)
+    );
+    assert_eq!(
+        journal.record_position(session(A), position(1, 100)),
+        Err(NotRecorded::Off)
+    );
+    assert!(journal.commit_first(&[session(A)], soon()).await.is_ok());
+    assert_eq!(journal.play(), Play::Normal);
+    assert!(journal.accepts_sessions());
+    let end = journal
+        .run(
+            &Store::default(),
+            &Owner::default(),
+            &CharacterRevisionSequencer::new(),
+            &CancellationToken::new(),
+        )
+        .await;
+    assert_eq!(end, RunEnd::Off);
+}
+
+/// Many kills become one receipt with the value of the last one, and of a position only the
+/// newest is written.
+#[tokio::test(start_paused = true)]
+async fn a_save_holds_the_final_values_in_the_order_of_play() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let mut memory = Memory::new();
+    beside(&journal, &store, &owner, async {
+        memory.kill(&journal, &[A, B], 10).expect("kill");
+        journal
+            .record_position(session(A), position(1, 100))
+            .expect("position");
+        memory.kill(&journal, &[A], 5).expect("kill");
+        journal
+            .record_position(session(A), position(2, 101))
+            .expect("position");
+        journal
+            .record_conditions(session(B), conditions())
+            .expect("conditions");
+        assert_eq!(store.total(A), 0, "nobody waited for the database");
+        seconds(6).await;
+    })
+    .await;
+    assert_eq!((store.total(A), store.total(B)), (15, 10));
+    store.with(|durable| {
+        assert_eq!(durable.number, 1);
+        assert_eq!(durable.positions[&session(A).character], 101);
+        assert_eq!(durable.conditions, [session(B).character]);
+        assert_eq!(durable.deaths.len(), 2);
+    });
+}
+
+/// DUR-02 6.1: whatever is durable is a prefix across Characters. A and B are paid by the same
+/// kills, so their totals are equal in every state a crash can leave. The saver is stopped after
+/// each of many moments and each kind of failure at each send.
+#[tokio::test(start_paused = true)]
+async fn a_crash_between_two_saves_leaves_a_prefix_across_characters() {
+    let faults = [Fault::NotSent, Fault::LostBefore, Fault::LostAfter];
+    for fault in faults {
+        for at_send in 0..3 {
+            for crash_after_ms in (500..16_000).step_by(700) {
+                let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+                store.with(|durable| {
+                    durable.latency = Duration::from_millis(200);
+                    durable.faults = vec![fault; at_send].into();
+                });
+                let mut memory = Memory::new();
+                let play = async {
+                    // Longer than the last crash.
+                    for _ in 0..100 {
+                        let _ = memory.kill(&journal, &[A, B], 10);
+                        let _ = memory.kill(&journal, &[C], 1);
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                    }
+                };
+                let crash = Duration::from_millis(crash_after_ms);
+                let crashed = tokio::time::timeout(crash, beside(&journal, &store, &owner, play));
+                assert!(crashed.await.is_err());
+                let (a, b, c) = (store.total(A), store.total(B), store.total(C));
+                assert_eq!(
+                    a, b,
+                    "{fault:?} at {at_send}, crash after {crash_after_ms} ms"
+                );
+                assert!(
+                    (0..=1).contains(&(a / 10 - c)),
+                    "no kill is left out: {a} {c}"
+                );
+            }
+        }
+    }
+}
+
+/// The save with a missing answer is sent again as it was. It is applied once in both cases, and
+/// nothing newer goes out before.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_commit_is_settled_by_its_number() {
+    for fault in [Fault::LostBefore, Fault::LostAfter] {
+        let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+        store.with(|durable| durable.faults = [fault].into());
+        let mut memory = Memory::new();
+        beside(&journal, &store, &owner, async {
+            memory.kill(&journal, &[A], 10).expect("kill");
+            tokio::time::sleep(Duration::from_millis(5_050)).await;
+            memory.kill(&journal, &[A], 5).expect("kill");
+            seconds(6).await;
+        })
+        .await;
+        assert_eq!(store.total(A), 15, "{fault:?}");
+        assert_eq!(store.with(|durable| durable.number), 2, "{fault:?}");
+    }
+}
+
+/// DUR-02 6.1: a trade waits until the loot and experience of both sides is saved, and
+/// nothing of either side changes until the trade has its result.
+#[tokio::test(start_paused = true)]
+async fn a_trade_saves_the_pending_play_of_both_sides_first() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let mut memory = Memory::new();
+    beside(&journal, &store, &owner, async {
+        memory.kill(&journal, &[A, C], 10).expect("kill");
+        memory.kill(&journal, &[B], 20).expect("kill");
+        let started = Instant::now();
+        let parties = [session(A), session(B)];
+        let trade = journal.commit_first(&parties, soon()).await.expect("ready");
+        assert!(started.elapsed() < Duration::from_secs(1), "an early save");
+        // C was saved with A: the save is a prefix, not a choice of Characters.
+        assert_eq!(
+            [A, B, C].map(|seed| store.total(seed)),
+            [10, 20, 10],
+            "both sides and all they had from others"
+        );
+        assert_eq!(memory.kill(&journal, &[B], 1), Err(NotRecorded::Frozen));
+        assert_eq!(
+            journal
+                .commit_first(&[session(C), session(B)], soon())
+                .await
+                .err(),
+            Some(NotReady::Busy),
+            "never waited for, so never a deadlock"
+        );
+        // The refused freeze took nobody: C plays on.
+        memory.kill(&journal, &[C], 1).expect("kill");
+        drop(trade);
+        journal.thawed(&parties).await;
+        memory.kill(&journal, &[B], 1).expect("kill");
+    })
+    .await;
+}
+
+/// An action never commits on play that is not saved: no save in time means no trade.
+#[tokio::test(start_paused = true)]
+async fn a_trade_does_not_start_while_the_play_before_it_is_unsaved() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.down_until = Some(Instant::now() + Duration::from_secs(5)));
+    let mut memory = Memory::new();
+    beside(&journal, &store, &owner, async {
+        memory.kill(&journal, &[A], 10).expect("kill");
+        let refused = journal.commit_first(&[session(A)], soon()).await.err();
+        assert_eq!(refused, Some(NotReady::TryAgain));
+        memory
+            .kill(&journal, &[A], 10)
+            .expect("not frozen any more");
+        seconds(4).await;
+        assert!(journal.commit_first(&[session(A)], soon()).await.is_ok());
+        assert_eq!(store.total(A), 20);
+    })
+    .await;
+}
+
+/// Rule 3.1 and 3.2: brake at 7 s, hold at 10 s, disconnect after 60 s of it, and 3 s of
+/// countdown when the database is back.
+#[tokio::test(start_paused = true)]
+async fn an_outage_brakes_at_seven_seconds_and_holds_at_ten() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.down_until = Some(Instant::now() + Duration::from_secs(75)));
+    let mut memory = Memory::new();
+    beside(&journal, &store, &owner, async {
+        memory.kill(&journal, &[A], 10).expect("kill");
+        tokio::time::sleep(Duration::from_millis(6_900)).await;
+        assert_eq!(journal.play(), Play::Normal);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(journal.play(), Play::Brake);
+        assert!(!journal.accepts_sessions());
+        memory.kill(&journal, &[A], 10).expect("fighting goes on");
+        seconds(3).await;
+        assert_eq!(journal.play(), Play::Held);
+        let total = memory.total(A);
+        assert_eq!(memory.kill(&journal, &[A], 10), Err(NotRecorded::Held));
+        assert_eq!(memory.total(A), total, "nothing happens in a hold");
+        let trade = journal.commit_first(&[session(A)], soon()).await.err();
+        assert_eq!(trade, Some(NotReady::TryAgain));
+        seconds(61).await;
+        assert_eq!(journal.play(), Play::HeldTooLong);
+        assert_eq!(journal.ending(session(A)), Some(Ended::HeldTooLong));
+        seconds(5).await;
+        assert_eq!(journal.play(), Play::Held, "the countdown");
+        seconds(3).await;
+        assert_eq!(journal.play(), Play::Normal);
+        assert_eq!(store.total(A), total, "all of it was saved");
+        memory.kill(&journal, &[A], 10).expect("kill");
+    })
+    .await;
+}
+
+/// Fighting does not notice 200 ms more for each COMMIT, nor an outage of eight seconds.
+#[tokio::test(start_paused = true)]
+async fn play_goes_on_with_a_slow_database_and_a_short_outage() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.latency = Duration::from_millis(200));
+    let mut memory = Memory::new();
+    beside(&journal, &store, &owner, async {
+        for tick in 0..60_u32 {
+            if tick == 12 {
+                let until = Instant::now() + Duration::from_secs(8);
+                store.with(|durable| durable.down_until = Some(until));
+            }
+            let started = Instant::now();
+            memory.kill(&journal, &[A, B], 1).expect("kill");
+            assert_eq!(started.elapsed(), Duration::ZERO, "no hit waits");
+            assert!(matches!(journal.play(), Play::Normal | Play::Brake));
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        seconds(6).await;
+    })
+    .await;
+    assert_eq!((store.total(A), store.total(B)), (60, 60));
+}
+
+/// Rule 3.4: exactly the refused kill, everything after it of the Characters it touched, and
+/// nothing else is missing, wherever the entry stands.
+#[tokio::test(start_paused = true)]
+async fn one_refused_entry_takes_only_what_depends_on_it() {
+    for bad in [1, 9, 20] {
+        let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+        store.with(|durable| durable.bad_kill = Some(bad));
+        let mut memory = Memory::new();
+        beside(&journal, &store, &owner, async {
+            for kill in 1..=20 {
+                // Only the refused kill is shared, so B has nothing else to lose.
+                let members: &[u8] = if kill == bad { &[A, B] } else { &[A] };
+                memory.kill(&journal, members, 10).expect("kill");
+            }
+            seconds(10).await;
+            assert_eq!(journal.ending(session(A)), Some(Ended::Over));
+            assert_eq!(journal.ending(session(B)), Some(Ended::Over));
+            assert_eq!(journal.ending(session(C)), None);
+            assert_eq!(memory.kill(&journal, &[A], 10), Err(NotRecorded::Ended));
+            memory.kill(&journal, &[C], 7).expect("C plays on");
+            seconds(6).await;
+        })
+        .await;
+        assert_eq!(store.total(A), 10 * i64::from(bad - 1), "bad {bad}");
+        assert_eq!((store.total(B), store.total(C)), (0, 7), "bad {bad}");
+        let characters = vec![session(A).character, session(B).character];
+        assert_eq!(owner.dropped(), [(characters, usize::from(21 - bad))]);
+    }
+}
+
+/// Three of them in ten minutes close the Channel for new sessions only.
+#[tokio::test(start_paused = true)]
+async fn repeated_refusals_close_the_channel_for_new_sessions() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let mut memory = Memory::new();
+    beside(&journal, &store, &owner, async {
+        for seed in [A, B, C] {
+            assert!(journal.accepts_sessions());
+            store.with(|durable| durable.ended = Some(seed));
+            memory.kill(&journal, &[seed], 10).expect("kill");
+            seconds(6).await;
+            assert_eq!(journal.ending(session(seed)), Some(Ended::Over));
+        }
+        assert!(!journal.accepts_sessions());
+        assert_eq!(journal.play(), Play::Normal);
+        seconds(601).await;
+        assert!(journal.accepts_sessions());
+    })
+    .await;
+    assert_eq!([A, B, C].map(|seed| store.total(seed)), [0, 0, 0]);
+}
+
+/// Two sessions of one Character: the first is saved before its release, its late values are
+/// refused, and the second one starts afresh.
+#[tokio::test(start_paused = true)]
+async fn a_second_session_starts_after_the_first_is_saved() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let mut memory = Memory::new();
+    beside(&journal, &store, &owner, async {
+        memory.kill(&journal, &[A], 10).expect("kill");
+        let second = SaveSession {
+            game_session: GameSessionId::decode(&id(150)).expect("session"),
+            lease_generation: 2,
+            ..session(A)
+        };
+        assert_eq!(
+            journal.record_position(second, position(1, 1)),
+            Err(NotRecorded::Differs),
+            "not beside the first"
+        );
+        let release = journal.leave(session(A), soon()).await.expect("saved");
+        assert_eq!(store.total(A), 10);
+        assert_eq!(
+            journal.record_position(session(A), position(9, 9)),
+            Err(NotRecorded::Frozen)
+        );
+        release.released(session(A));
+        assert_eq!(
+            journal.record_position(session(A), position(9, 9)),
+            Err(NotRecorded::Ended)
+        );
+        journal
+            .record_position(second, position(1, 2))
+            .expect("the new session");
+        assert_eq!(journal.ending(second), None);
+        assert!(journal.commit_first(&[second], soon()).await.is_ok());
+    })
+    .await;
+}
+
+/// A replaced owner throws its list away and disconnects everybody.
+#[tokio::test(start_paused = true)]
+async fn a_replaced_owner_writes_nothing_more() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.faults = [Fault::LostRight].into());
+    let mut memory = Memory::new();
+    memory.kill(&journal, &[A], 10).expect("kill");
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::LostRight);
+    assert_eq!(journal.ending(session(C)), Some(Ended::LostRight));
+    assert_eq!(memory.kill(&journal, &[B], 10), Err(NotRecorded::Closed));
+    assert!(journal.commit_first(&[session(B)], soon()).await.is_err());
+    assert_eq!(
+        (store.total(A), store.with(|durable| durable.sends)),
+        (0, 1)
+    );
+}
+
+/// Rule 3.5: a planned stop saves everything, or tells that it could not within its time.
+#[tokio::test(start_paused = true)]
+async fn a_planned_stop_saves_the_list_or_says_so() {
+    for (down, expected) in [(20, RunEnd::Saved), (90, RunEnd::Unsaved(1))] {
+        let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+        let until = Instant::now() + Duration::from_secs(down);
+        store.with(|durable| durable.down_until = Some(until));
+        let mut memory = Memory::new();
+        memory.kill(&journal, &[A], 10).expect("kill");
+        let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+        shutdown.cancel();
+        let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
+        assert_eq!(end, expected);
+        assert_eq!(memory.kill(&journal, &[A], 10), Err(NotRecorded::Closed));
+        assert_eq!(store.total(A) == 10, expected == RunEnd::Saved);
+    }
+}
+
+/// The saver leaves the revision queue of a Character usable for the next writer.
+#[tokio::test(start_paused = true)]
+async fn the_revision_queue_is_free_after_a_save() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    let mut memory = Memory::new();
+    memory.kill(&journal, &[A, B], 10).expect("kill");
+    let held = sequencer.acquire(session(B).character).await;
+    tokio::select! {
+        biased;
+        end = journal.run(&store, &owner, &sequencer, &shutdown) => {
+            unreachable!("the saver ended with {end:?}")
+        }
+        () = async {
+            seconds(6).await;
+            assert_eq!(store.total(A), 0, "the save waits for its turn");
+            drop(held);
+            seconds(1).await;
+            assert_eq!(store.total(A), 10);
+            assert!(sequencer.try_acquire(session(A).character).is_some());
+        } => {}
+    }
+}

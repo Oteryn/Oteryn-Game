@@ -1,0 +1,213 @@
+//! The background task that saves the list: one save at a time, the same one again until its
+//! result is known.
+use super::list::{List, Settled};
+use super::{ChannelJournal, new_id};
+use crate::domain::CharacterId;
+use crate::durability::channel_batch::{ChannelBatch, ChannelStore, SaveRefusalReason};
+use crate::durability::character_revision_sequencer::{CharacterRevisionSequencer, RevisionSlot};
+use oteryn_foundation::CancellationToken;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// The running Channel, as the saver needs it.
+pub trait ChannelOwner {
+    /// Record the present positions, conditions and training of all actors. Runs before each
+    /// save, so these values are never older than the save.
+    fn collect(&self, journal: &ChannelJournal) -> impl Future<Output = ()>;
+
+    /// One line for the log and the counters. A dropped entry and a lost right are alarms: both
+    /// mean a defect of ours or a second owner, and neither may be silent.
+    fn report(&self, report: SaveReport);
+}
+
+/// What happened to the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveReport {
+    Saved {
+        entries: usize,
+        characters: usize,
+        took: Duration,
+    },
+    /// Not written yet, or the answer is missing. Sent again until it is known.
+    Again {
+        unsaved: usize,
+    },
+    /// Refused without a name. Smaller saves follow until the entry is found.
+    Halved {
+        unsaved: usize,
+    },
+    /// Refused for good. These sessions end with [`super::Ended::Over`] and load again.
+    Dropped {
+        characters: Vec<CharacterId>,
+        entries: usize,
+        reason: SaveRefusalReason,
+    },
+    LostRight,
+}
+
+/// How the saver ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunEnd {
+    /// The switch is off. Nothing was in the list at any time.
+    Off,
+    /// A planned stop with everything saved.
+    Saved,
+    /// A planned stop in which so many entries could not be saved. The stop is cancelled and
+    /// reported, or forced by an operator who accepts the loss (design 3.5).
+    Unsaved(usize),
+    /// Another owner has the scope. Disconnect everybody and answer nothing more.
+    LostRight,
+}
+
+impl ChannelJournal {
+    /// Save the list until `shutdown`, then what is left of it. Run this in a background holder,
+    /// once per journal, before the first session enters.
+    pub async fn run<S: ChannelStore, O: ChannelOwner>(
+        &self,
+        store: &S,
+        owner: &O,
+        sequencer: &CharacterRevisionSequencer,
+        shutdown: &CancellationToken,
+    ) -> RunEnd {
+        let Some((scope, generation)) = self.lock().map(|list| list.scope()) else {
+            return RunEnd::Off;
+        };
+        let mut stop_by = None;
+        loop {
+            let attempt = Instant::now() + self.timing.attempt;
+            if let Ok(saved) = store.open(scope, generation, attempt).await {
+                self.with(|list| list.opened(saved));
+                break;
+            }
+            if self.stopping(shutdown, &mut stop_by) {
+                return self.stopped();
+            }
+            tokio::time::sleep(self.timing.retry).await;
+        }
+        let mut last = Instant::now();
+        loop {
+            self.wait(last, shutdown, stop_by.is_some()).await;
+            last = Instant::now();
+            // Also before a stop closes the list: these are the last values of everybody.
+            if stop_by.is_none() {
+                owner.collect(self).await;
+            }
+            let late = self.stopping(shutdown, &mut stop_by);
+            if late || (stop_by.is_some() && self.unsaved() == 0) {
+                return self.stopped();
+            }
+            match self.save_next(store, owner, sequencer).await {
+                Some(Settled::LostRight) => return RunEnd::LostRight,
+                Some(Settled::Again) => tokio::time::sleep(self.timing.retry).await,
+                // No identifier could be made. The entries stay.
+                None if self.unsaved() > 0 => tokio::time::sleep(self.timing.retry).await,
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether a planned stop has used up its time. Its start closes the list.
+    fn stopping(&self, shutdown: &CancellationToken, stop_by: &mut Option<Instant>) -> bool {
+        if !shutdown.is_cancelled() {
+            return false;
+        }
+        let by = *stop_by.get_or_insert_with(|| {
+            self.with(List::stop);
+            Instant::now() + self.timing.stop
+        });
+        Instant::now() >= by
+    }
+
+    fn stopped(&self) -> RunEnd {
+        match self.unsaved() {
+            0 => RunEnd::Saved,
+            entries => RunEnd::Unsaved(entries),
+        }
+    }
+
+    fn unsaved(&self) -> usize {
+        self.with(|list| list.unsaved()).unwrap_or(0)
+    }
+
+    fn with<T>(&self, work: impl FnOnce(&mut List) -> T) -> Option<T> {
+        self.lock().map(|mut list| work(&mut list))
+    }
+
+    /// Until the next save is due.
+    async fn wait(&self, last: Instant, shutdown: &CancellationToken, stopping: bool) {
+        loop {
+            let due = self.with(|list| list.due(last)).unwrap_or(last);
+            if due <= Instant::now() {
+                return;
+            }
+            tokio::select! {
+                () = tokio::time::sleep_until(due) => return,
+                // Kept as a permit when nobody waits, so no early save is missed.
+                () = self.wake.notified() => {}
+                () = shutdown.cancelled(), if !stopping => return,
+            }
+        }
+    }
+
+    /// Send the next save once and take its answer. `None` when nothing waits.
+    async fn save_next<S: ChannelStore, O: ChannelOwner>(
+        &self,
+        store: &S,
+        owner: &O,
+        sequencer: &CharacterRevisionSequencer,
+    ) -> Option<Settled> {
+        let batch = self.with(|list| list.cut(&mut new_id))??;
+        let started = Instant::now();
+        let mut slots = revision_slots(&batch, sequencer).await;
+        let outcome = store
+            .save(&batch, Instant::now() + self.timing.attempt)
+            .await;
+        // The save moved these revisions, or may have. The next writer reads them again.
+        for slot in &mut slots {
+            slot.observe_committed_action();
+        }
+        drop(slots);
+        let settled = self.with(|list| list.settle(outcome, Instant::now()))?;
+        self.moved.notify_waiters();
+        owner.report(match &settled {
+            Settled::Saved { entries } => SaveReport::Saved {
+                entries: *entries,
+                characters: batch.characters.len(),
+                took: started.elapsed(),
+            },
+            Settled::Again => SaveReport::Again {
+                unsaved: self.unsaved(),
+            },
+            Settled::Halved => SaveReport::Halved {
+                unsaved: self.unsaved(),
+            },
+            Settled::Dropped {
+                characters,
+                entries,
+                reason,
+            } => SaveReport::Dropped {
+                characters: characters.clone(),
+                entries: *entries,
+                reason: *reason,
+            },
+            Settled::LostRight => SaveReport::LostRight,
+        });
+        Some(settled)
+    }
+}
+
+/// The revision slots of every Character whose revision the save moves, in Character order. All
+/// other writers of a Character wait in the same queue, and none of them holds two slots out of
+/// this order.
+async fn revision_slots(
+    batch: &ChannelBatch,
+    sequencer: &CharacterRevisionSequencer,
+) -> Vec<RevisionSlot> {
+    let mut slots = Vec::new();
+    for save in &batch.characters {
+        if save.experience.is_some() || save.training.is_some() {
+            slots.push(sequencer.acquire(save.session.character).await);
+        }
+    }
+    slots
+}
