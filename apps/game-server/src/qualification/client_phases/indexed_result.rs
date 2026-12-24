@@ -75,26 +75,34 @@ pub(crate) fn context(message: String, error: impl Into<Box<dyn Error>>) -> Box<
 }
 
 /// No boxing/coercion of the result: reporters retain their concrete step fields.
-pub(crate) async fn observe<T, E: IndexedError>(
+/// The journey itself is boxed: an async wrapper stores its argument twice, so every
+/// inline wrapper would double the row's state until it outgrows the stack.
+pub(crate) fn observe<T, E: IndexedError>(
     journey: impl Future<Output = Result<T, E>>,
-) -> Result<T, E> {
-    let result = journey.await;
-    if let Err(error) = &result {
-        record_error(error.as_error());
+) -> impl Future<Output = Result<T, E>> {
+    let journey = Box::pin(journey);
+    async move {
+        let result = journey.await;
+        if let Err(error) = &result {
+            record_error(error.as_error());
+        }
+        result
     }
-    result
 }
 
 /// Preserve both error parameters, including Elapsed for callers' timeout arms.
 /// Only a row's actual deadline is observed here; quiet negative probes continue
 /// using their ordinary timeout API and are judged by their owning assertion.
-pub(crate) async fn indexed_timeout<T, E: IndexedError>(
+pub(crate) fn indexed_timeout<T, E: IndexedError>(
     budget: Duration,
     journey: impl Future<Output = Result<T, E>>,
-) -> Result<Result<T, E>, tokio::time::error::Elapsed> {
-    let result = tokio::time::timeout(budget, observe(journey)).await;
-    if let Err(error) = &result {
-        record_error(error);
+) -> impl Future<Output = Result<Result<T, E>, tokio::time::error::Elapsed>> {
+    let journey = observe(journey);
+    async move {
+        let result = tokio::time::timeout(budget, journey).await;
+        if let Err(error) = &result {
+            record_error(error);
+        }
+        result
     }
-    result
 }

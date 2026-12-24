@@ -427,7 +427,7 @@ const REVISED: &str = "Second inscription: żółw 🐢";
 
 async fn acquire_document(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     at: TilePos,
     appearance: u16,
@@ -480,7 +480,7 @@ async fn document_trade_cannot_mask_a_failed_ground_assertion() -> TestResult {
 
 async fn rewrite_parchment(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     rewritable: NonZeroU32,
 ) -> TestResult {
@@ -516,7 +516,7 @@ const SEALED: &str = "Sealed inscription: żółw 🐢";
 
 async fn write_document(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     action: &mut &'static str,
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     once: NonZeroU32,
@@ -584,7 +584,7 @@ async fn write_document(
 async fn documents(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     action: &mut &'static str,
     logged_out: &mut bool,
 ) -> TestResult {
