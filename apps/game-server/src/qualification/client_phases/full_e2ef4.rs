@@ -1165,7 +1165,9 @@ async fn trade(
     // Log the peer out even when it could not get back; that error is reported after.
     let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
-        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await?;
+        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await.map_err(|error| {
+            format!("trade peer cleanup logout failed: {error}; journey={result:?}")
+        })?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("trade peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
@@ -1428,7 +1430,11 @@ async fn market(
     }
     let mut seller = keep_alive(client, connect_character(clients, 0x87, 0)).await?;
     let journey = market_settle(row, client, &mut seller, clients, world, spawns).await;
-    let (result, reply, attempts, timeout) = fixture_logout_retrying_busy(&mut seller).await?;
+    let (result, reply, attempts, timeout) = fixture_logout_retrying_busy(&mut seller)
+        .await
+        .map_err(|error| {
+            format!("market seller cleanup logout failed: {error}; journey={journey:?}")
+        })?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("market seller cleanup: {reply}; attempts={attempts}; busy_timed_out={timeout}; journey={journey:?}").into());
     }
@@ -2109,7 +2115,11 @@ async fn party(
     // Log the peer out even when it could not get back; that error is reported after.
     let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
-        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await?;
+        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer))
+            .await
+            .map_err(|error| {
+                format!("party peer cleanup logout failed: {error}; journey={result:?}")
+            })?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
@@ -2138,7 +2148,11 @@ async fn guild(
     let left = clear_guild(&mut peer).await;
     let disbanded = keep_alive(&mut peer, clear_guild(client)).await;
     let (result, reply, attempts, timeout) =
-        keep_alive(client, fixture_logout_retrying_busy(&mut peer)).await?;
+        keep_alive(client, fixture_logout_retrying_busy(&mut peer))
+            .await
+            .map_err(|error| {
+                format!("guild peer cleanup logout failed: {error}; journey={journey:?}")
+            })?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("guild peer cleanup: {reply}; attempts={attempts}; busy_timed_out={timeout}; journey={journey:?}").into());
     }
@@ -2871,7 +2885,11 @@ async fn speech(
         }
         yell_under_level(client, &mut peer, yell.disposition).await
     }.await;
-    let (cleanup, reply, attempts, timeout) = fixture_logout_retrying_busy(&mut peer).await?;
+    let (cleanup, reply, attempts, timeout) = fixture_logout_retrying_busy(&mut peer)
+        .await
+        .map_err(|error| {
+            format!("speech peer cleanup logout failed: {error}; journey={journey:?}")
+        })?;
     if cleanup != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("speech peer logout: {reply}; attempts={attempts}; busy_timed_out={timeout}; journey={journey:?}").into());
     }
