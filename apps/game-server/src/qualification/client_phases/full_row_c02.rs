@@ -216,22 +216,17 @@ async fn buy(
         })
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let (seller, path) = npcs
-        .npcs
-        .iter()
-        .filter(|n| sellers.contains(&n.key))
-        .filter_map(|n| {
+    let sellers: Vec<_> = npcs.npcs.iter().filter(|n| sellers.contains(&n.key)).collect();
+    let (seller, path) = town_actions::nearest_town_goal(world, here, |at| {
+        sellers.iter().copied().find(|n| {
             // Reachable at two tiles, the seller stays in talk range while it wanders.
             let approach = npc::TALK_RANGE_TILES - if n.key == "oteryn:npc.xodet" { 2 } else { 0 };
-            rat_followup_route(world, here, |at| {
-                n.placements.iter().any(|p| {
-                    p.floor == at.floor
-                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
-                })
+            n.placements.iter().any(|p| {
+                p.floor == at.floor
+                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
             })
-            .map(|p| (n, p))
         })
-        .min_by_key(|(_, p)| p.len())
+    })
         .ok_or_else(|| format!("reachable-seller-absent:item={id}"))?;
     walk_town_actions(client, world, &path).await?;
     let actor = npc_lookup::live_npc(client, world, seller).await?;

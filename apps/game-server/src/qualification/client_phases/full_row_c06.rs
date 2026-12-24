@@ -431,29 +431,31 @@ async fn acquire(
         item_id != BLANK_RUNE_ID
             || (placement.x, placement.y, placement.floor) == THAIS_XODET
     };
-    let candidates = npcs.npcs.iter().filter(|npc| {
-        sellers.contains(&npc.key)
-            && (item_id != BLANK_RUNE_ID || npc.key == XODET)
-            && npc.placements.iter().any(eligible_placement)
-    });
-    let placed = candidates.clone().count();
-    let (npc, path) = candidates
-        .filter_map(|n| {
+    let candidates: Vec<_> = npcs
+        .npcs
+        .iter()
+        .filter(|npc| {
+            sellers.contains(&npc.key)
+                && (item_id != BLANK_RUNE_ID || npc.key == XODET)
+                && npc.placements.iter().any(eligible_placement)
+        })
+        .collect();
+    let placed = candidates.len();
+    let (npc, path) = town_actions::nearest_town_goal(world, here, |at| {
+        candidates.iter().copied().find(|n| {
             let wander = if n.key == XODET {
                 XODET_WANDER_RADIUS
             } else {
                 0
             };
             let approach = wire::TALK_RANGE_TILES - wander;
-            rat_followup_route(world, here, |at| {
-                n.placements.iter().any(|p| {
-                    eligible_placement(p) && p.floor == at.floor
-                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
-                })
+            n.placements.iter().any(|p| {
+                eligible_placement(p)
+                    && p.floor == at.floor
+                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
             })
-            .map(|p| (n, p))
         })
-        .min_by_key(|(_, p)| p.len())
+    })
         .ok_or_else(|| seller_gap(item_id, sellers.len(), placed))?;
     walk_town_actions(client, world, &path).await?;
     let position = client.world_spatial().actor_position;
