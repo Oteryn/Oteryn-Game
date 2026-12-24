@@ -446,7 +446,7 @@ fn postgres_backend_termination_reestablishes_the_single_holder() -> TestResult 
                 result,
                 Err(crate::durability::DurabilityError::Database(
                     crate::durability::SqlxFailureClass::Transport
-                        | crate::durability::SqlxFailureClass::Database(None)
+                        | crate::durability::SqlxFailureClass::ServerCondition
                 ))
             ),
             "expected an issued SQL failure after backend termination, got {result:?}"

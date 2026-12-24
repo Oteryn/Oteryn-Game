@@ -301,6 +301,14 @@ pub enum SqlxFailureClass {
     /// PostgreSQL ended the transaction to break a deadlock (40P01). It rolled everything back,
     /// so the owner may repeat the whole transaction from its start.
     Deadlock,
+    /// The server cannot do this now, and the statement itself is not the reason: a snapshot
+    /// lost against a concurrent writer (40001), a resource ran out (class 53), the server
+    /// ended or refused the session (57P01, 57P02, 57P03) or its storage failed (class 58).
+    /// The rows of the transaction are not at fault. The one exception is SQL of this repository
+    /// that raises 40001 itself for a stale revision.
+    /// As an error of a statement it proves that nothing was committed. The error of a COMMIT
+    /// never carries this class; see [`DurabilityError::from_commit_error`].
+    ServerCondition,
     /// A database-raised error, with its registered SQLSTATE kind when it has one; the payload
     /// itself is never kept.
     Database(Option<sqlstate_codes::SqlstateKind>),
@@ -322,6 +330,7 @@ impl SqlxFailureClass {
             sqlx::Error::Database(database) => match database.code().as_deref() {
                 Some("55P03" | "57014" | "25P04") => Self::RetryableStatement,
                 Some("40P01") => Self::Deadlock,
+                Some(code) if is_server_condition(code) => Self::ServerCondition,
                 code => Self::Database(code.and_then(sqlstate_codes::SqlstateKind::from_sqlstate)),
             },
             sqlx::Error::Io(_) => Self::Transport,
@@ -342,6 +351,12 @@ impl SqlxFailureClass {
             _ => Self::Other,
         }
     }
+}
+
+fn is_server_condition(code: &str) -> bool {
+    matches!(code, "40001" | "57P01" | "57P02" | "57P03")
+        || code.starts_with("53")
+        || code.starts_with("58")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -515,6 +530,7 @@ impl DurabilityError {
             SqlxFailureClass::Database(_)
                 | SqlxFailureClass::RetryableStatement
                 | SqlxFailureClass::Deadlock
+                | SqlxFailureClass::ServerCondition
         ) {
             Self::CommitRejected
         } else {

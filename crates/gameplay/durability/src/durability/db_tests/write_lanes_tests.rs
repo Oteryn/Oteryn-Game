@@ -337,10 +337,10 @@ async fn counted_save(
     .await
 }
 
-/// On one connection a player's commit goes before a save that asked first. Without the
-/// background order the save has the older place in the queue and commits first.
+/// On one connection a save and a player's action go in the order in which they asked, also when
+/// background work started the save: as a background pass it would let the action go first.
 #[test]
-fn a_player_action_goes_before_a_background_save_that_waits() -> TestResult {
+fn a_save_from_background_work_keeps_its_place_before_a_later_action() -> TestResult {
     run_holder_postgres_test(async {
         let (database, url) = migrated_database("save_order").await?;
         lane_probe(&url).await?;
@@ -349,7 +349,9 @@ fn a_player_action_goes_before_a_background_save_that_waits() -> TestResult {
         let save = tokio::spawn({
             let root = root.clone();
             let keys = save_keys(&[70])?;
-            async move { counted_save(&root, &keys, 2, Duration::from_secs(8)).await }
+            super::DurabilityRoot::with_background_holder(async move {
+                counted_save(&root, &keys, 2, Duration::from_secs(4)).await
+            })
         });
         tokio::time::sleep(Duration::from_millis(50)).await;
         let action = tokio::spawn({
@@ -365,21 +367,34 @@ fn a_player_action_goes_before_a_background_save_that_waits() -> TestResult {
         });
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(counted(running, 1, None).await?, 0);
-        assert_eq!(action.await??, 1, "the action is the next pass");
         let save = save.await?;
         assert!(
-            matches!(save, ChannelSaveOutcome::Committed(2)),
-            "the save follows as soon as no player waits: {save:?}"
+            matches!(save, ChannelSaveOutcome::Committed(1)),
+            "the save asked first: {save:?}"
         );
+        assert_eq!(action.await??, 2, "the action follows the save");
+        // The holder is free now. A caller whose lock forbids the wait is still refused, though
+        // the save has an owner of its own.
+        let forbidden = super::NoHolderWait::enter();
+        let refused = counted_save(&root, &save_keys(&[70])?, 4, Duration::from_secs(4)).await;
+        assert!(
+            matches!(
+                refused,
+                ChannelSaveOutcome::Refused(crate::durability::DurabilityError::HolderBusy(_))
+            ),
+            "{refused:?}"
+        );
+        drop(forbidden);
         eprintln!("HOLDER_PG save_order");
         root.close_test_pools().await;
         database.cleanup(&root.pool).await
     })
 }
 
-/// Players without a gap keep a save out for one window and no longer.
+/// Players without a gap do not keep a save out: it is served in its turn, long before the
+/// window after which background work would get one pass.
 #[test]
-fn a_background_save_gets_one_turn_when_the_window_of_the_players_is_over() -> TestResult {
+fn a_save_is_served_in_its_turn_among_players_without_a_gap() -> TestResult {
     run_holder_postgres_test(async {
         let (database, url) = migrated_database("save_window").await?;
         lane_probe(&url).await?;
@@ -407,21 +422,26 @@ fn a_background_save_gets_one_turn_when_the_window_of_the_players_is_over() -> T
             })
             .collect();
         let keys = save_keys(&[70])?;
-        let early = counted_save(&root, &keys, 1, Duration::from_secs(1)).await;
-        // A refused save does not start the window again: the wait is not two windows long.
-        let rest = super::ROOT_RECOVERY_WINDOW;
-        let served = counted_save(&root, &keys, 2, rest).await;
+        let wait = super::ROOT_RECOVERY_WINDOW / 5;
+        let mut served = Vec::new();
+        for id in 0..3 {
+            let save = counted_save(&root, &keys, id, wait);
+            served.push(super::DurabilityRoot::with_background_holder(save).await);
+        }
         stop.store(true, Ordering::Release);
         for player in players {
             player.await??;
         }
         assert!(
-            matches!(early, ChannelSaveOutcome::Refused(_)),
-            "players go first: {early:?}"
-        );
-        assert!(
-            matches!(served, ChannelSaveOutcome::Committed(0)),
-            "a save must not starve: {served:?}"
+            matches!(
+                served[..],
+                [
+                    ChannelSaveOutcome::Committed(0),
+                    ChannelSaveOutcome::Committed(1),
+                    ChannelSaveOutcome::Committed(2)
+                ]
+            ),
+            "every save has its turn: {served:?}"
         );
         eprintln!("HOLDER_PG save_window");
         root.close_test_pools().await;

@@ -9,7 +9,7 @@
 use super::pass_locks::{PassKey, PassKeys};
 use super::{
     DurabilityRoot, HolderCommitError, LaneUse, begin_semantic_transaction,
-    commit_holder_transaction, foreground, holder_wait_forbidden, lock_admission_relations,
+    commit_holder_transaction, holder_wait_forbidden, lock_admission_relations,
 };
 use crate::domain::{CharacterId, ItemInstanceId};
 use crate::durability::{DurabilityError, HolderBusy};
@@ -106,13 +106,12 @@ impl DurabilityRoot {
     /// by the ordinary pass deadline. The save waits for its connection, so it is refused at
     /// once where the caller holds a lock that forbids that wait.
     ///
-    /// The save is background work whoever calls it, and its order is fixed. While a foreground
-    /// owner waits, every returned holder goes to that owner and the save stays behind it, also
-    /// when the save asked first. Foreground owners without a gap keep a save out for one
-    /// recovery window (5 s) after the last background pass; the next return is then kept for
-    /// one background pass. So neither side starves. A foreground owner waits at most for the
-    /// transaction of a save that already runs. A save whose `deadline` comes first is refused
-    /// as busy, and repeating it does not start a new window.
+    /// The save waits as a foreground owner of its own, also when a background owner calls it.
+    /// It keeps one ticket until it is served: owners that asked before it go first, owners that
+    /// ask after it follow. After `deadline`, or one recovery window (5 s) when that is shorter,
+    /// it is refused as unavailable, and a repeated save asks anew. It takes nothing from the
+    /// turns of background work. The caller bounds how often it saves (about once per interval and scope), because
+    /// nothing here does.
     ///
     /// Each row the operation writes still carries its own session-generation compare: the keys
     /// give the order of saves, not the right to write.
@@ -131,8 +130,11 @@ impl DurabilityRoot {
         if holder_wait_forbidden() {
             return ChannelSaveOutcome::Refused(DurabilityError::HolderBusy(HolderBusy(())));
         }
-        let save = foreground::single_pass(self.save_once(keys, deadline, operation));
-        Self::with_background_holder(save).await
+        // The check above is for the owner of the caller, so it comes first. A ticket of the
+        // caller must not keep the holder from the save that it waits for.
+        let save = Box::pin(self.save_once(keys, deadline, operation));
+        self.without_holder_reservation(Self::with_holder_owner(save))
+            .await
     }
 
     async fn save_once<T, F>(

@@ -16,6 +16,7 @@ use sqlx::{PgPool, Postgres};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::Instant as TokioInstant;
 
 /// The most read connections one root may be configured with.
@@ -48,13 +49,18 @@ pub(super) fn budget(limit: usize) -> Arc<dyn sqlx::postgres::ResourceBudget> {
 pub(super) struct ReadPool {
     connections: u32,
     pool: OnceLock<Option<PgPool>>,
+    /// The connections that monster fact reads may hold at once: all but one.
+    monster_places: Semaphore,
 }
 
 impl ReadPool {
     pub(super) fn new(connections: u32) -> Self {
+        let connections = connections.min(MAX_READ_CONNECTIONS);
+        let monster_places = usize::try_from(connections.saturating_sub(1)).unwrap_or(0);
         Self {
-            connections: connections.min(MAX_READ_CONNECTIONS),
+            connections,
             pool: OnceLock::new(),
+            monster_places: Semaphore::new(monster_places),
         }
     }
 
@@ -118,6 +124,41 @@ impl DurabilityRoot {
             .as_ref()
             .map(Some)
             .ok_or(DurabilityError::RootNotReady)
+    }
+
+    /// Whether monster fact reads have read connections beside one that stays free of them.
+    fn has_monster_places(&self) -> bool {
+        self.read_pool.connections > 1
+    }
+
+    /// The connections for the monster facts of every Channel: the read connections, or the
+    /// receipt publisher when there are fewer than two of them. Never the write holder. A
+    /// transaction on a read connection is read-only, so the facts must take no row lock. The
+    /// caller first takes a [`Self::monster_facts_place`] and keeps it while it has a
+    /// connection.
+    pub(in crate::durability) fn monster_facts_pool(&self) -> Result<&PgPool, DurabilityError> {
+        if !self.has_monster_places() {
+            return self.retained_receipt_publisher_pool();
+        }
+        self.read_pool()?.ok_or(DurabilityError::RootNotReady)
+    }
+
+    /// Wait in arrival order for the right to one connection of [`Self::monster_facts_pool`].
+    /// One read connection fewer than the pool has is given out, so a login or a player's read
+    /// never waits for monsters alone. `None` on the publisher, whose one connection is its
+    /// own bound.
+    pub(in crate::durability) async fn monster_facts_place(
+        &self,
+        deadline: TokioInstant,
+    ) -> Result<Option<SemaphorePermit<'_>>, DurabilityError> {
+        if !self.has_monster_places() {
+            return Ok(None);
+        }
+        tokio::time::timeout_at(deadline, self.read_pool.monster_places.acquire())
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?
+            .map(Some)
+            .map_err(|_| DurabilityError::RootNotReady)
     }
 
     /// Run one advisory read on a read connection, or on the write holder when the root has no
