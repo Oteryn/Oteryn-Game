@@ -99,7 +99,11 @@ def extend_abilities(profile, schedule):
 
 def install_documents(root, package_root):
     """Apply exact source rows to the staged inputs of the native World writer."""
+    from creature_reference_corrections import corrected, corrected_schedule, load_facts
     from questpc7_world_seal import refresh
+
+    # An installed package already carries the reviewed corrections of these rows.
+    facts = load_facts(root)
 
     packet, digest = read_packet(root)
     paths = {
@@ -134,9 +138,12 @@ def install_documents(root, package_root):
             f"oteryn:item.tibia.i{fix['donor_id']}": fix["item"]
             for fix in entry.get("source_loot_identity_corrections", [])
         }
-        for row in entry["records"]:
+        entry_records, entry_profiles = corrected(
+            entry["records"], entry["profiles"], facts
+        )
+        for row in entry_records:
             extend(records, row, "identity", corrections)
-        for row in entry["profiles"]:
+        for row in entry_profiles:
             extend(profiles, row, "target", {})
     for entry in packet["definitions"]:
         row = entry["binding"]
@@ -151,8 +158,11 @@ def install_documents(root, package_root):
     for addition in packet["schedules"]:
         behavior = profiles[identity(addition["behavior"])]["data"]["profile"]
         creature = profiles[identity(addition["creature"])]["data"]["profile"]
-        add_schedule(behavior, addition)
-        extend_abilities(creature, addition["schedule"])
+        schedule = corrected_schedule(
+            addition["schedule"], addition["creature"]["key"], addition["group"], facts
+        )
+        add_schedule(behavior, {**addition, "schedule": schedule})
+        extend_abilities(creature, schedule)
 
     documents["reference"]["records"] = [row for _, row in sorted(records.items())]
     documents["declarations"]["authoring_profiles"] = [

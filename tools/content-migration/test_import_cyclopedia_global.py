@@ -304,13 +304,15 @@ class SharedDetailsGeneration(unittest.TestCase):
             }
             for name in ("cillia", "jorge", "kiru")
         ]
-        cyclopedia.apply_trades(
-            declarations,
-            rows,
-            identities,
-            cyclopedia.Counter(),
-            cyclopedia.shop_held_npcs(ROOT),
-        )
+        # The second pass meets the shop it created and must leave it as it is.
+        for _ in range(2):
+            cyclopedia.apply_trades(
+                declarations,
+                rows,
+                identities,
+                cyclopedia.Counter(),
+                cyclopedia.shop_held_npcs(ROOT),
+            )
         shops = [d for d in declarations if d["kind"] == "Service"]
         self.assertEqual(
             [d["identity"]["key"] for d in shops], ["oteryn:service.trade.kiru"]
