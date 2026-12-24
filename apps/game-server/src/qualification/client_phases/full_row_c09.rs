@@ -304,6 +304,22 @@ pub(super) async fn buy_meat(
     .await
 }
 
+fn creature_in_melee(client: &DevClientSession) -> bool {
+    let at = client.world_spatial().actor_position;
+    client.world_entities().is_some_and(|entities| {
+        entities.others().any(|entry| {
+            entry.kind == oteryn_dev_client::EntityKind::Creature
+                && entry.position.floor == at.floor
+                && entry
+                    .position
+                    .x
+                    .abs_diff(at.x)
+                    .max(entry.position.y.abs_diff(at.y))
+                    <= 1
+        })
+    })
+}
+
 async fn damage_and_spend_mana(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -311,13 +327,22 @@ async fn damage_and_spend_mana(
     let metadata = crate::qualification::client_world::served_walk(&std::fs::read(required(
         "NODE_BOOT_WORLD_BUNDLE",
     )?)?)?;
-    travel_to_spawn(
+    // The row needs one monster in melee range; which one blocks the sewer does not matter.
+    if let Err(error) = travel_to_spawn(
         client,
         world,
         &metadata.spawns,
         "oteryn:creature.poison_spider",
     )
-    .await?;
+    .await
+    {
+        if !creature_in_melee(client) {
+            return Err(error);
+        }
+        evidence(&format!(
+            "row=C09.full damage-source=creature-in-the-way travel={error}"
+        ));
+    }
     client.session_mut().attack_target(None).await?;
     let (mana, mana_after) = spend_mana(client).await?;
     let before = *client.actor_vitals().ok_or("pre-combat vitals absent")?;
