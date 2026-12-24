@@ -317,6 +317,17 @@ impl<'a> Case<'a> {
             .await?)
     }
 
+    /// How often a grant told the buyer's running session to read its rows again.
+    pub(crate) async fn external_revision(&self) -> TestResult<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT coalesce(max(external_revision),0)::bigint
+             FROM game_character_external_revisions WHERE character_id=$1::text::uuid",
+        )
+        .bind(uid(CHARACTER))
+        .fetch_one(&self.h.pool)
+        .await?)
+    }
+
     async fn balance(&self) -> TestResult<i64> {
         Ok(sqlx::query_scalar(
             "SELECT coalesce(sum(balance),0)::bigint FROM game_account_prey_wildcards",

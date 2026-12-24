@@ -10,7 +10,7 @@ use super::super::{
     runtime_scope_assignment::NodeIncarnationProof,
 };
 use super::codec::{uuid_string, uuid_v7};
-use super::storage::{account_matches, assert_store_fence, lookup_delivery, write_receipt,ReceiptPayload};
+use super::storage::{account_matches, assert_store_fence, lookup_delivery, raise_owner_revision, write_receipt,ReceiptPayload};
 use super::{
     DeliveryIdentity, DeliveryReceipt, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
 };
@@ -422,7 +422,8 @@ pub(in crate::durability) async fn settle_service(
             credit(tx, identity, *operation_id, count.quantity()).await?;
         }
         StoreService::XpBoost { .. } => {
-            super::super::store_hunting_xp::grant(tx, identity, *operation_id).await?
+            super::super::store_hunting_xp::grant(tx, identity, *operation_id).await?;
+            raise_owner_revision(tx, &identity.character_id).await?;
         }
         StoreService::Blessings { count, .. } => {
             super::service_blessings::grant(
@@ -432,7 +433,8 @@ pub(in crate::durability) async fn settle_service(
                 service.blessing_keys()?,
                 *count,
             )
-            .await?
+            .await?;
+            raise_owner_revision(tx, &identity.character_id).await?;
         }
         // The Platform purchase transaction has already granted the days. Its
         // authenticated intent registers delivery. Game's premium snapshot remains authoritative here.

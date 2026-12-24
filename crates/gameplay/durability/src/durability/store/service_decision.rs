@@ -21,7 +21,7 @@ use super::hireling_model::{HirelingStoreAction, HirelingStorePurchase};
 use super::hireling_reservation::apply_effect;
 use super::purchase;
 use super::services::{self, StorePreyPack, StoreService, StoreServiceDelivery};
-use super::storage::{ReceiptPayload, assert_store_fence, write_receipt};
+use super::storage::{ReceiptPayload, assert_store_fence, raise_owner_revision, write_receipt};
 use super::{
     DeliveryIdentity, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
     StorePurchaseHistoryEntry,
@@ -1003,6 +1003,10 @@ impl Context<'_> {
         )
         .await
         .map_err(unsettled)?;
+        // An entitlement is a row of the Character itself; a hireling is not.
+        if entitlement.is_some() {
+            raise_owner_revision(tx, subject.character.as_bytes()).await?;
+        }
         close_outbox(tx, subject).await?;
         Ok(Ok(ServiceCode::Ok))
     }

@@ -16,7 +16,7 @@ use super::purchase::{
 };
 use super::storage::{
     PurchaseRequestState, ReceiptPayload, StoreDurabilityError, account_matches,
-    assert_store_fence, write_receipt,
+    assert_store_fence, raise_owner_revision, write_receipt,
 };
 use crate::foundation::RuntimeScopeRefV1;
 use oteryn_gameplay_content::content::blessing_catalogue::BlessingCatalogue;
@@ -173,7 +173,10 @@ impl DurabilityRoot {
                         ..ReceiptPayload::default()
                     },
                 ).await {
-                    Ok(receipt) => receipt,
+                    Ok(receipt) => {
+                        raise_owner_revision(&mut tx, &plan.identity.character_id).await?;
+                        receipt
+                    }
                     Err(error) => return Ok(Err(error)),
                 },
             };

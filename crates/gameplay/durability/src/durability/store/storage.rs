@@ -42,6 +42,19 @@ impl From<sqlx::Error> for StoreDurabilityError {
         Self::Unavailable(v.into())
     }
 }
+
+/// Tells the running session of this Character, in the grant's own transaction, that one of its
+/// rows changed outside its channel.
+pub(super) async fn raise_owner_revision(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: &[u8; 16],
+) -> Result<(), DurabilityError> {
+    let character = crate::foundation::CharacterId::decode(character)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    super::super::session_end::raise_external_revision(tx, character).await?;
+    Ok(())
+}
+
 impl DurabilityRoot {
     /// Mint through the native Inbox owner; its audit, placement and this receipt
     /// and outbox commit together. Completed operations reconcile without reacquiring
