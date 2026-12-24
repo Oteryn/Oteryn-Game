@@ -409,6 +409,14 @@ pub(super) async fn apply(
         // The purchase has not checked for a prior receipt.
         return unknown();
     };
+    // The one command that promotes a Character.
+    let writing = {
+        use crate::gameplay_transport::owner_copy::{Part, Whose};
+        admission
+            .states
+            .owner_copies
+            .writing(Whose::Session(command.game_session_id), Part::Access)
+    };
     let result = slot
         .commit_npc_purchase(
             admission.root,
@@ -419,6 +427,7 @@ pub(super) async fn apply(
             gate,
         )
         .await;
+    drop(writing);
     drop(publication);
     match result {
         Ok(PurchaseOutcome::Committed(receipt)) => {

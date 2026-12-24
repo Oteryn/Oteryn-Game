@@ -79,6 +79,8 @@ pub struct WatchedSession {
     pub pvp_revision: Option<u64>,
     /// The occurrence of the last Cyclopedia write; absent without a row.
     pub discovery: Option<String>,
+    /// Whether the Character holds a stored promotion.
+    pub promoted: bool,
     /// Raised by every writer outside the channel; zero while none has written.
     pub external_revision: u64,
 }
@@ -208,6 +210,8 @@ const WATCH: &str = concat!(
             AND c.holder_game_session_id = s.game_session_id) AS here, \
       worn.stamp AS worn, p.revision::text AS pvp, d.occurrence::text AS discovery, \
       x.external_revision::text AS external, \
+      EXISTS (SELECT 1 FROM game_character_promotions pr \
+        WHERE pr.character_id = s.character_id) AS promoted, \
       quiver.entries AS quiver, proficiency.stamp AS proficiency, ",
     talisman_stamp!("s.character_id", "$8"),
     " AS talisman \
@@ -331,6 +335,7 @@ fn watched(row: &sqlx::postgres::PgRow) -> Result<Option<WatchedSession>, Durabi
         talisman: row.try_get("talisman")?,
         pvp_revision: number(row.try_get("pvp")?)?,
         discovery: row.try_get("discovery")?,
+        promoted: row.try_get("promoted")?,
         external_revision: number(row.try_get("external")?)?.unwrap_or(0),
     }))
 }

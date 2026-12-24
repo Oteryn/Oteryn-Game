@@ -1,8 +1,8 @@
 //! The channel's own copy of the stored values a step or a swing needs.
 //!
 //! The channel owner keeps, for each online session, the last value it read of the worn
-//! equipment, the quiver, the weapon proficiency, the Bounty talisman, the Cyclopedia row and
-//! the PvP state. A copy is used only while
+//! equipment, the quiver, the weapon proficiency, the Bounty talisman, the Cyclopedia row, the
+//! PvP state and the facts of its Premium access. A copy is used only while
 //! [`ComposedFreshAdmission::run_owner_watch`] proves once per second that this node still owns
 //! the scope and that the stored revisions still match. Without that proof nothing is copied
 //! and every caller reads as before.
@@ -16,7 +16,9 @@
 use super::ComposedFreshAdmission;
 use crate::durability::DurabilityError;
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
-use crate::durability::character_equipment::{EquippedItem, MovementEquipmentSnapshot};
+use crate::durability::character_equipment::{
+    EquippedItem, MovementEquipmentSnapshot, RawLifecycleDurableFacts,
+};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::owner_watch::{OwnerIdentity, OwnerStanding, OwnerWatch, WatchedSession};
@@ -43,6 +45,9 @@ const FORGOTTEN_READS: u8 = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
     All,
+    /// What the Character's own commands may change: everything but the access facts, whose
+    /// one command names them.
+    Commanded,
     /// The worn equipment, and the quiver and the talisman that depend on it.
     Worn,
     Quiver,
@@ -50,6 +55,7 @@ pub(super) enum Part {
     Talisman,
     Discovery,
     Pvp,
+    Access,
 }
 
 /// Whose stored value a writer changes.
@@ -64,6 +70,15 @@ pub(super) enum Whose {
 pub(super) struct DiscoveryCopy {
     pub(super) fence: CurrentCharacterGameplayFence,
     pub(super) row: CyclopediaDiscovery,
+}
+
+/// The account and the promotion that decide the Premium access of a session.
+///
+/// The access transition reads the account, the fence and the promotion only. The build, the
+/// level and the equipment are those of the read and may be older than the stored ones.
+pub(super) struct AccessCopy {
+    pub(super) facts: RawLifecycleDurableFacts,
+    pub(super) promoted: bool,
 }
 
 /// The PvP deadlines on the owner clock, with the fence they were read under.
@@ -161,6 +176,7 @@ struct Entry {
     talisman: Option<TalismanCopy>,
     discovery: Option<Arc<DiscoveryCopy>>,
     pvp: Option<PvpCopy>,
+    access: Option<Arc<AccessCopy>>,
 }
 
 impl Entry {
@@ -177,12 +193,17 @@ impl Entry {
             talisman: None,
             discovery: None,
             pvp: None,
+            access: None,
         }
     }
 
     fn clear(&mut self, part: Part) {
         match part {
             Part::All => {
+                self.clear(Part::Commanded);
+                self.access = None;
+            }
+            Part::Commanded => {
                 self.clear(Part::Worn);
                 self.proficiency = None;
                 self.discovery = None;
@@ -198,6 +219,7 @@ impl Entry {
             Part::Talisman => self.talisman = None,
             Part::Discovery => self.discovery = None,
             Part::Pvp => self.pvp = None,
+            Part::Access => self.access = None,
         }
     }
 }
@@ -497,6 +519,17 @@ impl OwnerCopies {
         });
     }
 
+    pub(super) fn install_access(&self, note: Note, copy: &Arc<AccessCopy>) {
+        let fence = &copy.facts.fence;
+        self.install(note, fence.game_session_id, fence.into(), |entry| {
+            entry.access = Some(Arc::clone(copy));
+        });
+    }
+
+    pub(super) fn access(&self, session: GameSessionId) -> Option<Arc<AccessCopy>> {
+        self.proven()?.sessions.get(&session)?.access.clone()
+    }
+
     pub(super) fn worn(&self, session: GameSessionId) -> Option<Arc<MovementEquipmentSnapshot>> {
         let copies = self.proven()?;
         let worn = copies.sessions.get(&session)?.worn.as_ref()?;
@@ -692,6 +725,13 @@ fn compare(entry: &mut Entry, noted: u64, found: &WatchedSession, drops: u64) {
                 .pvp
                 .is_some_and(|copy| found.pvp_revision != copy.locks.map(|locks| locks.revision)),
             Part::Pvp,
+        ),
+        (
+            entry
+                .access
+                .as_ref()
+                .is_some_and(|copy| found.promoted != copy.promoted),
+            Part::Access,
         ),
     ];
     for (_, part) in differs.into_iter().filter(|(differs, _)| *differs) {

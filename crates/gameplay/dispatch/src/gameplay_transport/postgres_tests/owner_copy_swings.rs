@@ -269,6 +269,20 @@ async fn melee(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Test
     cold(owner, fight).await?;
     warm(owner, fight).await?;
 
+    // Premium access: every cast and every second refresh it, and only the first one reads.
+    assert!(owner.states.owner_copies.access(session).is_none());
+    let access = owner.refresh_spell_access(actor, session).await;
+    for (turn, reads) in [(0, true), (1, false), (2, false)] {
+        let held = owner.states.owner_copies.access(session).is_some();
+        let (applied, passes) =
+            observe_passes(owner.apply_refreshed_spell_access(actor, session, &access, None, None))
+                .await;
+        applied.map_err(debug)?;
+        assert_eq!(passes > 0, reads && !held, "access refresh {turn}");
+        prove(owner).await?;
+        assert!(owner.states.owner_copies.access(session).is_some());
+    }
+
     // Worn equipment: a sword from the backpack replaces the bare fists.
     let equipped = move_equipment(
         owner,

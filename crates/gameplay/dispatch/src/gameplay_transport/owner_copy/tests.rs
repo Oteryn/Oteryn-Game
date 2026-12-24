@@ -1,6 +1,7 @@
 #![allow(clippy::expect_used)]
 use super::*;
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::character_build::DurableBuildState;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::imbuement::EquippedImbuement;
 use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
@@ -75,6 +76,21 @@ fn pvp(fence: CurrentCharacterGameplayFence, revision: u64) -> PvpCopy {
     }
 }
 
+fn access(tag: u8, promoted: bool) -> Arc<AccessCopy> {
+    let fence = fence(tag, 1).item_fence();
+    Arc::new(AccessCopy {
+        facts: RawLifecycleDurableFacts {
+            account: id(0x21),
+            loyalty_points: 0,
+            equipment: worn(fence, 1).equipment().clone(),
+            build: DurableBuildState::new("knight", (0, 0), [(10, 0); 7]).expect("build"),
+            level: 8,
+            fence,
+        },
+        promoted,
+    })
+}
+
 fn debit(before_ms: u32, after_ms: u32) -> ImbuementElapsed {
     let text = |bytes| sqlx::types::Uuid::from_bytes(bytes).to_string();
     ImbuementElapsed {
@@ -106,6 +122,7 @@ fn stored(tag: u8) -> WatchedSession {
         talisman: None,
         pvp_revision: Some(1),
         discovery: None,
+        promoted: false,
         external_revision: 0,
     }
 }
@@ -189,6 +206,46 @@ async fn each_other_revision_drops_only_its_own_copy() {
         (true, true, false)
     );
     assert_eq!(changed(|row| row.pvp_revision = None), (true, true, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_access_facts_outlive_a_command_but_not_a_promotion() {
+    let session = session(1);
+    let held = |copies: &OwnerCopies| copies.access(session).map(|copy| copy.promoted);
+    let copies = filled(1);
+    copies.install_access(copies.note(session), &access(1, false));
+    // A cast, a potion or a move of the Character: only its other copies are read again.
+    copies.drop_part(Whose::Session(session), Part::Commanded);
+    assert_eq!(kept(&copies, 1), (false, false, false));
+    assert_eq!(held(&copies), Some(false));
+    prove(&copies, vec![stored(1)]);
+    assert_eq!(held(&copies), Some(false));
+    // The purchase drops it whatever its outcome, and a read that began before is refused.
+    let late = copies.note(session);
+    drop(copies.writing(Whose::Session(session), Part::Access));
+    copies.install_access(late, &access(1, false));
+    assert_eq!(held(&copies), None);
+    // A promotion that no caller named is found by the next proof.
+    copies.install_access(copies.note(session), &access(1, false));
+    prove(
+        &copies,
+        vec![WatchedSession {
+            promoted: true,
+            ..stored(1)
+        }],
+    );
+    assert_eq!(held(&copies), None);
+    // Neither another connection nor a writer outside the channel leaves it.
+    copies.install_access(copies.note(session), &access(1, true));
+    prove(
+        &copies,
+        vec![WatchedSession {
+            promoted: true,
+            external_revision: 1,
+            ..stored(1)
+        }],
+    );
+    assert_eq!(held(&copies), None);
 }
 
 #[tokio::test(start_paused = true)]
