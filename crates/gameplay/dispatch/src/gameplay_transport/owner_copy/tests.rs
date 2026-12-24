@@ -1,12 +1,17 @@
 #![allow(clippy::expect_used)]
 use super::*;
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::character_build::DurableBuildState;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::imbuement::EquippedImbuement;
 use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::owner_watch::{
+    EnforcementChange, GuildStanding, OrdinarySession, TimerFacts, enforcement_changes,
+};
 use crate::durability::spell_items_abi::{QualifiedItemDefinition, SpellFieldClass};
 use crate::foundation::{ChannelId, ConnectionGeneration, WorldId};
+use oteryn_protocol_oteryn::guild_emblem::Emblem;
 
 const OCCURRENCE: [u8; 16] = [3; 16];
 const ITEM: [u8; 16] = [4; 16];
@@ -71,6 +76,21 @@ fn pvp(fence: CurrentCharacterGameplayFence, revision: u64) -> PvpCopy {
     }
 }
 
+fn access(tag: u8, promoted: bool) -> Arc<AccessCopy> {
+    let fence = fence(tag, 1).item_fence();
+    Arc::new(AccessCopy {
+        facts: RawLifecycleDurableFacts {
+            account: id(0x21),
+            loyalty_points: 0,
+            equipment: worn(fence, 1).equipment().clone(),
+            build: DurableBuildState::new("knight", (0, 0), [(10, 0); 7]).expect("build"),
+            level: 8,
+            fence,
+        },
+        promoted,
+    })
+}
+
 fn debit(before_ms: u32, after_ms: u32) -> ImbuementElapsed {
     let text = |bytes| sqlx::types::Uuid::from_bytes(bytes).to_string();
     ImbuementElapsed {
@@ -102,6 +122,8 @@ fn stored(tag: u8) -> WatchedSession {
         talisman: None,
         pvp_revision: Some(1),
         discovery: None,
+        promoted: false,
+        external_revision: 0,
     }
 }
 
@@ -127,6 +149,9 @@ fn fill(copies: &OwnerCopies, tag: u8) {
 fn filled(tag: u8) -> OwnerCopies {
     let copies = OwnerCopies::default();
     assert!(!prove(&copies, Vec::new()));
+    // The first sight of the session comes before its copies are read.
+    let _ = copies.note(session(tag));
+    prove(&copies, vec![stored(tag)]);
     fill(&copies, tag);
     assert!(kept(&copies, tag) == (true, true, true));
     copies
@@ -184,6 +209,46 @@ async fn each_other_revision_drops_only_its_own_copy() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_access_facts_outlive_a_command_but_not_a_promotion() {
+    let session = session(1);
+    let held = |copies: &OwnerCopies| copies.access(session).map(|copy| copy.promoted);
+    let copies = filled(1);
+    copies.install_access(copies.note(session), &access(1, false));
+    // A cast, a potion or a move of the Character: only its other copies are read again.
+    copies.drop_part(Whose::Session(session), Part::Commanded);
+    assert_eq!(kept(&copies, 1), (false, false, false));
+    assert_eq!(held(&copies), Some(false));
+    prove(&copies, vec![stored(1)]);
+    assert_eq!(held(&copies), Some(false));
+    // The purchase drops it whatever its outcome, and a read that began before is refused.
+    let late = copies.note(session);
+    drop(copies.writing(Whose::Session(session), Part::Access));
+    copies.install_access(late, &access(1, false));
+    assert_eq!(held(&copies), None);
+    // A promotion that no caller named is found by the next proof.
+    copies.install_access(copies.note(session), &access(1, false));
+    prove(
+        &copies,
+        vec![WatchedSession {
+            promoted: true,
+            ..stored(1)
+        }],
+    );
+    assert_eq!(held(&copies), None);
+    // Neither another connection nor a writer outside the channel leaves it.
+    copies.install_access(copies.note(session), &access(1, true));
+    prove(
+        &copies,
+        vec![WatchedSession {
+            promoted: true,
+            external_revision: 1,
+            ..stored(1)
+        }],
+    );
+    assert_eq!(held(&copies), None);
+}
+
+#[tokio::test(start_paused = true)]
 async fn another_connection_or_an_inactive_session_drops_everything() {
     let copies = filled(1);
     let mut row = stored(1);
@@ -197,6 +262,88 @@ async fn another_connection_or_an_inactive_session_drops_everything() {
     prove(&copies, vec![row]);
     assert_eq!(kept(&copies, 1), (false, false, false));
     assert!(!copies.session_ended(session(1)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_raised_external_revision_drops_every_copy_once() {
+    let row = |external_revision| WatchedSession {
+        external_revision,
+        ..armed_row(10)
+    };
+    let copies = armed(10);
+    prove(&copies, vec![row(0)]);
+    assert_eq!(swing(&copies), (true, true, true, true));
+    prove(&copies, vec![row(5)]);
+    assert_eq!(swing(&copies), (false, false, false, false));
+    assert_eq!(kept(&copies, 1), (false, false, false));
+    fill(&copies, 1);
+    arm(&copies, copies.note(session(1)), 10);
+    prove(&copies, vec![row(5)]);
+    assert_eq!(swing(&copies), (true, true, true, true));
+    assert_eq!(kept(&copies, 1), (true, true, true));
+}
+
+/// The copies were read at revision 4. The first proof sees 5 and cannot tell when the outside
+/// write ran, so it keeps nothing that was read before it.
+#[tokio::test(start_paused = true)]
+async fn an_outside_change_before_the_first_sight_drops_every_copy() {
+    let row = |external_revision| WatchedSession {
+        external_revision,
+        ..stored(1)
+    };
+    let copies = OwnerCopies::default();
+    prove(&copies, Vec::new());
+    fill(&copies, 1);
+    let late = copies.note(session(1));
+    prove(&copies, vec![row(5)]);
+    assert_eq!(kept(&copies, 1), (false, false, false));
+    // A read that began before that proof is refused as well.
+    copies.install_pvp(late, pvp(fence(1, 1), 1));
+    assert_eq!(kept(&copies, 1), (false, false, false));
+    fill(&copies, 1);
+    prove(&copies, vec![row(5)]);
+    assert_eq!(kept(&copies, 1), (true, true, true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_outside_change_during_a_newer_read_is_judged_by_the_next_proof() {
+    let row = |external_revision| WatchedSession {
+        external_revision,
+        ..stored(1)
+    };
+    let copies = filled(1);
+    prove(&copies, vec![row(0)]);
+    let round = copies.begin_round();
+    copies.drop_part(Whose::Session(session(1)), Part::Pvp);
+    copies.settle(&round, &watch(OwnerStanding::Held, vec![row(2)]));
+    assert_eq!(kept(&copies, 1), (true, true, false));
+    prove(&copies, vec![row(2)]);
+    assert_eq!(kept(&copies, 1), (false, false, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_relogin_never_sees_the_copies_of_the_old_session() {
+    let copies = armed(10);
+    let late = copies.note(session(1));
+    prove(
+        &copies,
+        vec![WatchedSession {
+            ended: true,
+            identity: None,
+            ..armed_row(10)
+        }],
+    );
+    let next = session(2);
+    let note = copies.note(next);
+    assert_eq!(kept(&copies, 2), (false, false, false));
+    assert!(copies.swing(next).is_none());
+    // A read of the old session that ends now reaches neither session.
+    arm(&copies, late, 10);
+    assert!(copies.swing(next).is_none());
+    assert_eq!(swing(&copies), (false, false, false, false));
+    // The old values are refused under the new session's own note, too.
+    arm(&copies, note, 10);
+    assert!(copies.swing(next).is_none());
 }
 
 #[tokio::test(start_paused = true)]
@@ -631,4 +778,208 @@ async fn spent_ammunition_is_taken_only_from_its_exact_predecessor() {
         },
     );
     assert_eq!(swing(&copies), (false, false, false, false));
+}
+
+fn timer_facts(tag: u8, guild: Option<(u8, &[u8])>) -> TimerFacts {
+    TimerFacts {
+        session: session(tag),
+        character: id(tag),
+        connection_generation: 1,
+        guild: guild.map(|(guild, enemies)| GuildStanding {
+            guild: id(guild),
+            enemies: enemies.iter().map(|enemy| id(*enemy)).collect(),
+        }),
+    }
+}
+
+fn ordinary(tag: u8) -> OrdinarySession {
+    OrdinarySession {
+        session: session(tag),
+        character: id(tag),
+        connection_generation: 1,
+    }
+}
+
+/// Installs a read that began now. Another test of this process may announce a change at any
+/// time, so the answer is asked again until no change fell between the read and the question.
+fn installed_ordinary(copies: &OwnerCopies, read: &[OrdinarySession], asking: u8) -> bool {
+    loop {
+        let changes = enforcement_changes();
+        copies.install_ordinary(Instant::now(), changes, read.to_vec());
+        let answer = copies.ordinary(&fence(asking, 1).item_fence());
+        if changes == enforcement_changes() {
+            return answer;
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_ordinary_session_is_known_for_one_round_and_for_its_own_connection() {
+    let copies = OwnerCopies::default();
+    assert!(
+        !installed_ordinary(&copies, &[ordinary(1)], 1),
+        "not proven"
+    );
+    assert!(!prove(&copies, Vec::new()));
+    assert!(installed_ordinary(&copies, &[ordinary(1)], 1));
+    assert!(!installed_ordinary(&copies, &[ordinary(1)], 2), "not read");
+    assert!(
+        !installed_ordinary(&copies, &[ordinary(2)], 1),
+        "left out since the read found something"
+    );
+    let reconnected = OrdinarySession {
+        connection_generation: 2,
+        ..ordinary(1)
+    };
+    assert!(!installed_ordinary(&copies, &[reconnected], 1));
+    assert!(installed_ordinary(&copies, &[ordinary(1)], 1));
+    tokio::time::advance(Duration::from_millis(250)).await;
+    assert!(
+        !copies.ordinary(&fence(1, 1).item_fence()),
+        "one round has passed"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_announced_enforcement_change_ends_the_short_cut_of_every_channel() {
+    let channels = [OwnerCopies::default(), OwnerCopies::default()];
+    for copies in &channels {
+        assert!(!prove(copies, Vec::new()));
+        assert!(installed_ordinary(copies, &[ordinary(1)], 1));
+    }
+    // A read that began before the COMMIT may have missed the change, however late it ends.
+    let before = enforcement_changes();
+    drop(EnforcementChange::begin());
+    for copies in &channels {
+        assert!(!copies.ordinary(&fence(1, 1).item_fence()));
+        copies.install_ordinary(Instant::now(), before, vec![ordinary(1)]);
+        assert!(!copies.ordinary(&fence(1, 1).item_fence()));
+        assert!(installed_ordinary(copies, &[ordinary(1)], 1));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn guild_emblems_follow_the_wars_of_both_guilds() {
+    let copies = OwnerCopies::default();
+    assert!(!prove(&copies, Vec::new()));
+    let read = vec![
+        timer_facts(1, Some((0x21, &[0x22]))),
+        timer_facts(2, Some((0x21, &[0x22]))),
+        timer_facts(3, Some((0x22, &[0x21]))),
+        timer_facts(4, Some((0x23, &[0x24]))),
+        timer_facts(5, Some((0x25, &[]))),
+        timer_facts(6, None),
+    ];
+    copies.install_facts(Instant::now(), read);
+    let viewed: Vec<[u8; 16]> = (1..=6).map(id).collect();
+    let seen = |observer: u8| {
+        copies
+            .guild_emblems(&fence(observer, 1).item_fence(), &viewed)
+            .map(|emblems| {
+                emblems
+                    .into_iter()
+                    .map(|(_, emblem)| emblem)
+                    .collect::<Vec<_>>()
+            })
+    };
+    let expected = |emblems: [Emblem; 5]| Some(emblems.to_vec());
+    assert_eq!(
+        seen(1),
+        expected([
+            Emblem::Ally,
+            Emblem::Ally,
+            Emblem::Enemy,
+            Emblem::Neutral,
+            Emblem::Other
+        ])
+    );
+    assert_eq!(
+        seen(6),
+        expected([
+            Emblem::Neutral,
+            Emblem::Neutral,
+            Emblem::Neutral,
+            Emblem::Neutral,
+            Emblem::Other
+        ]),
+        "an observer without a guild"
+    );
+    assert_eq!(seen(7), None, "the observer is not known");
+    assert_eq!(
+        copies.guild_emblems(&fence(1, 1).item_fence(), &[id(1), id(9)]),
+        None,
+        "a viewed Character is not known"
+    );
+}
+
+/// The equipment a swing weapon was taken from outlives a dropped copy, but not a change.
+#[tokio::test(start_paused = true)]
+async fn the_swing_equipment_moves_with_a_change_and_not_with_a_drop() {
+    let tag = session(1);
+    let read = |copies: &OwnerCopies| {
+        let mark = copies.gear_of(copies.note(tag)).expect("mark");
+        assert_eq!(copies.gear_state(tag, mark), GearState::Watched);
+        mark
+    };
+    // Commands, hits and another writer that names no row leave it to the stamps.
+    let copies = armed(10);
+    let mark = read(&copies);
+    for (revision, part) in [(1, Part::Commanded), (2, Part::All), (3, Part::Pvp)] {
+        copies.drop_part(Whose::Session(tag), part);
+        tokio::time::advance(READ_EVERY).await;
+        prove(
+            &copies,
+            vec![WatchedSession {
+                external_revision: revision,
+                ..armed_row(10)
+            }],
+        );
+        assert_eq!(copies.gear_state(tag, mark), GearState::Watched);
+        assert_eq!(swing(&copies), (false, false, false, false));
+    }
+    // The proof finds what no writer named, although a command dropped the copies since the
+    // round began.
+    for row in [
+        armed_row(9),
+        WatchedSession {
+            worn: Some("other".into()),
+            ..armed_row(10)
+        },
+    ] {
+        let copies = armed(10);
+        let mark = read(&copies);
+        tokio::time::advance(READ_EVERY).await;
+        let round = copies.begin_round();
+        copies.drop_part(Whose::Session(tag), Part::Commanded);
+        copies.settle(&round, &watch(OwnerStanding::Held, vec![row]));
+        assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+    }
+    // A named change needs no proof, and another reading of the equipment is one too.
+    for part in [Part::Worn, Part::Quiver] {
+        let copies = armed(10);
+        let mark = read(&copies);
+        drop(copies.writing(Whose::Session(tag), part));
+        assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+    }
+    let copies = armed(10);
+    let mark = read(&copies);
+    arm(&copies, copies.note(tag), 10);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Watched);
+    arm(&copies, copies.note(tag), 9);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+    copies.forget(tag);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+}
+
+/// Without a proof nothing watches the equipment, but a writer of this channel still ends it.
+#[tokio::test(start_paused = true)]
+async fn an_unproven_channel_still_knows_its_own_equipment_changes() {
+    let copies = OwnerCopies::default();
+    let tag = session(1);
+    let mark = copies.gear(tag).expect("mark");
+    assert_eq!(copies.gear_state(tag, mark), GearState::Unwatched);
+    copies.drop_part(Whose::Session(tag), Part::Commanded);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Unwatched);
+    copies.drop_part(Whose::Character(id(1)), Part::Worn);
+    assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
 }

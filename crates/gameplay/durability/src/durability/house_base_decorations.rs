@@ -151,7 +151,8 @@ impl DurabilityRoot {
     ) -> Result<Option<HouseBaseDecorationSnapshot>, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -213,7 +214,8 @@ impl DurabilityRoot {
             serde_json::to_value(sources).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -253,7 +255,8 @@ impl DurabilityRoot {
             .bind(bundle.to_vec())
             .bind(command.command_id().get().to_string())
             .bind(intent);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -275,7 +278,8 @@ impl DurabilityRoot {
     ) -> Result<UseDisposition, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

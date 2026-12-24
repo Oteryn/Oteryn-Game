@@ -275,7 +275,8 @@ impl DurabilityRoot {
             callback,
             now_us,
         };
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
@@ -563,7 +564,8 @@ impl DurabilityRoot {
         let record = creature_item_recovery_record(recovery, self)?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
@@ -608,7 +610,7 @@ impl DurabilityRoot {
         let record = creature_item_recovery_record(recovery, self)?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move|holder,deadline,permit| {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move|holder,deadline,permit| {
             Box::pin(async move {
                 let mut tx=begin_spell_owner_transaction(holder,deadline).await?;
                     let outcome:Result<()>=async {
@@ -859,7 +861,8 @@ impl DurabilityRoot {
         let record = creature_item_recovery_record(recovery, self)?;
         let node = node.clone();
         let mut context = (permit, step);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;

@@ -97,6 +97,9 @@ fn scenario(extra_actors: usize) -> TestResult {
                 AttackIntentDisposition::Ok
             );
             prove(&owner).await?;
+            // The first sight of the session comes before its copies are read, or it drops them.
+            let _ = owner.states.owner_copies.note(session);
+            prove(&owner).await?;
             assert_eq!(
                 owner
                     .select_attack_target(actor, session, 1, Some(entity))

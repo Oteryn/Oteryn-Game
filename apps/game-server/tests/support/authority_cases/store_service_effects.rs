@@ -93,12 +93,18 @@ impl Sales<'_, '_, '_> {
             quote_binding: QUOTE.into(),
             price: 180,
         };
+        let raised = self.case.external_revision().await?;
         decided(
             self.case
                 .decide(&self.authority, &intent, Some(offer))
                 .await?,
             expected,
         )?;
+        assert_eq!(
+            self.case.external_revision().await?,
+            raised + i64::from(matches!(expected, ServiceCode::Ok)),
+            "only an applied grant tells the running session"
+        );
         // The older delivery path never publishes this unit.
         assert!(
             !self

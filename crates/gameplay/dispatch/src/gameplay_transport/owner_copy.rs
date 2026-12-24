@@ -1,8 +1,8 @@
 //! The channel's own copy of the stored values a step or a swing needs.
 //!
 //! The channel owner keeps, for each online session, the last value it read of the worn
-//! equipment, the quiver, the weapon proficiency, the Bounty talisman, the Cyclopedia row and
-//! the PvP state. A copy is used only while
+//! equipment, the quiver, the weapon proficiency, the Bounty talisman, the Cyclopedia row, the
+//! PvP state and the facts of its Premium access. A copy is used only while
 //! [`ComposedFreshAdmission::run_owner_watch`] proves once per second that this node still owns
 //! the scope and that the stored revisions still match. Without that proof nothing is copied
 //! and every caller reads as before.
@@ -13,10 +13,14 @@
 //! - A reader takes a [`Note`] before it reads. A copy that was dropped while the read ran
 //!   refuses the value; the reader repeats.
 //! - A new value without a read is taken only from its exact predecessor.
+//! - The held swing weapon outlives a dropped copy. [`OwnerCopies::gear_state`] says whether the
+//!   worn equipment and the quiver it was taken from have moved.
 use super::ComposedFreshAdmission;
 use crate::durability::DurabilityError;
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
-use crate::durability::character_equipment::{EquippedItem, MovementEquipmentSnapshot};
+use crate::durability::character_equipment::{
+    EquippedItem, MovementEquipmentSnapshot, RawLifecycleDurableFacts,
+};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::owner_watch::{OwnerIdentity, OwnerStanding, OwnerWatch, WatchedSession};
@@ -43,6 +47,9 @@ const FORGOTTEN_READS: u8 = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
     All,
+    /// What the Character's own commands may change: everything but the access facts, whose
+    /// one command names them.
+    Commanded,
     /// The worn equipment, and the quiver and the talisman that depend on it.
     Worn,
     Quiver,
@@ -50,6 +57,7 @@ pub(super) enum Part {
     Talisman,
     Discovery,
     Pvp,
+    Access,
 }
 
 /// Whose stored value a writer changes.
@@ -64,6 +72,15 @@ pub(super) enum Whose {
 pub(super) struct DiscoveryCopy {
     pub(super) fence: CurrentCharacterGameplayFence,
     pub(super) row: CyclopediaDiscovery,
+}
+
+/// The account and the promotion that decide the Premium access of a session.
+///
+/// The access transition reads the account, the fence and the promotion only. The build, the
+/// level and the equipment are those of the read and may be older than the stored ones.
+pub(super) struct AccessCopy {
+    pub(super) facts: RawLifecycleDurableFacts,
+    pub(super) promoted: bool,
 }
 
 /// The PvP deadlines on the owner clock, with the fence they were read under.
@@ -140,6 +157,47 @@ pub(super) struct SwingCopy {
     pub(super) proficiency: bool,
 }
 
+/// The equipment that a held swing weapon was taken from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct GearMark {
+    moves: u64,
+    /// The proof compares the stamps of this equipment once per second.
+    watched: bool,
+}
+
+/// What is known about the equipment of a [`GearMark`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GearState {
+    /// The worn equipment or the quiver changed, or may have.
+    Moved,
+    /// Unchanged, and the next proof would find a change that no writer named.
+    Watched,
+    /// No writer of this channel changed it. Nothing would find another one.
+    Unwatched,
+}
+
+/// The stamps of the last swing read. They stay when a copy is dropped without a named change,
+/// so the next proof can still judge what was read.
+struct Gear {
+    worn: String,
+    quiver: QuiverCopy,
+    since: Instant,
+}
+
+impl Gear {
+    fn same(&self, worn: &str, quiver: &QuiverCopy) -> bool {
+        let stamps = |copy: &QuiverCopy| -> Vec<String> {
+            copy.entries
+                .iter()
+                .map(EquippedItem::quiver_stamp)
+                .collect()
+        };
+        self.worn == worn
+            && self.quiver.slots == quiver.slots
+            && stamps(&self.quiver) == stamps(quiver)
+    }
+}
+
 struct Worn {
     read: Arc<MovementEquipmentSnapshot>,
     stamp: String,
@@ -150,8 +208,13 @@ struct Entry {
     drops: u64,
     identity: Option<OwnerIdentity>,
     ended: u8,
+    /// The external revision of the last proof read that judged this entry.
+    external: Option<u64>,
     /// A full Cyclopedia landing has committed in this session.
     discovery_settled: bool,
+    /// Moves with every change of the worn equipment or the quiver, never with a mere drop.
+    gear_moves: u64,
+    gear: Option<Gear>,
     worn: Option<Worn>,
     quiver: Option<QuiverCopy>,
     /// The stamp of the stored tracks; `states.proficiencies` holds their live values.
@@ -159,6 +222,7 @@ struct Entry {
     talisman: Option<TalismanCopy>,
     discovery: Option<Arc<DiscoveryCopy>>,
     pvp: Option<PvpCopy>,
+    access: Option<Arc<AccessCopy>>,
 }
 
 impl Entry {
@@ -167,19 +231,32 @@ impl Entry {
             drops,
             identity: None,
             ended: 0,
+            external: None,
             discovery_settled: false,
+            gear_moves: drops,
+            gear: None,
             worn: None,
             quiver: None,
             proficiency: None,
             talisman: None,
             discovery: None,
             pvp: None,
+            access: None,
         }
+    }
+
+    fn move_gear(&mut self, moves: u64) {
+        self.gear_moves = moves;
+        self.gear = None;
     }
 
     fn clear(&mut self, part: Part) {
         match part {
             Part::All => {
+                self.clear(Part::Commanded);
+                self.access = None;
+            }
+            Part::Commanded => {
                 self.clear(Part::Worn);
                 self.proficiency = None;
                 self.discovery = None;
@@ -195,6 +272,7 @@ impl Entry {
             Part::Talisman => self.talisman = None,
             Part::Discovery => self.discovery = None,
             Part::Pvp => self.pvp = None,
+            Part::Access => self.access = None,
         }
     }
 }
@@ -214,6 +292,8 @@ struct Copies {
     /// Another owner holds the scope. Final for this channel.
     replaced: bool,
     world: World,
+    facts: timer_facts::Facts,
+    ordinary: timer_facts::Ordinary,
     sessions: HashMap<GameSessionId, Entry>,
     drops: u64,
 }
@@ -229,6 +309,11 @@ impl Copies {
         let clear = |entry: &mut Entry| {
             entry.drops = drops;
             entry.clear(part);
+            // A writer that names the equipment changed it. The others only leave it to be read
+            // again: the stamps of the last read stay for the next proof.
+            if matches!(part, Part::Worn | Part::Quiver) {
+                entry.move_gear(drops);
+            }
         };
         match whose {
             Whose::Session(session) => {
@@ -282,6 +367,11 @@ pub(super) struct Writing<'a> {
 }
 
 impl Writing<'_> {
+    /// The write was refused before any SQL, so the copy still states what is stored.
+    pub(super) fn never_ran(mut self) {
+        self.armed = false;
+    }
+
     /// Takes the committed imbuement times instead of dropping the worn copy, when they
     /// follow exactly from the times the copy holds.
     pub(super) fn imbuements_debited(mut self, debits: &[ImbuementElapsed]) {
@@ -297,8 +387,14 @@ impl Writing<'_> {
                         stamp: read.watch_stamp(),
                         read: Arc::new(read),
                     });
-                if entry.worn.is_none() {
+                if let Some(worn) = &entry.worn {
+                    if let Some(gear) = entry.gear.as_mut() {
+                        gear.worn.clone_from(&worn.stamp);
+                        gear.since = Instant::now();
+                    }
+                } else {
                     entry.clear(Part::Worn);
+                    entry.move_gear(drops);
                 }
             }
             self.armed = false;
@@ -314,6 +410,10 @@ impl Writing<'_> {
                 && let Some(next) = entry.quiver.as_ref().and_then(|held| held.after(spent))
             {
                 entry.drops = drops;
+                if let Some(gear) = entry.gear.as_mut() {
+                    gear.quiver = next.clone();
+                    gear.since = Instant::now();
+                }
                 entry.quiver = Some(next);
                 self.armed = false;
             }
@@ -398,11 +498,12 @@ impl OwnerCopies {
         note: Note,
         session: GameSessionId,
         identity: OwnerIdentity,
-        value: impl FnOnce(&mut Entry),
+        value: impl FnOnce(&mut Entry, u64),
     ) {
         let (Some((noted, drops)), Some(mut copies)) = (note.0, self.proven()) else {
             return;
         };
+        let moves = copies.next_drop();
         if let Some(entry) = copies.sessions.get_mut(&noted)
             && noted == session
             && entry.drops == drops
@@ -410,9 +511,12 @@ impl OwnerCopies {
         {
             if entry.identity != Some(identity) {
                 entry.clear(Part::All);
+                if entry.identity.is_some() {
+                    entry.move_gear(moves);
+                }
                 entry.identity = Some(identity);
             }
-            value(entry);
+            value(entry, moves);
         }
     }
 
@@ -422,7 +526,14 @@ impl OwnerCopies {
             stamp: read.watch_stamp(),
             read: Arc::clone(read),
         };
-        self.install(note, fence.game_session_id, fence.into(), |entry| {
+        self.install(note, fence.game_session_id, fence.into(), |entry, moves| {
+            if entry
+                .gear
+                .as_ref()
+                .is_some_and(|gear| gear.worn != worn.stamp)
+            {
+                entry.move_gear(moves);
+            }
             if entry
                 .worn
                 .as_ref()
@@ -448,7 +559,19 @@ impl OwnerCopies {
             stamp: read.watch_stamp(),
             read: Arc::clone(read),
         };
-        self.install(note, fence.game_session_id, fence.into(), |entry| {
+        self.install(note, fence.game_session_id, fence.into(), |entry, moves| {
+            if entry
+                .gear
+                .as_ref()
+                .is_some_and(|gear| !gear.same(&worn.stamp, &quiver))
+            {
+                entry.move_gear(moves);
+            }
+            entry.gear = Some(Gear {
+                worn: worn.stamp.clone(),
+                quiver: quiver.clone(),
+                since: Instant::now(),
+            });
             entry.worn = Some(worn);
             entry.quiver = Some(quiver);
             entry.talisman = talisman;
@@ -456,6 +579,48 @@ impl OwnerCopies {
                 entry.proficiency = proficiency;
             }
         });
+    }
+
+    /// Take before a read of the worn equipment that no copy keeps.
+    pub(super) fn gear(&self, session: GameSessionId) -> Option<GearMark> {
+        let mut copies = self.lock()?;
+        let first = copies.next_drop();
+        let entry = copies
+            .sessions
+            .entry(session)
+            .or_insert_with(|| Entry::new(first));
+        Some(GearMark {
+            moves: entry.gear_moves,
+            watched: false,
+        })
+    }
+
+    /// The mark of the swing values read under `note`. `None` when a writer dropped them since:
+    /// they may be old and must be read again.
+    pub(super) fn gear_of(&self, note: Note) -> Option<GearMark> {
+        let (session, drops) = note.0?;
+        let copies = self.lock()?;
+        let entry = copies.sessions.get(&session)?;
+        (entry.drops == drops).then_some(GearMark {
+            moves: entry.gear_moves,
+            watched: entry.gear.is_some(),
+        })
+    }
+
+    pub(super) fn gear_state(&self, session: GameSessionId, mark: GearMark) -> GearState {
+        let Some(copies) = self.lock() else {
+            return GearState::Moved;
+        };
+        match copies.sessions.get(&session) {
+            Some(entry) if entry.gear_moves == mark.moves => {
+                if mark.watched && entry.gear.is_some() {
+                    GearState::Watched
+                } else {
+                    GearState::Unwatched
+                }
+            }
+            _ => GearState::Moved,
+        }
     }
 
     /// The swing copies, once the worn equipment and the quiver are both held.
@@ -475,16 +640,27 @@ impl OwnerCopies {
 
     pub(super) fn install_discovery(&self, note: Note, copy: Arc<DiscoveryCopy>) {
         let fence = copy.fence.item_fence();
-        self.install(note, fence.game_session_id, (&fence).into(), |entry| {
+        self.install(note, fence.game_session_id, (&fence).into(), |entry, _| {
             entry.discovery = Some(copy);
         });
     }
 
     pub(super) fn install_pvp(&self, note: Note, copy: PvpCopy) {
         let fence = copy.fence.item_fence();
-        self.install(note, fence.game_session_id, (&fence).into(), |entry| {
+        self.install(note, fence.game_session_id, (&fence).into(), |entry, _| {
             entry.pvp = Some(copy);
         });
+    }
+
+    pub(super) fn install_access(&self, note: Note, copy: &Arc<AccessCopy>) {
+        let fence = &copy.facts.fence;
+        self.install(note, fence.game_session_id, fence.into(), |entry, _| {
+            entry.access = Some(Arc::clone(copy));
+        });
+    }
+
+    pub(super) fn access(&self, session: GameSessionId) -> Option<Arc<AccessCopy>> {
+        self.proven()?.sessions.get(&session)?.access.clone()
     }
 
     pub(super) fn worn(&self, session: GameSessionId) -> Option<Arc<MovementEquipmentSnapshot>> {
@@ -609,7 +785,7 @@ impl OwnerCopies {
             };
             let drops = copies.next_drop();
             if let Some(entry) = copies.sessions.get_mut(session) {
-                compare(entry, *noted, found, drops);
+                compare(entry, *noted, found, (round.started, drops));
             }
         }
         false
@@ -618,19 +794,57 @@ impl OwnerCopies {
 
 /// Drops what one proof read contradicts. A copy dropped or replaced since the round began was
 /// read later than the round's snapshot and is left for the next round.
-fn compare(entry: &mut Entry, noted: u64, found: &WatchedSession, drops: u64) {
+fn compare(
+    entry: &mut Entry,
+    noted: u64,
+    found: &WatchedSession,
+    (started, drops): (Instant, u64),
+) {
     entry.ended = if found.ended {
         entry.ended.saturating_add(1)
     } else {
         0
     };
-    if entry.drops != noted || entry.identity.is_none() {
+    // The stamps of the last swing read are older than this snapshot, so another value is a
+    // change, also while commands keep dropping the copies themselves.
+    let changed = entry
+        .gear
+        .as_ref()
+        .filter(|gear| gear.since < started && found.identity == entry.identity)
+        .and_then(|gear| {
+            if found.worn.as_deref() != Some(gear.worn.as_str()) {
+                Some(Part::Worn)
+            } else {
+                (!gear.quiver.matches(&found.quiver)).then_some(Part::Quiver)
+            }
+        });
+    if let Some(part) = changed {
+        entry.clear(part);
+        entry.move_gear(drops);
+    }
+    let left = entry.drops != noted;
+    if changed.is_some() {
+        entry.drops = drops;
+    }
+    if left {
         return;
+    }
+    let external = entry.external.replace(found.external_revision);
+    if entry.identity.is_none() {
+        return;
+    }
+    if external != Some(found.external_revision) {
+        // A writer outside the channel changed this Character and does not say which rows. The
+        // first sight of a filled entry counts too: a write between its reads and this proof
+        // would otherwise be taken for the revision they were read at.
+        entry.drops = drops;
+        entry.clear(Part::All);
     }
     if found.identity != entry.identity {
         entry.drops = drops;
         entry.identity = None;
         entry.clear(Part::All);
+        entry.move_gear(drops);
         return;
     }
     let differs = [
@@ -672,10 +886,20 @@ fn compare(entry: &mut Entry, noted: u64, found: &WatchedSession, drops: u64) {
                 .is_some_and(|copy| found.pvp_revision != copy.locks.map(|locks| locks.revision)),
             Part::Pvp,
         ),
+        (
+            entry
+                .access
+                .as_ref()
+                .is_some_and(|copy| found.promoted != copy.promoted),
+            Part::Access,
+        ),
     ];
     for (_, part) in differs.into_iter().filter(|(differs, _)| *differs) {
         entry.drops = drops;
         entry.clear(part);
+        if matches!(part, Part::Worn | Part::Quiver) {
+            entry.move_gear(drops);
+        }
     }
 }
 
@@ -712,13 +936,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut failing = false;
         loop {
             let next = Instant::now() + READ_EVERY;
-            match self.prove_owner(scope, generation).await {
+            let read = match self.prove_owner(scope, generation).await {
                 Ok(true) => {
                     super::operator_event("event=owner_watch_replaced");
                     self.runtime.lock().await.retire_owner_cycle();
                     return;
                 }
-                Ok(false) => failing = false,
+                Ok(false) => self.refresh_timer_facts(scope.world_id()).await,
+                Err(error) => Err(error),
+            };
+            match read {
+                Ok(()) => failing = false,
                 Err(error) => {
                     if !failing {
                         super::operator_event(&format!(
@@ -728,10 +956,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     failing = true;
                 }
             }
-            tokio::time::sleep_until(next).await;
+            self.watch_ordinary_until(next, &mut failing).await;
+        }
+    }
+
+    /// Keeps the answer of staff enforcement no older than one visibility round between two
+    /// proofs. A failed read only sends the players to their own reads.
+    async fn watch_ordinary_until(&self, until: Instant, failing: &mut bool) {
+        while Instant::now() < until {
+            let next = Instant::now() + timer_facts::ORDINARY_EVERY;
+            if let Err(error) = self.refresh_ordinary().await
+                && !*failing
+            {
+                super::operator_event(&format!("event=owner_watch_unavailable error={error:?}"));
+                *failing = true;
+            }
+            tokio::time::sleep_until(next.min(until)).await;
         }
     }
 }
+
+#[path = "owner_copy/timer_facts.rs"]
+mod timer_facts;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "owner_copy/tests.rs"]

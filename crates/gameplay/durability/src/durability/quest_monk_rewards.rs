@@ -116,7 +116,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let transition = transition.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let row = sqlx::query("SELECT item_source_id,claim_key,content_revision FROM game_character_monk_reward_entitlements WHERE character_id=encode($1,'hex')::uuid AND transition_key=$2 AND state='PENDING'")

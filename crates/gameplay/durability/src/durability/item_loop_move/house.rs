@@ -380,7 +380,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let context = context.clone();
         let wire = key.payload.to_vec();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -444,7 +445,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             let read: LoopResult<Option<LoopContainer>> = async {
                 assert_recovery_fence(&mut tx,&record).await?;

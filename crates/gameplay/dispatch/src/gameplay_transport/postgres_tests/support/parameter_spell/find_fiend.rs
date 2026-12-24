@@ -487,7 +487,7 @@ async fn wait_for_blocked_state(
     Ok(())
 }
 
-fn install_runtime_mute(
+pub(in crate::gameplay_transport::postgres_tests) fn install_runtime_mute(
     runtime: &mut ChannelRuntimeV1,
     actor: ExactActorRef,
     session: GameSessionId,

@@ -129,7 +129,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| HirelingFoodError::AuthorityRejected)?;
-        self.try_issue_semantic_pass().map_err(HirelingFoodError::Unavailable)?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await.map_err(HirelingFoodError::Unavailable)?.run(move |holder,deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             crate::durability::db::lock_session_writers(&mut tx,command.game_session_id()).await?;

@@ -107,7 +107,8 @@ impl DurabilityRoot {
             Option<String>,
             Option<String>,
         ) = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
@@ -184,7 +185,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             crate::durability::character_authority::assert_recovery_fence(&mut tx, &recovery).await?;
             // Same lock and receipt as cooking/reward bags: no competing replay authority.

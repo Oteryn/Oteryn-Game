@@ -9,7 +9,7 @@ impl DurabilityRoot {
     ) -> Result<Option<Snapshot>> {
         let recovery=authority.record_for(self)?;
         let held=held.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if family == Family::CharacterAchievements {
@@ -60,7 +60,7 @@ impl DurabilityRoot {
         let recovery=authority.record_for(self)?;
         let family=snapshot.family();let subject=snapshot.subject.clone();let world=snapshot.world_id.clone();
         let epoch=wide(snapshot.projection_epoch)?;let revision=wide(snapshot.projection_revision)?;
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if family == Family::WorldDailyKills {
@@ -84,7 +84,7 @@ impl DurabilityRoot {
         &self,authority:&ReconciledCharacterAuthority<'_, '_>,family:Family,
     )->Result<Facts> {
         let recovery=authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if family == Family::CharacterAchievements {

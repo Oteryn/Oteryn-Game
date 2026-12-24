@@ -266,7 +266,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             super::super::character_authority::assert_recovery_fence(&mut tx, &recovery).await?;
             let receipt_query = || sqlx::query("SELECT tool_definition_family,tool_definition_production_key,tool_definition_revision_ref,placement,transformed_item_id FROM game_terrain_tool_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric AND world_id=encode($4,'hex')::uuid AND channel_id=encode($5,'hex')::uuid")

@@ -23,11 +23,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         // Resolve positioned players and their bound characters in the observer's scope.
-        let players: Vec<(EntityRef, [u8; 16])> = {
+        let (in_house, players): (bool, Vec<(EntityRef, [u8; 16])>) = {
             let runtime = self.runtime.lock().await;
             let observer = admitted.runtime_actor?;
             if runtime.house_observer(observer).ok()?.is_some() {
-                runtime
+                let players = runtime
                     .house_visible_players(observer, admitted.game_session_id)
                     .ok()?
                     .into_iter()
@@ -41,7 +41,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             *resident.lease.character_id().as_bytes(),
                         ))
                     })
-                    .collect::<Option<Vec<_>>>()?
+                    .collect::<Option<Vec<_>>>()?;
+                (true, players)
             } else {
                 let visible = runtime.visible_players_and_npcs();
                 let mut players = Vec::new();
@@ -60,21 +61,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         *lease.character_id().as_bytes(),
                     ));
                 }
-                players
+                (false, players)
             }
         };
-        let viewed = players.iter().map(|(_, character)| *character).collect();
-        let emblems = self
-            .root
-            .read_guild_emblems(
-                self.character,
-                self.holder,
-                fence,
-                self.resident_origin(admitted).await,
-                viewed,
-            )
-            .await
-            .ok()??;
+        let viewed: Vec<[u8; 16]> = players.iter().map(|(_, character)| *character).collect();
+        // The once-per-second read of the whole Channel answers without a write connection.
+        let known = if in_house {
+            None
+        } else {
+            self.states.owner_copies.guild_emblems(&fence, &viewed)
+        };
+        let emblems = match known {
+            Some(emblems) => emblems,
+            None => self
+                .root
+                .read_guild_emblems(
+                    self.character,
+                    self.holder,
+                    fence,
+                    self.resident_origin(admitted).await,
+                    viewed,
+                )
+                .await
+                .ok()??,
+        };
         Some(
             players
                 .iter()

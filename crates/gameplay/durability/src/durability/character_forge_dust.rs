@@ -724,7 +724,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let node = node.clone();
-        let frozen = self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        let frozen = self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -787,7 +787,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run_then_keep(&mut (), move |holder, deadline, _| {
+        self.issue_semantic_pass_in_turn().await?.run_then_keep(&mut (), move |holder, deadline, _| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -895,7 +895,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let frozen = candidate.frozen.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

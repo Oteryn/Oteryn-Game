@@ -463,7 +463,7 @@ pub async fn serve_gameplay(
     let mut serving = pin!(serving);
     let cycles_stop = CancellationToken::new();
     let mut cycles = pin!(DurabilityRoot::with_background_holder(
-        authority.run_source_owner_cycles(&cycles_stop)
+        authority.run_scope_owner_cycles(&cycles_stop)
     ));
     let mut activities = pin!(DurabilityRoot::with_background_holder(
         authority.run_activity_owner_cycles(&cycles_stop)

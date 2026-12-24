@@ -233,7 +233,7 @@ impl super::DurabilityRoot {
         event: &'static str,
         index: usize,
     ) -> Result<Option<i64>, DurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
                 let lookup = clock(&mut tx).await?;

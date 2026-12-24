@@ -256,7 +256,8 @@ impl DurabilityRoot {
             // Each branch has its own atomic drop receipt. A later pass only
             // sees the branches still attached to the selected container.
             let step = self
-                .try_issue_semantic_pass()?
+                .issue_semantic_pass_in_turn()
+                .await?
                 .run_with_context(&mut context, move |holder, deadline, context| {
                     Box::pin(async move {
                         let (permit, recovery, node, request) = *context;

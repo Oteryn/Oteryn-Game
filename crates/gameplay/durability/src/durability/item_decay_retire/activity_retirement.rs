@@ -125,7 +125,7 @@ impl DurabilityRoot {
             .map_err(|_| DecayRetireError::AuthorityRejected)?;
         let binding = ActivityRetirementBinding::from(activity);
         let selected_node = node.clone();
-        let step = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let step = self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

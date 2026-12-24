@@ -147,7 +147,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         use crate::gameplay_transport::owner_copy::{Part, Whose};
         self.states
             .owner_copies
-            .drop_part(Whose::Session(session), Part::All);
+            .drop_part(Whose::Session(session), Part::Commanded);
     }
 
     async fn staff_refresh(&self, admitted: AdmittedSession) -> bool {

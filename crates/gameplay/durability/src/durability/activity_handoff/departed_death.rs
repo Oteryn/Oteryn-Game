@@ -48,7 +48,8 @@ impl ActivityHandoffOwner {
         let root = self.root.clone();
         let node = node.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

@@ -774,7 +774,7 @@ impl DurabilityRoot {
             .map_err(|_| ItemMintError::AuthorityRejected)?;
         let node = node.clone();
         let (request, intent_binding, reservation, receipt) = self
-            .issue_step_pass()
+            .issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -931,7 +931,7 @@ impl DurabilityRoot {
             .map(|candidate| (candidate.request.cause.clone(), candidate.transaction_id))
             .collect();
         let charged = self
-            .issue_step_pass()
+            .issue_semantic_pass_in_turn()
             .await?
             .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
@@ -1769,7 +1769,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let mut context = permit;
         let (charged, pass) = self
-            .issue_step_pass()
+            .issue_semantic_pass_in_turn()
             .await?
             .run_then_keep(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
@@ -1852,7 +1852,7 @@ impl DurabilityRoot {
             .map_err(|_| ItemMintError::AuthorityRejected)?;
         let cause = candidate.request.cause.clone();
         let binding = candidate.intent_binding;
-        self.issue_step_pass()
+        self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -2029,7 +2029,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemMintError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

@@ -534,10 +534,19 @@ where
     let command = decode_wire_envelope(&input.frame)
         .and_then(|envelope| envelope.client_command(session.generation))
         .ok();
-    // Any command but a plain step may write what a step reads. This one place covers every
-    // write a command makes for its own Character; other writers drop the copy themselves.
+    // Any command may write what a step reads, but for a plain step and the three that change
+    // runtime state only. This one place covers every write a command makes for its own
+    // Character; other writers drop the copy themselves.
     let _copies = command
-        .is_some_and(|command| command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT)
+        .is_some_and(|command| {
+            !matches!(
+                command.command_type,
+                COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                    | wire::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+                    | wire::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+                    | wire::player_typing::COMMAND_TYPE_PLAYER_TYPING
+            )
+        })
         .then(|| DropOwnerCopies {
             authority,
             session: session_id,

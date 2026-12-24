@@ -44,6 +44,7 @@ impl From<sqlx::Error> for SpellItemError {
 type Result<T> = std::result::Result<T, SpellItemError>;
 
 mod direct_companion;
+mod kept_reads;
 mod operator_spawn;
 mod soul_war_caster;
 pub use direct_companion::{
@@ -51,6 +52,10 @@ pub use direct_companion::{
     PendingDirectCompanionAcquisition, PreparedDirectCompanionAcquisition,
     direct_companion_source_seal, reconcile_committed_direct_companion_acquisition_in_transaction,
     record_prepared_direct_companion_acquisition_in_transaction,
+};
+use kept_reads::KeptReads;
+pub use kept_reads::{
+    MissingReads, keep_soul_war_caster_taints_in_transaction, keep_world_party_in_transaction,
 };
 pub use operator_spawn::empty_operator_spawn_tiles;
 pub use soul_war_caster::read_current_soul_war_caster_taints_in_transaction;
@@ -783,6 +788,7 @@ pub struct SpellItemAuthority {
     pub(super) physical_transaction: String,
     /// See `SpellItemAuthority::serve_tiles`.
     pub(super) served_tiles: std::sync::Mutex<Option<super::native_world_read::CombatTilePrefetch>>,
+    kept: std::sync::Mutex<KeptReads>,
     world: [u8; 16],
     channel: Option<[u8; 16]>,
     character: [u8; 16],
@@ -1669,6 +1675,7 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
         due_read_only: false,
         physical_transaction,
         served_tiles: std::sync::Mutex::new(None),
+        kept: std::sync::Mutex::default(),
         world: *world.as_bytes(),
         channel,
         character: *fence.character_id.as_bytes(),
@@ -1707,6 +1714,13 @@ pub(super) async fn assert_current_spell_item_fence(
     // assignment key and cannot collide with a Channel having the same UUID bytes.
     lock_ground_scope(tx, fence.runtime_scope).await?;
     Ok(())
+}
+
+impl SpellItemAuthority {
+    /// Whether a read that kept its `pg_current_xact_id` ran in this authority's transaction.
+    pub fn owns_transaction(&self, transaction: &str) -> bool {
+        self.physical_transaction == transaction
+    }
 }
 
 pub async fn check_transaction(
@@ -4053,6 +4067,14 @@ pub async fn validate_rune_reservation_in_transaction(
     reservation: &DurableRuneUseReservation,
 ) -> Result<()> {
     check_transaction(tx, authority).await?;
+    check_rune_reservation(authority, reservation)
+}
+
+/// The part of [`validate_rune_reservation_in_transaction`] that asks the database nothing.
+pub fn check_rune_reservation(
+    authority: &SpellItemAuthority,
+    reservation: &DurableRuneUseReservation,
+) -> Result<()> {
     if reservation.physical_transaction != authority.physical_transaction
         || reservation.command != authority.command
     {

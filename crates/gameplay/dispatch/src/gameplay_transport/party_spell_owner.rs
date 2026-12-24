@@ -3,8 +3,8 @@
 use super::actor_spell::ChannelSpellStates;
 use crate::durability::{
     admission_journal::party_target_binding,
-    spell_item_transaction::{SpellItemAuthority, SpellItemError, SpellItemScopeAuthority},
-    world_party,
+    spell_item_transaction::{SpellItemAuthority, SpellItemError},
+    world_party::{self, CurrentPartyPresence},
 };
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot, PartyPresence,
@@ -24,7 +24,6 @@ use {
 #[derive(Debug)]
 pub struct SourcePartyWorld {
     source: PartySnapshot,
-    characters: std::collections::BTreeMap<u32, [u8; 16]>,
     caster: ChainCreature,
     party: Option<Vec<ChainCreature>>,
     physical: Vec<(
@@ -148,83 +147,83 @@ pub async fn read_source_party_world_in_transaction(
     caster: ExactActorRef,
     session: GameSessionId,
 ) -> Result<SourcePartyWorld, SpellItemError> {
-    read_source_party_world(
-        tx,
-        root,
-        SourcePartyAuthority::Cast(authority),
-        runtime,
-        states,
-        caster,
-        session,
-    )
-    .await
+    if !runtime
+        .player_control_facts(caster, session)
+        .is_ok_and(|f| f.control_loss.is_none())
+        || authority.game_session_id() != session
+    {
+        return Err(SpellItemError::Rejected("party caster owner"));
+    }
+    let source = world_party::read_world_party_in_transaction(tx, authority).await?;
+    let mut characters = Vec::new();
+    for (actor, member_session) in possible_members(&source, runtime, caster)? {
+        let character = party_target_binding::current_colocated_party_character_in_transaction(
+            tx,
+            root,
+            authority,
+            runtime,
+            actor,
+            member_session,
+        )
+        .await?
+        .ok_or(SpellItemError::Rejected(
+            "party member current journal unavailable",
+        ))?;
+        characters.push((actor, character));
+    }
+    compose_source_party_world(source, &characters, runtime, states, caster, session)
 }
 
-/// Periodic owner turn uses a real scoped SQL authority, without manufacturing a command.
-pub async fn read_source_party_world_for_scope_in_transaction(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: &SpellItemScopeAuthority,
+/// The present players other than `caster` that can be members of its party. The runtime names
+/// the Character of its player; only a member, or a player without a named Character, is kept.
+fn possible_members(
+    source: &PartySnapshot,
     runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
     caster: ExactActorRef,
-    session: GameSessionId,
-) -> Result<SourcePartyWorld, SpellItemError> {
-    read_source_party_world(
-        tx,
-        root,
-        SourcePartyAuthority::Scope(authority),
-        runtime,
-        states,
-        caster,
-        session,
-    )
-    .await
+) -> Result<Vec<(ExactActorRef, GameSessionId)>, SpellItemError> {
+    if source.party_id.is_none() {
+        return Ok(Vec::new());
+    }
+    Ok(runtime
+        .positioned_actor_census()
+        .map_err(|_| SpellItemError::Rejected("party current bounded census"))?
+        .into_iter()
+        .filter_map(|(actor, _, session)| Some((actor, session?)))
+        .filter(|(actor, session)| {
+            *actor != caster
+                && !runtime
+                    .bound_attacker_lease(*actor, *session)
+                    .is_ok_and(|lease| {
+                        !source
+                            .members
+                            .iter()
+                            .any(|m| m.character == *lease.character_id().as_bytes())
+                    })
+        })
+        .collect())
 }
-#[derive(Clone, Copy)]
-enum SourcePartyAuthority<'a> {
-    Cast(&'a SpellItemAuthority),
-    Scope(&'a SpellItemScopeAuthority),
-}
+
+/// Join the World membership `source` with the current physical actors. `resolved` names the
+/// Character of every present possible member; one it does not name refuses the view.
 #[allow(
     clippy::expect_used,
     reason = "post-validation commit invariant; a fallible exit here would leave a partial owner write"
 )]
-async fn read_source_party_world(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: SourcePartyAuthority<'_>,
+fn compose_source_party_world(
+    source: PartySnapshot,
+    resolved: &[(ExactActorRef, [u8; 16])],
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     caster: ExactActorRef,
     session: GameSessionId,
 ) -> Result<SourcePartyWorld, SpellItemError> {
-    if !runtime
-        .player_control_facts(caster, session)
-        .is_ok_and(|f| f.control_loss.is_none())
-        || matches!(authority, SourcePartyAuthority::Cast(a) if a.game_session_id() != session)
-    {
-        return Err(SpellItemError::Rejected("party caster owner"));
-    }
-    let source = match authority {
-        SourcePartyAuthority::Cast(a) => {
-            world_party::read_world_party_in_transaction(tx, a).await?
-        }
-        SourcePartyAuthority::Scope(a) => {
-            world_party::read_world_party_for_scope_actor_in_transaction(
-                tx, root, a, runtime, caster, session,
-            )
-            .await?
-        }
-    };
+    let possible = possible_members(&source, runtime, caster)?;
     let caster_state = states
         .get(runtime, caster, session)
         .ok_or(SpellItemError::Rejected("party caster vitals unavailable"))?;
     let caster_position = runtime
         .read_actor_position(caster)
         .map_err(|_| SpellItemError::Rejected("party caster position"))?;
-    let mut characters =
-        std::collections::BTreeMap::from([(caster.actor_local_id(), source.character)]);
     let mut physical = vec![(caster, session, caster_position, caster_state.clone())];
     let mut party = source.party_id.map(|_| Vec::new());
     // A local occurrence ordinal identifies equality inside this already-qualified group.
@@ -256,13 +255,16 @@ async fn read_source_party_world(
             continue;
         }
         if let Some(member_session) = actor_session {
-            if source.party_id.is_none() {
+            if !possible.contains(&(actor, member_session)) {
                 continue;
             }
-            let character = match authority {
-                SourcePartyAuthority::Cast(a) => party_target_binding::current_colocated_party_character_in_transaction(tx, root, a, runtime, actor, member_session).await?,
-                SourcePartyAuthority::Scope(a) => party_target_binding::current_colocated_party_character_for_scope_in_transaction(tx, root, a, runtime, actor, member_session).await?,
-            }.ok_or(SpellItemError::Rejected("party member current journal unavailable"))?;
+            let character = resolved
+                .iter()
+                .find(|(named, _)| *named == actor)
+                .map(|(_, character)| *character)
+                .ok_or(SpellItemError::Rejected(
+                    "party member current journal unavailable",
+                ))?;
             let Some(member) = source.members.iter().find(|m| m.character == character) else {
                 continue;
             };
@@ -289,7 +291,6 @@ async fn read_source_party_world(
             }
             seen.insert(character);
             source_order.insert(u64::from(actor.actor_local_id()), member.invitation_order);
-            characters.insert(actor.actor_local_id(), character);
             physical.push((actor, member_session, position, state.clone()));
             member_facts.push(facts(actor, state, position, local_party));
             party
@@ -333,7 +334,6 @@ async fn read_source_party_world(
     member_facts.sort_by_key(|f| source_order.get(&f.id).copied().unwrap_or(u64::MAX));
     Ok(SourcePartyWorld {
         source,
-        characters,
         caster: creature(caster, caster_position),
         party,
         physical,
@@ -361,9 +361,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             {
                 return false;
             }
-            let Some(presence) = crate::durability::world_party::CurrentPartyPresence::qualify(
-                &runtime, actor, session,
-            ) else {
+            let Some(presence) = CurrentPartyPresence::qualify(&runtime, actor, session) else {
                 return false;
             };
             presence
@@ -384,9 +382,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub async fn drain_source_party_expiry(&self) -> Option<usize> {
         // Lock order (§1.2): the lane before any Channel guard.
         let permit = self.optional_spell_lane_permit().await?;
-        let runtime = self.runtime.lock().await;
-        let binding = runtime.binding();
-        runtime.owner_fence().ok()?;
+        // The pass proves this scope generation itself; the runtime is not held over it.
+        let binding = {
+            let runtime = self.runtime.lock().await;
+            runtime.owner_fence().ok()?;
+            runtime.binding()
+        };
         self.root
             .drain_world_party_expiry(
                 &permit,
@@ -403,9 +404,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub async fn drain_source_party_offline_presence(&self) -> Option<usize> {
         // Lock order (§1.2): the lane before any Channel guard.
         let permit = self.optional_spell_lane_permit().await?;
-        let runtime = self.runtime.lock().await;
-        let binding = runtime.binding();
-        runtime.owner_fence().ok()?;
+        // The pass proves this scope generation itself; the runtime is not held over it.
+        let binding = {
+            let runtime = self.runtime.lock().await;
+            runtime.owner_fence().ok()?;
+            runtime.binding()
+        };
         self.root
             .drain_world_party_offline_presence(
                 &permit,
@@ -419,24 +423,110 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     }
     /// Evaluate real World party membership on the actual owner cycle. Unknown SQL or
     /// member presence skips evaluation; it never substitutes a solo-party decision.
+    ///
+    /// Only a monk gives or needs anything here. A player whose current party projection
+    /// (`refresh_source_party_presence`, the step before this one) has no party, or who is in a
+    /// Channel without a monk, is evaluated without the database. The other turns read
+    /// membership and Guiding Presence with no Channel guard held, and then prove the actor again.
     pub async fn refresh_source_party_serene(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<(u64, oteryn_protocol_oteryn::actor_spell::ActorVitals)> {
-        use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
         // Lock order (§1.2): the lane before any Channel guard.
         let permit = self.optional_spell_lane_permit().await?;
-        let permit = &permit;
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        runtime.assert_actor_spell_unreserved(actor).ok()?;
-        if states.has_pending_spell_commit(actor, session) {
-            return None;
-        }
-        states.get(&runtime, actor, session)?;
         // Legacy baseline has its own explicitly scoped solo behavior. This is the native source path.
         self.active_generation?.native_gameplay()?;
+        let reads = {
+            let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
+            runtime.assert_actor_spell_unreserved(actor).ok()?;
+            if states.has_pending_spell_commit(actor, session) {
+                return None;
+            }
+            states.get(&runtime, actor, session)?;
+            let census = runtime.positioned_actor_census().ok()?;
+            let party = runtime.cached_world_party(actor, session).ok()?;
+            let needless = party.is_some_and(|party| {
+                party.party_id.is_none()
+                    || !census.iter().any(|(player, _, player_session)| {
+                        player_session.is_some_and(|player_session| {
+                            states
+                                .get(&runtime, *player, player_session)
+                                .is_some_and(|state| state.monk.is_some())
+                        })
+                    })
+            });
+            let now = self.owner_now();
+            if needless {
+                let state = states.get_mut(&runtime, actor, session)?;
+                let changed = state.tick(now).ok()?;
+                let bonus_changed = state
+                    .install_virtue_party_bonuses(Default::default(), now.get())
+                    .ok()?;
+                return (changed || bonus_changed).then(|| (state.revision(), state.vitals()));
+            }
+            SereneReads {
+                presence: CurrentPartyPresence::qualify(&runtime, actor, session)?,
+                players: census
+                    .into_iter()
+                    .filter_map(|(player, _, player_session)| {
+                        let player_session = player_session?;
+                        Some(SerenePlayer {
+                            actor: player,
+                            presence: CurrentPartyPresence::qualify(
+                                &runtime,
+                                player,
+                                player_session,
+                            )?,
+                            character: runtime
+                                .bound_attacker_lease(player, player_session)
+                                .ok()
+                                .map(|lease| *lease.character_id().as_bytes()),
+                            guiding_possible: states
+                                .get(&runtime, player, player_session)
+                                .is_some_and(|state| {
+                                    state.monk.is_some() && state.hunting_premium_current(now.get())
+                                }),
+                        })
+                    })
+                    .collect(),
+            }
+        };
+        let facts = self.read_serene_party_facts(&permit, &reads).await?;
+        let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
+        if !reads.presence.matches_current(&runtime)
+            || runtime.assert_actor_spell_unreserved(actor).is_err()
+            || states.has_pending_spell_commit(actor, session)
+        {
+            return None;
+        }
+        let world = compose_source_party_world(
+            facts.source,
+            &facts.characters,
+            &runtime,
+            &states,
+            actor,
+            session,
+        )
+        .ok()?;
+        let now = self.owner_now();
+        let bonuses = virtue_party_bonuses(&world, &facts.guiding, actor, now)?;
+        let state = states.get_mut(&runtime, actor, session)?;
+        let changed = state.tick_with_world(now, &world).ok()?;
+        let bonus_changed = state
+            .install_virtue_party_bonuses(bonuses, now.get())
+            .ok()?;
+        (changed || bonus_changed).then(|| (state.revision(), state.vitals()))
+    }
+
+    /// The World membership of the sampled actor, the Characters of the present players and the
+    /// monks with Guiding Presence, from one read-only transaction. It holds the lane only.
+    async fn read_serene_party_facts(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        reads: &SereneReads,
+    ) -> Option<SereneFacts> {
+        use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
@@ -448,12 +538,11 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 None
             }
         })?;
-        let mut context = (self, &*runtime, &mut *states);
+        let mut context = (self, reads);
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
-                let (owner, runtime, states) = ctx;
-                let binding = runtime.binding();
-                let scope = binding.runtime_scope();
+                let (owner, reads) = ctx;
+                let binding = reads.presence.binding();
                 let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
                 let authority = item_tx::assert_spell_item_scope_in_transaction(
                     &mut tx,
@@ -461,136 +550,163 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     owner.root,
                     owner.character,
                     owner.holder,
-                    scope,
+                    binding.runtime_scope(),
                     binding.scope_generation().get(),
                 )
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
-                let world = read_source_party_world_for_scope_in_transaction(
-                    &mut tx, owner.root, &authority, runtime, states, actor, session,
+                let source = world_party::read_world_party_for_presence_in_transaction(
+                    &mut tx,
+                    owner.root,
+                    &authority,
+                    &reads.presence,
                 )
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
-                world
-                    .validate_physical(runtime, states)
+                let ruleset = crate::wheel_gem_data::WheelGemData::embedded()
+                    .map_err(|_| DurabilityError::Unavailable)?
+                    .wheel_ruleset()
                     .map_err(|_| DurabilityError::Unavailable)?;
-                let mut bonuses = crate::spell::harmony::VirtuePartyBonuses::default();
-                let parameters = crate::spell::stance_execution::virtue_party_parameters()
-                    .ok_or(DurabilityError::Unavailable)?;
-                let mut mantra_holder = None;
-                for (monk_actor, _, _, monk_state) in &world.physical {
-                    use oteryn_gameplay_spell_rules::native_actor_states::{
-                        PartyBonusKind, StandardStance, plan_party_bonuses_with_guiding,
-                    };
-                    if monk_state.monk.is_none() { continue; }
-                    let Some(facts) = world
-                        .member_facts
-                        .iter()
-                        .find(|f| f.id == u64::from(monk_actor.actor_local_id()))
-                    else {
-                        continue;
-                    };
-                    if !facts.alive || facts.removed {
-                        continue;
-                    }
-                    let serene = if *monk_actor == actor {
-                        let mut monk = monk_state
-                            .monk
-                            .clone()
-                            .ok_or(DurabilityError::Unavailable)?;
-                        monk.tick(owner.owner_now(), &world)
-                            .map_err(|_| DurabilityError::Unavailable)?;
-                        monk.serene()
-                    } else {
-                        monk_state
-                            .monk
-                            .as_ref()
-                            .is_some_and(crate::spell::harmony::MonkState::serene)
-                    };
-                    let guiding = if monk_state.hunting_premium_current(owner.owner_now().get()) {
-                        let character = world.characters.get(&monk_actor.actor_local_id()).ok_or(DurabilityError::Unavailable)?;
-                        let character = crate::domain::CharacterId::from_bytes(*character)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?;
-                        let ruleset = crate::wheel_gem_data::WheelGemData::embedded()
-                            .map_err(|_| DurabilityError::Unavailable)?.wheel_ruleset()
-                            .map_err(|_| DurabilityError::Unavailable)?;
-                        crate::durability::character_wheel::read_party_guiding_presence_in_transaction(
-                            &mut tx, character, &ruleset,
-                        ).await?
-                    } else { false };
-                    // PR #2771 ANSWER6544065111's unprojected decision is superseded by
-                    // the owner-approved mechanic C11 wave plan. Canary party.cpp:308-350
-                    // selects the strongest Guiding holder and shares integer-half Mantra
-                    // with every other party player; shared experience is not consulted.
-                    if guiding
-                        && mantra_holder.is_none_or(|(_, mantra)| {
-                            monk_state.equipped_mantra() > mantra
-                        })
-                    {
-                        mantra_holder = Some((*monk_actor, monk_state.equipped_mantra()));
-                    }
-
-                    if !matches!(
-                        monk_state.standard_stance(),
-                        Some(
-                            StandardStance::Harmony
-                                | StandardStance::Justice
-                                | StandardStance::Sustain
-                        )
-                    ) {
-                        continue;
-                    }
-                    let plans = plan_party_bonuses_with_guiding(
-                        parameters, *facts, &world.member_facts, true, serene, guiding,
-                    ).map_err(|_| DurabilityError::Unavailable)?;
-                    for plan in plans
-                        .into_iter()
-                        .filter(|p| p.target == u64::from(actor.actor_local_id()))
-                    {
-                        match plan.kind {
-                            PartyBonusKind::DamageTaken => {
-                                bonuses.damage_reduction =
-                                    bonuses.damage_reduction.max(plan.percent.unsigned_abs())
-                            }
-                            PartyBonusKind::AutoAttackDamage => {
-                                bonuses.auto_attack =
-                                    bonuses.auto_attack.max(plan.percent.unsigned_abs())
-                            }
-                            PartyBonusKind::SpellAndRuneDamage => {
-                                bonuses.spell_damage =
-                                    bonuses.spell_damage.max(plan.percent.unsigned_abs())
-                            }
-                            PartyBonusKind::SpellAndRuneHealing => {
-                                bonuses.spell_healing =
-                                    bonuses.spell_healing.max(plan.percent.unsigned_abs())
-                            }
+                let mut characters = Vec::new();
+                let mut guiding = Vec::new();
+                for player in &reads.players {
+                    let character = match player.character {
+                        Some(character) => character,
+                        None => {
+                            let found = player
+                                .presence
+                                .current_character_in_transaction(&mut tx, owner.root, &authority)
+                                .await?;
+                            let Some(character) = found else { continue };
+                            character
                         }
+                    };
+                    characters.push((player.actor, character));
+                    if !player.guiding_possible
+                        || !source.members.iter().any(|m| m.character == character)
+                    {
+                        continue;
+                    }
+                    let character = crate::domain::CharacterId::from_bytes(character)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    if crate::durability::character_wheel::read_party_guiding_presence_in_transaction(
+                        &mut tx, character, &ruleset,
+                    )
+                    .await?
+                    {
+                        guiding.push(player.actor);
                     }
                 }
-                if let Some((holder, mantra)) = mantra_holder
-                    && holder != actor
-                {
-                    bonuses.mantra = mantra / 2;
-                }
-                let state = states
-                    .get_mut(runtime, actor, session)
-                    .ok_or(DurabilityError::Unavailable)?;
-                let changed = state
-                    .tick_with_world(owner.owner_now(), &world)
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                let bonus_changed = state
-                    .install_virtue_party_bonuses(bonuses, owner.owner_now().get())
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                let changed = changed || bonus_changed;
-                let outcome = changed.then(|| (state.revision(), state.vitals()));
-                // Read-only SQL transaction owns all strong membership locks until this actual
-                // uninterrupted physical update completes. No durable cast/payment is invented.
                 tx.rollback().await?;
-                Ok(outcome)
+                Ok(SereneFacts {
+                    source,
+                    characters,
+                    guiding,
+                })
             })
         })
         .await
         .ok()
-        .flatten()
     }
+}
+
+/// What one Serene turn samples under the Channel guards before it reads the World.
+struct SereneReads {
+    presence: CurrentPartyPresence,
+    players: Vec<SerenePlayer>,
+}
+
+struct SerenePlayer {
+    actor: ExactActorRef,
+    presence: CurrentPartyPresence,
+    /// The Character that the runtime names for this player.
+    character: Option<[u8; 16]>,
+    guiding_possible: bool,
+}
+
+struct SereneFacts {
+    source: PartySnapshot,
+    characters: Vec<(ExactActorRef, [u8; 16])>,
+    /// Members with the Guiding Presence conviction.
+    guiding: Vec<ExactActorRef>,
+}
+
+/// The bonuses that the monks of `world` give to `actor` at `now`.
+fn virtue_party_bonuses(
+    world: &SourcePartyWorld,
+    guiding_monks: &[ExactActorRef],
+    actor: ExactActorRef,
+    now: oteryn_simulation_determinism::SemanticTimeMicros,
+) -> Option<crate::spell::harmony::VirtuePartyBonuses> {
+    use oteryn_gameplay_spell_rules::native_actor_states::{
+        PartyBonusKind, StandardStance, plan_party_bonuses_with_guiding,
+    };
+    let mut bonuses = crate::spell::harmony::VirtuePartyBonuses::default();
+    let parameters = crate::spell::stance_execution::virtue_party_parameters()?;
+    let mut mantra_holder = None;
+    for (monk_actor, _, _, monk_state) in &world.physical {
+        let Some(monk) = &monk_state.monk else {
+            continue;
+        };
+        let Some(facts) = world
+            .member_facts
+            .iter()
+            .find(|f| f.id == u64::from(monk_actor.actor_local_id()))
+        else {
+            continue;
+        };
+        if !facts.alive || facts.removed {
+            continue;
+        }
+        let serene = if *monk_actor == actor {
+            let mut monk = monk.clone();
+            monk.tick(now, world).ok()?;
+            monk.serene()
+        } else {
+            monk.serene()
+        };
+        let guiding = guiding_monks.contains(monk_actor);
+        // PR #2771 ANSWER6544065111's unprojected decision is superseded by
+        // the owner-approved mechanic C11 wave plan. Canary party.cpp:308-350
+        // selects the strongest Guiding holder and shares integer-half Mantra
+        // with every other party player; shared experience is not consulted.
+        if guiding && mantra_holder.is_none_or(|(_, mantra)| monk_state.equipped_mantra() > mantra)
+        {
+            mantra_holder = Some((*monk_actor, monk_state.equipped_mantra()));
+        }
+        if !matches!(
+            monk_state.standard_stance(),
+            Some(StandardStance::Harmony | StandardStance::Justice | StandardStance::Sustain)
+        ) {
+            continue;
+        }
+        let plans = plan_party_bonuses_with_guiding(
+            parameters,
+            *facts,
+            &world.member_facts,
+            true,
+            serene,
+            guiding,
+        )
+        .ok()?;
+        for plan in plans
+            .into_iter()
+            .filter(|p| p.target == u64::from(actor.actor_local_id()))
+        {
+            let percent = plan.percent.unsigned_abs();
+            let bonus = match plan.kind {
+                PartyBonusKind::DamageTaken => &mut bonuses.damage_reduction,
+                PartyBonusKind::AutoAttackDamage => &mut bonuses.auto_attack,
+                PartyBonusKind::SpellAndRuneDamage => &mut bonuses.spell_damage,
+                PartyBonusKind::SpellAndRuneHealing => &mut bonuses.spell_healing,
+            };
+            *bonus = (*bonus).max(percent);
+        }
+    }
+    if let Some((holder, mantra)) = mantra_holder
+        && holder != actor
+    {
+        bonuses.mantra = mantra / 2;
+    }
+    Some(bonuses)
 }

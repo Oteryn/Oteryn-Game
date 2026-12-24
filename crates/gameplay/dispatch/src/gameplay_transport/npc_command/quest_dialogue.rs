@@ -640,33 +640,11 @@ pub(super) async fn apply(
         && step.transition.is_none()
         && step.next_topic == Some(Topic::from(3))
     {
-        use crate::domain::appearance::AppearanceContent;
-        let Some((_, content)) = admission.appearance_context() else {
-            return rejected();
+        let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+        let outfits = match catalogue::read_appearance(admission, command, &budget).await {
+            Ok((outfits, _)) => outfits,
+            Err(error) => return error.reply(&intent, command, "cledwyn_appearance"),
         };
-        let Some(fence) = super::super::character_gameplay_fence::current(
-            admission,
-            command.game_session_id,
-            false,
-        )
-        .await
-        else {
-            return rejected();
-        };
-        let Ok(state) = admission
-            .root
-            .read_current_character_appearance_state(
-                admission.character,
-                admission.holder,
-                fence,
-                content.earned_grant_keys(),
-            )
-            .await
-        else {
-            return unknown();
-        };
-        let outfits =
-            crate::durability::character_appearance::npc_outfits::snapshot(&content, &state.earned);
         if !outfits.contains_key(&845) && !outfits.contains_key(&846) {
             step.next_topic = None;
             step.reply = vec!["Sorry, friend, but one good turn deserves another. You need to obtain the rift warrior outfit first.".into()];
@@ -965,15 +943,27 @@ pub(super) async fn apply(
                 return unknown();
             }
             let selected_reply = if weighted {
-                let Ok(Some(lines)) = admission
-                    .root
-                    .reconcile_weighted_npc_exchange(
-                        admission.character,
-                        fence.character_id,
-                        request,
-                    )
-                    .await
-                else {
+                // The exchange is committed. Only its drawn reply is missing, so a busy holder
+                // is waited for with its own window before the outcome counts as unknown.
+                let drawn = super::super::with_fresh_command_window(async {
+                    super::super::AdmissionRetryBudget::for_command(admission.root)
+                        .retry_command_guard(async || {
+                            super::npc_read_attempt(
+                                admission
+                                    .root
+                                    .reconcile_weighted_npc_exchange(
+                                        admission.character,
+                                        fence.character_id,
+                                        request.clone(),
+                                    )
+                                    .await,
+                                super::progression_read_error,
+                            )
+                        })
+                        .await
+                })
+                .await;
+                let Ok(Ok(Some(lines))) = drawn else {
                     return unknown();
                 };
                 rendered = reply(
@@ -1059,6 +1049,23 @@ pub(super) async fn apply(
             reply
         }
         // A COMMIT that PostgreSQL refused wrote nothing: the talk is refused, not unknown.
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "quest_dialogue_commit",
+            |state| {
+                state.quest_dialogue.pending = None;
+                if step.clear_topic_before_transition {
+                    state
+                        .quest_dialogue
+                        .apply_topic(step.context, Some(step.topic));
+                }
+            },
+        ),
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             error,
         )) if !matches!(

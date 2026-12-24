@@ -193,6 +193,17 @@ async fn exercise(h: &Harness) -> TestResult {
     .await?;
     assert_eq!((renames, cancellations, removals), (1, 1, 1));
     assert!(vice_gone && leadership_released);
+    let raised: Option<i64> = sqlx::query_scalar(
+        "SELECT external_revision FROM game_character_external_revisions WHERE character_id=$1::text::uuid",
+    )
+    .bind(uuid_text(&id(VICE)))
+    .fetch_optional(&h.pool)
+    .await?;
+    assert_eq!(
+        raised,
+        Some(1),
+        "only the applied removal tells the member's session"
+    );
     eprintln!("ADM_G12_SOCKET_PG_EXECUTED");
     Ok(())
 }

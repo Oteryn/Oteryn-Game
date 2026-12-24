@@ -25,8 +25,9 @@ const NESTED: &str = "game_item_nested_entries";
 const PROFICIENCY: &str = "game_character_proficiency";
 /// The talisman levels have no other writer than the board's.
 const BOARDS: &str = "game_character_task_boards";
+const PROMOTIONS: &str = "game_character_promotions";
 
-const COPIED: [&str; 15] = [
+const COPIED: [&str; 16] = [
     INSTANCES,
     CONTENTS,
     EQUIPMENT,
@@ -42,6 +43,7 @@ const COPIED: [&str; 15] = [
     NESTED,
     PROFICIENCY,
     BOARDS,
+    PROMOTIONS,
 ];
 
 /// Source file, table and number of writing statements.
@@ -170,6 +172,7 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("player_death_items.rs", CONTENTS, 1),
     ("player_death_items.rs", INSTANCES, 2),
     ("player_trade/storage.rs", INSTANCES, 1),
+    ("promotion_purchase.rs", PROMOTIONS, 1),
     ("pvp_death_consequences.rs", PVP, 2),
     ("pvp_expiry.rs", PVP, 1),
     ("pvp_live.rs", PVP, 2),
@@ -201,6 +204,11 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("character_title.rs", SLOTS, 1),
     ("character_title.rs", CONTENTS, 1),
     ("character_title.rs", INSTANCES, 1),
+    (
+        "quest_world_callback/character_requirements.rs",
+        PROMOTIONS,
+        1,
+    ),
 ];
 
 /// The tables of [`COPIED`] that the SQL text in `source` writes, one entry per statement.

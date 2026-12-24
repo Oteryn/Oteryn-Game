@@ -122,6 +122,24 @@ impl NpcReadRefusal {
     }
 }
 
+/// The holder was refused, so this talk sent nothing. `restore` puts back what the attempt
+/// took from the conversation, and the player may say the same word again.
+fn busy(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    command: super::connection::UseCommand,
+    intent: &NpcTalkIntent,
+    error: crate::durability::DurabilityError,
+    stage: &'static str,
+    restore: impl FnOnce(&mut SessionNpc),
+) -> NpcTalkOutcome {
+    if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+        && let Some(state) = sessions.get_mut(&command.game_session_id)
+    {
+        restore(state);
+    }
+    NpcReadRefusal::Durability(error).reply(intent, command, stage)
+}
+
 pub(super) async fn read_npc_quest_fence(
     admission: &super::ComposedFreshAdmission<'_, '_, '_>,
     command: super::connection::UseCommand,
@@ -1145,6 +1163,35 @@ tokio::task_local! {
     pub(super) static BANK_ENQUEUE_ACK_LOST: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
+/// Whether the serve loop reserved this talk and dispatches it for the first time.
+fn first_dispatch(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    command: super::connection::UseCommand,
+) -> bool {
+    crate::foundation::CommandId::new(command.command_id).is_ok_and(|id| {
+        admission
+            .states
+            .command_ingress
+            .first_dispatch(CommandRef::new(command.game_session_id, id))
+    })
+}
+
+/// The level the Channel holds for this live Character. `None` sends the caller to the row.
+fn held_level(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> Option<u32> {
+    admission
+        .states
+        .spell_states
+        .try_lock()
+        .ok()?
+        .get(runtime, actor, session)
+        .map(|state| state.character_facts().level)
+}
+
 /// Command 7 Bank integration: native retained command first, then the current NPC owner's
 /// conversation, and finally the native settlement owner.
 pub(super) async fn npc_bank_talk(
@@ -1176,7 +1223,11 @@ pub(super) async fn npc_bank_talk(
             }
         }
     }
-    if let Some(outcome) = marriage::replay(admission, command, Some(&intent)).await {
+    // The receipts below answer a command that ran before. A first dispatch has none.
+    let first_dispatch = first_dispatch(admission, command);
+    if !first_dispatch
+        && let Some(outcome) = marriage::replay(admission, command, Some(&intent)).await
+    {
         return outcome;
     }
     if let Some(outcome) = yeo::resume(admission, actor, command, &intent).await {
@@ -1188,10 +1239,14 @@ pub(super) async fn npc_bank_talk(
     if let Some(outcome) = npc_item_exchanges::talk(admission, actor, command, &intent).await {
         return outcome;
     }
-    if let Some(outcome) = hireling_services::resume(admission, command, &intent).await {
+    if !first_dispatch
+        && let Some(outcome) = hireling_services::resume(admission, command, &intent).await
+    {
         return outcome;
     }
-    if let Some(outcome) = bank_robbery::replay(admission, actor, command, Some(&intent)).await {
+    if !first_dispatch
+        && let Some(outcome) = bank_robbery::replay(admission, actor, command, Some(&intent)).await
+    {
         return outcome;
     }
     let session = command.game_session_id;
@@ -1550,8 +1605,12 @@ pub(super) async fn npc_bank_talk(
     let needs_quest_quote = context.as_ref().is_some_and(|context| {
         premium_purchase::quest_callback(admission, &context.2, &intent.text).is_some()
     });
-    let needs_read =
-        needs_inventory || alternate_opening.is_some() || needs_clock || needs_quest_quote;
+    let needs_read = needs_inventory || alternate_opening.is_some() || needs_clock;
+    let held_level = needs_quest_quote
+        .then(|| held_level(admission, &runtime, actor, session))
+        .flatten();
+    // The held level needs no pass, so a quote alone keeps the owner it already proved.
+    let needs_read = needs_read || (needs_quest_quote && held_level.is_none());
     let (inventory, skip_opening, quest_now, quest_level) = if needs_read {
         drop(runtime);
         let quest_now = if needs_clock {
@@ -1579,7 +1638,7 @@ pub(super) async fn npc_bank_talk(
         } else {
             None
         };
-        let quest_level = if needs_quest_quote {
+        let quest_level = if held_level.is_none() && needs_quest_quote {
             let Some(fence) = command.item_fence else {
                 return rejected();
             };
@@ -1591,7 +1650,7 @@ pub(super) async fn npc_bank_talk(
                 .flatten()
                 .map(|state| state.level)
         } else {
-            None
+            held_level
         };
         // The Premium shortcuts and Crystal's confirmation sequences share
         // their opening keywords. The chosen callback still proves its gate in the writer.
@@ -1626,7 +1685,7 @@ pub(super) async fn npc_bank_talk(
         }
         (inventory, skip_opening, quest_now, quest_level)
     } else {
-        (None, None, None, None)
+        (None, None, None, held_level)
     };
     if let Some(step) = reward_callbacks::prepare(
         admission,

@@ -27,8 +27,7 @@ impl ChannelAttackStates {
                 // A held target names the previous scope. The native clear
                 // operation preserves its in-fight deadline and stops chase.
                 entry.clear_target();
-                entry.weapon = None;
-                entry.weapon_epoch = entry.weapon_epoch.wrapping_add(1);
+                entry.forget_weapon();
             }
         }
         // step_clocks are already keyed by the same exact actor, not session.

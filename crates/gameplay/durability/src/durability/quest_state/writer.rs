@@ -182,7 +182,8 @@ impl DurabilityRoot {
     /// Sample the same transaction timestamp used by quest elapsed-time predicates.
     pub async fn read_quest_clock(&self) -> StoredResult<i64> {
         let root = self.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -1405,7 +1406,8 @@ impl DurabilityRoot {
             world_handover,
         );
         let quest_root = self.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, (context, grizzly_gate, grizzly_boss, grizzly_policy, reward_admission, world_handover)| {
                 Box::pin(async move {
                     let mut request = request;

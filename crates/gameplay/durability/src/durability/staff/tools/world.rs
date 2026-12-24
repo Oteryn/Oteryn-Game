@@ -55,6 +55,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let operation_id = operation_id.to_owned();
+        let _change = crate::durability::owner_watch::EnforcementChange::begin();
         self.with_staff_tools_fence(authority, node, fence, move |tx, fence, environment, _| Box::pin(async move {
             let row = sqlx::query("UPDATE game_staff_world_effects SET applied=true,success=$4 WHERE operation_id=$1::uuid AND issuer_character_id=encode($2,'hex')::uuid AND ($3::text IS NULL OR environment=$3) AND NOT applied RETURNING environment,action,target_game_session_id::text,target_character_id::text")
                 .bind(&operation_id).bind(fence.character_id.as_bytes().as_slice()).bind(environment).bind(applied).fetch_optional(&mut *tx).await?;

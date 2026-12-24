@@ -33,7 +33,7 @@ impl DurabilityRoot {
         death: BossRewardDeath,
     ) -> Result<bool, DurabilityError> {
         let mut context = (self, authority, node, Some(death));
-        self.issue_step_pass()
+        self.issue_semantic_pass_in_turn()
             .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {

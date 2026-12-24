@@ -458,7 +458,6 @@ fn ranged_refresh_discards_ammunition_selected_before_level_up()
         weapon: super::super::SwingWeapon::Fists,
         item_key: Some(low.weapon.definition.production_key.clone()),
         content_digest: low.equipment.content_digest,
-        read_at: SemanticTimeMicros::from_micros(0),
         ranged: Some(low),
     };
     assert!(facts.matches_level(Some(149)));

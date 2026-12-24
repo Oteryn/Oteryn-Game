@@ -69,6 +69,9 @@ pub async fn read_world_party_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
 ) -> Result<PartySnapshot> {
+    if let Some(party) = authority.kept_party() {
+        return Ok(party);
+    }
     let (world, _) = owner(tx, authority).await?;
     let character = authority.character_id_bytes();
     observe_world_party(tx, world, character).await
@@ -133,7 +136,9 @@ pub async fn read_world_party_for_scope_actor_in_transaction(
     read_world_party_for_presence_in_transaction(tx, root, scope, &presence).await
 }
 
-async fn read_world_party_for_presence_in_transaction(
+/// Physical presence was sampled from the Channel owner before this transaction; the caller
+/// proves it again (`CurrentPartyPresence::matches_current`) before it uses the membership.
+pub async fn read_world_party_for_presence_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &super::DurabilityRoot,
     scope: &super::spell_item_transaction::SpellItemScopeAuthority,
@@ -1078,7 +1083,8 @@ impl super::DurabilityRoot {
             .map_err(|_| reject("party cleanup recovery authority"))?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = super::spell_item_transaction::begin_spell_owner_transaction(
@@ -1116,7 +1122,7 @@ impl super::DurabilityRoot {
             .record_for(self)
             .map_err(|_| super::DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                 super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
@@ -1168,7 +1174,8 @@ impl super::DurabilityRoot {
         world: crate::foundation::WorldId,
         character: crate::foundation::CharacterId,
     ) -> Result<PartySnapshot> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -1203,7 +1210,8 @@ impl super::DurabilityRoot {
         let scope = runtime.binding().runtime_scope();
         let generation = runtime.binding().scope_generation().get();
         let mut context = (self, runtime, permit);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (root, runtime, permit) = context;
@@ -1261,7 +1269,8 @@ impl super::DurabilityRoot {
         let scope = binding.runtime_scope();
         let generation = binding.scope_generation().get();
         let mut context = (self, permit, presence);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (root, permit, presence) = context;
@@ -1331,7 +1340,8 @@ impl super::DurabilityRoot {
             .map_err(|_| reject("party offline recovery authority"))?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = super::spell_item_transaction::begin_spell_owner_transaction(

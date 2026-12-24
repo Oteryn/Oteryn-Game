@@ -165,6 +165,49 @@ pub(super) async fn prepare_rune(
     Ok(())
 }
 
+/// The caster never selected an attack target, so no swing drains the queue: the hit waits,
+/// and the next combat tick credits it once.
+pub(super) async fn assert_rune_on_next_tick(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    {
+        let runtime = owner.runtime.lock().await;
+        assert!(
+            runtime
+                .visible_entities()
+                .creatures
+                .iter()
+                .any(|creature| runtime.live_creature_health(creature.actor).is_some()),
+            "the hit was not lethal"
+        );
+        drop(runtime);
+        let attack = owner.states.attack.lock().await;
+        assert!(
+            attack
+                .kills()
+                .1
+                .lock()
+                .map_err(|_| "reward cache")?
+                .hits
+                .has_pending(),
+            "the hit waits for a tick"
+        );
+    }
+    assert_eq!(rune_hit_receipts(pool).await?, 0, "nothing is credited yet");
+    let _ = owner.tick_actor_combat(actor, session).await;
+    assert_rune(pool).await?;
+    let _ = owner.tick_actor_combat(actor, session).await;
+    assert_rune(pool).await
+}
+
+async fn rune_hit_receipts(pool: &sqlx::PgPool) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid AND cause_kind='native_hit'")
+        .bind(id(41).as_slice()).fetch_one(pool).await?)
+}
+
 pub(super) async fn assert_rune(pool: &sqlx::PgPool) -> TestResult {
     let quantity: i64 = sqlx::query_scalar(
         "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
@@ -184,9 +227,7 @@ pub(super) async fn assert_rune(pool: &sqlx::PgPool) -> TestResult {
             .bind(id(41).as_slice()).bind(track).fetch_one(pool).await?;
         assert_eq!(value, expected, "{track}");
     }
-    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid AND cause_kind='native_hit'")
-        .bind(id(41).as_slice()).fetch_one(pool).await?;
-    assert_eq!(receipts, 1);
+    assert_eq!(rune_hit_receipts(pool).await?, 1);
     eprintln!("M30A_ORDINARY_RUNE_POSTGRES_EXECUTED");
     Ok(())
 }

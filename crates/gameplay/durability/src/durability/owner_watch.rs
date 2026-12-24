@@ -21,6 +21,13 @@ use oteryn_gameplay_quests::quest::task_board::TALISMAN_PATHS;
 use sqlx::Row;
 use sqlx::types::Uuid;
 
+#[path = "owner_watch/enforcement.rs"]
+mod enforcement;
+#[path = "owner_watch/timer_facts.rs"]
+mod timer_facts;
+pub use enforcement::{EnforcementChange, enforcement_changes};
+pub use timer_facts::{GuildStanding, OrdinarySession, TimerFacts};
+
 /// What the assignment says about the node that asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnerStanding {
@@ -72,6 +79,10 @@ pub struct WatchedSession {
     pub pvp_revision: Option<u64>,
     /// The occurrence of the last Cyclopedia write; absent without a row.
     pub discovery: Option<String>,
+    /// Whether the Character holds a stored promotion.
+    pub promoted: bool,
+    /// Raised by every writer outside the channel; zero while none has written.
+    pub external_revision: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,6 +209,9 @@ const WATCH: &str = concat!(
             AND c.lease_generation = s.character_lease_generation \
             AND c.holder_game_session_id = s.game_session_id) AS here, \
       worn.stamp AS worn, p.revision::text AS pvp, d.occurrence::text AS discovery, \
+      x.external_revision::text AS external, \
+      EXISTS (SELECT 1 FROM game_character_promotions pr \
+        WHERE pr.character_id = s.character_id) AS promoted, \
       quiver.entries AS quiver, proficiency.stamp AS proficiency, ",
     talisman_stamp!("s.character_id", "$8"),
     " AS talisman \
@@ -208,6 +222,7 @@ const WATCH: &str = concat!(
     LEFT JOIN game_durability_reconnect_sessions s ON s.game_session_id = asked.id \
     LEFT JOIN game_character_pvp_state p ON p.character_id = s.character_id \
     LEFT JOIN game_character_cyclopedia d ON d.character_id = s.character_id \
+    LEFT JOIN game_character_external_revisions x ON x.character_id = s.character_id \
     LEFT JOIN LATERAL (SELECT e.revision::text \
         || ':' || slots.stamp || ':' || imbued.stamp AS stamp \
       FROM game_character_equipment_state e \
@@ -320,6 +335,8 @@ fn watched(row: &sqlx::postgres::PgRow) -> Result<Option<WatchedSession>, Durabi
         talisman: row.try_get("talisman")?,
         pvp_revision: number(row.try_get("pvp")?)?,
         discovery: row.try_get("discovery")?,
+        promoted: row.try_get("promoted")?,
+        external_revision: number(row.try_get("external")?)?.unwrap_or(0),
     }))
 }
 

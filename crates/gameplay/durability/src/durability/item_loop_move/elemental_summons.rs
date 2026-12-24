@@ -59,7 +59,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = content;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, content| {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, content| {
             Box::pin(async move {
                 let mut tx = crate::durability::db::begin_type2_transaction(holder, deadline).await?;
                 let attempt: LoopResult<Option<ElementalSummonClock>> = async {
@@ -106,7 +106,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = content;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, content| {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, content| {
             Box::pin(async move {
                 let mut tx = crate::durability::db::begin_type2_transaction(holder, deadline).await?;
                 let attempt: LoopResult<Vec<ElementalSummonIntent>> = async {

@@ -127,7 +127,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock(&mut tx, command).await?;
@@ -164,7 +164,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock(&mut tx, command).await?;
@@ -233,7 +233,7 @@ impl DurabilityRoot {
         let mut context = (content, false, false);
         #[cfg(any(test, feature = "test-support"))]
         let diagnostic_root = self.root_identity();
-        let result = self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (content, issued, retained_item_use)| Box::pin(async move {
+        let result = self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, (content, issued, retained_item_use)| Box::pin(async move {
             macro_rules! commit_exchange {
                 ($transaction:expr, $phase:literal) => {{
                     #[cfg(any(test, feature = "test-support"))]
@@ -565,7 +565,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -631,7 +632,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let (inactive, active) = (inactive.definition.clone(), active.definition.clone());
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             // The live session-generation fence takes the Character root lock before the item.
