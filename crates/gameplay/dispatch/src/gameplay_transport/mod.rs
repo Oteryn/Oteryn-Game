@@ -131,6 +131,7 @@ mod journal_logout;
 mod kill_reward;
 mod last_position;
 mod level_up_live;
+mod list_end;
 mod listener;
 mod logout;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

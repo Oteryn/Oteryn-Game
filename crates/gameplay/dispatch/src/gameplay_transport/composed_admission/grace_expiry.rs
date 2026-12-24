@@ -252,6 +252,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tokio::time::sleep(next_backoff()).await;
                 continue;
             }
+            let Some(leaving) = self
+                .leave_list(admitted.item_fence, super::super::list_end::LEFT_WITHIN)
+                .await
+            else {
+                pending("list_save");
+                deferred(DeferReason::ListSave, expired, attempts);
+                tokio::time::sleep(next_backoff()).await;
+                continue;
+            };
             // Settle elapsed equipment time while the release still owns a live
             // lease. A retry of the fenced release has already stopped the clock.
             if !hold.held
@@ -431,6 +440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(Some(
                     ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal,
                 )) => {
+                    leaving.released();
                     self.settle_kill_release(kills, ReleaseEnd::Committed).await;
                     // PREM-1b: the session is over; its Premium pulls stop.
                     self.release_premium(account, session);
