@@ -357,8 +357,21 @@ fn native_member_limit_accepts_2000_and_refuses_2001() -> TestResult {
             prepare(&h).await?;
             historical_character(&h, 90, id(WORLD)).await?;
             initial_guild(&h, 1, 90).await?;
-            for n in 100..100 + count - 1 {
+            // Every member row rebuilds the whole public roster, so seeding a full Guild row by
+            // row costs the square of its size. Only the last member's row rebuilds it here.
+            let last = 100 + count - 2;
+            h.pool
+                .execute("ALTER TABLE game_guild_members DISABLE TRIGGER public_v2_guild_members")
+                .await?;
+            for n in 100..=last {
                 historical_character(&h, n, id(WORLD)).await?;
+                if n == last {
+                    h.pool
+                        .execute(
+                            "ALTER TABLE game_guild_members ENABLE TRIGGER public_v2_guild_members",
+                        )
+                        .await?;
+                }
                 initial_member(&h, 1, n, 3).await?;
             }
             initial_invitation(&h, 1, 0, 90, false).await?;
