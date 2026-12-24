@@ -7066,10 +7066,10 @@ async fn forge_row(clients: &SeamClients<'_>) {
     row.finish(&result);
 }
 
-/// The server accepts a forge command only within one tile of an Exaltation Forge.
 /// Whether a forge piece the server accepts stands within one tile. The tile's ids are palette ids,
 /// so each entry is read through the served map facts.
 fn near_forge(world: &BundleWorld, at: TilePos) -> bool {
+    use crate::map::view::MapFacts;
     use oteryn_protocol_oteryn::forge_world_open::FORGE_ITEM_TYPE_IDS;
     (at.x.saturating_sub(1)..=at.x.saturating_add(1)).any(|x| {
         (at.y.saturating_sub(1)..=at.y.saturating_add(1)).any(|y| {
