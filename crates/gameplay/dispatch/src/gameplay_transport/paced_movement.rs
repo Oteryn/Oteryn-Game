@@ -938,6 +938,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 continue;
             };
+            // The commit of an earlier cast, item or training is still open: the step waits for
+            // it instead of being refused. The connection's own ticks settle the others; the
+            // training checkpoint has only its background owner, which gives way to this very
+            // command, so the step settles it.
+            if !states.is_dead(actor)
+                && let Some(kind) = states.pending_spell_commit_kind(actor, session)
+            {
+                drop((states, runtime, permit));
+                let retry = tickets
+                    .preflight
+                    .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                let settled = if kind == super::actor_spell::PENDING_TRAINING {
+                    Box::pin(self.settle_pending_training(actor, session, retry)).await
+                } else {
+                    retry.retries_observation().await
+                };
+                if settled {
+                    continue;
+                }
+                operator_event(&format!("event=step_parked_pending_spell kind={kind}"));
+                return super::park_step(super::HolderBusy::deadline());
+            }
             let objects = if needs_objects {
                 match self.door.try_lock() {
                     Ok(objects) => Some(objects),

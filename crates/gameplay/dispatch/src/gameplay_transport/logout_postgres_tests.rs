@@ -570,6 +570,10 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
             } else {
                 assert!(pending.is_none());
             }
+            drop((states, runtime));
+            if !stale {
+                a_step_settles_a_retained_checkpoint(&owner, &harness, actor, session).await?;
+            }
         }
 
         drop(owner);
@@ -577,6 +581,84 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
         drop(seal);
         harness.cleanup().await
     })
+}
+
+/// C06: a background save that ends after its commit leaves the checkpoint pending. A step then
+/// finishes it, without a second write, instead of being refused until the next cadence.
+async fn a_step_settles_a_retained_checkpoint(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::AdmissionRetryBudget;
+    use crate::gameplay_transport::actor_spell::TRAINING_READBACK_BARRIER;
+    use oteryn_gameplay_progression::hit_training::SkillFamily;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let formula = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.training_formula())
+        .ok_or("training formula")?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        states
+            .get_mut(&runtime, actor, session)
+            .ok_or("actor")?
+            .train_skill(SkillFamily::Sword, owner.owner_now().get(), formula, |_| 1)
+            .map_err(debug)?;
+    }
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    {
+        let budget = AdmissionRetryBudget::for_foreground_root(&session, owner.root)?;
+        let saving = Box::pin(TRAINING_READBACK_BARRIER.scope(
+            Arc::clone(&barrier),
+            owner.save_spell_training_with_budget(actor, session, true, &budget),
+        ));
+        tokio::select! {
+            result = saving => return Err(format!("save ended before readback: {result:?}").into()),
+            () = barrier.0.notified() => {}
+        }
+    }
+    let receipts = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_build_receipts")
+            .fetch_one(&harness.pool)
+            .await
+    };
+    let committed = receipts().await?;
+    assert_eq!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .pending_spell_commit_kind(actor, session),
+        Some("training")
+    );
+    let step = owner
+        .ordinary_paced_step(
+            actor,
+            session,
+            crate::gameplay_transport::world_spatial::StepDirection::East,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .pending_spell_commit_kind(actor, session),
+        None,
+        "the step settles the checkpoint it waits for: {step:?}"
+    );
+    assert_eq!(receipts().await?, committed, "the write is not repeated");
+    Ok(())
 }
 
 #[test]
