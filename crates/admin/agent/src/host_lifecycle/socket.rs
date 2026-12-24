@@ -224,6 +224,7 @@ pub fn verify_receipt(
     {
         return Err(HostError::WrongTarget);
     }
+    receipt.check_rejection()?;
     match &receipt.impact {
         None if command.dry_run && receipt.status == HostReceiptStatus::Succeeded => {
             return Err(HostError::InvalidParams);

@@ -24,7 +24,7 @@ mod transition;
 use configuration::Installation;
 use ed25519_dalek::SigningKey;
 use effect::{Effect, ReleaseEvidence, RunningEvidence, StopEvidence};
-use journal::{Entry, Journal, ReceiptSigner};
+use journal::{Entry, Journal, ReceiptSigner, Rejection};
 use machine::{LocalMachine, Machine};
 use oteryn_admin_contracts::{
     ErrorCode, HOST_MAX_FRAME, HostAction, HostDelegation, HostDelegationAuthorization,
@@ -190,7 +190,7 @@ impl ExecutorState {
     async fn execute_emitting_at(
         &mut self,
         wire: &[u8],
-        mut context: HostVerification<'_>,
+        context: HostVerification<'_>,
         machine: &impl Machine,
         mut emit: impl FnMut(&HostReceipt),
         now: impl Fn() -> Result<u64, WireError>,
@@ -262,69 +262,33 @@ impl ExecutorState {
             return Ok(receipt.clone());
         }
 
-        context.last_seq = self.journal.entries.len() as u64;
-        // Every other rule must hold before an R4 command causes a host read.
-        // The signed delegation stands in for its evidence until that is read.
-        context.now = received_at;
-        context.preview_digest = command.controls.preview_digest.as_ref();
-        let consumed = command
-            .delegation
-            .as_ref()
-            .is_some_and(|binding| self.consumed(binding));
-        if let Some(binding) = &command.delegation {
-            context.assigned_world_id = Some(&binding.world_id);
-            context.delegation = Some(HostDelegationAuthorization {
-                binding,
-                expires_at: u64::MAX,
-                consumed,
-            });
+        if let Some(previous) = self
+            .journal
+            .rejections
+            .iter()
+            .find(|rejection| rejection.receipt.command_id == command.command_id)
+        {
+            let receipt = &previous.receipt;
+            if receipt.request_digest != digest {
+                return Err(Refusal::Host(HostError::IdempotencyConflict));
+            }
+            emit(receipt);
+            return Err(Refusal::Host(receipt.error.unwrap_or(HostError::Internal)));
         }
-        verify_host_command(&command, &context).map_err(Refusal::Host)?;
-        self.journal.capacity().map_err(Refusal::Host)?;
-        let authorization = match &command.delegation {
-            Some(binding) => Some(
-                machine
-                    .delegation(&binding.delegation_id, Instant::now() + READ_BUDGET)
-                    .await
-                    .map_err(|()| Refusal::Host(HostError::TargetUnavailable))?
-                    .ok_or(Refusal::Host(HostError::DelegationMissing))?,
-            ),
-            None => None,
+
+        let now = match self
+            .admissible(&command, context, machine, received_at, &now)
+            .await
+        {
+            Ok(now) => now,
+            Err(Refusal::Host(error)) => {
+                if let Some(receipt) = self.reject(&command, &digest, error, now()?)? {
+                    emit(&receipt);
+                }
+                return Err(Refusal::Host(error));
+            }
+            Err(refusal) => return Err(refusal),
         };
-        if let Some(live) = &authorization {
-            context.assigned_world_id = Some(&live.assigned_world_id);
-            context.delegation = Some(HostDelegationAuthorization {
-                binding: &live.binding,
-                expires_at: live.expires_at,
-                consumed,
-            });
-            verify_host_command(&command, &context).map_err(Refusal::Host)?;
-        }
-        if mutates(&command) && !self.open_reconciliations().is_empty() {
-            return Err(Refusal::Host(HostError::PreconditionFailed));
-        }
-        let observation = if preview_required(&command) {
-            let deadline = Instant::now() + READ_BUDGET;
-            Some(
-                Observation::read(machine, &command, self.open_reconciliations(), deadline)
-                    .await
-                    .map_err(|()| Refusal::Host(HostError::TargetUnavailable))?,
-            )
-        } else {
-            None
-        };
-        // The host reads take time, so the preview must still be live now.
-        let now = now()?;
-        if now < received_at {
-            return Err(Refusal::Host(HostError::Internal));
-        }
-        let preview = match &observation {
-            Some(observation) => self.current_preview(&command, observation, now)?,
-            None => None,
-        };
-        context.now = now;
-        context.preview_digest = preview.as_ref();
-        verify_host_command(&command, &context).map_err(Refusal::Host)?;
 
         // The journaled audit ID also identifies this command's launch reservation.
         let attempt = Uuid::now_v7();
@@ -356,6 +320,117 @@ impl ExecutorState {
         let receipt = self.finish(effect, impact)?;
         emit(&receipt);
         Ok(receipt)
+    }
+
+    /// Every rule a fresh authenticated command must pass, without any effect.
+    /// Returns the time at which it passed the last of them.
+    async fn admissible(
+        &self,
+        command: &HostEnvelope,
+        mut context: HostVerification<'_>,
+        machine: &impl Machine,
+        received_at: u64,
+        now: &impl Fn() -> Result<u64, WireError>,
+    ) -> Result<u64, Refusal> {
+        context.last_seq = self.journal.entries.len() as u64;
+        // Every other rule must hold before an R4 command causes a host read.
+        // The signed delegation stands in for its evidence until that is read.
+        context.now = received_at;
+        context.preview_digest = command.controls.preview_digest.as_ref();
+        let consumed = command
+            .delegation
+            .as_ref()
+            .is_some_and(|binding| self.consumed(binding));
+        if let Some(binding) = &command.delegation {
+            context.assigned_world_id = Some(&binding.world_id);
+            context.delegation = Some(HostDelegationAuthorization {
+                binding,
+                expires_at: u64::MAX,
+                consumed,
+            });
+        }
+        verify_host_command(command, &context).map_err(Refusal::Host)?;
+        self.journal.capacity().map_err(Refusal::Host)?;
+        let authorization = match &command.delegation {
+            Some(binding) => Some(
+                machine
+                    .delegation(&binding.delegation_id, Instant::now() + READ_BUDGET)
+                    .await
+                    .map_err(|()| Refusal::Host(HostError::TargetUnavailable))?
+                    .ok_or(Refusal::Host(HostError::DelegationMissing))?,
+            ),
+            None => None,
+        };
+        if let Some(live) = &authorization {
+            context.assigned_world_id = Some(&live.assigned_world_id);
+            context.delegation = Some(HostDelegationAuthorization {
+                binding: &live.binding,
+                expires_at: live.expires_at,
+                consumed,
+            });
+            verify_host_command(command, &context).map_err(Refusal::Host)?;
+        }
+        if mutates(command) && !self.open_reconciliations().is_empty() {
+            return Err(Refusal::Host(HostError::PreconditionFailed));
+        }
+        let observation = if preview_required(command) {
+            let deadline = Instant::now() + READ_BUDGET;
+            Some(
+                Observation::read(machine, command, self.open_reconciliations(), deadline)
+                    .await
+                    .map_err(|()| Refusal::Host(HostError::TargetUnavailable))?,
+            )
+        } else {
+            None
+        };
+        // The host reads take time, so the preview must still be live now.
+        let now = now()?;
+        if now < received_at {
+            return Err(Refusal::Host(HostError::Internal));
+        }
+        let preview = match &observation {
+            Some(observation) => self.current_preview(command, observation, now)?,
+            None => None,
+        };
+        context.now = now;
+        context.preview_digest = preview.as_ref();
+        verify_host_command(command, &context).map_err(Refusal::Host)?;
+        Ok(now)
+    }
+
+    /// Durably refuse a command that will never be admitted and sign that. A
+    /// retryable refusal and a command that is not valid yet get no receipt,
+    /// because the same bytes may still be admitted later.
+    fn reject(
+        &mut self,
+        command: &HostEnvelope,
+        digest: &HostHash,
+        error: HostError,
+        now: u64,
+    ) -> Result<Option<HostReceipt>, WireError> {
+        let early = error == HostError::Expired && now < command.expires_at.get();
+        if error.retryable() || early || !self.journal.rejection_capacity(now) {
+            return Ok(None);
+        }
+        let receipt = self.signer.rejection(
+            command,
+            digest,
+            error,
+            &HostId::try_from(Uuid::now_v7().to_string())?,
+            self.journal.entries.len() as u64,
+            now,
+        )?;
+        self.journal.rejections.push(Rejection {
+            // A lifetime above the bound is refused at any time.
+            settled_at: if error == HostError::TtlExceeded {
+                now
+            } else {
+                command.expires_at.get()
+            },
+            receipt: receipt.clone(),
+        });
+        self.journal.persist_rejections(&self.path)?;
+        Ok(Some(receipt))
     }
 
     async fn run(
