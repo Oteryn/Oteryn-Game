@@ -4995,7 +4995,10 @@ async fn tile_item_row(clients: &SeamClients<'_>, world: &BundleWorld) {
     let watch = row.0.watch();
     let result: TestResult = async {
         let _row = watch.enter();
-        let mut client = admit_with_runes(clients, 0xe0, "C16d").await?;
+        let mut seeded = admit_with_runes(clients, 0xe0, "C16d").await?;
+        player_logout(&mut seeded).await?;
+        drop(seeded);
+        let mut client = admit_in_town(clients, world, 0xe7, 1).await?;
         let mut completed = false;
         let result = watch
             .bound(
