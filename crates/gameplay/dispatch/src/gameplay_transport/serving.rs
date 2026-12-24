@@ -306,6 +306,7 @@ pub async fn serve_gameplay(
             bulletin_source: config.bulletin_source,
             game_reconnect_key,
             gameplay_idle_policy: owners.gameplay_idle_policy,
+            server_messages: drain.messages().hub(),
             ..Default::default()
         }),
         revision_sequencer: owners.revision_sequencer,

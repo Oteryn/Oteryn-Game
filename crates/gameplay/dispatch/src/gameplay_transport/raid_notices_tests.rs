@@ -664,6 +664,25 @@ async fn party_loot_negotiation_preserves_legacy_bytes_and_nonsharing_chat() -> 
     Ok(())
 }
 
+fn enqueue_channel_broadcast(
+    runtime: &tokio::sync::Mutex<crate::foundation::ChannelRuntimeV1>,
+    messages: &ChannelMessages,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: ScopeOwnershipGeneration,
+    publication_id: [u8; 16],
+    text: &str,
+) -> Result<(), ChannelBroadcastRefusal> {
+    let notice = ChannelNotice {
+        scope,
+        generation,
+        publication_id,
+        target: None,
+        text,
+    };
+    let recipients = messages.recipients(&notice)?;
+    messages.publish(runtime, &notice, recipients)
+}
+
 #[test]
 fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapshot() -> TestResult {
     use crate::foundation::{
@@ -673,7 +692,7 @@ fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapsho
     let channel = ChannelId::decode(&id(601))?;
     let scope = RuntimeScopeRefV1::channel(world, channel);
     let generation = ScopeOwnershipGeneration::new(1)?;
-    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+    let runtime = ChannelRuntimeV1::from_committed_assignment(
         world,
         channel,
         NodeId::decode(&id(605))?,
@@ -685,7 +704,9 @@ fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapsho
         ChannelContentPin::test(world),
     )
     .map_err(|error| format!("{error:?}"))?;
-    let hub = ServerMessageHub::default();
+    let mut runtime = tokio::sync::Mutex::new(runtime);
+    let messages = ChannelMessages::default();
+    let hub = messages.hub();
     let current = session(11)?;
     let late = session(12)?;
     let publication = id(606);
@@ -696,14 +717,21 @@ fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapsho
     let foreign_channel = RuntimeScopeRefV1::channel(world, ChannelId::decode(&id(607))?);
     for wrong_scope in [foreign_world, foreign_channel] {
         assert_eq!(
-            enqueue_channel_broadcast(&runtime, &hub, wrong_scope, generation, publication, text),
+            enqueue_channel_broadcast(
+                &runtime,
+                &messages,
+                wrong_scope,
+                generation,
+                publication,
+                text
+            ),
             Err(ChannelBroadcastRefusal::StaleScope)
         );
     }
     assert_eq!(
         enqueue_channel_broadcast(
             &runtime,
-            &hub,
+            &messages,
             scope,
             ScopeOwnershipGeneration::new(2)?,
             publication,
@@ -712,13 +740,13 @@ fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapsho
         Err(ChannelBroadcastRefusal::StaleScope)
     );
     assert_eq!(
-        enqueue_channel_broadcast(&runtime, &hub, scope, generation, publication, ""),
+        enqueue_channel_broadcast(&runtime, &messages, scope, generation, publication, ""),
         Err(ChannelBroadcastRefusal::PublicationRefused)
     );
     assert_eq!(hub.take(current, 2), None);
 
     assert_eq!(
-        enqueue_channel_broadcast(&runtime, &hub, scope, generation, publication, text),
+        enqueue_channel_broadcast(&runtime, &messages, scope, generation, publication, text),
         Ok(())
     );
     assert_eq!(hub.take_notification(current, 1), None);
@@ -731,23 +759,109 @@ fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapsho
     );
     assert!(hub.join(late, 1));
     assert_eq!(
-        enqueue_channel_broadcast(&runtime, &hub, scope, generation, publication, text),
+        enqueue_channel_broadcast(&runtime, &messages, scope, generation, publication, text),
         Ok(())
     );
     assert_eq!(
-        enqueue_channel_broadcast(&runtime, &hub, scope, generation, publication, "Changed."),
+        enqueue_channel_broadcast(
+            &runtime,
+            &messages,
+            scope,
+            generation,
+            publication,
+            "Changed."
+        ),
         Err(ChannelBroadcastRefusal::PublicationRefused)
     );
     assert_eq!(hub.take(current, 2), None);
     assert_eq!(hub.take(late, 1), None);
 
-    runtime.retire_owner_cycle();
+    runtime.get_mut().retire_owner_cycle();
     assert_eq!(
-        enqueue_channel_broadcast(&runtime, &hub, scope, generation, id(609), text),
+        enqueue_channel_broadcast(&runtime, &messages, scope, generation, id(609), text),
         Err(ChannelBroadcastRefusal::StaleScope)
     );
     assert_eq!(hub.take(current, 2), None);
     assert_eq!(hub.take(late, 1), None);
+    Ok(())
+}
+
+#[test]
+fn channel_message_reaches_only_the_accepted_connection() -> TestResult {
+    use crate::foundation::{
+        ChannelContentPin, ChannelRuntimeV1, NodeId, RuntimeScopeRefV1, WorldId,
+    };
+    let world = WorldId::decode(&id(600))?;
+    let channel = ChannelId::decode(&id(601))?;
+    let runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        channel,
+        NodeId::decode(&id(605))?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        2,
+        ChannelContentPin::test(world),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let runtime = tokio::sync::Mutex::new(runtime);
+    let messages = ChannelMessages::default();
+    let hub = messages.hub();
+    let (target, other) = (session(11)?, session(12)?);
+    assert!(hub.join(target, 2) && hub.join(other, 1));
+    let notice = ChannelNotice {
+        scope: RuntimeScopeRefV1::channel(world, channel),
+        generation: ScopeOwnershipGeneration::new(1)?,
+        publication_id: id(606),
+        target: Some((target, 2)),
+        text: "Please contact support.",
+    };
+    let refused = Err(ChannelBroadcastRefusal::PublicationRefused);
+    assert_eq!(messages.recipients(&notice), Ok(1));
+
+    // The accepted connection is replaced between the plan and the publication.
+    assert!(hub.join(target, 3));
+    assert_eq!(messages.publish(&runtime, &notice, 1), refused);
+    assert_eq!(messages.recipients(&notice), Ok(0));
+    assert_eq!(hub.take(target, 3), None);
+
+    let current = ChannelNotice {
+        target: Some((target, 3)),
+        ..notice
+    };
+    {
+        let _held = runtime.try_lock()?;
+        assert_eq!(
+            messages.publish(&runtime, &current, 1),
+            Err(ChannelBroadcastRefusal::Busy)
+        );
+    }
+    assert_eq!(messages.publish(&runtime, &current, 1), Ok(()));
+    assert_eq!(messages.publish(&runtime, &current, 1), Ok(()));
+    assert_eq!(
+        hub.take(target, 3),
+        Some(ServerMessage::StatusText(notice.text.into()))
+    );
+    assert_eq!(hub.take(target, 3), None);
+    assert_eq!(hub.take(other, 1), None);
+
+    // A broadcast whose recipient set changed publishes to nobody.
+    let everyone = ChannelNotice {
+        target: None,
+        publication_id: id(607),
+        ..notice
+    };
+    assert_eq!(messages.recipients(&everyone), Ok(2));
+    assert!(hub.join(session(13)?, 1));
+    assert_eq!(messages.publish(&runtime, &everyone, 2), refused);
+    assert_eq!(hub.take(target, 3), None);
+    assert_eq!(messages.publish(&runtime, &everyone, 3), Ok(()));
+    // A retained publication keeps the count it reached.
+    hub.leave(other, 1);
+    assert_eq!(messages.recipients(&everyone), Ok(3));
+    messages.forget(id(607));
+    assert_eq!(messages.recipients(&everyone), Ok(2));
     Ok(())
 }
 

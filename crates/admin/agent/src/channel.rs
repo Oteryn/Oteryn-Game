@@ -325,6 +325,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                                 | Operation::HouseReset
                                 | Operation::HouseTransfer
                                 | Operation::MarketOfferCancel
+                                | Operation::PlayerMessage
+                                | Operation::WorldBroadcast
                                 | Operation::WorldMaintenanceControl
                                 | Operation::PlayerGmGrant
                                 | Operation::PlayerStatsSet

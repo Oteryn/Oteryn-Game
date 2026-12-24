@@ -175,6 +175,8 @@ pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
     Operation::MarketOfferCancel,
     Operation::PlayerGmGrant,
     Operation::PlayerKick,
+    Operation::PlayerMessage,
+    Operation::WorldBroadcast,
     Operation::WorldMaintenanceControl,
     Operation::WorldRaidSchedule,
     Operation::WorldRaidTrigger,

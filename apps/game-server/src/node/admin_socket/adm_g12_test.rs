@@ -21,6 +21,7 @@ pub(crate) async fn execute_adm_g12_case(
             generation: 1,
             staff_rename_recovery: None,
             value_changes: None,
+            messages: None,
         },
         request,
     )

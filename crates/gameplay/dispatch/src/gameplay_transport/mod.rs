@@ -300,7 +300,7 @@ pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use promotion_login::PremiumSessions;
 pub use quest_callbacks::load_step_content;
-pub use raid_notices::ChannelBroadcastRefusal;
+pub use raid_notices::{ChannelBroadcastRefusal, ChannelMessages, ChannelNotice};
 pub use seam_rooms::SeamRooms;
 #[allow(
     unused_imports,
