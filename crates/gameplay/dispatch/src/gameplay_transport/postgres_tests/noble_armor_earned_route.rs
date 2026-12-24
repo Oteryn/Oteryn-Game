@@ -473,9 +473,16 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
             assert_eq!(receipt.is_some(), expected, "{key}");
         }
         assert_eq!(payment(&h).await?, paid);
+        // The reconnect variant holds a newer connection generation than the first fence.
+        let current = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "current fence")?
+            .ok_or("current fence")?
+            .item_fence();
         let carried = h
             .root
-            .read_item_use_inventory(&authority, &h.node, fence)
+            .read_item_use_inventory(&authority, &h.node, current)
             .await
             .map_err(debug)?;
         if refusals {
@@ -641,6 +648,11 @@ async fn enter_and_claim(
             use_object(owner, admitted, chest).await?,
             UseDisposition::Committed
         );
+        // The second use waits out the shared world-action cooldown.
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN)
+            .ok_or("chest replay clock")?;
         assert_eq!(
             use_object(owner, admitted, chest).await?,
             UseDisposition::NothingToUse

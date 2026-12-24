@@ -7,9 +7,11 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::{overlay::TilePos, view::MapFacts};
+use oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::npc_service::{
-    NpcIntentDisposition, NpcTalkIntent, decode_npc_intent_result, encode_npc_talk_intent,
+    MAX_TALK_INTENTS_PER_SECOND, NpcIntentDisposition, NpcTalkIntent, decode_npc_intent_result,
+    encode_npc_talk_intent,
 };
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
@@ -216,6 +218,10 @@ pub(super) async fn conversation(
                     "Explorer dialogue {:?}",
                     words[index]
                 );
+            }
+            if (index + 1).is_multiple_of(MAX_TALK_INTENTS_PER_SECOND as usize) {
+                // Wait for the production admission window to expire.
+                tokio::time::sleep(std::time::Duration::from_micros(RATE_WINDOW_MICROS)).await;
             }
             Ok(())
         },

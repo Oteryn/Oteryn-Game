@@ -337,6 +337,8 @@ fn scenario() -> TestResult {
         // Mission 5 is the aid 25001 ritual step-in. This harness world does not
         // carry that placement; `dark_trails_world_bindings` proves the real one.
         seed(&h, &[(quest::QUEST, dark("mission05"), 1)]).await?;
+        // The seed bypasses the owner, so the session reads its quest tracks again.
+        o.refresh_quest_session(a.game_session_id, true).await;
         say(o, a, &mut command, jacob, &["abandoned sewers", "report"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission06")).await?, 1);
         say(o, a, &mut command, barazbaz, &["hi", "ritual"]).await?;
@@ -380,6 +382,7 @@ fn scenario() -> TestResult {
         // Mission 14 step 2 is the uid 20001 corpse. This harness world does not
         // carry that placement; `dark_trails_world_bindings` proves the real one.
         seed(&h, &[(quest::QUEST, dark("mission14"), 2)]).await?;
+        o.refresh_quest_session(a.game_session_id, true).await;
         say(o, a, &mut command, sholley, &["quandon"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission15")).await?, 1);
 

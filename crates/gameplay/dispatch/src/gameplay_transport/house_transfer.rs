@@ -1647,7 +1647,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } => (facts, character_revision),
             super::spell_character_facts::CastFactsLoad::Unavailable => return None,
         };
-        let monk = self.load_monk_state(character).await?;
+        let monk = super::monk_save::monk_values_of(
+            facts.vocation,
+            self.load_monk_state(character).await?,
+        );
         let combat_build = self
             .load_admission_combat_build(budget, fence, None)
             .await

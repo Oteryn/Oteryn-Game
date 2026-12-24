@@ -260,6 +260,19 @@ async fn journey(h: &Harness) -> TestResult {
         )
         .await
         .map_err(debug)?;
+    // The admission harness predates native appearance creation, and capability 25 reads it.
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query(
+        "UPDATE game_character_roots SET sex=1 \
+         WHERE character_id=encode($1,'hex')::uuid AND sex IS NULL",
+    )
+    .bind(id(41).as_slice())
+    .execute(&mut *seed)
+    .await?;
+    seed.commit().await?;
     super::qengine_outfit_stories_fixtures::seed_production_progression_context(
         h,
         &owner,

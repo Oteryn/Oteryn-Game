@@ -353,23 +353,31 @@ impl Journey<'_, '_, '_> {
     }
 
     async fn puzzles(&mut self) -> TestResult {
-        for (control, count) in COLOUR_MOVES {
+        for (index, (control, count)) in COLOUR_MOVES.into_iter().enumerate() {
             let plate = if control < 6 {
                 pos(32816, 32334 + control, 9)
             } else {
                 pos(32818 + control - 6, 32332, 9)
             };
-            for _ in 0..count {
-                self.walk(plate, 0).await?;
-                self.walk(
-                    pos(
-                        plate.x - u16::from(control < 6),
-                        plate.y - u16::from(control >= 6),
-                        9,
-                    ),
-                    0,
+            let beside = pos(
+                plate.x - u16::from(control < 6),
+                plate.y - u16::from(control >= 6),
+                9,
+            );
+            if index > 0 {
+                // Every press is a real step; only the plain floor between two of the 124
+                // switch changes is skipped, or the journey outlasts its time limit.
+                super::l6_native_signs_fixtures::relocate(
+                    &self.owner,
+                    self.admitted.runtime_actor.ok_or("actor")?,
+                    self.admitted.game_session_id,
+                    beside,
                 )
                 .await?;
+            }
+            for _ in 0..count {
+                self.walk(plate, 0).await?;
+                self.walk(beside, 0).await?;
                 self.check("matching-colour floor switch").await?;
             }
         }

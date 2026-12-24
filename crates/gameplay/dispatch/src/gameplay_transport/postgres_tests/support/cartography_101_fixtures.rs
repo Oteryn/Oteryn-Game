@@ -19,8 +19,8 @@ pub(super) fn landmarks() -> TestResult<
     )
 }
 
-/// These two anchors carry a solid item, so the player stands one tile east,
-/// inside the landmark's direct-use area.
+/// These two anchors carry a solid item, and the Desert Scarab Lair has no walkable
+/// ground east of it. The player stands north-east, inside the direct-use area.
 fn solid_anchor(key: &str) -> bool {
     key.ends_with("/desert-scarab-lair") || key.ends_with("/hive-outpost")
 }
@@ -65,9 +65,9 @@ pub(super) fn world(
             bounds: if crops.is_empty() {
                 (at.x - 1, at.y - 1, at.x + 2, at.y + 2)
             } else {
-                // Upper bounds are exclusive; a solid anchor also needs its east tile.
-                let width = if solid_anchor(&callback.key) { 2 } else { 1 };
-                (at.x, at.y, at.x + width, at.y + 1)
+                // Upper bounds are exclusive; a solid anchor also needs its north-east tile.
+                let beside = u16::from(solid_anchor(&callback.key));
+                (at.x, at.y - beside, at.x + 1 + beside, at.y + 1)
             },
             start: (at.x, at.y),
             expected: Vec::new(),
@@ -148,6 +148,7 @@ pub(super) async fn exercise(
         let mut at = landmark.selector.position.ok_or("Cartography anchor")?;
         if solid_anchor(&landmark.key) {
             at.x += 1;
+            at.y -= 1;
         }
         super::l6_native_signs_fixtures::relocate(owner, actor, session, at).await?;
         for replay in [false, true] {

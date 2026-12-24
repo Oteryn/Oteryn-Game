@@ -197,7 +197,12 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
             let mut admitted = deps.admitted;
             // The NPC wire connections join a session that has already entered the world.
             admitted.first_entry = super::FirstEntryOutcome::Positioned;
-            crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(), &[3, 4, 6, 11, 15, 18])
+            // This room has no Bundle map, so its own offer has no NPC service. The talk needs
+            // no map view: select only what it uses from the production offer.
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &[3, 4, 6],
+            )
                 .map(|capabilities| admitted.continuity.selected_capabilities = capabilities)
                 .ok_or("NPC capabilities")?;
             let fence = owner.current_quest_fence(admitted.game_session_id).await
