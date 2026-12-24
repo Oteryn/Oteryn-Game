@@ -447,8 +447,7 @@ async fn equip(client: &mut DevClientSession, id: u32) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let reply = loop {
         let reply = provisioning::equip_prepared(client, reference).await?;
-        if reply.outcome != items::ItemMoveOutcome::Stale
-            || tokio::time::Instant::now() >= deadline
+        if reply.outcome != items::ItemMoveOutcome::Stale || tokio::time::Instant::now() >= deadline
         {
             break reply;
         }
