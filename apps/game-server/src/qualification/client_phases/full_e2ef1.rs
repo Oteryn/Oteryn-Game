@@ -5,7 +5,7 @@ use super::*;
 mod original;
 #[path = "full_e2ef1/rope_logout.rs"]
 mod rope_logout;
-pub(super) use original::provision_profile;
+pub(super) use original::{equip_prepared, provision_profile};
 
 pub(super) async fn with_peer_liveness<T>(
     client: &mut oteryn_dev_client::DevClientSession,

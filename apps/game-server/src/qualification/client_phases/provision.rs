@@ -134,7 +134,7 @@ pub(in crate::qualification) async fn provision_profile(
 
 /// Prepares a fixture's equipment. A press the server refuses before dispatch, because a durable
 /// owner is busy, is sent again; every dispatched outcome returns to the caller.
-pub(super) async fn equip_prepared(
+pub(in crate::qualification) async fn equip_prepared(
     client: &mut oteryn_dev_client::DevClientSession,
     reference: std::num::NonZeroU32,
 ) -> TestResult<oteryn_dev_client::ItemMoveOutcomeResult> {
