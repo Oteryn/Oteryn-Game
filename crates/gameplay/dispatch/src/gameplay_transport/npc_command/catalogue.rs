@@ -1322,6 +1322,7 @@ pub(in crate::gameplay_transport) async fn resume(
     })
 }
 
+#[derive(Clone)]
 pub(super) struct DelayedEnd {
     npc_actor: ExactActorRef,
     generation: u64,
