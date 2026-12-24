@@ -454,6 +454,13 @@ async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Tes
     assert_eq!(copied_arrows(owner, session), Some(84));
 
     // A payment without an answer leaves no copy; the next shot reads the stored count.
+    // The paid shot above told the client already; only the receipt can tell it again.
+    assert!(
+        owner
+            .states
+            .tutorial_sessions
+            .take_inventory_changed(session)
+    );
     crate::gameplay_transport::attack::ranged::lose_shot_ack_for(session);
     swing(owner, fight).await?;
     assert_eq!(stored_arrows(h).await?, 83);
