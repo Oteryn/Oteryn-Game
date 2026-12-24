@@ -1140,6 +1140,7 @@ tokio::task_local! {
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
     );
+    pub(super) static PREMIUM_PURCHASE_READS: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static VIOLA_CONFIRMATION_FENCE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static BANK_ENQUEUE_ACK_LOST: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
@@ -1860,7 +1861,8 @@ pub(super) async fn npc_bank_talk(
         premium_purchase::prepare(admission, actor, command, &intent, &runtime, quest_level)
     {
         drop(runtime);
-        return premium_purchase::apply(admission, actor, command, intent, step).await;
+        return premium_purchase::apply(admission, actor, command, intent, step, _trade_permit)
+            .await;
     }
     let Some((catalogue_revision, conversation_generation, npc_key)) = admission
         .states
