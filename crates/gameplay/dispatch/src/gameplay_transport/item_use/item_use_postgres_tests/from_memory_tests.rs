@@ -6,8 +6,11 @@ use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::gameplay_transport::channel_journal::{
     ChannelJournal, ChannelOwner, SaveReport, Timing, tests::rules,
 };
+use crate::gameplay_transport::container_view::ContainerObservation;
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
+use crate::gameplay_transport::item_view::{ItemViewContinuity, SessionItemView};
 use oteryn_foundation::CancellationToken;
+use oteryn_protocol_oteryn::item_look::ItemLookResult;
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
 
 struct Quiet;
@@ -163,6 +166,61 @@ pub(super) async fn verify(
         &carried,
         &journal.carried(session).ok_or("memory knows the items")?
     ));
+    // A look and the open bag show what memory knows. The database still has one food more, and
+    // it lies in the inner bag there.
+    let mut views = SessionItemView::resume(ItemViewContinuity::default());
+    let from_memory::Remembered::Known(shown) = owner
+        .remembered_inventory(admitted.game_session_id, &views)
+        .await
+    else {
+        return Err("memory shows the backpack".into());
+    };
+    views.snapshot(shown, None).map_err(debug)?;
+    let handle = views
+        .table()
+        .handle(&ItemKey::Instance(id(100)))
+        .ok_or("the food has a handle")?;
+    let looked = owner
+        .look_item(
+            actor,
+            admitted.game_session_id,
+            retained.item_fence,
+            &views,
+            handle,
+        )
+        .await;
+    let food = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.item_policy(keys[0], index.revision(keys[0])?))
+        .ok_or("food policy")?;
+    let two = NonZeroU32::new(2).ok_or("two")?;
+    assert_eq!(
+        looked.result,
+        ItemLookResult::Text(
+            oteryn_gameplay_items::look::item_text(&food.record().semantics, two, -1)
+                .ok_or("food description")?
+        )
+    );
+    let Some(ContainerObservation::Container { entries, .. }) = owner
+        .observe_container(actor, retained.item_fence, ItemKey::Instance(id(90)))
+        .await
+    else {
+        return Err("the inner bag opens".into());
+    };
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.key != ItemKey::Instance(id(100)))
+    );
+    assert!(
+        Arc::ptr_eq(
+            &carried,
+            &journal.carried(session).ok_or("memory knows the items")?
+        ),
+        "a look changes nothing"
+    );
+
     // A bag does not go into itself, and memory says so.
     assert_eq!(
         owner

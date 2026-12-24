@@ -766,7 +766,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// One carried container from memory.
+    /// Before a stored fact about a carried item is only read: what the player did before is
+    /// saved. The copy stays, because nothing is written. `false` when the save is late.
+    pub(in crate::gameplay_transport) async fn saved_for_a_look(
+        &self,
+        game_session: GameSessionId,
+    ) -> bool {
+        let Some((journal, session)) = self.remembered_session(game_session) else {
+            return true;
+        };
+        journal
+            .items_saved(&[session], &[], Instant::now() + SAVED_BEFORE_COMMAND)
+            .await
+    }
+
+    /// One carried item with what lies in it, from memory.
     pub(in crate::gameplay_transport) async fn remembered_container(
         &self,
         fence: &CurrentCharacterItemFence,
