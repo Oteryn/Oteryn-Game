@@ -205,6 +205,7 @@ fn nonnegative(value: i64) -> Result<u64, DurabilityError> {
     u64::try_from(value).map_err(|_| DurabilityError::InvalidStoredState)
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct Projection {
     pub state: State,
     pub now_ms: u64,

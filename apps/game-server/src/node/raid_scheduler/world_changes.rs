@@ -5,8 +5,9 @@ use crate::foundation::{
     CharacterId, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
 };
 use oteryn_gameplay_durability::durability::world_event::changes::counters::{
-    self, SpectatorQualification,
+    self, SpectatorQualification, WorldChangeInputs, ordered_use::Projection,
 };
+use oteryn_gameplay_durability::durability::world_event::creature_cycle::RECHECK;
 use oteryn_gameplay_entities::carrier::WorldSpawnProjection;
 use oteryn_gameplay_world_change::counter::ordered_use::{State, mummy};
 use oteryn_gameplay_world_change::counter::{PERSONAL_PHASE_GATES, PersonalPhaseGate};
@@ -242,10 +243,152 @@ fn eject(
     Ok(())
 }
 
+/// The last projection of this Channel and the rows it was made from.
+#[derive(Default)]
+pub(super) struct Shown {
+    inputs: Option<WorldChangeInputs>,
+    /// When it was projected, and what. `None` while the World has no counters.
+    projected: Option<(std::time::Instant, Option<(DailyWorldChanges, Projection)>)>,
+}
+
+/// One tick. Rows that did not change are shown again from memory; every other case, a
+/// spectator in an open gate and every tenth second take the pass.
 pub(super) async fn observe(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
-) -> Result<bool, crate::durability::DurabilityError> {
+    shown: &mut Shown,
+) -> Result<(), DurabilityError> {
+    if !super::watch::reads_first() {
+        return project_from_database(scheduler, generation).await.map(drop);
+    }
+    let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
+    // Read before the pass, so a write between the two reads as a change on the next tick.
+    // A failed read proves nothing and takes the pass.
+    let inputs = scheduler
+        .root
+        .observe_world_change_inputs(
+            scheduler.character,
+            scheduler.node,
+            scope,
+            generation,
+            scheduler.reset_epoch,
+        )
+        .await
+        .ok();
+    if inputs.is_some()
+        && inputs == shown.inputs
+        && let Some((at, projection)) = &shown.projected
+        && at.elapsed() < RECHECK
+        && show_again(scheduler, generation, *at, projection.as_ref())?
+    {
+        return Ok(());
+    }
+    shown.projected = None;
+    let started = std::time::Instant::now();
+    let projection = project_from_database(scheduler, generation).await?;
+    *shown = Shown {
+        inputs,
+        projected: Some((started, projection)),
+    };
+    Ok(())
+}
+
+/// Show the held projection again. False when an open gate has a spectator, whose
+/// qualification only the database knows.
+fn show_again(
+    scheduler: &RaidScheduler<'_, '_, '_>,
+    generation: ScopeOwnershipGeneration,
+    at: std::time::Instant,
+    projection: Option<&(DailyWorldChanges, Projection)>,
+) -> Result<bool, DurabilityError> {
+    let Some((day, ordered_use)) = projection else {
+        return Ok(true);
+    };
+    let mut runtime = scheduler
+        .runtime
+        .try_lock()
+        .map_err(|_| DurabilityError::Unavailable)?;
+    if runtime.binding().scope_generation() != generation || runtime.owner_fence().is_err() {
+        return Err(DurabilityError::Unavailable);
+    }
+    if scheduler.map.is_some() {
+        for gate in PERSONAL_PHASE_GATES {
+            if open(day, gate) && !spectators(&runtime, gate)?.is_empty() {
+                return Ok(false);
+            }
+        }
+    }
+    // The objects of the ordered use return by the clock.
+    let passed = u64::try_from(at.elapsed().as_millis()).unwrap_or(0);
+    let ordered_use = Projection {
+        now_ms: ordered_use.now_ms.saturating_add(passed),
+        ..*ordered_use
+    };
+    show(
+        &mut runtime,
+        scheduler.map,
+        scheduler.npc_talk,
+        scheduler.movement_cells,
+        day,
+        ordered_use,
+    )?;
+    Ok(true)
+}
+
+fn open(day: &DailyWorldChanges, gate: PersonalPhaseGate) -> bool {
+    day.world_counters
+        && day.counter_stages[gate.kind.index()] == gate.stage
+        && oteryn_gameplay_world_change::owner::counter_admitted(gate.kind)
+}
+
+/// What one projection puts into the Channel and its map, without the ejections.
+fn show(
+    runtime: &mut ChannelRuntimeV1,
+    map: Option<&crate::map::boot::BundleMap>,
+    npc_talk: Option<&crate::gameplay_transport::NpcTalkBook>,
+    cells: &crate::content::NativeEntryMovementCells,
+    day: &DailyWorldChanges,
+    ordered_use: Projection,
+) -> Result<(), DurabilityError> {
+    if let Some(map) = map
+        && !map.facts.project_mummy_objects(
+            map.overlay.base(),
+            ordered_use.state,
+            ordered_use.now_ms,
+        )
+    {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    project(runtime, day, ordered_use.state).map_err(|_| DurabilityError::Unavailable)?;
+    if let Some(map) = map {
+        project_map(map, day)?;
+        if let Some(book) = npc_talk {
+            escort::project(
+                runtime,
+                day,
+                |key| book.display_name(key).is_some(),
+                |position| {
+                    cells.index().lookup(
+                        cells.scope(),
+                        crate::content::LogicalCell {
+                            x: position.x,
+                            y: position.y,
+                            z: i32::from(position.floor),
+                        },
+                    ) == Ok(crate::content::CollisionClass::Walkable)
+                },
+            )
+            .map_err(|_| DurabilityError::Unavailable)?;
+        }
+    }
+    Ok(())
+}
+
+/// The pass. Returns what it projected, or `None` when the World has no counters.
+async fn project_from_database(
+    scheduler: &RaidScheduler<'_, '_, '_>,
+    generation: ScopeOwnershipGeneration,
+) -> Result<Option<(DailyWorldChanges, Projection)>, DurabilityError> {
     let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
     // Database fences surround the projection. No DB await holds the runtime mutex.
     let mut context = (
@@ -254,8 +397,9 @@ pub(super) async fn observe(
         generation,
         scheduler.npc_talk,
         scheduler.movement_cells,
+        None,
     );
-    scheduler
+    let projected = scheduler
         .root
         .project_world_change_counters(
             scheduler.character,
@@ -294,50 +438,26 @@ pub(super) async fn observe(
                 }
                 if let Some(map) = context.1 {
                     for gate in PERSONAL_PHASE_GATES {
-                        if day.world_counters
-                            && day.counter_stages[gate.kind.index()] == gate.stage
-                            && oteryn_gameplay_world_change::owner::counter_admitted(gate.kind)
-                        {
+                        if open(day, gate) {
                             eject(&mut runtime, gate, qualified, context.4, map)?;
                         }
                     }
                 }
-                if let Some(map) = context.1
-                    && !map.facts.project_mummy_objects(
-                        map.overlay.base(),
-                        ordered_use.state,
-                        ordered_use.now_ms,
-                    )
-                {
-                    return Err(DurabilityError::InvalidStoredState);
-                }
-                project(&mut runtime, day, ordered_use.state)
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                if let Some(map) = context.1 {
-                    project_map(map, day)?;
-                    if let Some(book) = context.3 {
-                        escort::project(
-                            &mut runtime,
-                            day,
-                            |key| book.display_name(key).is_some(),
-                            |position| {
-                                context.4.index().lookup(
-                                    context.4.scope(),
-                                    crate::content::LogicalCell {
-                                        x: position.x,
-                                        y: position.y,
-                                        z: i32::from(position.floor),
-                                    },
-                                ) == Ok(crate::content::CollisionClass::Walkable)
-                            },
-                        )
-                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    }
-                }
+                show(
+                    &mut runtime,
+                    context.1,
+                    context.3,
+                    context.4,
+                    day,
+                    ordered_use,
+                )?;
+                context.5 = Some((*day, ordered_use));
                 Ok(())
             },
         )
-        .await
+        .await?;
+    // A pass whose COMMIT failed returned above: nothing of it is held.
+    Ok(context.5.filter(|_| projected))
 }
 
 pub(in crate::node) fn project_map_parts(

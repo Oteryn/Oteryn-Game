@@ -117,7 +117,6 @@ None of these is reached by an ordinary monster's turn.
 | Raid wave or cue whose area does not fit a copy | falls back to the old transaction |
 | Cake extraction, Feroxa map and spectators, Pale Count lair (`GT/raid_live_world/`) | the event state is durable and shared by the channels |
 | `check_raid_schedules` once a minute, `publish_raid_activity` | the draw changes the durable chance and check slot of the World, which all channels share under one lock; background pass, no guard |
-| `poll_bank_robbery`, `poll_world_creature_cycle`, `project_world_change_counters` (`apps/game-server/src/node/raid_scheduler.rs`), each one pass a second in every channel, also with nothing due | not part of a turn and another owner's file; the largest idle load that is left, and a World clock in memory would remove it |
 | Item and world sweeps (`GT/source_item_cycle.rs`) | item deadlines and map items; not part of a turn |
 | NPC town crier text (`GT/npc_voice.rs`) | the announcement board; only when that NPC speaks |
 
@@ -126,3 +125,26 @@ None of these is reached by an ordinary monster's turn.
 Target ranking still runs on the channel's own task. Moving it to workers would change the order of
 the random draws, so it needs its own change and a measurement. Far monsters cost no turn: only
 creatures a player can see are admitted, and an arrival wakes the rest.
+
+## 9. World polls that take no write pass while nothing is due
+
+`apps/game-server/src/node/raid_scheduler.rs` asked for a write pass three times a second in every
+Channel. Each poll now reads first on a read connection, without a lock, and takes the write pass only
+when that read finds something to write. What the Channel shows is put into its memory again on every
+tick, so a blocked place or an escorted NPC is still served each second. A read that fails proves
+nothing: the poll runs. `OTERYN_WORLD_POLLS_READ_FIRST` is on by default; exactly `0` polls each tick.
+
+| Poll | Can become due through | How the Channel notices |
+|---|---|---|
+| `poll_bank_robbery` | the hour of the boot clock; the first poll of an epoch; a claim by another Channel | the next hour is computed; the rest by the look every 10 s |
+| | the kill of the robber, the returned bag, a new epoch (they only end what is shown) | the look every 10 s |
+| `poll_world_creature_cycle` | the next wave and the end of the cycle | computed |
+| | a horse brought back in this Channel | the cursor in memory, on the next tick |
+| | a paid horse rental in any Channel, a return in another Channel, a new epoch, a retiring World | the look every 10 s |
+| `project_world_change_counters` | kills, quests, item burns, extinguished fires, shared objects, the escort, the timed objects, the ordered use, the reset, in any Channel, process or by staff | the versions of those rows are read every second |
+| | the deadline of a counter or a timed object | counted in the same read |
+| | a spectator in an open personal gate | the positions in memory; it takes the pass every second, as before |
+| | anything else | the pass runs at least every 10 s |
+
+A staff command has no path of its own to these rows; an edit by hand is a row change like any other.
+Without read connections (`read_connections = 0`) the look itself runs on the write connection.
