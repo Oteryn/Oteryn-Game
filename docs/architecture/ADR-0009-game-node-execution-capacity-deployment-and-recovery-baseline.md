@@ -238,7 +238,7 @@ Critical durable operations must be atomic, idempotent and recoverable across Ga
 
 Such operations require accepted transaction boundaries, stable operation/command identities, generation fencing and durable audit/outbox evidence. A crash cannot leave one item authoritatively present in two locations.
 
-**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.3).** An operation that DUR-02 §6.1 declares channel-batched is atomic, idempotent and recoverable in this sense from the commit of its batch.
 Before that it may be lost, but only as part of one common suffix of its Channel or Instance and never beyond 10 seconds of simulation. No crash may leave an
 item present in two locations or in none.

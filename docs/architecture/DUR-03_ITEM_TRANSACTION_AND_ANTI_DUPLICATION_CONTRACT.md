@@ -61,7 +61,7 @@ For this contract, a **durable ItemInstance** is a concrete GAME-ITEM ItemInstan
 
 A runtime-only transient object/loot candidate that has never become acknowledged durable gameplay value may remain under FND/gameplay runtime ownership until its owning gameplay/content contract defines a materialization operation. DUR-03 does not silently turn every transient runtime object into a persisted item.
 
-**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** Loot, conjured or rewarded items created by a channel-batched MINT are runtime-only until the
 commit of their batch. Their ItemInstanceId is allocated when the MINT is applied and is not reused if the batch is lost.
 
@@ -89,7 +89,7 @@ For every committed logical durable value transaction `T`, a conforming implemen
 
 If one property cannot be proven for an operation class, that class is not DUR-03-conforming.
 
-**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** For a channel-batched transaction (DUR-02 §6.1) `T` counts as
 committed with its batch. Properties 1-11 hold for every durable state that DUR-02 §6.1(a) allows. Several uses of one
 stack may form one BURN `T` that lists every covered command.
@@ -276,7 +276,7 @@ DB completion arrives as a new normalized authoritative input.
 - ambiguous => reserved value remains non-spendable until DUR-03 reconciliation classifies durable outcome;
 - stale completion under old ownership generation cannot mutate new runtime authority; replacement/current owner reconciles durable receipt/state.
 
-**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** For a channel-batched transaction between
 owned locations of one scope this replaces §7.1 item 4, §7.2 and §7.3: the affected value stays available to later
 mutations **of the same scope**, which are ordered after it. It is not available to a transaction outside the class,
@@ -308,7 +308,7 @@ When an acknowledged durable ItemInstance moves from Character inventory/equipme
 - ordinary GameNode crash after durable success cannot make the item disappear or reappear at old Character location;
 - if runtime cannot safely establish/recover the ground projection, the operation fails/holds according to its transaction state rather than acknowledging a lossy drop.
 
-**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** A channel-batched drop is acknowledged as a runtime result. A crash before the
 commit restores the item at its previous location together with the whole scope; it never leaves the item at both or at
 neither. After the commit this section applies without change.
@@ -323,13 +323,26 @@ neither. After the commit this section applies without change.
 - runtime removes/reconciles stale ground projection after known commit;
 - lost response/crash reconciles same TransactionId/committed location, never a second copy.
 
-**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** The same applies to a channel-batched
 pickup. A pickup by another Character is ordered after the drop. A crash may leave the drop durable without the pickup, never the
 pickup without the drop, because a save is a prefix of the order of the whole scope (DUR-02 §6.1 (h)). Test:
 `a_crash_between_two_saves_leaves_a_prefix_across_characters`. Independently of the writer, `game_item_location_exclusivity_guard()` refuses at commit
 a live item that does not have exactly one location. No item mutation is channel-batched yet: stage C1 holds none, and
 design §8.3 names what must be proven first.
+
+The proof against duplicates and losses is the ItemInstanceId. After any crash the set of live ids, each with amount and holder, equals the set
+that a prefix of play had, and `SELECT * FROM game_item_custody_findings()` (migration 5282, read only) returns no row: no id in two places, none in
+no place, none without an owner at the end of its container chain, no retired id with a place. For stacks:
+
+| Change | Source stack | Other stack |
+|---|---|---|
+| Split, or a drop of a part | keeps its id with the rest | the part gets a **new** id |
+| Whole stack onto a stack with room for all | is retired, quantity 0, in no place | keeps its id with the sum |
+| Whole stack onto a stack with room for a part | keeps its id with the rest | keeps its id, now full |
+| Whole stack to the Ground, trade, corpse loot into free space | keeps its id | none |
+
+The sum of the quantities of a definition is the same before and after each of them. Tests: `apps/game-server/tests/support/authority_cases/channel_save_items.rs`.
 
 ### 9.2 Pickup/materialization of runtime-only loot candidate
 
@@ -492,7 +505,7 @@ occurrence) in the receipt's transaction; no item is touched. Migration 0060 req
 amount to equal the line's `dust_spent`, and no entry when it is 0. The Lunar Ascension Orb BURN is
 not admitted yet: every line's orb cost stays 0 and ORB_RANK is refused `NOT_ADMITTED`.
 
-**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** In amendment TIMED-RT-1b "A physical transaction carries at most one timed
 write" becomes "A *logical* transaction carries at most one timed write". A physical transaction may carry several only
 for channel-batched mutations, at most one per item. The guard of migration 0058 keeps its refusal for every physical
@@ -2020,7 +2033,7 @@ Runtime checkpoint, network send or in-memory projection is not durable success.
 
 For runtime-ground transactions, user-visible completion may additionally wait for current runtime reconciliation as required by owning gameplay/FND implementation, but no acknowledgement may precede durable commit or claim a result that cannot safely recover.
 
-**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.2).** For a channel-batched mutation the reply to the player is a *runtime
 result*, not `success acknowledged` in the sense of this section. The implication holds from the commit of its batch. A
 receipt, an audit record, an outbox event and any answer to another service are given only after that commit.

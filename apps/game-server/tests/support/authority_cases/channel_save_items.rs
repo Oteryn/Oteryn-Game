@@ -1,0 +1,1504 @@
+//! Items beside the background save (DUR-02 section 6.1, DUR-03 section 9): the real list, the
+//! real saver and the real item writers on PostgreSQL.
+//!
+//! Every ItemInstanceId is one item. After each crash the whole set of live ids in memory, with
+//! amount and holder, is compared with the whole set in the database, and
+//! `game_item_custody_findings()` must be empty: no id twice, none lost, none without an owner.
+//! The process "crashes" when its future is dropped; a database crash is a killed server process.
+use crate::channel_batch::{position, rules};
+use crate::corpse_transfer_postgres_cases::{
+    SECOND_CHARACTER, SECOND_SESSION, command_of, equip_backpack, mint_corpse, put_loot,
+    seed_second_character, set_materialized_ago, take, typed,
+};
+use crate::domain::CharacterId;
+use crate::durability::channel_batch::{DurableChannelStore, SaveRefusalReason, SaveSession};
+use crate::durability::character_authority::ReconciledCharacterAuthority;
+use crate::durability::character_equipment::{
+    assert_equipment_authority_in_transaction, initialize_equipment_in_transaction,
+};
+use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
+use crate::durability::item_loop_move::{
+    ItemLoopContent, LoopDestination, LoopGround, LoopMoveRequest,
+};
+use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::item_transfer::{
+    CurrentCharacterItemFence, ItemDefinitionFacts, ItemStackClass, ItemTransferOutcome,
+    ItemWeightLookup, ItemWeightRefused,
+};
+use crate::durability::item_weight_lookup::TEST_WEIGHTS;
+use crate::durability::player_trade::{PlayerTradeContent, PlayerTradeRequest, TradeParticipant};
+use crate::durability::runtime_scope_assignment::{
+    AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+    RuntimeScopeAssignmentWriter,
+};
+use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::{with_commit_transport_loss, with_single_stalled_commit_response};
+use crate::foundation::{
+    ChannelId, ConnectionGeneration, GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+    WorldId,
+};
+use crate::gameplay_transport::channel_journal::{
+    ChannelJournal, ChannelOwner, NotReady, NotRecorded, RunEnd, SaveReport, Timing,
+};
+use crate::item_transfer_postgres_cases::{
+    BACKPACK, CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id,
+    runtime, to_backpack, uuid_text,
+};
+use oteryn_foundation::CancellationToken;
+use oteryn_gameplay_economy::player_trade::TradeFlag;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tokio::time::Instant;
+
+const BAG: &str = "fixture:b3.bag";
+const COIN: &str = "fixture:b3.coin";
+const STONE: &str = "fixture:b3.stone";
+const DIGEST: [u8; 32] = [1; 32];
+/// A free Ground cell (x=5, y=6, floor=7).
+const CELL: [u8; 10] = [0, 0, 0, 5, 0, 0, 0, 6, 0, 7];
+const OTHER_CHANNEL: u8 = 44;
+
+// ---- the players ----
+
+/// One session of a Character on a Channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Who {
+    character: u8,
+    session: u8,
+    lease: u64,
+    channel: u8,
+}
+
+const A: Who = Who {
+    character: CHARACTER,
+    session: SESSION,
+    lease: 1,
+    channel: CHANNEL,
+};
+const B: Who = Who {
+    character: SECOND_CHARACTER,
+    session: SECOND_SESSION,
+    lease: 1,
+    channel: CHANNEL,
+};
+
+impl Who {
+    fn place(self) -> String {
+        uuid_text(id(self.character))
+    }
+
+    fn save(self) -> TestResult<SaveSession> {
+        Ok(SaveSession {
+            character: CharacterId::from_bytes(id(self.character)).map_err(debug)?,
+            game_session: GameSessionId::decode(&id(self.session)).map_err(debug)?,
+            lease_generation: self.lease,
+        })
+    }
+
+    fn fence(self) -> TestResult<CurrentCharacterItemFence> {
+        Ok(CurrentCharacterItemFence {
+            character_id: CharacterId::from_bytes(id(self.character)).map_err(debug)?,
+            game_session_id: GameSessionId::decode(&id(self.session)).map_err(debug)?,
+            connection_generation: ConnectionGeneration::new(1).map_err(debug)?,
+            character_lease_generation: self.lease,
+            runtime_scope: scope_of(self.channel)?,
+            scope_ownership_generation: ScopeOwnershipGeneration::new(1).map_err(debug)?,
+        })
+    }
+}
+
+fn scope_of(channel: u8) -> TestResult<RuntimeScopeRefV1> {
+    Ok(RuntimeScopeRefV1::channel(
+        WorldId::decode(&id(WORLD)).map_err(debug)?,
+        ChannelId::decode(&id(channel)).map_err(debug)?,
+    ))
+}
+
+// ---- the content ----
+
+/// A backpack of 20, bags of 2, coins that stack to 100 and plain stones. Everything weighs 1.
+struct Content;
+
+fn facts_of(key: &str) -> Option<(ItemStackClass, Option<u32>)> {
+    match key {
+        BACKPACK => Some((ItemStackClass::NonStackable, Some(20))),
+        BAG => Some((ItemStackClass::NonStackable, Some(2))),
+        COIN => Some((
+            ItemStackClass::Stackable {
+                proven_maximum: Some(100),
+            },
+            None,
+        )),
+        STONE => Some((ItemStackClass::NonStackable, None)),
+        _ => None,
+    }
+}
+
+impl ItemWeightLookup for Content {
+    fn generation_digest(&self) -> [u8; 32] {
+        [0xD1; 32]
+    }
+
+    fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
+        self.loop_facts(definition)
+            .map(|_| 1)
+            .ok_or(ItemWeightRefused::Unknown)
+    }
+}
+
+impl ItemLoopContent for Content {
+    fn loop_content_digest(&self) -> [u8; 32] {
+        DIGEST
+    }
+
+    fn loop_facts(&self, definition: &TypedDefinitionRef) -> Option<ItemDefinitionFacts> {
+        if definition.family != "Item" || definition.revision_ref != "definition-r1" {
+            return None;
+        }
+        let (stack, container_capacity) = facts_of(&definition.production_key)?;
+        Some(ItemDefinitionFacts {
+            weight: Some(1),
+            definition: definition.clone(),
+            stack,
+            container_capacity,
+            container_slot_equip_pattern: container_capacity.is_some(),
+        })
+    }
+}
+
+impl PlayerTradeContent for Content {
+    fn player_trade_flags(&self, _: &TypedDefinitionRef) -> Option<(TradeFlag, bool)> {
+        Some((TradeFlag::Unknown, true))
+    }
+}
+
+// ---- one process ----
+
+/// What the Channel holds in memory for the saver: who plays, and a step that all of them take
+/// together, so a save that held only one of them would show.
+struct Owner {
+    who: RefCell<Vec<Who>>,
+    step: Cell<i32>,
+    /// An item action runs. The writers of items refuse a busy holder instead of waiting.
+    quiet: Cell<bool>,
+    reports: RefCell<Vec<SaveReport>>,
+}
+
+impl Owner {
+    fn new(who: &[Who]) -> Self {
+        Self {
+            who: RefCell::new(who.to_vec()),
+            step: Cell::new(0),
+            quiet: Cell::new(false),
+            reports: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// Everybody takes one step at the same moment of play.
+    fn walk(&self, journal: &ChannelJournal) {
+        let step = self.step.get() + 1;
+        self.step.set(step);
+        for who in self.who.borrow().iter() {
+            record(journal, *who, step).ok();
+        }
+    }
+
+    fn sessions(&self) -> TestResult<Vec<SaveSession>> {
+        self.who.borrow().iter().map(|who| who.save()).collect()
+    }
+
+    fn count(&self, matches: impl Fn(&SaveReport) -> bool) -> usize {
+        self.reports
+            .borrow()
+            .iter()
+            .filter(|report| matches(report))
+            .count()
+    }
+}
+
+fn record(journal: &ChannelJournal, who: Who, step: i32) -> Result<(), NotRecorded> {
+    let sequence = u64::try_from(step).expect("steps count up");
+    journal.record_position(
+        who.save().expect("fixture session"),
+        position(sequence, step).expect("fixture position"),
+    )
+}
+
+impl ChannelOwner for Owner {
+    async fn collect(&self, journal: &ChannelJournal) {
+        if !self.quiet.get() {
+            self.walk(journal);
+        }
+    }
+
+    fn report(&self, report: SaveReport) {
+        self.reports.borrow_mut().push(report);
+    }
+}
+
+fn journal_of(channel: u8, save: Duration) -> TestResult<ChannelJournal> {
+    Ok(ChannelJournal::new(
+        true,
+        scope_of(channel)?,
+        ScopeOwnershipGeneration::new(1).map_err(debug)?,
+        Arc::new(rules()?),
+        Timing {
+            save,
+            ..Timing::default()
+        },
+    ))
+}
+
+const OFTEN: Duration = Duration::from_millis(50);
+/// Only what asks for an early save is saved.
+const RARELY: Duration = Duration::from_secs(3_600);
+
+fn soon() -> Instant {
+    Instant::now() + Duration::from_secs(20)
+}
+
+async fn until(what: &str, mut ready: impl AsyncFnMut() -> TestResult<bool>) -> TestResult {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !ready().await? {
+        if Instant::now() >= end {
+            return Err(format!("still waiting for {what}").into());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Ok(())
+}
+
+/// The database with two Characters, and the item rules of both.
+struct Stage<'a, 'f, 's> {
+    h: &'a Harness,
+    authority: &'a ReconciledCharacterAuthority<'f, 's>,
+}
+
+/// One item action, as the server would send it again after a lost answer.
+#[derive(Clone)]
+enum Action {
+    Move(Who, u64, LoopMoveRequest),
+    /// A whole entry of a corpse into the backpack.
+    Take(Who, u64, [u8; 16]),
+    Trade(Box<PlayerTradeRequest>),
+}
+
+/// Memory: every live id with its amount and its holder.
+type Items = BTreeMap<String, (i64, String)>;
+
+impl Stage<'_, '_, '_> {
+    /// Run `play` beside the saver. The process is gone when it returns: nothing is stopped or
+    /// saved in order.
+    async fn beside<T>(
+        &self,
+        journal: &ChannelJournal,
+        owner: &Owner,
+        play: impl Future<Output = TestResult<T>>,
+    ) -> TestResult<T> {
+        let store = DurableChannelStore::new(&self.h.root, self.authority, &self.h.node);
+        let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+        tokio::select! {
+            biased;
+            result = play => result,
+            end = journal.run(&store, owner, &sequencer, &shutdown) => {
+                Err(format!("the saver ended with {end:?}").into())
+            }
+        }
+    }
+
+    /// Run `play` beside the saver, then stop as planned.
+    async fn to_the_end(
+        &self,
+        journal: &ChannelJournal,
+        owner: &Owner,
+        play: impl Future<Output = TestResult>,
+    ) -> TestResult<RunEnd> {
+        let store = DurableChannelStore::new(&self.h.root, self.authority, &self.h.node);
+        let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+        let (end, played) =
+            tokio::join!(journal.run(&store, owner, &sequencer, &shutdown), async {
+                let played = play.await;
+                shutdown.cancel();
+                played
+            });
+        played.map(|()| end)
+    }
+
+    /// Commit first, for both players: their play is saved, then the action commits by itself.
+    /// `lost` withholds the answer of its COMMIT.
+    async fn act(
+        &self,
+        journal: &ChannelJournal,
+        owner: &Owner,
+        action: &Action,
+        lost: bool,
+    ) -> TestResult {
+        owner.walk(journal);
+        owner.quiet.set(true);
+        let result = async {
+            let frozen = journal
+                .commit_first(&owner.sessions()?, soon())
+                .await
+                .map_err(debug)?;
+            let result = self.send(action, lost).await;
+            drop(frozen);
+            result
+        }
+        .await;
+        owner.quiet.set(false);
+        result
+    }
+
+    async fn send(&self, action: &Action, lost: bool) -> TestResult {
+        let (h, authority) = (self.h, self.authority);
+        match action {
+            Action::Move(who, command, request) => {
+                let fence = who.fence()?;
+                let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
+                maybe_lost(
+                    lost,
+                    0,
+                    h.root.commit_item_loop_move(
+                        &permit,
+                        authority,
+                        &h.node,
+                        &fence,
+                        command_of(who.session, *command)?,
+                        &Content,
+                        request.clone(),
+                    ),
+                )
+                .await?
+                .map_err(debug)?;
+            }
+            Action::Take(who, command, item) => {
+                let fence = who.fence()?;
+                let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
+                let mut candidate = h
+                    .root
+                    .freeze_item_transfer(
+                        authority,
+                        &h.node,
+                        fence,
+                        take(who.session, *command, *item)?,
+                        &TEST_WEIGHTS,
+                    )
+                    .await
+                    .map_err(debug)?;
+                // Its first COMMIT only counts the attempt.
+                maybe_lost(
+                    lost,
+                    1,
+                    h.root.commit_item_transfer(
+                        &permit,
+                        authority,
+                        &h.node,
+                        fence,
+                        &mut candidate,
+                        &TEST_WEIGHTS,
+                    ),
+                )
+                .await
+                .map_err(debug)?;
+            }
+            Action::Trade(request) => {
+                let permit = SpellLanePermit::of_fresh_scope(scope_of(CHANNEL)?).await?;
+                maybe_lost(
+                    lost,
+                    0,
+                    h.root.exchange_player_trade(
+                        &permit,
+                        authority,
+                        &h.node,
+                        [A.fence()?, B.fence()?],
+                        &Content,
+                        (**request).clone(),
+                    ),
+                )
+                .await?
+                .map_err(debug)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The trade of one direct backpack item of each side.
+    async fn trade(&self, round: u8, items: [[u8; 16]; 2]) -> TestResult<Action> {
+        let h = self.h;
+        let last = u64::MAX - 2 * u64::from(round);
+        let fences = [A.fence()?, B.fence()?];
+        let commands = [
+            command_of(A.session, last)?,
+            command_of(B.session, last - 1)?,
+        ];
+        let [first, second] = h
+            .root
+            .observe_player_trade(self.authority, &h.node, fences, commands, items, DIGEST)
+            .await?
+            .map_err(debug)?;
+        let tag = 180 + 3 * round;
+        Ok(Action::Trade(Box::new(PlayerTradeRequest {
+            pair: command_of(B.session, 70 + u64::from(round))?,
+            occurrence_id: id(tag),
+            transaction_id: id(tag + 1),
+            event_id: id(tag + 2),
+            occurred_at_unix_ms: 1_800_000_000_000,
+            participants: [
+                TradeParticipant {
+                    accepted: fences[0],
+                    command: commands[0],
+                    leaf: first,
+                },
+                TradeParticipant {
+                    accepted: fences[1],
+                    command: commands[1],
+                    leaf: second,
+                },
+            ],
+            content_digest: DIGEST,
+            weight_digest: Content.generation_digest(),
+            node_id: *h.node.fact().node_id().as_bytes(),
+            node_registration_revision: h.node.fact().registration_revision(),
+            content_revision: "content-1".into(),
+            ruleset_revision: "ruleset-1".into(),
+            sim_revision: "sim-1".into(),
+        })))
+    }
+
+    /// Mint on the Ground and carry into the backpack of `who`.
+    async fn carry(&self, who: Who, n: u64, key: &str, quantity: u32) -> TestResult<[u8; 16]> {
+        let item = self.h.mint(self.authority, key, quantity).await?;
+        let definition = typed("Item", key, "definition-r1");
+        let (stack, _) = facts_of(key).ok_or("unknown fixture item")?;
+        let facts = ItemDefinitionFacts {
+            weight: Some(1),
+            definition,
+            stack,
+            container_capacity: None,
+            container_slot_equip_pattern: false,
+        };
+        let request = to_backpack(command_of(who.session, n)?, item, facts);
+        match self
+            .h
+            .transfer(self.authority, who.fence()?, request)
+            .await
+            .map_err(debug)?
+        {
+            ItemTransferOutcome::Committed(_) => Ok(item),
+            other => Err(format!("expected a commit, got {other:?}").into()),
+        }
+    }
+
+    /// Activate the content of `channel` and give this test the right to do so.
+    async fn activate(&self, channel: u8) -> TestResult {
+        sqlx::query(
+            "INSERT INTO game_control_scope_grants \
+             VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)",
+        )
+        .bind(id(WORLD).as_slice())
+        .bind(id(channel).as_slice())
+        .execute(&self.h.pool)
+        .await?;
+        sqlx::query(
+            "SELECT game_content_record_activation(encode($1,'hex')::uuid, \
+             encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)",
+        )
+        .bind(id(WORLD).as_slice())
+        .bind(id(channel).as_slice())
+        .bind(DIGEST.as_slice())
+        .bind([2_u8; 32].as_slice())
+        .bind([3_u8; 32].as_slice())
+        .execute(&self.h.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn initialize_equipment(&self, who: Who) -> TestResult {
+        let mut tx = self.h.pool.begin().await?;
+        sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+            .execute(&mut *tx)
+            .await?;
+        let equipment = assert_equipment_authority_in_transaction(
+            &mut tx,
+            &self.h.root,
+            self.authority,
+            &self.h.node,
+            &who.fence()?,
+            command_of(who.session, 90)?,
+            DIGEST,
+        )
+        .await
+        .map_err(debug)?;
+        initialize_equipment_in_transaction(&mut tx, &equipment)
+            .await
+            .map_err(debug)?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Every live id in the database with its amount and holder. An id in two places has both.
+    async fn stored(&self) -> TestResult<Items> {
+        let rows: Vec<(String, i64, String)> = sqlx::query_as(
+            "WITH RECURSIVE held(item, holder) AS ( \
+                 SELECT item_instance_id, 'ground'::text FROM game_item_ground_locations \
+                 UNION ALL \
+                 SELECT item_instance_id, 'corpse' FROM game_item_corpse_container_entries \
+                 UNION ALL \
+                 SELECT item_instance_id, character_id::text FROM game_item_container_slots \
+                 UNION ALL \
+                 SELECT item_instance_id, character_id::text FROM game_item_container_entries \
+                 UNION ALL \
+                 SELECT n.item_instance_id, h.holder FROM game_item_nested_entries n \
+                   JOIN held h ON h.item = n.parent_item_instance_id) \
+             SELECT i.item_instance_id::text, i.quantity, \
+                    COALESCE(string_agg(h.holder, '+' ORDER BY h.holder), 'nowhere') \
+               FROM game_item_instances i LEFT JOIN held h ON h.item = i.item_instance_id \
+              WHERE i.lifecycle = 1 GROUP BY i.item_instance_id, i.quantity",
+        )
+        .fetch_all(&self.h.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(item, quantity, holder)| (item, (quantity, holder)))
+            .collect())
+    }
+
+    async fn findings(&self) -> TestResult<Vec<(String, String)>> {
+        Ok(sqlx::query_as(
+            "SELECT item_instance_id::text, finding FROM game_item_custody_findings()",
+        )
+        .fetch_all(&self.h.pool)
+        .await?)
+    }
+
+    /// The whole set of ids in memory is the whole set in the database.
+    async fn same(&self, memory: &Items, when: &str) -> TestResult {
+        assert_eq!(&self.stored().await?, memory, "{when}");
+        let findings = self.findings().await?;
+        assert!(findings.is_empty(), "{when}: {findings:?}");
+        Ok(())
+    }
+
+    /// The step in the saved position of `who`, or -1.
+    async fn step(&self, who: Who) -> TestResult<i32> {
+        Ok(sqlx::query_scalar(
+            "SELECT COALESCE(max(tile_x), -1)::int FROM game_character_last_positions \
+              WHERE character_id = encode($1,'hex')::uuid",
+        )
+        .bind(id(who.character).as_slice())
+        .fetch_one(&self.h.pool)
+        .await?)
+    }
+
+    /// The saved step of both players. A save never holds only one of them.
+    async fn common_step(&self) -> TestResult<i32> {
+        let (a, b): (i32, i32) = sqlx::query_as(
+            "SELECT COALESCE(max(tile_x) FILTER (WHERE character_id = encode($1,'hex')::uuid), -1)::int, \
+                    COALESCE(max(tile_x) FILTER (WHERE character_id = encode($2,'hex')::uuid), -1)::int \
+               FROM game_character_last_positions",
+        )
+        .bind(id(A.character).as_slice())
+        .bind(id(B.character).as_slice())
+        .fetch_one(&self.h.pool)
+        .await?;
+        assert_eq!(a, b, "a save held one Character without the other");
+        Ok(a)
+    }
+
+    async fn saved_up_to(&self, step: i32) -> TestResult {
+        until("the save", async || Ok(self.common_step().await? >= step)).await
+    }
+
+    /// As [`Self::saved_up_to`], while one of them has left or logs in again.
+    async fn each_saved_up_to(&self, step: i32) -> TestResult {
+        until("the save of each player", async || {
+            Ok(self.step(A).await? >= step && self.step(B).await? >= step)
+        })
+        .await
+    }
+
+    /// End the session `old` and start `new` for the same Character, as the login does.
+    async fn swap(&self, old: Who, new: Who) -> TestResult {
+        let (old_session, new_session) = (uuid_text(id(old.session)), uuid_text(id(new.session)));
+        let character = uuid_text(id(old.character));
+        for statement in [
+            format!(
+                "UPDATE game_durability_reconnect_sessions SET session_state = 3 \
+                  WHERE game_session_id = '{old_session}'"
+            ),
+            format!(
+                "INSERT INTO game_durability_reconnect_sessions(\
+                   game_session_id,account_id,character_id,world_id,runtime_scope_kind,\
+                   runtime_scope_world_id,runtime_scope_channel_id,control_loss_epoch,\
+                   original_grace_deadline,predecessor_generation,character_lease_generation,\
+                   scope_ownership_generation,current_generation,current_transport_ref,session_state) \
+                 SELECT '{new_session}',account_id,character_id,world_id,runtime_scope_kind,\
+                   runtime_scope_world_id,'{}',control_loss_epoch,\
+                   original_grace_deadline,predecessor_generation,{},\
+                   scope_ownership_generation,1,decode(repeat('{:02x}',16),'hex'),1 \
+                   FROM game_durability_reconnect_sessions WHERE game_session_id = '{old_session}'",
+                uuid_text(id(new.channel)),
+                new.lease,
+                new.session,
+            ),
+            format!(
+                "UPDATE game_durability_admission_account_guards \
+                    SET holder_game_session_id = '{new_session}' \
+                  WHERE holder_game_session_id = '{old_session}'"
+            ),
+            format!(
+                "UPDATE game_durability_admission_character_guards \
+                    SET holder_game_session_id = '{new_session}', lease_generation = {} \
+                  WHERE character_id = '{character}'",
+                new.lease
+            ),
+        ] {
+            self.h.tamper(&statement).await?;
+        }
+        Ok(())
+    }
+
+    /// Let the node of this test own a second Channel, ready and with the same content.
+    async fn own_other_channel(&self) -> TestResult {
+        let h = self.h;
+        sqlx::query(
+            "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation) \
+             VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1)",
+        )
+        .bind(id(WORLD).as_slice())
+        .bind(id(OTHER_CHANNEL).as_slice())
+        .execute(&h.pool)
+        .await?;
+        let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "channel-save-writer")
+            .await
+            .map_err(debug)?;
+        let assigned = writer
+            .submit(&AssignmentRequest {
+                operation_key: OperationKey::from_bytes([8_u8; 32]),
+                actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+                command: AssignmentCommand::Assign {
+                    scope: scope_of(OTHER_CHANNEL)?,
+                    target: h.node.fact(),
+                },
+            })
+            .await
+            .map_err(debug)?;
+        let AssignmentOutcome::Committed(receipt) = assigned else {
+            return Err(format!("unexpected assignment outcome: {assigned:?}").into());
+        };
+        assert_eq!(receipt.assignment.ownership_generation, 1);
+        // The readiness of the first Channel, under the key of the second: kind, World, Channel.
+        h.tamper(&format!(
+            "INSERT INTO game_durability_admission_runtime_guards \
+             SELECT overlay(scope_key placing decode('{}','hex') from 18), ownership_generation, \
+                    ready, publication_revision, source_authority, source_revision, \
+                    decision_identity, source_observed_at, clock_uncertainty_seconds, change_json \
+               FROM game_durability_admission_runtime_guards \
+              WHERE substring(scope_key from 18) = decode('{}','hex')",
+            uuid_text(id(OTHER_CHANNEL)).replace('-', ""),
+            uuid_text(id(CHANNEL)).replace('-', ""),
+        ))
+        .await?;
+        self.activate(OTHER_CHANNEL).await
+    }
+
+    // ---- killed server processes ----
+
+    /// The server process that reaches one of `points` ends there, as in a database crash.
+    async fn arm(&self, points: &[(&str, &str)]) -> TestResult {
+        for (table, trigger) in points {
+            self.execute(format!(
+                "CREATE {trigger} EXECUTE FUNCTION channel_save_kill()"
+            ))
+            .await
+            .map_err(|error| format!("{table}: {error}"))?;
+        }
+        Ok(())
+    }
+
+    /// Back to a healthy database, after its restart.
+    async fn disarm(&self, points: &[(&str, &str)]) -> TestResult {
+        for (table, _) in points {
+            self.execute(format!("DROP TRIGGER channel_save_kill ON {table}"))
+                .await?;
+        }
+        self.h.root.await_ready().await?;
+        Ok(())
+    }
+
+    async fn execute(&self, statement: String) -> TestResult {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(&self.h.pool)
+            .await?;
+        Ok(())
+    }
+
+    async fn kills(&self) -> TestResult<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT CASE WHEN is_called THEN last_value ELSE 0 END FROM channel_save_kills",
+        )
+        .fetch_one(&self.h.pool)
+        .await?)
+    }
+}
+
+/// Withhold the answer of the COMMIT after `skip` others, when `lost` is set.
+async fn maybe_lost<T>(lost: bool, skip: usize, commit: impl Future<Output = T>) -> T {
+    if !lost {
+        return commit.await;
+    }
+    let (result, reached) = with_single_stalled_commit_response(skip, commit).await;
+    assert!(reached, "no COMMIT was answered late");
+    result
+}
+
+fn drop_on_ground(item: [u8; 16]) -> LoopMoveRequest {
+    LoopMoveRequest {
+        item,
+        count: None,
+        pickup_cell: None,
+        destination: LoopDestination::Ground(LoopGround {
+            spatial_position: CELL.to_vec(),
+            map_revision: "map-1".into(),
+            content_revision: "content-1".into(),
+            placement_context: id(6).to_vec(),
+        }),
+    }
+}
+
+fn pick_up(item: [u8; 16]) -> LoopMoveRequest {
+    LoopMoveRequest {
+        item,
+        count: None,
+        pickup_cell: Some(CELL.to_vec()),
+        destination: LoopDestination::MainBackpack,
+    }
+}
+
+fn into(item: [u8; 16], container: [u8; 16]) -> LoopMoveRequest {
+    LoopMoveRequest {
+        item,
+        count: None,
+        pickup_cell: None,
+        destination: LoopDestination::Container(container),
+    }
+}
+
+fn put(memory: &mut Items, item: [u8; 16], quantity: i64, place: &str) {
+    memory.insert(uuid_text(item), (quantity, place.into()));
+}
+
+/// Two Characters with a backpack each on Channel 43. A route-less lane has no database.
+fn run<F>(tag: &'static str, body: F) -> TestResult
+where
+    F: AsyncFnOnce(&Stage<'_, '_, '_>) -> TestResult + Send + 'static,
+{
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    let test = move || -> TestResult {
+        runtime()?.block_on(async move {
+            // Node boot parses these callbacks. The first drop reads them inside its pass.
+            oteryn_gameplay_quests::quest::reward_callbacks::load()?;
+            let h = Harness::create(admin, tag).await?;
+            seed_second_character(&h.pool).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let stage = Stage {
+                h: &h,
+                authority: &authority,
+            };
+            for who in [A, B] {
+                equip_backpack(&h, &authority, who.fence()?, who.session).await?;
+            }
+            stage.activate(CHANNEL).await?;
+            for who in [A, B] {
+                stage.initialize_equipment(who).await?;
+            }
+            stage
+                .execute("CREATE SEQUENCE channel_save_kills".into())
+                .await?;
+            stage
+                .execute(
+                    "CREATE FUNCTION channel_save_kill() RETURNS trigger \
+                     LANGUAGE plpgsql SECURITY DEFINER \
+                     SET search_path = pg_catalog, public, pg_temp AS $$ BEGIN \
+                         PERFORM nextval('public.channel_save_kills'); \
+                         PERFORM pg_terminate_backend(pg_backend_pid()); \
+                         PERFORM pg_sleep(10); \
+                         RETURN NULL; \
+                     END $$"
+                        .into(),
+                )
+                .await?;
+            body(&stage).await?;
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || test().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "the test thread panicked")?
+        .map_err(Into::into)
+}
+
+// ---- crashes of the saver ----
+
+/// The database ends the save at its number, between the rows of A and B, and at its COMMIT.
+/// Each time both Characters are back at one earlier step, every item is where it was, and the
+/// next process goes on from there.
+#[test]
+fn a_crash_anywhere_in_a_save_keeps_every_item_once() -> TestResult {
+    run("channel_save_crash", async |stage| {
+        let between = format!(
+            "TRIGGER channel_save_kill BEFORE INSERT OR UPDATE ON game_character_last_positions \
+             FOR EACH ROW WHEN (NEW.character_id = '{}')",
+            B.place()
+        );
+        let points = [
+            (
+                "game_channel_batches",
+                "TRIGGER channel_save_kill BEFORE UPDATE ON game_channel_batches \
+                 FOR EACH ROW WHEN (NEW.batch_seq > OLD.batch_seq)",
+            ),
+            ("game_character_last_positions", between.as_str()),
+            (
+                "game_channel_batches",
+                "CONSTRAINT TRIGGER channel_save_kill AFTER UPDATE ON game_channel_batches \
+                 DEFERRABLE INITIALLY DEFERRED \
+                 FOR EACH ROW WHEN (NEW.batch_seq > OLD.batch_seq)",
+            ),
+        ];
+        let mut stones = Vec::new();
+        for n in 0..3 {
+            stones.push(stage.carry(A, 2 + n, STONE, 1).await?);
+        }
+        let mut memory = stage.stored().await?;
+        let owner = Owner::new(&[A, B]);
+        for (round, point) in points.iter().enumerate() {
+            let killed = stage.kills().await?;
+            let command = 100 + u64::try_from(round)?;
+            let stone = stones[round];
+            let journal = journal_of(CHANNEL, OFTEN)?;
+            let kept = stage
+                .beside(&journal, &owner, async {
+                    let action = Action::Move(A, command, drop_on_ground(stone));
+                    stage.act(&journal, &owner, &action, false).await?;
+                    stage.saved_up_to(owner.step.get()).await?;
+                    let kept = stage.common_step().await?;
+                    stage.arm(&[*point]).await?;
+                    // Play goes on while the saves fail.
+                    until("the crash", async || Ok(stage.kills().await? > killed)).await?;
+                    Ok(kept)
+                })
+                .await?;
+            stage.disarm(&[*point]).await?;
+            put(&mut memory, stone, 1, "ground");
+            let when = format!("after a crash at {}", point.1);
+            stage.same(&memory, &when).await?;
+            let after = stage.common_step().await?;
+            assert!(kept <= after && after <= owner.step.get(), "{when}");
+
+            let journal = journal_of(CHANNEL, OFTEN)?;
+            stage
+                .beside(&journal, &owner, async {
+                    stage.saved_up_to(owner.step.get() + 1).await
+                })
+                .await?;
+            stage.same(&memory, "after the restart").await?;
+        }
+        Ok(())
+    })
+}
+
+/// The process dies with unsaved play. The steps since the last save are gone for both
+/// Characters, and the hand-off before it stands for both.
+#[test]
+fn a_crash_between_two_saves_loses_steps_and_no_item() -> TestResult {
+    run("channel_save_between", async |stage| {
+        let stone = stage.carry(A, 2, STONE, 1).await?;
+        let mut memory = stage.stored().await?;
+        let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[A, B]));
+        let saved = stage
+            .beside(&journal, &owner, async {
+                for action in [
+                    Action::Move(A, 100, drop_on_ground(stone)),
+                    Action::Move(B, 100, pick_up(stone)),
+                ] {
+                    stage.act(&journal, &owner, &action, false).await?;
+                }
+                let saved = owner.step.get();
+                for _ in 0..5 {
+                    owner.walk(&journal);
+                }
+                Ok(saved)
+            })
+            .await?;
+        stage.h.root.await_ready().await?;
+        put(&mut memory, stone, 1, &B.place());
+        stage.same(&memory, "after the crash").await?;
+        assert_eq!(stage.common_step().await?, saved);
+        Ok(())
+    })
+}
+
+/// The answer of a COMMIT is lost, once with the save rolled back and once with it written. The
+/// saver finds out by the number: every save counts once and nothing is dropped.
+#[test]
+fn an_unknown_commit_of_a_save_is_settled_and_no_item_moves() -> TestResult {
+    run("channel_save_unknown", async |stage| {
+        stage.carry(A, 2, STONE, 1).await?;
+        stage.carry(B, 2, COIN, 7).await?;
+        let memory = stage.stored().await?;
+        let owner = Owner::new(&[A, B]);
+        let settled = async |owner: &Owner| -> TestResult {
+            let number: i64 = sqlx::query_scalar("SELECT batch_seq FROM game_channel_batches")
+                .fetch_one(&stage.h.pool)
+                .await?;
+            let saves = owner.count(|report| matches!(report, SaveReport::Saved { .. }));
+            assert_eq!(
+                number,
+                i64::try_from(saves)?,
+                "a save counted twice or never"
+            );
+            assert!(
+                owner.count(|report| matches!(report, SaveReport::Again { .. })) > 0,
+                "no answer was missing"
+            );
+            assert_eq!(
+                owner.count(|report| {
+                    !matches!(report, SaveReport::Saved { .. } | SaveReport::Again { .. })
+                }),
+                0
+            );
+            assert_eq!(stage.common_step().await?, owner.step.get());
+            stage.same(&memory, "after the unknown COMMIT").await
+        };
+
+        let lose = Arc::new(AtomicBool::new(false));
+        let journal = journal_of(CHANNEL, OFTEN)?;
+        let end = with_commit_transport_loss(
+            Arc::clone(&lose),
+            stage.to_the_end(&journal, &owner, async {
+                stage.saved_up_to(1).await?;
+                lose.store(true, Ordering::Release);
+                until(
+                    "the lost COMMIT",
+                    async || Ok(!lose.load(Ordering::Acquire)),
+                )
+                .await?;
+                stage.saved_up_to(owner.step.get() + 1).await
+            }),
+        )
+        .await?;
+        assert_eq!(end, RunEnd::Saved);
+        settled(&owner).await?;
+
+        // The first COMMIT of a process opens the number. The second is a save.
+        let repeats = owner.count(|report| matches!(report, SaveReport::Again { .. }));
+        let journal = journal_of(CHANNEL, OFTEN)?;
+        let from = owner.step.get();
+        let (end, reached) = with_single_stalled_commit_response(
+            1,
+            stage.to_the_end(&journal, &owner, async {
+                until("the late answer", async || {
+                    Ok(owner.count(|report| matches!(report, SaveReport::Again { .. })) > repeats)
+                })
+                .await?;
+                stage.saved_up_to(from + 2).await
+            }),
+        )
+        .await;
+        assert!(reached);
+        assert_eq!(end?, RunEnd::Saved);
+        settled(&owner).await
+    })
+}
+
+/// A planned stop writes the last step of everybody.
+#[test]
+fn a_clean_shutdown_saves_everything() -> TestResult {
+    run("channel_save_stop", async |stage| {
+        let stone = stage.carry(A, 2, STONE, 1).await?;
+        let mut memory = stage.stored().await?;
+        let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[A, B]));
+        let end = stage
+            .to_the_end(&journal, &owner, async {
+                let action = Action::Move(A, 100, drop_on_ground(stone));
+                stage.act(&journal, &owner, &action, false).await?;
+                for _ in 0..3 {
+                    owner.walk(&journal);
+                }
+                Ok(())
+            })
+            .await?;
+        assert_eq!(end, RunEnd::Saved);
+        put(&mut memory, stone, 1, "ground");
+        stage.same(&memory, "after the stop").await?;
+        assert_eq!(stage.common_step().await?, owner.step.get());
+        Ok(())
+    })
+}
+
+// ---- sessions and Channels ----
+
+/// A logs in again while a save hangs in the database: the old session ends only after its play
+/// is saved, and writes nothing afterwards. B is taken over without a word: only the unsaved
+/// steps of B are gone. No item is touched by either.
+#[test]
+fn a_relogin_during_a_save_keeps_every_item_once() -> TestResult {
+    run("channel_save_relogin", async |stage| {
+        stage.carry(A, 2, STONE, 1).await?;
+        stage.carry(B, 2, COIN, 7).await?;
+        let memory = stage.stored().await?;
+        let (journal, owner) = (journal_of(CHANNEL, OFTEN)?, Owner::new(&[A, B]));
+        let (a2, b2) = (
+            Who {
+                session: 52,
+                lease: 2,
+                ..A
+            },
+            Who {
+                session: 53,
+                lease: 2,
+                ..B
+            },
+        );
+        stage
+            .beside(&journal, &owner, async {
+                stage.saved_up_to(1).await?;
+                let mut blocker = stage.h.pool.begin().await?;
+                sqlx::query("LOCK TABLE game_character_last_positions IN SHARE MODE")
+                    .execute(&mut *blocker)
+                    .await?;
+                owner.walk(&journal);
+                let last = owner.step.get();
+                let early = journal
+                    .leave(A.save()?, Instant::now() + Duration::from_millis(300))
+                    .await;
+                assert_eq!(early.err(), Some(NotReady::TryAgain));
+                blocker.rollback().await?;
+                let left = journal.leave(A.save()?, soon()).await.map_err(debug)?;
+                assert!(stage.step(A).await? >= last);
+                stage.swap(A, a2).await?;
+                left.released(A.save()?);
+                assert_eq!(
+                    record(&journal, A, owner.step.get() + 100),
+                    Err(NotRecorded::Ended)
+                );
+                owner.who.borrow_mut()[0] = a2;
+                stage.each_saved_up_to(owner.step.get() + 1).await?;
+                stage.same(&memory, "after the login of A").await?;
+
+                owner.quiet.set(true);
+                // Nothing waits any more when two looks 200 ms apart see the same step.
+                until("a quiet list", async || {
+                    let step = stage.common_step().await?;
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    Ok(stage.common_step().await? == step && step == owner.step.get())
+                })
+                .await?;
+                let kept = stage.step(B).await?;
+                stage.swap(B, b2).await?;
+                owner.walk(&journal);
+                let last = owner.step.get();
+                let lost = CharacterId::from_bytes(id(B.character)).map_err(debug)?;
+                until("the end of the old session", async || {
+                    Ok(owner.count(|report| {
+                        matches!(report, SaveReport::Dropped { characters, reason, .. }
+                            if characters == &[lost] && *reason == SaveRefusalReason::SessionEnded)
+                    }) == 1)
+                })
+                .await?;
+                until("the step of A", async || Ok(stage.step(A).await? == last)).await?;
+                assert_eq!(stage.step(B).await?, kept);
+                owner.who.borrow_mut()[1] = b2;
+                owner.quiet.set(false);
+                stage.each_saved_up_to(last + 1).await
+            })
+            .await?;
+        stage.same(&memory, "after the login of B").await
+    })
+}
+
+/// A leaves for another Channel with its items, B stays. Two lists save beside each other, A
+/// moves an item over there, and the process dies.
+#[test]
+fn a_channel_change_carries_every_item_once() -> TestResult {
+    run("channel_save_change", async |stage| {
+        let bag = stage.carry(A, 2, BAG, 1).await?;
+        let stone = stage.carry(A, 3, STONE, 1).await?;
+        stage.carry(B, 2, COIN, 7).await?;
+        stage.own_other_channel().await?;
+        let memory = stage.stored().await?;
+        let moved = Who {
+            session: 52,
+            lease: 2,
+            channel: OTHER_CHANNEL,
+            ..A
+        };
+        let (here, owner) = (journal_of(CHANNEL, OFTEN)?, Owner::new(&[A, B]));
+        let (there, arrivals) = (journal_of(OTHER_CHANNEL, OFTEN)?, Owner::new(&[]));
+        stage
+            .beside(&here, &owner, async {
+                stage.saved_up_to(1).await?;
+                owner.walk(&here);
+                let last = owner.step.get();
+                let left = here.leave(A.save()?, soon()).await.map_err(debug)?;
+                assert!(stage.step(A).await? >= last, "the last step came along");
+                stage.swap(A, moved).await?;
+                left.released(A.save()?);
+                owner.who.borrow_mut().retain(|who| *who != A);
+                stage.same(&memory, "after the change").await?;
+
+                arrivals.step.set(owner.step.get());
+                arrivals.who.borrow_mut().push(moved);
+                stage
+                    .beside(&there, &arrivals, async {
+                        let from = arrivals.step.get();
+                        until(
+                            "a save over there",
+                            async || Ok(stage.step(A).await? > from),
+                        )
+                        .await?;
+                        // The stone goes into the bag. No save of the first Channel may run then.
+                        owner.quiet.set(true);
+                        let drained = here.commit_first(&owner.sessions()?, soon()).await;
+                        drop(drained.map_err(debug)?);
+                        let action = Action::Move(moved, 100, into(stone, bag));
+                        stage.act(&there, &arrivals, &action, false).await?;
+                        owner.quiet.set(false);
+                        let (a, b) = (stage.step(A).await?, stage.step(B).await?);
+                        until("both Channels", async || {
+                            Ok(stage.step(A).await? > a && stage.step(B).await? > b)
+                        })
+                        .await
+                    })
+                    .await
+            })
+            .await?;
+        stage.h.root.await_ready().await?;
+        stage.same(&memory, "after the crash").await?;
+        assert_eq!(
+            owner.count(|report| matches!(report, SaveReport::Dropped { .. })),
+            0
+        );
+        Ok(())
+    })
+}
+
+// ---- hand-offs ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fault {
+    /// The database dies between the rows of the two holders.
+    Middle,
+    /// It dies while it carries out the COMMIT.
+    Commit,
+    /// The COMMIT is done and its answer never comes.
+    Answer,
+}
+
+/// Send `action` with `fault` and let the process die with it. Either both sides have it or
+/// neither. Then a new process sends the same action again, and it counts once.
+async fn hand_off(
+    stage: &Stage<'_, '_, '_>,
+    owner: &Owner,
+    memory: &mut Items,
+    (action, fault): (&Action, Fault),
+    effect: &[([u8; 16], String)],
+) -> TestResult {
+    let points: &[(&str, &str)] = match fault {
+        Fault::Middle => &[(
+            "game_item_container_entries",
+            "TRIGGER channel_save_kill AFTER INSERT OR UPDATE OR DELETE \
+             ON game_item_container_entries FOR EACH ROW",
+        )],
+        Fault::Commit => &[
+            (
+                "game_item_loop_move_receipts",
+                "CONSTRAINT TRIGGER channel_save_kill AFTER INSERT ON game_item_loop_move_receipts \
+                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW",
+            ),
+            (
+                "game_item_transfer_receipts",
+                "CONSTRAINT TRIGGER channel_save_kill AFTER INSERT ON game_item_transfer_receipts \
+                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW",
+            ),
+            (
+                "game_player_trade_receipts",
+                "CONSTRAINT TRIGGER channel_save_kill AFTER INSERT ON game_player_trade_receipts \
+                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW",
+            ),
+        ],
+        Fault::Answer => &[],
+    };
+    let mut after = memory.clone();
+    for (item, place) in effect {
+        put(&mut after, *item, 1, place);
+    }
+    assert_ne!(*memory, after, "the action hands something over");
+    let killed = stage.kills().await?;
+    stage.arm(points).await?;
+    let journal = journal_of(CHANNEL, OFTEN)?;
+    let mut walked = 0;
+    let sent = stage
+        .beside(&journal, owner, async {
+            let sent = stage
+                .act(&journal, owner, action, fault == Fault::Answer)
+                .await;
+            walked = owner.step.get();
+            Ok(sent.is_ok())
+        })
+        .await?;
+    stage.disarm(points).await?;
+    let when = format!("{fault:?}");
+    if fault == Fault::Answer {
+        stage.same(&after, &when).await?;
+    } else {
+        assert!(!sent, "{when}");
+        assert_eq!(stage.kills().await?, killed + 1, "{when}");
+        stage.same(memory, &when).await?;
+    }
+    assert_eq!(
+        stage.common_step().await?,
+        walked,
+        "the play before the action was saved first"
+    );
+
+    let journal = journal_of(CHANNEL, OFTEN)?;
+    stage
+        .beside(&journal, owner, stage.act(&journal, owner, action, false))
+        .await?;
+    stage.h.root.await_ready().await?;
+    stage.same(&after, "after it was sent again").await?;
+    *memory = after;
+    Ok(())
+}
+
+const FAULTS: [Fault; 3] = [Fault::Middle, Fault::Commit, Fault::Answer];
+
+/// A drops, B picks up.
+#[test]
+fn a_drop_and_a_pickup_reach_both_players_or_neither() -> TestResult {
+    run("channel_save_ground", async |stage| {
+        let mut stones = Vec::new();
+        for n in 0..3 {
+            stones.push(stage.carry(A, 2 + n, STONE, 1).await?);
+        }
+        let mut memory = stage.stored().await?;
+        let owner = Owner::new(&[A, B]);
+        for ((fault, stone), command) in FAULTS.into_iter().zip(stones).zip(100..) {
+            let drop = Action::Move(A, command, drop_on_ground(stone));
+            let effect = [(stone, "ground".into())];
+            hand_off(stage, &owner, &mut memory, (&drop, fault), &effect).await?;
+            let pick = Action::Move(B, command, pick_up(stone));
+            let effect = [(stone, B.place())];
+            hand_off(stage, &owner, &mut memory, (&pick, fault), &effect).await?;
+        }
+        Ok(())
+    })
+}
+
+/// B takes loot out of a corpse that A made. The window of A is over.
+#[test]
+fn corpse_loot_reaches_the_player_or_stays() -> TestResult {
+    run("channel_save_corpse", async |stage| {
+        let corpse = mint_corpse(stage.h, stage.authority, 1_000, id(A.character)).await?;
+        let mut loot = Vec::new();
+        for (ordinal, seed) in [(1, 100), (2, 104), (3, 108)] {
+            loot.push(put_loot(stage.h, corpse, 1_000, ordinal, seed).await?);
+        }
+        set_materialized_ago(stage.h, corpse, 60_000).await?;
+        let mut memory = stage.stored().await?;
+        let owner = Owner::new(&[A, B]);
+        for ((fault, item), command) in FAULTS.into_iter().zip(loot).zip(100..) {
+            let take = Action::Take(B, command, item);
+            let effect = [(item, B.place())];
+            hand_off(stage, &owner, &mut memory, (&take, fault), &effect).await?;
+        }
+        Ok(())
+    })
+}
+
+/// A and B trade a stone each.
+#[test]
+fn a_trade_reaches_both_players_or_neither() -> TestResult {
+    run("channel_save_trade", async |stage| {
+        let mut stones = Vec::new();
+        for n in 0..3 {
+            stones.push([
+                stage.carry(A, 2 + n, STONE, 1).await?,
+                stage.carry(B, 2 + n, STONE, 1).await?,
+            ]);
+        }
+        let mut memory = stage.stored().await?;
+        let owner = Owner::new(&[A, B]);
+        for ((fault, [ours, theirs]), round) in FAULTS.into_iter().zip(stones).zip(0..) {
+            let trade = stage.trade(round, [ours, theirs]).await?;
+            let effect = [(ours, B.place()), (theirs, A.place())];
+            hand_off(stage, &owner, &mut memory, (&trade, fault), &effect).await?;
+        }
+        Ok(())
+    })
+}
+
+// ---- stacks ----
+
+/// Which id lives on when stacks split and merge, and that no coin is made or lost: a split gives
+/// the part that leaves a new id, a merge keeps the id of the stack that receives, and the stack
+/// that ran empty is retired and in no place.
+#[test]
+fn splits_and_merges_keep_the_total_and_say_which_id_lives_on() -> TestResult {
+    run("channel_save_stacks", async |stage| {
+        let first = stage.carry(A, 2, COIN, 50).await?;
+        let bag = stage.carry(A, 3, BAG, 1).await?;
+        let purse = stage.carry(B, 2, COIN, 7).await?;
+        let mut memory = stage.stored().await?;
+        let (journal, owner) = (journal_of(CHANNEL, OFTEN)?, Owner::new(&[A, B]));
+        // The one id that the database has and memory does not.
+        let new_id = async |memory: &Items| -> TestResult<String> {
+            let stored = stage.stored().await?;
+            let mut new = stored.keys().filter(|item| !memory.contains_key(*item));
+            match (new.next(), new.next()) {
+                (Some(item), None) => Ok(item.clone()),
+                other => Err(format!("expected one new id, got {other:?}").into()),
+            }
+        };
+        stage
+            .beside(&journal, &owner, async {
+                // Split 20 off: the source keeps its id, the part gets a new one.
+                let split = LoopMoveRequest {
+                    count: Some(20),
+                    ..into(first, bag)
+                };
+                let action = Action::Move(A, 100, split);
+                stage.act(&journal, &owner, &action, false).await?;
+                let second = new_id(&memory).await?;
+                put(&mut memory, first, 30, &A.place());
+                memory.insert(second.clone(), (20, A.place()));
+                stage.same(&memory, "after the split").await?;
+
+                // The rest follows: the stack in the bag receives it and the source is retired.
+                let action = Action::Move(A, 101, into(first, bag));
+                stage.act(&journal, &owner, &action, false).await?;
+                memory.remove(&uuid_text(first));
+                memory.insert(second.clone(), (50, A.place()));
+                stage.same(&memory, "after the merge").await?;
+                assert_eq!(stage.h.item_state(first).await?, (0, 2));
+
+                // 15 of them on the Ground: a new id again.
+                let drop = LoopMoveRequest {
+                    count: Some(15),
+                    ..drop_on_ground(bytes_of(&second)?)
+                };
+                let action = Action::Move(A, 102, drop);
+                stage.act(&journal, &owner, &action, false).await?;
+                let third = new_id(&memory).await?;
+                memory.insert(second.clone(), (35, A.place()));
+                memory.insert(third.clone(), (15, "ground".into()));
+                stage.same(&memory, "after the drop").await?;
+
+                // B picks them up: the purse receives them, the Ground stack is retired.
+                let action = Action::Move(B, 100, pick_up(bytes_of(&third)?));
+                stage.act(&journal, &owner, &action, false).await?;
+                memory.remove(&third);
+                put(&mut memory, purse, 22, &B.place());
+                stage.same(&memory, "after the pickup").await?;
+                assert_eq!(stage.h.item_state(bytes_of(&third)?).await?, (0, 2));
+                Ok(())
+            })
+            .await?;
+        stage.h.root.await_ready().await?;
+        stage.same(&memory, "after the crash").await?;
+        let total: i64 = sqlx::query_scalar(
+            "SELECT sum(quantity)::bigint FROM game_item_instances \
+              WHERE definition_production_key = $1",
+        )
+        .bind(COIN)
+        .fetch_one(&stage.h.pool)
+        .await?;
+        assert_eq!(total, 57);
+        Ok(())
+    })
+}
+
+fn bytes_of(item: &str) -> TestResult<[u8; 16]> {
+    let hex = item.replace('-', "");
+    let mut bytes = [0; 16];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(hex.get(2 * index..2 * index + 2).ok_or("short id")?, 16)?;
+    }
+    Ok(bytes)
+}
+
+// ---- the check itself ----
+
+/// The check finds what it is for: an id in two places, one in none, a used up one that is still
+/// somewhere, and a container inside its own content.
+#[test]
+fn the_custody_check_names_every_broken_item() -> TestResult {
+    run("channel_save_check", async |stage| {
+        let bag = stage.carry(A, 2, BAG, 1).await?;
+        let inner = stage.carry(A, 3, BAG, 1).await?;
+        let coin = stage.carry(A, 4, COIN, 50).await?;
+        let (twice, nowhere) = (
+            stage.carry(A, 5, STONE, 1).await?,
+            stage.carry(A, 6, STONE, 1).await?,
+        );
+        assert!(stage.findings().await?.is_empty());
+        let [bag, inner, coin, twice, nowhere] = [bag, inner, coin, twice, nowhere].map(uuid_text);
+        for (item, parent) in [(&bag, &inner), (&inner, &bag)] {
+            stage
+                .h
+                .tamper(&format!(
+                    "INSERT INTO game_item_nested_entries \
+                       (item_instance_id, world_id, parent_item_instance_id, placement_ordinal, \
+                        placed_transaction_id) \
+                     SELECT item_instance_id, world_id, '{parent}', 1, placed_transaction_id \
+                       FROM game_item_container_entries WHERE item_instance_id = '{item}'"
+                ))
+                .await?;
+        }
+        for statement in [
+            format!(
+                "DELETE FROM game_item_container_entries \
+                  WHERE item_instance_id IN ('{bag}','{inner}','{nowhere}')"
+            ),
+            format!(
+                "INSERT INTO game_item_character_inbox_locations \
+                   (item_instance_id, world_id, character_id, ordinal) \
+                 SELECT item_instance_id, world_id, '{}', 1 \
+                   FROM game_item_container_entries WHERE item_instance_id = '{twice}'",
+                B.place()
+            ),
+            format!(
+                "UPDATE game_item_instances SET lifecycle = 2, quantity = 0 \
+                  WHERE item_instance_id = '{coin}'"
+            ),
+        ] {
+            stage.h.tamper(&statement).await?;
+        }
+        let mut expected = [
+            (bag, "NO_OWNER"),
+            (inner, "NO_OWNER"),
+            (coin, "RETIRED_LOCATED"),
+            (twice, "DUPLICATE"),
+            (nowhere, "NO_LOCATION"),
+        ]
+        .map(|(item, finding)| (item, finding.to_owned()));
+        expected.sort();
+        assert_eq!(stage.findings().await?, expected);
+        Ok(())
+    })
+}

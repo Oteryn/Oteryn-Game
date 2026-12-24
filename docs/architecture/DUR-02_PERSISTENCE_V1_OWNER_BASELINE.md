@@ -187,16 +187,20 @@ no proof of one logical transaction may satisfy a guard for another in the same 
 changes of one Character. If A drops an item and B picks it up, the save that holds B's pickup also holds A's drop, or an earlier save
 does. Saving B alone would leave the item with both after a crash. Test: `a_crash_between_two_saves_leaves_a_prefix_across_characters`;
 (i) the database enforces one location per item by itself: the deferred constraint triggers that call `game_item_location_exclusivity_guard()`
-(migrations 0025, 0035, 0076, 0128, 0151, 2807) count the nine location tables at commit and refuse a live item without exactly one
-location. They stay as they are and no save may bypass them;
+(migrations 0025, 0035, 0076, 0128, 0151, 0191, 0994, 2807, 2809, 2842, 3645) count the twelve location tables at commit and refuse a live
+item without exactly one location. In each table the item is a key of its own, so it cannot stand there twice either, and an
+ItemInstanceId is the primary key of a row that cannot be deleted, so it is never used again. The triggers stay as they are and no save may
+bypass them. `game_item_custody_findings()` (migration 5282) lists every id that breaks this; it must be empty after every crash test;
 (j) an action that commits first freezes **every** Character whose stored rows it reads or changes and commits after the outstanding changes of
 all of them, both sides of a trade included. Tests: `a_trade_saves_the_pending_play_of_both_sides_first`,
 `a_trade_does_not_start_while_the_play_before_it_is_unsaved`;
 (k) a background write never overwrites a newer committed state. Experience and training compare the values they started from, position and conditions
 compare lease and age in the statement itself. A session that has ended, or whose lease was replaced, writes nothing.
 Tests: `a_save_never_covers_newer_values`, `an_ended_session_writes_nothing`;
-(l) the writer has a switch, `OTERYN_CHANNEL_SAVE_ENABLED`, **off unless its value is exactly `1`**. While it is off every mutation is
-written at once as in section 6. Test: `while_it_is_off_everything_is_written_at_once`.
+(l) the writer is **on by default** (owner decision of 2026-12-24). The switch `OTERYN_CHANNEL_SAVE_ENABLED` turns it off with any value other
+than `1`. While it is off every mutation is written at once as in section 6. Because no setting means on, a node may construct the writer only in the
+change that also gives **every** commit-first action its call of (j). Tests: `the_background_save_is_on_unless_it_is_turned_off`,
+`while_it_is_off_everything_is_written_at_once`.
 
 Never channel-batched: player trade, market, mail, Store, bank, NPC purchase and sale, houses, depot and stash, bazaar, forge,
 imbuing, NPC dice, Character deletion, rename and World transfer, login and session fences, receipts that Platform acknowledges, and

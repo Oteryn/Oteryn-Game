@@ -626,7 +626,7 @@ Named capabilities/dependencies are unavailable or constrained. Degradation cann
 
 #### 16.8.1 `Held`
 
-**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered and on by default 2026-12-24;
 `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.4).** Neither
 `Degraded` (local simulation continues) nor `Checkpointing` (a planned cut) describes a scope that keeps its authority
 but must not simulate.

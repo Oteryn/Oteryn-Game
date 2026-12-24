@@ -14,8 +14,8 @@
 //! is saved before it, and nothing of them changes until it has ended. The caller must not hold
 //! a `RevisionSlot` while it waits there, because the save takes the slots itself.
 //!
-//! The whole thing is behind [`SWITCH`], which is off by default. While it is off every `record`
-//! function answers [`NotRecorded::Off`], and the caller writes at once as it always did.
+//! It is on by default (owner decision 2026-12-24). [`SWITCH`] turns it off. While it is off every
+//! `record` function answers [`NotRecorded::Off`], and the caller writes at once as it always did.
 mod list;
 mod saver;
 #[cfg(test)]
@@ -37,13 +37,14 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-/// The background save is used only when this variable is exactly `1`. Default: off.
+/// The background save is on when this variable is missing or exactly `1`. Every other value turns
+/// it off, because writing at once is always correct.
 pub const SWITCH: &str = "OTERYN_CHANNEL_SAVE_ENABLED";
 
 /// Whether the value of [`SWITCH`] turns the background save on.
 #[must_use]
 pub fn switched_on(value: Option<&std::ffi::OsStr>) -> bool {
-    value.is_some_and(|value| value == "1")
+    value.is_none_or(|value| value == "1")
 }
 
 /// The clock of the list (design 3.1 and 3.2).

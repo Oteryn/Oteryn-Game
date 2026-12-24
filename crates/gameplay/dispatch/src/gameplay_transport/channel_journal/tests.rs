@@ -409,15 +409,16 @@ fn soon() -> Instant {
 }
 
 #[test]
-fn only_exactly_one_turns_the_background_save_on() {
+fn the_background_save_is_on_unless_it_is_turned_off() {
+    assert!(switched_on(None), "on without any setting");
     assert!(switched_on(Some("1".as_ref())));
-    for value in [None, Some(""), Some("0"), Some("true"), Some("1 ")] {
+    for value in [Some(""), Some("0"), Some("true"), Some("1 ")] {
         assert!(!switched_on(value.map(AsRef::as_ref)), "{value:?}");
     }
 }
 
-/// Off is the default: every change is refused with the order to write at once, an action that
-/// commits by itself waits for nothing, and there is no saver.
+/// Turned off: every change is refused with the order to write at once, an action that commits by
+/// itself waits for nothing, and there is no saver.
 #[tokio::test(start_paused = true)]
 async fn while_it_is_off_everything_is_written_at_once() {
     let journal = ChannelJournal::new(false, scope(), generation(), rules(), Timing::default());

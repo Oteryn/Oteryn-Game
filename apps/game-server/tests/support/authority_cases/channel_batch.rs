@@ -61,7 +61,7 @@ fn deadline() -> tokio::time::Instant {
     tokio::time::Instant::now() + Duration::from_secs(5)
 }
 
-fn rules() -> TestResult<FiniteProgressionPolicy<String, 10>> {
+pub(crate) fn rules() -> TestResult<FiniteProgressionPolicy<String, 10>> {
     const GLOBAL: [i64; 11] = [0, 100, 200, 400, 800, 1500, 2600, 4200, 6400, 9300, 13000];
     let mut thresholds = [LevelThreshold {
         level: 1,
@@ -160,7 +160,7 @@ fn hunt(batch: &mut ChannelBatch, before: ExperiencePoint, tag: u8, amounts: &[i
     Ok(())
 }
 
-fn position(sequence: u64, x: i32) -> TestResult<PositionValue> {
+pub(crate) fn position(sequence: u64, x: i32) -> TestResult<PositionValue> {
     Ok(PositionValue {
         write_sequence: sequence,
         record: LastPositionRecord {

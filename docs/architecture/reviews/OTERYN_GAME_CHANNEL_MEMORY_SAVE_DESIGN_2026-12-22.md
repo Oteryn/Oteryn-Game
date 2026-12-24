@@ -3,7 +3,7 @@
 Status: **design, revision 3, review clean at `7fed4b58` with three conditions, taken over in 8.1. A0 to A2 are allocated as one train after T10.** Date: 2026-12-22.
 On 2026-12-24 the owner ordered the background saving to be built: C1 is allocated as 8.2 describes it, C2 and C3 as far as 8.3 proves them. The amendments are in the owning documents since then, marked pending review.
 Revision 1 is `8f9d5af5419f24934e45eb902882debce955bd47`, revision 2 is `fb07ca60339381a80238870adc006e1a1f77a35a`; section 10 answers
-each point of their reviews. **What an implementer needs for A0, A1 and A2 is in 8.1, for C1 in 8.2.** The call sites of C1 are in 8.2.1. C2 and C3 stay commit-first; 8.3 says why, table by table.
+each point of their reviews. **What an implementer needs for A0, A1 and A2 is in 8.1, for C1 in 8.2.** The call sites of C1 are in 8.2.1. C2 and C3 stay commit-first; 8.3 says why, table by table. 8.4 lists every action that still makes a player wait.
 Code read at `b64cc301c250634d44492bf682377bf4d3fe6888` (PR #4135). It does not change any contract until
 the amendments in section 6 are accepted. It covers parts A (play does not wait for the database) and
 C (saving in batches). Part B (locks, connections, simultaneous logins) belongs to the capacity design;
@@ -464,16 +464,20 @@ Since 2026-12-24 the texts stand in the owning documents, marked pending review.
 > changes of one Character. If A drops an item and B picks it up, the save that holds B's pickup also holds A's drop, or an earlier save
 > does. Saving B alone would leave the item with both after a crash. Test: `a_crash_between_two_saves_leaves_a_prefix_across_characters`;
 > (i) the database enforces one location per item by itself: the deferred constraint triggers that call `game_item_location_exclusivity_guard()`
-> (migrations 0025, 0035, 0076, 0128, 0151, 2807) count the nine location tables at commit and refuse a live item without exactly one
-> location. They stay as they are and no save may bypass them;
+> (migrations 0025, 0035, 0076, 0128, 0151, 0191, 0994, 2807, 2809, 2842, 3645) count the twelve location tables at commit and refuse a live
+> item without exactly one location. In each table the item is a key of its own, so it cannot stand there twice either, and an
+> ItemInstanceId is the primary key of a row that cannot be deleted, so it is never used again. The triggers stay as they are and no save may
+> bypass them. `game_item_custody_findings()` (migration 5282) lists every id that breaks this; it must be empty after every crash test;
 > (j) an action that commits first freezes **every** Character whose stored rows it reads or changes and commits after the outstanding changes of
 > all of them, both sides of a trade included. Tests: `a_trade_saves_the_pending_play_of_both_sides_first`,
 > `a_trade_does_not_start_while_the_play_before_it_is_unsaved`;
 > (k) a background write never overwrites a newer committed state. Experience and training compare the values they started from, position and conditions
 > compare lease and age in the statement itself. A session that has ended, or whose lease was replaced, writes nothing.
 > Tests: `a_save_never_covers_newer_values`, `an_ended_session_writes_nothing`;
-> (l) the writer has a switch, `OTERYN_CHANNEL_SAVE_ENABLED`, **off unless its value is exactly `1`**. While it is off every mutation is
-> written at once as in section 6. Test: `while_it_is_off_everything_is_written_at_once`.
+> (l) the writer is **on by default** (owner decision of 2026-12-24). The switch `OTERYN_CHANNEL_SAVE_ENABLED` turns it off with any value other
+> than `1`. While it is off every mutation is written at once as in section 6. Because no setting means on, a node may construct the writer only in the
+> change that also gives **every** commit-first action its call of (j). Tests: `the_background_save_is_on_unless_it_is_turned_off`,
+> `while_it_is_off_everything_is_written_at_once`.
 >
 > Never channel-batched: player trade, market, mail, Store, bank, NPC purchase and sale, houses, depot and stash, bazaar, forge,
 > imbuing, NPC dice, Character deletion, rename and World transfer, login and session fences, receipts that Platform acknowledges, and
@@ -552,6 +556,7 @@ prefix of the list, and that all characters and the ground are at the same prefi
 | 11 | Kick, ban, second login, bazaar sale and house transfer with unsaved entries: nothing lost with a living owner. After a ban no input of that player is accepted from the moment of its commit, and the connection closes without waiting for the save. House rent with the owner saving at the same time: no deadlock |
 | 12 | Planned restart with full lists; planned restart with a dead database is refused |
 | 13 | Random sequences of all actions by several characters with kills at random points, compared with a simple model |
+| 13a | **Every ItemInstanceId once.** The whole set of live ids with amount and holder in memory equals the set in the database, and `SELECT * FROM game_item_custody_findings()` is empty, after: a crash at the number, between two Characters and at the COMMIT of a save; a crash between two saves; an unknown COMMIT, written and not written; a login during a save; a takeover; drop, pickup, corpse loot and trade, each with a crash in the middle, at the COMMIT and with a lost answer; a Channel change; a planned stop; split and merge of stacks. Written, not run: `authority_cases/channel_save_items.rs`. CI and the test server run the query after every crash test |
 | 14 | Source check: each table has a class; nobody outside the list writes an owned table; every writer of an input of the copy of A1 updates or drops it. Database check (trigger of 3.6), run with the whole test suite: no session of a living owner is ended without its release, also with bound parameters and inside SQL functions |
 
 ## 8. Stages
@@ -691,11 +696,11 @@ and builds what C2 and C3 stand on. The counter and loot transactions stay. Befo
 #### 8.2.1 What is built, and where play has to call it
 
 Built on 2026-12-24, **not compiled and not tested yet**: `DU/channel_batch` (one transaction per save), migrations 5280 and 5281, and
-`GT/channel_journal` (list, saver, freeze, hold). It is dark: `ChannelJournal::new` gets `switched_on(env)` of `OTERYN_CHANNEL_SAVE_ENABLED`, and
-until the calls below exist nothing enters the list. While it is off, `record_*` answers `Off` and the caller writes as today, `commit_first` and
+`GT/channel_journal` (list, saver, freeze, hold). It is **on by default** (owner, 2026-12-24): `ChannelJournal::new` gets `switched_on(env)` of
+`OTERYN_CHANNEL_SAVE_ENABLED`, which is on when the variable is missing or `1` and off for every other value. No node constructs a journal yet. While it is off, `record_*` answers `Off` and the caller writes as today, `commit_first` and
 `leave` are ready at once, and `play` is `Normal`.
 
-The switch may be turned on only when **every** row below is done. A missing `commit_first` is the dangerous kind: the action would commit before the play it builds on.
+Because no setting means on, the node constructs the journal only in the one change that brings **every** row below, and `deploy/admin-host-lifecycle/oteryn-game-server.service` then names the switch. A missing `commit_first` is the dangerous kind: the action would commit before the play it builds on.
 
 | Where | Call |
 |---|---|
@@ -712,6 +717,11 @@ The switch may be turned on only when **every** row below is done. A missing `co
 | Admission | refused while `!accepts_sessions()` |
 | Every loop that moves or hurts: monster cycles, attack, step, cast | `play()` first. `Brake`: nothing new that needs the list. `Held`: nothing at all, timers stand still. A session with an `ending()` is disconnected |
 | `DU/party_kill_xp.rs`, `reconcile_in_transaction`; `DU/quest_state/rotten_blood.rs:318` | read `grouped_reward_id` beside the single receipt, or a grouped kill looks unpaid |
+
+**A refusal without a name.** PostgreSQL also answers with an error when it restarts, or when somebody ends the connection. Such an error says nothing about the save, and
+3.4 would drop good play for it. So a nameless refusal counts only if the same owner can open its row in the database right after it (`store.rs`, `answers`, at most 2 s);
+otherwise the same save is sent again. A database that still answers but cannot write (disk full) is not told apart from a bad entry until `SqlxFailureClass` names SQLSTATE
+classes 40, 53, 57P and 58 (owner of `DU/core_modules.rs`).
 
 ### 8.3 C2 and C3: table by table, and why they stay commit-first
 
@@ -767,6 +777,33 @@ database work, so it needs the write rate of a channel to be measured first. It 
 caller, expected values given by the caller, and a form that runs on a given transaction.
 
 C4 (quest state and rewards) stays an outline. Its rewards are items, so it waits for C3.
+
+### 8.4 What still makes a player wait for the database
+
+Found on 2026-12-24 at `b9ed2aa0` by a search for every call in `GT` of a `DurabilityRoot` function that takes a database pass; lines are the calls. Not measured. Left out: what never
+rolls back (1.3), login and logout, administration, and workers for which nobody waits. "Files of" is who works on them today.
+
+| Action | Where the player waits | Why it still commits first | What removes the wait | Files of |
+|---|---|---|---|---|
+| Step | `paced_movement.rs:844` equipment; `movement_equipment.rs:223`; `paced_movement/step_in_effect.rs:182`; field effects `field_step_ingress.rs:833,1105` | reads only, except the effect of a tile | the copies of A1: read from memory, updated by the writer of the item | lane P |
+| Shot with ammunition | `attack/ranged/commit.rs:118,660`, `attack/ranged/damage.rs:222` | one unit per receipt (8.3 C2) | queued transaction with ids and expected values from the caller | lane P |
+| Spell, rune, familiar, world item cast | `native_combat_cast.rs:3530,4005`, `player_field.rs:876`, `field_removal.rs:241,342,388`, `composed_admission/spells.rs:314,459`, `familiar_cast.rs:661,1334,1414`, `world_item_cast.rs`, `stance_cast.rs:267` | item lines, soul and mana receipts | the same | lane P (`native_combat_cast.rs`, `spells.rs`), else nobody |
+| Potion, food, fluid, scroll | `item_use.rs:1738,1782,2190,2300,2491`, `item_use_gourmet.rs:295,426`, `item_use_temple_scroll.rs:184`, `condition_potions.rs:272`, `drome_cube_use/kooldown_aid.rs:319`, `cosmetic_item_use.rs` | receipt names the stack at commit | the same | nobody |
+| Move, drop, pickup, equip, hotkey, sort, nested containers | `loop_move/item_movement.rs:529-786`, `loop_map_pickup.rs:276,620,635`, `loop_move/capture_pickup.rs:137`, `loop_move/ground_add.rs:222`, `equipment_move.rs:917`, `hotkey_equip.rs:534`, `container_sort.rs:139`, `managed_container_move.rs:79` | custody proven at commit (8.3 C3) | the same | nobody |
+| Corpse loot, quick loot | `item_ref_admission.rs:608,627`, `quick_loot.rs:477` | the same, and the window of the corpse | the same | nobody |
+| Open and look at containers and items | `item_ref_admission.rs:769,860`, `loop_move/container_observation.rs:115`, `item_look.rs:731,794`, `mail_text.rs:167`, `depot.rs:197,288` | reads | a read connection, or the copy in memory | nobody |
+| Timed items, torch, imbuement clock | `timed_item_clock.rs:573,690`, `torch_lifecycle.rs:117`, `timed_item.rs:284` | one timed write per transaction | 8.3 finding 1 | nobody |
+| Tools, craft, harvest, skinning, terrain | `item_craft/harvest.rs:127`, `item_craft/skinning.rs:108`, `item_craft/terrain.rs:729`, `item_craft/enchanting.rs`, `item_craft/conversion.rs`, `item_rotate.rs:214,422`, `consume_transform_use.rs` | burn and mint in one receipt; some results are random | queued transaction; the random ones stay | nobody |
+| Offline and dummy training | `loop_training/exercise.rs:509,617,802`, `loop_training/mod.rs:243` | charge of the weapon with the tries | the tries enter C1's list, the charge is timed | nobody |
+| Resting and hunting stamina | `hunting_stamina.rs:410,558` | own receipt | hunting is in C1's training entry; resting can follow it | nobody |
+| Conditions, last position, training | `condition_persistence.rs:311`, `last_position/periodic.rs:186`, `first_vocation_vitals.rs:68`, `training_save.rs:444,586`, `composed_admission/training.rs:144` | none | in the list of C1 as soon as 8.2.1 is wired | nobody |
+| Ordinary kill | `party_kill_settlement.rs:278`, `kill_reward.rs:4547`, `prey/kill.rs:55`, `quest_kills.rs:121`, `hive_shared_kills.rs:31` | XP is in C1; counters, charms and quest steps have receipts of their own | A0 moved them into the background; the caster still waits for the kills of the own spell | lane P (`kill_reward.rs`) |
+| Quest step, door, lever, collect, reward | `quest_callbacks/execute.rs:1612,1868`, `quest_callbacks.rs:1397,2253`, `quest_callbacks/rewards.rs:105`, `quest_callbacks/soul_war_reward.rs:256`, `quest_timer_cycle.rs:59`, `quest_stage_events.rs:63`, `falcon_chests.rs:197`, `viola_book.rs:184` | once per Character, reward is an item | C4 | nobody |
+| Boss rooms, Soul War, Primal, Rotten Blood, Drome, arena, Soulpit, raids | `boss_rewards.rs:143,214`, `boss_reward_settlement.rs:533`, `primal_callbacks.rs:556-828`, `rotten_blood_callbacks/advanced/*.rs`, `soul_war_callbacks/*.rs`, `tibiadrome.rs:214,458,961`, `arena_match.rs:646,697,758`, `soulpit.rs:162,291`, `raid_live.rs:290-705` | shared state of an occurrence | stay; per fight, not per hit. `soul_war_cloak_blood/step.rs:92`, `rotten_blood_callbacks/advanced/footprints.rs:198` and `spite_step/creature.rs:83,113` run **per step** and should be queued | `raid_*` lane M, else nobody |
+| Outfit, mount, prey, bestiary, wheel, task board, daily reward, titles, VIP, exiva | `mount_taming.rs:1031`, `composed_admission/wheel_gift.rs:119`, `daily_reward.rs:455`, `cyclopedia_character.rs:139-308`, `cyclopedia_tracker.rs:237,361`, `character_info.rs:134-338`, `quest_log_source.rs:142,219`, `vip.rs:101`, `exiva_settings.rs` | rare, or a list opened by the player | stay. Nobody but the one who clicked waits, if the pass runs outside the runtime lock | nobody |
+| NPC talk with a trade, travel or promotion | `npc_command/*.rs` | money or an item for something | stay (1.3) | nobody |
+
+Three rows are in fights and happen many times per second: step, shot and spell. They come first, then potion and pickup.
 
 ## 9. Open points
 

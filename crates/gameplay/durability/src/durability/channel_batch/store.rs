@@ -8,6 +8,7 @@ use super::write::{Stop, Stopped, uuid, write_batch};
 use super::{ChannelBatch, SaveRefusal, SaveRefusalReason, SavedBatch};
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::time::Instant;
 
 /// How one send of a save ended.
@@ -25,6 +26,9 @@ pub enum SaveOutcome {
     /// Another owner has this scope. Nothing of this list may ever be written.
     LostRight,
 }
+
+/// How long a refused save may ask whether the database serves this owner at all.
+const PROBE: Duration = Duration::from_secs(2);
 
 /// The two calls the owner of a list makes.
 pub trait ChannelStore {
@@ -63,6 +67,16 @@ impl<'a, 'f, 's> DurableChannelStore<'a, 'f, 's> {
             authority,
             node,
         }
+    }
+
+    /// Whether the database serves this owner right now. A server that restarts, or that ends
+    /// this connection, also answers with a database error, and that says nothing about the save:
+    /// play is dropped for a refusal only while another write of the same owner succeeds. Opening
+    /// the same generation again keeps the number of the last save.
+    async fn answers(&self, batch: &ChannelBatch) -> bool {
+        self.open(batch.scope, batch.generation, Instant::now() + PROBE)
+            .await
+            .is_ok()
     }
 }
 
@@ -142,10 +156,13 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
                 SaveOutcome::Refused(refusal)
             }
             (PassOutcome::Refused(error), None) if may_pass_later(&error) => SaveOutcome::Retry,
-            (PassOutcome::Refused(_), None) => SaveOutcome::Refused(SaveRefusal {
-                characters: Vec::new(),
-                reason: SaveRefusalReason::Database,
-            }),
+            (PassOutcome::Refused(_), None) if self.answers(batch).await => {
+                SaveOutcome::Refused(SaveRefusal {
+                    characters: Vec::new(),
+                    reason: SaveRefusalReason::Database,
+                })
+            }
+            (PassOutcome::Refused(_), None) => SaveOutcome::Retry,
         }
     }
 }
