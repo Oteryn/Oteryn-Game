@@ -418,11 +418,20 @@ async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Tes
     let session = fight.session;
     cold(owner, fight).await?;
     assert_eq!(stored_arrows(h).await?, 98, "both swings shot");
+    let shown = &owner.states.tutorial_sessions;
+    assert!(shown.take_inventory_changed(session));
 
     // The own shots hand their exact count over: no copy is read again, and each proof agrees.
     for left in [97, 96, 95] {
         assert_eq!(swing(owner, fight).await?.0, 0, "the loadout is not read");
         assert_eq!(stored_arrows(h).await?, left);
+        assert!(
+            owner
+                .states
+                .tutorial_sessions
+                .take_inventory_changed(session),
+            "the client is told of the spent arrow"
+        );
         assert_eq!(copied_arrows(owner, session), Some(left));
         prove(owner).await?;
         assert_eq!(copied_arrows(owner, session), Some(left));
@@ -453,6 +462,13 @@ async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Tes
         crate::durability::CheckoutOutcome::Acquired(permit) => drop(permit),
         _ => return Err("the unknown payment was not resolved".into()),
     }
+    assert!(
+        owner
+            .states
+            .tutorial_sessions
+            .take_inventory_changed(session),
+        "a payment found by its receipt is told too"
+    );
     assert!(swing(owner, fight).await?.0 > 0);
     assert_eq!(stored_arrows(h).await?, 82);
     assert_eq!(copied_arrows(owner, session), Some(82));
