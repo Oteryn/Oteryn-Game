@@ -2114,6 +2114,23 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.use_carried_from_memory(actor, command, source).await
     }
 
+    async fn move_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        request: item_move::LoopMove,
+    ) -> Option<item_move::LoopMoveResult> {
+        self.move_carried_from_memory(actor, command, request).await
+    }
+
+    async fn moved_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+    ) -> bool {
+        self.repeats_move_from_memory(actor, command).await
+    }
+
     async fn before_stored_items(
         &self,
         admitted: AdmittedSession,

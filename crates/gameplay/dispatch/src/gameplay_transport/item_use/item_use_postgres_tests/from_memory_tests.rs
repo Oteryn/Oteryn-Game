@@ -6,6 +6,7 @@ use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::gameplay_transport::channel_journal::{
     ChannelJournal, ChannelOwner, SaveReport, Timing, tests::rules,
 };
+use crate::gameplay_transport::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
 
@@ -131,6 +132,55 @@ pub(super) async fn verify(
     assert_eq!(again.disposition, UseDisposition::Committed);
     assert_eq!(left(&journal)?, [2, 1], "a repeated command uses nothing");
 
+    // The food comes out of the nested bag while its use is not saved either. A move from
+    // memory changes the place that the next action starts from.
+    let command = |command_id| UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id,
+        item_fence: retained.item_fence,
+    };
+    let out = LoopMove {
+        item: ItemKey::Instance(id(100)),
+        count: None,
+        target: LoopTarget::MainBackpack,
+        slot: None,
+    };
+    assert_eq!(
+        owner.move_from_memory(actor, command(3), out).await,
+        Some(LoopMoveResult::Committed)
+    );
+    assert!(owner.moved_from_memory(actor, command(3)).await);
+    assert!(!owner.moved_from_memory(actor, command(4)).await);
+    let carried = journal.carried(session).ok_or("memory knows the items")?;
+    let backpack = carried.backpack.as_ref().ok_or("main backpack")?;
+    assert_eq!(backpack.entries.len(), 2, "the bag and the food");
+    assert_eq!(
+        owner.move_from_memory(actor, command(3), out).await,
+        Some(LoopMoveResult::Committed),
+        "the lost answer comes again"
+    );
+    assert!(Arc::ptr_eq(
+        &carried,
+        &journal.carried(session).ok_or("memory knows the items")?
+    ));
+    // A bag does not go into itself, and memory says so.
+    assert_eq!(
+        owner
+            .move_from_memory(
+                actor,
+                command(4),
+                LoopMove {
+                    item: ItemKey::Instance(id(80)),
+                    count: None,
+                    target: LoopTarget::Container(ItemKey::Instance(id(90))),
+                    slot: None,
+                }
+            )
+            .await,
+        Some(LoopMoveResult::Refused(LoopMoveRefusal::NotSupported))
+    );
+    assert_eq!(harness.count("game_item_loop_move_receipts").await?, 0);
+
     let store = DurableChannelStore::new(owner.root, owner.character, owner.holder);
     let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -139,7 +189,7 @@ pub(super) async fn verify(
             return Err(format!("the saver ended with {end:?}").into());
         }
         saved = journal.items_saved(&[session], &[], deadline) => {
-            assert!(saved, "both actions are saved");
+            assert!(saved, "every action is saved");
         }
     }
     assert_eq!(harness.count("game_item_use_records").await?, 2);
@@ -149,6 +199,12 @@ pub(super) async fn verify(
             .await?;
     assert_eq!(transactions, 1, "two stacks of one Character share a save");
     assert_eq!(quantities(harness).await?, [2, 1]);
+    assert_eq!(harness.count("game_item_loop_move_receipts").await?, 1);
+    let parent: Vec<u8> = sqlx::query_scalar("SELECT decode(replace(parent_item_instance_id::text,'-',''),'hex') FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(id(100).as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+    assert_eq!(parent, id(70), "the food lies in the main backpack");
     assert_eq!(findings(harness).await?, before);
     Ok(())
 }

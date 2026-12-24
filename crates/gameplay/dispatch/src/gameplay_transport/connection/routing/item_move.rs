@@ -1,4 +1,5 @@
 //! Item move command body; predicate and connection control flow stay in `connection.rs`.
+use crate::gameplay_transport::item_use::from_memory::StoredItems;
 use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
 
 use super::super::super as transport;
@@ -70,6 +71,20 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
     } else {
         false
     };
+    if !named_house && authority.moved_from_memory(actor, use_command).await {
+        let step = item_move::moved_inside(authority, actor, use_command, view).await;
+        let dispatch = finish(
+            authority,
+            actor,
+            admitted,
+            view,
+            container_views,
+            original,
+            step,
+        )
+        .await;
+        return ReceiptOutcome::Committed(dispatch);
+    }
     let deadline = transport::item_command_retry_deadline();
     loop {
         match Box::pin(item_move::replay(
@@ -189,7 +204,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         return Dispatch::Interrupted(WriteState::not_issued());
     }
     let (selection, stack_count) = move_selection(selected_capabilities);
-    let Ok((intent, _)) = item_move::decode_move(command.payload, selection, stack_count) else {
+    let Ok((intent, count)) = item_move::decode_move(command.payload, selection, stack_count)
+    else {
         return Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None);
     };
     let use_command = UseCommand {
@@ -215,6 +231,34 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }
             Err(busy) => return Dispatch::Retry(busy),
         };
+    if !named_house {
+        if let Some(view) = item_view.as_mut()
+            && let Some(step) = Box::pin(item_move::move_from_memory(
+                authority,
+                actor,
+                use_command,
+                selection,
+                (&intent, count),
+                view,
+            ))
+            .await
+        {
+            return finish(
+                authority,
+                actor,
+                admitted,
+                view,
+                container_views,
+                original,
+                step,
+            )
+            .await;
+        }
+        // The owners read the stored items, so they need what the player was shown before.
+        if authority.before_stored_items(*admitted).await == StoredItems::Behind {
+            return Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None);
+        }
+    }
     {
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
         // main backpack. An unknown outcome ends the connection before the CommandId is

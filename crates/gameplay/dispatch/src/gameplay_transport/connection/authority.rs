@@ -868,6 +868,26 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// A move inside the carried tree answered from the memory of the Channel, before every owner
+    /// that asks the database. `None`: nothing has happened, and the owners decide.
+    fn move_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _request: LoopMove,
+    ) -> impl Future<Output = Option<LoopMoveResult>> {
+        async { None }
+    }
+
+    /// Whether memory answered this move already. Its receipt may not be stored yet.
+    fn moved_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+    ) -> impl Future<Output = bool> {
+        async { false }
+    }
+
     /// Before a command that reads or writes stored items: save what the player was shown.
     fn before_stored_items(&self, _admitted: AdmittedSession) -> impl Future<Output = StoredItems> {
         async { StoredItems::NothingRemembered }

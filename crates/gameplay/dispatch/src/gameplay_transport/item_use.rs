@@ -120,6 +120,10 @@ struct ItemUseGate {
     /// The last decided CommandId and its result: a replay of it returns that result.
     last: Option<(u64, UseDisposition)>,
     last_utterance: Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
+    /// The CommandId of the last item move that memory answered.
+    last_move: Option<u64>,
+    /// The owner-clock times of the moves that memory answered in the last second.
+    moves_ms: Vec<u64>,
     /// W09: retain a Cube PREPARE across cancellation/unknown COMMIT, never re-plan it.
     cube_pending: Option<Box<drome_cube::PendingCubeUse>>,
     /// Keep the exact stamina and custody plan until the transaction has a known outcome.
@@ -361,6 +365,7 @@ impl ItemUseGates {
                 *session = destination;
                 gate.last = None;
                 gate.last_utterance = None;
+                gate.last_move = None;
                 gate.essence_last = None;
                 gate.source_last = None;
                 gate.arbaziloth_rod_last = None;

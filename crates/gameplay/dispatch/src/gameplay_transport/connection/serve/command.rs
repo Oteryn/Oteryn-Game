@@ -682,7 +682,8 @@ where
     ))
 }
 
-/// Commands that no stored item decides, or that save the actions before them themselves (USE).
+/// Commands that no stored item decides, or that save the actions before them themselves (USE
+/// and the item move).
 /// Before every other command the actions of the session are saved, so an owner that reads and
 /// writes the database never meets rows that are behind what the player was shown. Without a list
 /// of the Channel that costs nothing.
@@ -695,6 +696,7 @@ fn answers_from_memory(command_type: u32) -> bool {
         command_type,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
             | wire::world_object::COMMAND_TYPE_USE_INTENT
+            | COMMAND_TYPE_ITEM_MOVE_INTENT
             | wire::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
             | wire::actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2
             | wire::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING

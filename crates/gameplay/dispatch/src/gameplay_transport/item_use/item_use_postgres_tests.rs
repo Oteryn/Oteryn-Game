@@ -179,6 +179,17 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<UseOutcome> {
         self.0.use_from_memory(actor, command, source).await
     }
+    async fn move_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: super::super::item_move::LoopMove,
+    ) -> Option<super::super::item_move::LoopMoveResult> {
+        self.0.move_from_memory(actor, command, request).await
+    }
+    async fn moved_from_memory(&self, actor: ExactActorRef, command: UseCommand) -> bool {
+        self.0.moved_from_memory(actor, command).await
+    }
     async fn before_stored_items(&self, admitted: AdmittedSession) -> from_memory::StoredItems {
         self.0.before_stored_items(admitted).await
     }

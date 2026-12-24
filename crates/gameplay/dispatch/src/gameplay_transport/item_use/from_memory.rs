@@ -23,15 +23,18 @@ use std::sync::{Mutex, PoisonError};
 use tokio::time::Instant;
 
 /// How often one use is planned again because the carried items moved under it.
-const PLANS: usize = 4;
+pub(in crate::gameplay_transport) const PLANS: usize = 4;
 /// How long an action waits for the save of the actions before it. As one attempt of a save.
-const SAVED_WITHIN: Duration = Duration::from_secs(5);
+pub(in crate::gameplay_transport) const SAVED_WITHIN: Duration = Duration::from_secs(5);
 /// The same for a command that needs the stored items. It leaves the command time of its own
 /// window (`COMMAND_HOLDER_WINDOW`), and a save that is due takes far less.
 const SAVED_BEFORE_COMMAND: Duration = Duration::from_millis(600);
 /// How long the world bonuses of potions stand, and when they are too old to be used.
 const BONUS_FRESH: Duration = Duration::from_secs(30);
 const BONUS_LIMIT: Duration = Duration::from_secs(120);
+/// How many moves of one actor memory answers in a second. A stored move takes a commit, so
+/// nobody ever made more; without a bound one player could fill the list of the Channel.
+const MOVES_PER_SECOND: usize = 10;
 
 /// A USE of something carried, as the route resolved it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +104,57 @@ impl PotionBonuses {
 
     fn keep(&self, bonus: Bonus) {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).1 = Some(bonus);
+    }
+}
+
+impl ItemUseGates {
+    pub(in crate::gameplay_transport) fn last_move(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<u64> {
+        self.0
+            .iter()
+            .find(|(present, held, _)| *present == actor && *held == session)
+            .and_then(|(_, _, gate)| gate.last_move)
+    }
+
+    /// Whether memory may answer a move of `items` now. An item of a use whose commit is unknown
+    /// stays with the owners, and so does a move above the rate.
+    pub(in crate::gameplay_transport) fn admit_move(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        (actor, session): (ExactActorRef, GameSessionId),
+        items: &[[u8; 16]],
+        now_ms: u64,
+    ) -> bool {
+        let Some(gate) = self.gate(runtime, actor, session) else {
+            return false;
+        };
+        gate.moves_ms
+            .retain(|moved| now_ms.saturating_sub(*moved) < 1_000);
+        if gate.moves_ms.len() >= MOVES_PER_SECOND
+            || items.iter().any(|item| gate.unspendable.contains(item))
+        {
+            return false;
+        }
+        gate.moves_ms.push(now_ms);
+        true
+    }
+
+    pub(in crate::gameplay_transport) fn moved(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command: u64,
+    ) {
+        if let Some((_, _, gate)) = self
+            .0
+            .iter_mut()
+            .find(|(present, held, _)| *present == actor && *held == session)
+        {
+            gate.last_move = Some(command);
+        }
     }
 }
 
@@ -201,7 +255,7 @@ fn class_of<'a>(
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The list of this Channel and the session of `fence` in it.
-    fn journal_of(
+    pub(in crate::gameplay_transport) fn journal_of(
         &self,
         fence: &CurrentCharacterItemFence,
     ) -> Option<(&ChannelJournal, SaveSession)> {
@@ -221,7 +275,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_some_and(|(journal, session)| journal.carried(session).is_some())
     }
 
-    async fn carried_copy(
+    pub(in crate::gameplay_transport) async fn carried_copy(
         &self,
         journal: &ChannelJournal,
         session: SaveSession,

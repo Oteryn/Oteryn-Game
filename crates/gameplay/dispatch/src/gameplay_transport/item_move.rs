@@ -706,15 +706,92 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy),
         LoopMoveResult::Unknown => ItemMoveStep::IssuedUnknown,
         LoopMoveResult::Retry => retry_sql_step(),
-        LoopMoveResult::Refused(refusal) => {
-            let (outcome, detail) = (loop_outcome(refusal), loop_detail(refusal));
-            // The client gets no cause here, so the log keeps it.
-            if outcome == ItemMoveOutcome::Rejected && detail.is_none() {
-                super::operator_event(&format!("event=item_move_refused cause={refusal:?}"));
-            }
-            refused(admitted(outcome, selection), detail)
+        LoopMoveResult::Refused(refusal) => refused_loop_move(refusal, selection),
+    }
+}
+
+fn refused_loop_move(refusal: LoopMoveRefusal, selection: ItemMoveSelection) -> ItemMoveStep {
+    let (outcome, detail) = (loop_outcome(refusal), loop_detail(refusal));
+    // The client gets no cause here, so the log keeps it.
+    if outcome == ItemMoveOutcome::Rejected && detail.is_none() {
+        super::operator_event(&format!("event=item_move_refused cause={refusal:?}"));
+    }
+    refused(admitted(outcome, selection), detail)
+}
+
+/// The move that `intent` asks for, if both ends are containers of the carried tree as `view`
+/// shows them. An end that is stale is refused by the owner.
+fn carried_move(
+    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+    count: Option<u32>,
+    view: &SessionItemView,
+) -> Option<LoopMove> {
+    let item = view.resolve(intent.source)?;
+    if !matches!(item, ItemKey::Instance(_))
+        || view.is_main_backpack(&item)
+        || view.equipped_slot(&item).is_some()
+        || view.open_corpse_of(&item).is_some()
+    {
+        return None;
+    }
+    let (target, slot) = match intent.destination {
+        ItemMoveDestination::MainBackpack => (LoopTarget::MainBackpack, None),
+        ItemMoveDestination::Container(handle, slot) => match view.resolve(handle)? {
+            container if view.is_main_backpack(&container) => (LoopTarget::MainBackpack, slot),
+            container => (LoopTarget::Container(container), slot),
+        },
+        ItemMoveDestination::Equipment(_) | ItemMoveDestination::Ground(_) => return None,
+    };
+    Some(LoopMove {
+        item,
+        count,
+        target,
+        slot,
+    })
+}
+
+/// Command 9 answered from the memory of the Channel, before every owner that asks the
+/// database. `None`: nothing has happened, and the owners decide.
+pub(super) async fn move_from_memory<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    selection: ItemMoveSelection,
+    (intent, count): (
+        &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+        Option<u32>,
+    ),
+    view: &mut SessionItemView,
+) -> Option<ItemMoveStep> {
+    // The answer of the first send was lost. Its handles may be stale now.
+    if !authority.moved_from_memory(actor, command).await {
+        let request = carried_move(intent, count, view)?;
+        match authority.move_from_memory(actor, command, request).await? {
+            LoopMoveResult::Committed => {}
+            LoopMoveResult::Refused(refusal) => return Some(refused_loop_move(refusal, selection)),
+            LoopMoveResult::Busy
+            | LoopMoveResult::HolderBusy(_)
+            | LoopMoveResult::TooFar
+            | LoopMoveResult::Retry
+            | LoopMoveResult::Unknown => return None,
         }
     }
+    Some(moved_inside(authority, actor, command, view).await)
+}
+
+/// `MOVED` with the new inventory. A move inside the carried tree leaves an open corpse alone.
+pub(super) async fn moved_inside<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    view: &mut SessionItemView,
+) -> ItemMoveStep {
+    super::record_committed();
+    let delta = moved_inventory(authority, actor, command, view).await;
+    ItemMoveStep::Result(
+        ItemMoveOutcome::Moved,
+        delta.flatten().into_iter().collect(),
+    )
 }
 
 pub(super) fn retry_sql_step() -> ItemMoveStep {
@@ -789,6 +866,20 @@ pub(super) async fn moved<A: FreshAdmissionAuthority>(
     view: &mut SessionItemView,
 ) -> Vec<ItemViewDelta> {
     view.corpse_refresh_pending = view.continuity().open_corpse.is_some();
+    let Some(inventory_delta) = moved_inventory(authority, actor, command, view).await else {
+        return Vec::new();
+    };
+    let corpse_delta = refresh_corpse_projection(authority, actor, view).await;
+    corpse_delta.into_iter().chain(inventory_delta).collect()
+}
+
+/// The domain 9 delta after a move. `None` when the inventory cannot be shown yet.
+async fn moved_inventory<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    view: &mut SessionItemView,
+) -> Option<Option<ItemViewDelta>> {
     let Ok(Some(inventory)) = super::detect_parked_command(observe_inventory(
         authority,
         actor,
@@ -799,15 +890,14 @@ pub(super) async fn moved<A: FreshAdmissionAuthority>(
     else {
         view.inventory_refresh_pending = true;
         super::operator_event("event=item_move_projection_failed stage=inventory");
-        return Vec::new();
+        return None;
     };
     let Ok(inventory_delta) = view.inventory_committed(inventory) else {
         view.inventory_refresh_pending = true;
         super::operator_event("event=item_move_projection_failed stage=inventory");
-        return Vec::new();
+        return None;
     };
-    let corpse_delta = refresh_corpse_projection(authority, actor, view).await;
-    corpse_delta.into_iter().chain(inventory_delta).collect()
+    Some(inventory_delta)
 }
 
 pub(super) async fn refresh_corpse_projection<A: FreshAdmissionAuthority>(
