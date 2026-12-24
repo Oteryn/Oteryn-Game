@@ -256,19 +256,18 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     && self.policy.operations.contains_key(name))
         });
         operations.extend(crate::read::activity::catalog_registration());
-        let deletion_status = Operation::CharacterDeletionStatusGet.name();
-        if self
-            .policy
-            .operations
-            .get(deletion_status)
-            .is_some_and(|rule| {
+        for op in [
+            Operation::AdminAgentList,
+            Operation::CharacterDeletionStatusGet,
+        ] {
+            if self.policy.operations.get(op.name()).is_some_and(|rule| {
                 self.config
                     .worlds
                     .iter()
                     .any(|world| rule.worlds.contains(world))
-            })
-        {
-            operations.insert(deletion_status.into());
+            }) {
+                operations.insert(op.name().into());
+            }
         }
         operations.extend(crate::read::bazaar_custody::configured_operation(
             &self.config,
@@ -1820,6 +1819,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let agent_id = self.config.agent_id.clone();
         let owner_epoch = self.config.owner_epoch;
         let clock = self.clock.clone();
+        let presence = self.store.clone();
+        let config = self.config.clone();
+        let catalog_digest = crate::read::activity::catalog_digest()?;
         let heartbeat = async move {
             let mut interval = tokio::time::interval(Duration::from_secs(10));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1836,7 +1838,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     )
                     .await
                 {
-                    Ok(_) | Err(E::AdmTargetUnavailable | E::AdmBusy) => {}
+                    Ok(_) => {
+                        // A slow database must not delay the next heartbeat.
+                        let _ = tokio::time::timeout(
+                            crate::store::DATABASE_REPLY_BUDGET,
+                            presence.record_presence(&config, &catalog_digest),
+                        )
+                        .await;
+                    }
+                    Err(E::AdmTargetUnavailable | E::AdmBusy) => {}
                     Err(error) => return Err(error),
                 }
             }

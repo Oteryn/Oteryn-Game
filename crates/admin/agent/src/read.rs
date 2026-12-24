@@ -3,6 +3,7 @@ pub(crate) mod activity;
 pub(crate) mod adm_g12;
 pub(crate) mod adm_g14;
 mod adm_g14_house;
+mod agents;
 pub(crate) mod analytics;
 pub(crate) mod backup;
 pub(crate) mod bazaar_custody;
@@ -265,6 +266,14 @@ pub(crate) async fn execute(
                 .await?,
             )
         }
+        Operation::AdminAgentList => R::AdminAgentList(
+            agents::agent_page(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                &worlds,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::BazaarCustodyStatusGet => R::BazaarCustodyStatusGet(
             bazaar_custody::status(conn.ok_or(E::AdmTargetUnavailable)?, target, parse(params)?)
                 .await?,
