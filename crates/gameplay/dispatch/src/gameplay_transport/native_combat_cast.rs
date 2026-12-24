@@ -2286,27 +2286,27 @@ fn plan_reads(
     planned
 }
 
-/// Whether the World's field policy is still the one the cast's fields were chosen under.
+/// Whether the World's field policy is still the one the cast's fields were chosen under. A
+/// failed read is an error: the caller may write nothing more on that transaction.
 async fn field_policy_is_current(
     tx: &mut Transaction<'_, Postgres>,
     root: &crate::durability::DurabilityRoot,
     authority: &SpellItemAuthority,
     expected: Option<&str>,
-) -> bool {
+) -> Result<bool, DurabilityError> {
     let Some(expected) = expected else {
-        return true;
+        return Ok(true);
     };
-    match crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
-        tx,
-        root,
-        authority.runtime_scope(),
-        authority.scope_generation(),
+    Ok(
+        crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
+            tx,
+            root,
+            authority.runtime_scope(),
+            authority.scope_generation(),
+        )
+        .await?
+        .is_some_and(|current| current.bind(&*tx).revision() == expected),
     )
-    .await
-    {
-        Ok(Some(current)) => current.bind(&*tx).revision() == expected,
-        _ => false,
-    }
 }
 
 /// How often a cast may release its Channel guards for a read the guarded span misses. After
@@ -4114,13 +4114,21 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let attempt=pending.as_ref().ok_or(DurabilityError::Unavailable)?;
             // The last checks ask only the database, and the harm writes nothing but rows of this
             // transaction. The verdict covers them, and the writer below rolls all of it back.
+            // A statement that failed leaves the span as an error with the attempt retained:
+            // no later statement runs on its transaction.
             let mut charge_writes=None;
-            if verdict
-                && field_policy_is_current(&mut tx,owner.root,&authority,attempt.prepared.field_policy_revision.as_deref()).await
-                && native_world_item_cast::carried_target_is_current(&mut tx,&authority,content,attempt.prepared.carried_target.as_ref()).await
+            if !verdict {
+                // The span's reads fold a failed statement into their refusal.
+                Box::pin(refusal_on_live_transaction(&mut tx)).await?;
+            } else if field_policy_is_current(&mut tx,owner.root,&authority,attempt.prepared.field_policy_revision.as_deref()).await?
+                && native_world_item_cast::carried_target_is_current(&mut tx,&authority,content,attempt.prepared.carried_target.as_ref()).await?
                 && let Ok(harm)=harm {
-                charge_writes=super::super::pvp_live::write_spell_harm(
-                    &mut tx,owner,&authority,command,&harm,&attempt.pvp_protection).await.ok();
+                charge_writes=match super::super::pvp_live::write_spell_harm(
+                    &mut tx,owner,&authority,command,&harm,&attempt.pvp_protection).await {
+                    Ok(writes)=>Some(writes),
+                    Err(super::super::pvp_live::PvpRefusal::Illegal)=>None,
+                    Err(super::super::pvp_live::PvpRefusal::Unavailable(_))=>return Err(DurabilityError::Unavailable),
+                };
             }
             let verdict=if charge_writes.is_some() {Ok(())} else {
                 Err(item_tx::SpellItemError::Rejected(NATIVE_NEW_WRITE_REFUSED))

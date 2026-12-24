@@ -1537,7 +1537,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     &mut tx,&authority,&definition,&intent).await.map_err(|_|DurabilityError::Unavailable)?;
                 let reconnect = crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
                     &mut tx,&authority,&original_fence,&item_fence).await?;
-                let mute_end = if find_fiend && history.is_none() {
+                let mute_end = if history.is_none() {
                     owner.root.spell_staff_mute_end_in_transaction(&mut tx, &authority).await?
                 } else {
                     0
@@ -1574,6 +1574,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 None
             };
             if !find_fiend {
+                #[cfg(test)]
+                super::super::rune_use_bridge::test_faults::after_read(
+                    super::super::rune_use_bridge::test_faults::Read::Caster).await;
                 let runtime=owner.runtime.lock().await;
                 let states=owner.states.spell_states.lock().await;
                 if !runtime.owner_fence().is_ok_and(|scope|scope.is_current_for_scope(
@@ -1591,13 +1594,25 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     (None,Some((runtime,states)))=>(&mut **runtime,&mut **states,None,None,None),
                     (None,None)=>return Err(DurabilityError::Unavailable),
                 };
-                if let Some(now)=fiend_now {
+                if find_fiend {
                     runtime.owner_fence().map_err(|_| DurabilityError::Unavailable)?;
-                    if history.is_none() {
-                        // The transaction has proved absence of a receipt under the current
-                        // admission and Item locks. Rebuild any uncommitted proposal from
-                        // the original caster position and today's live target and costs.
-                        let original_position = pending.as_ref().map(|attempt| attempt.position).or(fiend_origin);
+                }
+                if history.is_none() {
+                    // The transaction has proved absence of a receipt under the current
+                    // admission and Item locks, so nothing of this cast is committed. The
+                    // caster must still pass every gate the cast passed before its reads.
+                    let now = fiend_now.unwrap_or_else(|| owner.owner_now());
+                    let original_position = pending.as_ref().map(|attempt| attempt.position).or(fiend_origin);
+                    let binding = runtime.binding();
+                    let stopped = binding.runtime_scope() != fence.runtime_scope
+                        || binding.scope_generation() != fence.scope_ownership_generation
+                        || !runtime.bound_attacker_lease(actor, session).is_ok_and(|lease| lease.character_id() == attacker && lease.accepts_generation(fence.character_lease_generation))
+                        || (find_fiend && !runtime.read_actor_position(actor).is_ok_and(|position| Some(position) == original_position))
+                        || super::fresh_cast_stopped(owner, runtime, states, (actor, session), &intent.intent, mute_end, now);
+                    // Find Fiend always rebuilds an uncommitted proposal from the original
+                    // caster position and today's live target and costs. Another spell keeps
+                    // its proposal unless the caster was stopped.
+                    if find_fiend || stopped {
                         if let Some(installation) = pending.as_ref().and_then(|attempt| attempt.installation.as_ref())
                             && installation.physical.will_apply()
                             && runtime.actor_spell_reserved(actor)
@@ -1607,17 +1622,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         }
                         *pending = None;
                         runtime.assert_actor_spell_unreserved(actor).map_err(|_| DurabilityError::Unavailable)?;
-                        let binding = runtime.binding();
-                        if binding.runtime_scope() != fence.runtime_scope
-                            || binding.scope_generation() != fence.scope_ownership_generation
-                            || !runtime.bound_attacker_lease(actor, session).is_ok_and(|lease| lease.character_id() == attacker && lease.accepts_generation(fence.character_lease_generation))
-                            || !runtime.read_actor_position(actor).is_ok_and(|position| Some(position) == original_position)
-                            || super::super::staff::staff_mute_end_is_active(mute_end)
-                            || owner.states.chat.muted_cast(session, now).is_some()
-                            || super::condition_gated_cast(runtime, states, owner.spells, actor, session, &intent.intent, now).is_some()
-                        {
-                            return Ok(rejected());
-                        }
+                    }
+                    if stopped {
+                        return Ok(rejected());
                     }
                 }
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;

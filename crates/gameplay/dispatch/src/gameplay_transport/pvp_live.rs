@@ -191,7 +191,7 @@ impl PvpPairReads {
 }
 
 #[derive(Debug)]
-enum PvpRefusal {
+pub(super) enum PvpRefusal {
     Illegal,
     Unavailable(DurabilityError),
 }
@@ -1364,7 +1364,22 @@ pub(super) async fn plan_spell_harm(
 
 /// Native spells write harm in their existing cost/training SQL transaction, after the owner
 /// released its Channel guards. A target whose gear changed since the cast was prepared refuses
-/// the cast, as it did under the guards.
+/// the cast, as it did under the guards. A failed statement is `Unavailable`, never a refusal:
+/// PostgreSQL accepts nothing more on that transaction.
+///
+/// All PvP writers of one World take their locks in this order: the admission relations, the
+/// writer's own Character root (melee then the two Guilds), the World party lock, the targets'
+/// equipment and worn items, the PvP state rows in ascending Character id, the damage ledger,
+/// the aggression row and the harm row. Melee and shots (`commit_pvp_swing`), death
+/// (`pvp_death_consequences`), the logout deadlines and the skull expiry (`pvp_state`) follow it
+/// for one victim or for one sorted list. A cast has several victims, so it finishes each step
+/// for all of them before the next one.
+///
+/// Two locks still stand outside that order: a geared target's Character root, which the
+/// equipment read takes after the caster's own, and the roots and rows of a field cycle with
+/// several sources (`player_field`), which follow the ticks. Every writer above begins with the
+/// exclusive lock on the admission relations, and only that keeps those two from a deadlock.
+/// A narrower admission lock must first put them into the order.
 pub(super) async fn write_spell_harm(
     tx: &mut Transaction<'_, Postgres>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -1372,62 +1387,66 @@ pub(super) async fn write_spell_harm(
     command: CommandRef,
     harm: &[SpellHarm],
     protection: &SpellProtection,
-) -> Result<Vec<SpellChargeWrite>, SpellCastDisposition> {
+) -> Result<Vec<SpellChargeWrite>, PvpRefusal> {
+    if harm.is_empty() {
+        return Ok(Vec::new());
+    }
     let digest = authority.compatible_content_digest();
     let mut charge_writes: Vec<SpellChargeWrite> = Vec::new();
-    for hit in harm {
-        if !hit.paralysis {
-            if let Some(expected) = protection
-                .equipment
-                .iter()
-                .find(|gear| gear.actor == hit.target)
-            {
-                let (equipment_authority, current, charges) = owner
-                    .read_charge_protection(tx, hit.target_session, digest)
-                    .await
-                    .map_err(|_| SpellCastDisposition::Rejected)?;
-                if current != expected.snapshot {
-                    return Err(SpellCastDisposition::Rejected);
-                }
-                if let Some((_, items)) = protection
-                    .spends
-                    .iter()
-                    .find(|(ordinal, _)| *ordinal == hit.ordinal)
-                    && !hit.dodged
-                {
-                    if let Some(write) = charge_writes
-                        .iter_mut()
-                        .find(|write| write.session == hit.target_session)
-                    {
-                        write.items.extend(items);
-                    } else {
-                        charge_writes.push(SpellChargeWrite {
-                            authority: equipment_authority,
-                            charges,
-                            items: items.clone(),
-                            hit: (command, hit.ordinal, hit.binding),
-                            session: hit.target_session,
-                        });
-                    }
-                }
-            } else if !storage::unarmoured_pvp_target_in_transaction(tx, &hit.facts)
-                .await
-                .map_err(|_| SpellCastDisposition::Rejected)?
-            {
-                return Err(SpellCastDisposition::Rejected);
+    let mut geared: Vec<&SpellHarm> = harm.iter().filter(|hit| !hit.paralysis).collect();
+    // Stable, so the hits on one target keep their order and the first names its charge spend.
+    geared.sort_by_key(|hit| hit.facts.target());
+    for hit in geared {
+        if let Some(expected) = protection
+            .equipment
+            .iter()
+            .find(|gear| gear.actor == hit.target)
+        {
+            let (equipment_authority, current, charges) = owner
+                .read_charge_protection(tx, hit.target_session, digest)
+                .await?;
+            if current != expected.snapshot {
+                return Err(PvpRefusal::Illegal);
             }
+            if let Some((_, items)) = protection
+                .spends
+                .iter()
+                .find(|(ordinal, _)| *ordinal == hit.ordinal)
+                && !hit.dodged
+            {
+                if let Some(write) = charge_writes
+                    .iter_mut()
+                    .find(|write| write.session == hit.target_session)
+                {
+                    write.items.extend(items);
+                } else {
+                    charge_writes.push(SpellChargeWrite {
+                        authority: equipment_authority,
+                        charges,
+                        items: items.clone(),
+                        hit: (command, hit.ordinal, hit.binding),
+                        session: hit.target_session,
+                    });
+                }
+            }
+        } else if !storage::unarmoured_pvp_target_in_transaction(tx, &hit.facts).await? {
+            return Err(PvpRefusal::Illegal);
         }
+    }
+    let facts: Vec<_> = harm.iter().map(|hit| &hit.facts).collect();
+    let rows = storage::lock_spell_harm_rows_in_transaction(tx, authority, &facts).await?;
+    for hit in harm {
         owner.drop_harmed_copies([command.game_session_id(), hit.target_session]);
-        storage::record_live_pvp_harm_in_transaction(
+        storage::record_spell_harm_in_transaction(
             tx,
             authority,
+            &rows,
             &hit.facts,
             hit.ordinal,
             hit.binding,
             hit.damage,
         )
-        .await
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        .await?;
     }
     Ok(charge_writes)
 }

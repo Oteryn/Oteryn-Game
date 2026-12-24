@@ -1034,6 +1034,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             } else { false };
             let skull_allows=super::super::pvp_live::skull_allows_spell(
                 &mut tx,&authority,spell,has_attacked_creature).await;
+            let mute_end=if pending.is_none() {
+                owner.root.spell_staff_mute_end_in_transaction(&mut tx,&authority).await?
+            } else { 0 };
             let original_fence=pending.as_ref().map_or(fence,|attempt|attempt.fence);
             let reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
                 &mut tx,&authority,&original_fence,&item_fence).await?;
@@ -1058,8 +1061,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let now=owner.owner_now();
                 let owned=qualify_owned_cast_read(&read,command,&item_fence,runtime,actor,state,active,
                     *access,now.get()).map_err(|_|DurabilityError::Unavailable)?;
-                // The caster may have died while its rows were read.
-                let skull_allows=skull_allows && !(pending.is_none() && states.is_dead(actor));
+                // The caster may have died, been muted or been gated while its rows were read.
+                let skull_allows=skull_allows && !(pending.is_none() && (states.is_dead(actor)
+                    || super::fresh_cast_stopped(owner,runtime,states,(actor,session),&intent,mute_end,now)));
                 if pending.is_none(){
                     if !skull_allows {
                         Box::pin(super::native_combat_cast::refusal_on_live_transaction(&mut tx)).await?;
@@ -1114,6 +1118,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             };
             // Release after S: the COMMIT and the post-commit transaction hold only the lane.
             *guards=None;
+            if !skull_allows {
+                // The skull read folds a failed statement into its refusal.
+                Box::pin(super::native_combat_cast::refusal_on_live_transaction(&mut tx)).await?;
+            }
             let attempt=pending.as_ref().ok_or(DurabilityError::Unavailable)?;
             let outcome=match items::apply_spell_items_in_transaction_guarded(&mut tx,&authority,&attempt.request,verdict,&crate::gameplay_transport::world_required_field_guard::player_origin(&owner.required_capabilities)).await{
                 Ok(outcome)=>outcome,

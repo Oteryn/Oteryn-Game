@@ -2103,6 +2103,24 @@ pub fn condition_gated_cast(
     cast_condition_gate(runtime, actor, game_session_id, state, spell, now)
 }
 
+/// Whether a fresh cast must stop at the Channel owner's gates: a staff mute, a chat mute or a
+/// condition gate. A cast asks before it starts, and again once it holds the guards after its
+/// reads, because each of the three may begin while the guards are free.
+pub(super) fn fresh_cast_stopped(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    (actor, session): (ExactActorRef, GameSessionId),
+    intent: &SpellCastIntent,
+    staff_mute_end: u64,
+    now: SemanticTimeMicros,
+) -> bool {
+    super::staff::staff_mute_end_is_active(staff_mute_end)
+        || owner.states.chat.muted_cast(session, now).is_some()
+        || condition_gated_cast(runtime, states, owner.spells, actor, session, intent, now)
+            .is_some()
+}
+
 pub(super) fn cast_condition_gate(
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
