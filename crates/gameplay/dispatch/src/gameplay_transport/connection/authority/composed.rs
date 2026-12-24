@@ -2978,6 +2978,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn held_expert_modes(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes> {
+        Some(self.states.attack.lock().await.expert_modes(actor, session))
+    }
+
     async fn observe_expert_modes(
         &self,
         actor: ExactActorRef,
