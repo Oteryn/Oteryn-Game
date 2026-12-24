@@ -504,7 +504,7 @@ pub(super) fn selected_player(
     named: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
 ) -> Option<ExactActorRef> {
     runtime
-        .visible_entities()
+        .visible_players_and_npcs()
         .players
         .iter()
         .find(|player| {

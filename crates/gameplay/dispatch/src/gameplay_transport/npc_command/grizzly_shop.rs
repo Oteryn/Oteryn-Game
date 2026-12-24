@@ -58,7 +58,7 @@ impl NpcConversations {
         selection: TradeWindowSelection,
     ) -> Option<NpcTradeWindow> {
         let (book, items) = (chat.npc_talk()?, items?);
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_players_and_npcs();
         let placed = visible.npcs.iter().find(|placed| {
             placed.actor.placement_identity() == npc.identity && placed.generation == npc.generation
         })?;

@@ -53,7 +53,7 @@ impl MovementWitness {
         !states.is_dead(witness)
             && (runtime.contains_live_creature(witness)
                 || runtime
-                    .visible_entities()
+                    .visible_players_and_npcs()
                     .players
                     .iter()
                     .any(|player| player.actor == witness))

@@ -442,7 +442,7 @@ pub(super) async fn trade(
         };
         let available = hireling.is_some()
             || runtime
-                .visible_entities()
+                .visible_players_and_npcs()
                 .npcs
                 .iter()
                 .find(|npc| {
@@ -461,7 +461,7 @@ pub(super) async fn trade(
         }
         let yasir_position = if offer.npc_key == "oteryn:npc.yasir" {
             let source = runtime
-                .visible_entities()
+                .visible_players_and_npcs()
                 .npcs
                 .iter()
                 .find(|npc| {

@@ -348,7 +348,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let now = self.owner_now();
         let visible_target =
             if let Some(PartyIntent::Invite(target) | PartyIntent::Revoke(target)) = intent {
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let Some(target_actor) = visible
                     .players
                     .iter()

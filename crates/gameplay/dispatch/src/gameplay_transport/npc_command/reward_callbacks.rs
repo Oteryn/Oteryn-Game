@@ -443,7 +443,7 @@ pub(super) fn prepare(
             .npc_conversations
             .schedule_now()
             .filter(|&now| {
-                runtime.visible_entities().npcs.iter().any(|npc| {
+                runtime.visible_players_and_npcs().npcs.iter().any(|npc| {
                     npc.actor.placement_identity() == intent.npc_actor.identity
                         && npc.generation == intent.npc_actor.generation
                         && trade_available(RASHID_NPC_KEY, npc.position, now)
