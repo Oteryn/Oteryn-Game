@@ -641,7 +641,9 @@ async fn inspect_timer(
         {
             break (response, result);
         }
-        evidence(&format!("E2EF3_TIMER refused look repeated revision={revision}"));
+        evidence(&format!(
+            "E2EF3_TIMER refused look repeated revision={revision}"
+        ));
         client.service_liveness(Duration::from_millis(250)).await?;
     };
     if response.status != CommandStatus::Accepted

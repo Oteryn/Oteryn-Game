@@ -1318,6 +1318,16 @@
       "note": "Skinning could not reconcile the current item projection. The error is a typed read failure."
     },
     {
+      "event": "skinning_unresolved",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "A USE did not become a skinning and falls through to the other USE owners. The stage is the closed set inventory, tool, ground or commit."
+    },
+    {
       "event": "soulpit_owner_pass_failed",
       "level": "warn",
       "span": false,
