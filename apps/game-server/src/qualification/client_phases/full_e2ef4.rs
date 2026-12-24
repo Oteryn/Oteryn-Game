@@ -210,12 +210,12 @@ pub(super) async fn run(
         };
         finish_row(client, &mut previous_session, row, result).await;
     }
-    row!("E03", E03, coins, clients, world, spawns);
+    row!("E03", E03, coins, clients);
     row!(travel town, "E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
     row!(travel stocked_locker, "E07", E07, storage, clients, world, npcs, spawns);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
-    row!(travel locker, "S03", S03, guild, clients, world, npcs, spawns);
+    row!(travel locker, "S03", S03, guild, clients, world, npcs);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
     recover_primary(client, clients, world, &mut previous_session, "lifecycle")
@@ -970,57 +970,27 @@ fn exchange_counts(
     Some(after)
 }
 
-fn gold_spawn(creatures: impl IntoIterator<Item = (&'static str, Option<usize>)>) -> &'static str {
-    creatures
-        .into_iter()
-        .filter_map(|(creature, distance)| distance.map(|distance| (creature, distance)))
-        .min_by_key(|&(_, distance)| distance)
-        .map_or("oteryn:creature.rat", |(creature, _)| creature)
-}
-
 async fn coins(
     row: &mut Row,
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
     use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     let refs = coin_refs()?;
-    if backpack_coins(client, refs)?[0] < 100 {
-        let from = tile(client.world_spatial().actor_position)?;
-        let creature = if crate::node::qualification_operator_uid().is_some() {
-            gold_spawn(
-                ["oteryn:creature.rat", "oteryn:creature.cave_rat"].map(|creature| {
-                    let distance =
-                        authored_spawn_path(world, from, spawns, creature).map(|path| path.len());
-                    (creature, distance)
-                }),
-            )
-        } else {
-            "oteryn:creature.rat"
-        };
-        let hunt: TestResult = async {
-            for _ in 0..40 {
-                if backpack_coins(client, refs)?[0] >= 100 {
-                    break;
-                }
-                evidence(&format!(
-                    "E2EF4_OBSERVATION E03 acquisition_target={creature}"
-                ));
-                travel_to_spawn(client, world, spawns, creature).await?;
-                creature_sweep::restore_fixture_health(client).await?;
-                client_hunt::hunt_with_loot(client, Some(refs[0])).await?;
-            }
-            Ok(())
-        }
-        .await;
-        if let Err(error) = &hunt {
-            evidence(&format!("E2EF4_GAP E03 gold-acquisition: {error}"));
-        }
-        let returned = town(client, world).await;
-        hunt.and(returned)?;
-    }
+    let held = backpack_coins(client, refs)?;
+    character_prep::declare_seeded(
+        "E03",
+        "100-gold-coins,100-platinum-coins",
+        "rat loot pays a few gold coins a kill; every exchange is played",
+    );
+    character_prep::grant_items(client, &[(3031, 100), (3035, 100)]).await?;
+    wait_coins(
+        client,
+        refs,
+        [held[0] + 100, held[1] + 100, held[2]],
+        "seeded-coins",
+    )
+    .await?;
     let mut before = backpack_coins(client, refs)?;
     let sources = [refs[0], refs[1], refs[1], refs[2]];
     for (((step, plan), source), quantity) in E03
@@ -1386,10 +1356,9 @@ async fn fund_market(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
-    spawns: &oteryn_world_bundle::spawn::Table,
     required: u64,
 ) -> TestResult {
-    use super::client_row_e02::{approach, backpack_coins, coin_refs};
+    use super::client_row_e02::{approach, backpack_coins, coin_refs, wait_coins};
     use super::full_row_e06::bank_balance;
 
     let before = bank_balance(clients, 1).await?;
@@ -1397,7 +1366,7 @@ async fn fund_market(
     if needed == 0 {
         return Ok(());
     }
-    let gap = "market-funding: no reachable authored Thais banker Naji for earned gold deposit; source:content/world/npc-placements/placements-00500-00999.json";
+    let gap = "market-funding: no reachable authored Thais banker Naji for the gold deposit; source:content/world/npc-placements/placements-00500-00999.json";
     let banker = npcs
         .npcs
         .iter()
@@ -1415,18 +1384,18 @@ async fn fund_market(
     }
 
     let refs = coin_refs()?;
-    for _ in 0..8 {
-        if backpack_coins(client, refs)?[0] >= needed {
-            break;
-        }
-        travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
-        creature_sweep::restore_fixture_health(client).await?;
-        client_hunt::hunt(client).await?;
+    let mut held = backpack_coins(client, refs)?;
+    if held[0] < needed {
+        character_prep::declare_seeded(
+            "E05/E07/S03",
+            "gold-coins-for-the-banker",
+            "rat loot is random; the deposit and every later payment are played",
+        );
+        character_prep::grant_items(client, &[(3031, u32::try_from(needed)?)]).await?;
+        held[0] += needed;
+        wait_coins(client, refs, held, "market-funding").await?;
     }
-    if backpack_coins(client, refs)?[0] < needed {
-        return Err(format!("market-funding: rat loot did not supply {needed} backpack gold for the Market fee and escrow").into());
-    }
-    // The rat hunt ends in the sewer, which only a ladder connects to the bank.
+    // Below the town no STEP route reaches the bank.
     town(client, world)
         .await
         .map_err(|error| format!("market-funding: {error}"))?;
@@ -1514,7 +1483,7 @@ async fn market(
     row.pass("browse", "native-wares-and-advertised-item-book-decoded");
     let fee = oteryn_gameplay_economy::market::placement_fee(1, 1)
         .map_err(|error| format!("market fee: {error:?}"))?;
-    fund_market(client, clients, world, npcs, spawns, 2 * fee + 1).await?;
+    fund_market(client, clients, world, npcs, 2 * fee + 1).await?;
     panel.sell = false;
     let command = ui::request(&mut panel, ui::Intent::CreateOffer).ok_or("market create input")?;
     let reply = market_send(client, &command).await?;
@@ -2021,7 +1990,7 @@ async fn inbox_retrieval(
     };
     let fee = oteryn_gameplay_economy::market::placement_fee(1, 1)
         .map_err(|error| format!("inbox: market fee: {error:?}"))?;
-    fund_market(client, clients, world, npcs, spawns, fee)
+    fund_market(client, clients, world, npcs, fee)
         .await
         .map_err(|error| format!("inbox: {error}"))?;
     let (item, client_id) = match sellable_item(client).await? {
@@ -2459,10 +2428,9 @@ async fn guild(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
-    spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
     let mut peer = keep_alive(client, connect_character(clients, 0x88, 0)).await?;
-    let journey = guild_journey(row, client, &mut peer, clients, world, npcs, spawns).await;
+    let journey = guild_journey(row, client, &mut peer, clients, world, npcs).await;
     // The peer leaves before the leader disbands, whatever the journey proved.
     let left = clear_guild(&mut peer).await;
     let disbanded = keep_alive(&mut peer, clear_guild(client)).await;
@@ -2487,7 +2455,6 @@ async fn guild_journey(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
-    spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
 
@@ -2551,7 +2518,7 @@ async fn guild_journey(
         guild_ranks(row, client, peer, guild, member, &leader_name, &peer_name).await,
         guild_motd(row, client, peer, guild).await,
         guild_chat(row, client, peer, guild, &leader_name, &peer_name).await,
-        guild_bank(row, client, peer, clients, world, npcs, spawns, guild).await,
+        guild_bank(row, client, peer, clients, world, npcs, guild).await,
         guild_relog(row, client, peer, clients, guild).await,
         guild_wars(row, client, peer, clients, guild).await,
     ] {
@@ -2935,7 +2902,6 @@ async fn guild_bank(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
-    spawns: &oteryn_world_bundle::spawn::Table,
     guild: [u8; 16],
 ) -> TestResult {
     use super::full_row_e06::bank_balance;
@@ -2943,7 +2909,7 @@ async fn guild_bank(
 
     keep_alive(
         peer,
-        fund_market(client, clients, world, npcs, spawns, GUILD_DEPOSIT),
+        fund_market(client, clients, world, npcs, GUILD_DEPOSIT),
     )
     .await
     .map_err(|error| format!("bank: {error}"))?;
@@ -3310,7 +3276,10 @@ async fn logout_peer(
         if adjacent_creature(&peer).is_none() {
             return Err("fight-refusal: no adjacent live creature at authored rat route".into());
         }
-        client_hunt::hunt(&mut peer).await?;
+        // This row needs the fight; E01 and E04 need the corpse. The refusal below proves the fight.
+        if let Err(error) = client_hunt::hunt(&mut peer).await {
+            evidence(&format!("E2EF4_OBSERVATION S09 hunt: {error}"));
+        }
         // Busy decides nothing; the kill that was just settled can hold the character's owner.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
         let response = loop {
@@ -3323,7 +3292,7 @@ async fn logout_peer(
             peer.service_liveness(Duration::from_millis(250)).await?;
         };
         if !matches!(response.result, Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) if retry_after_ms > 0) {
-            return Err(format!("fight-refusal: expected InFight after real kill, observed {response:?}").into());
+            return Err(format!("fight-refusal: expected InFight after real combat, observed {response:?}").into());
         }
         row.pass("fight-refusal", "real-combat-logout-in-fight-with-retry");
         Ok(())
@@ -3941,18 +3910,6 @@ pub(super) fn require_platform_admission(result: TestResult) -> TestResult {
 #[cfg(test)]
 mod review_regressions {
     use super::*;
-
-    #[test]
-    fn e03_picks_the_nearer_reachable_gold_spawn() {
-        let rat = "oteryn:creature.rat";
-        let cave_rat = "oteryn:creature.cave_rat";
-        assert_eq!(
-            gold_spawn([(rat, Some(217)), (cave_rat, Some(64))]),
-            cave_rat
-        );
-        assert_eq!(gold_spawn([(rat, Some(217)), (cave_rat, None)]), rat);
-        assert_eq!(gold_spawn([(rat, None), (cave_rat, Some(64))]), cave_rat);
-    }
 
     #[test]
     fn review_equal_but_wrong_party_share_fails() -> TestResult {

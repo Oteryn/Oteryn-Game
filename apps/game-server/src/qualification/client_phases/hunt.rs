@@ -17,7 +17,7 @@ fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
     }
 }
 
-/// One step towards `at`: along the longer axis, or the other one when that tile is blocked.
+/// One step towards `at`: along the longer axis, the other one, or diagonally past a corner.
 async fn step_towards(
     client: &mut oteryn_dev_client::DevClientSession,
     at: ActorPosition,
@@ -37,7 +37,14 @@ async fn step_towards(
     if from.x.abs_diff(at.x) > from.y.abs_diff(at.y) {
         directions.reverse();
     }
-    for direction in directions.into_iter().flatten() {
+    let diagonal = match (vertical, horizontal) {
+        (Some(StepDirection::North), Some(StepDirection::East)) => Some(StepDirection::NorthEast),
+        (Some(StepDirection::North), Some(_)) => Some(StepDirection::NorthWest),
+        (Some(_), Some(StepDirection::East)) => Some(StepDirection::SouthEast),
+        (Some(_), Some(_)) => Some(StepDirection::SouthWest),
+        _ => None,
+    };
+    for direction in directions.into_iter().chain([diagonal]).flatten() {
         if client.step_retrying(direction).await?.disposition == StepDisposition::Moved {
             return Ok(());
         }
