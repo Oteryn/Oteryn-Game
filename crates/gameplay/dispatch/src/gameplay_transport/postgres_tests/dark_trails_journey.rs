@@ -424,7 +424,17 @@ fn scenario() -> TestResult {
             receipts(&h, "oteryn:quest-reward/l3-glooth-engineer-base").await?,
             1
         );
-        say(o, a, &mut command, ezebeth, &["outfit"]).await?;
+        // The mission track moved on, so no Ezebeth rule answers the keyword again.
+        command += 1;
+        super::classic_quests_fixtures::talk_expecting(
+            o,
+            a,
+            ezebeth,
+            command,
+            "outfit",
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+        )
+        .await?;
         assert_eq!(
             receipts(&h, "oteryn:quest-reward/l3-glooth-engineer-base").await?,
             1

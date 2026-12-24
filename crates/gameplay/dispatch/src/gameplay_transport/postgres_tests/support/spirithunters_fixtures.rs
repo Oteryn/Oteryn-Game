@@ -3,6 +3,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::foundation::{MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::{overlay::TilePos, view::MapFacts};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::{
@@ -197,6 +198,14 @@ pub(super) async fn exercise(
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&placement_key.to_be_bytes());
     let meter = callback.item_on_target.as_ref().ok_or("meter")?;
+    // A Channel installs the native creature policies at boot. Without them the grave's
+    // slime has no policy and does not appear.
+    owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("grave creature policies")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
     let spawn = callback
         .effects
         .actor_relative_spawn

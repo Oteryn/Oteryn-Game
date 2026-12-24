@@ -860,7 +860,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         // Like a spoken cast, the rune waits for a busy holder before its access is decided.
-        let access_budget = super::AdmissionRetryBudget::for_initial_read(self.root);
+        let access_budget = super::AdmissionRetryBudget::for_command(self.root);
         let access = self
             .refresh_and_apply_spell_access_with_budget(
                 actor,

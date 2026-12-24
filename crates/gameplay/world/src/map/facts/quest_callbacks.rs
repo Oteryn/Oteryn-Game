@@ -1246,10 +1246,9 @@ impl BundleFacts {
             .presences
             .iter()
             .find(|(_, (pos, id))| *pos == position && *id == entry)?;
+        // The owner may be hidden: a use that removes its target keeps the item it placed.
         let revision = states.changed.get(&owner).map_or(0, |(rev, _)| *rev);
-        states
-            .readset_matches([(owner, revision)])
-            .then_some((owner, revision))
+        (revision != u64::MAX).then_some((owner, revision))
     }
 
     /// A transformed or removed entry changes floor routing with its visible stack.
