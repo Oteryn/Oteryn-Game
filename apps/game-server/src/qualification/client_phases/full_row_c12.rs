@@ -2091,7 +2091,8 @@ async fn fresh_c12_admission(
     clients: &SeamClients<'_>,
 ) -> TestResult<DevClientSession> {
     let previous = client.join_snapshot().game_session_id;
-    logout(&mut client, clients.url, false).await?;
+    // This logout only reloads the prepared character; the row asserts its own logouts later.
+    harness_support::seed_logout(&mut client).await?;
     drop(client);
     let closed = std::time::Instant::now();
     let fresh = connect_c12_character(clients).await.map_err(|error| {
