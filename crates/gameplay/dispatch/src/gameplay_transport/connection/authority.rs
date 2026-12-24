@@ -857,6 +857,19 @@ pub trait FreshAdmissionAuthority {
         async move { Some(self.use_item(actor, command, item).await) }
     }
 
+    /// A USE of a plain map object (door, ladder, hole, rope spot) answered from the memory of
+    /// the Channel. `None`: nothing has happened, and the other owners decide.
+    fn use_object_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _intent: &UseIntent,
+        _source: Option<ItemKey>,
+        _target: Option<ItemKey>,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
     /// A USE of a carried item answered from the memory of the Channel, before every owner that
     /// asks the database. `None`: nothing has happened, and the other owners decide.
     fn use_from_memory(

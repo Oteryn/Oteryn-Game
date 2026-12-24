@@ -322,6 +322,20 @@ impl ItemUseGates {
             .any(|(a, s, gate)| *a == actor && *s == session && gate.stamina_pending.is_some())
     }
 
+    /// A use that memory answered and that spends nothing: a repeat of it is answered the same.
+    pub(super) fn used(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command: u64,
+    ) {
+        if let Some(gate) = self.gate(runtime, actor, session) {
+            gate.last = Some((command, UseDisposition::Committed));
+            gate.last_utterance = None;
+        }
+    }
+
     pub(super) fn settle_recovered_promotion_scroll(
         &mut self,
         actor: ExactActorRef,

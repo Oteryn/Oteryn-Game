@@ -152,6 +152,8 @@ struct Entry {
     ended: u8,
     /// A full Cyclopedia landing has committed in this session.
     discovery_settled: bool,
+    /// The command that runs now wrote nothing stored for this Character.
+    keep: bool,
     worn: Option<Worn>,
     quiver: Option<QuiverCopy>,
     /// The stamp of the stored tracks; `states.proficiencies` holds their live values.
@@ -168,6 +170,7 @@ impl Entry {
             identity: None,
             ended: 0,
             discovery_settled: false,
+            keep: false,
             worn: None,
             quiver: None,
             proficiency: None,
@@ -553,6 +556,28 @@ impl OwnerCopies {
     pub(super) fn drop_part(&self, whose: Whose, part: Part) {
         if let Some(mut copies) = self.lock() {
             copies.drop_part(whose, part);
+        }
+    }
+
+    /// The command of `session` that runs now was answered from memory and wrote nothing that a
+    /// copy holds. Only the end of the same command reads this.
+    pub(super) fn keep_after_command(&self, session: GameSessionId) {
+        if let Some(mut copies) = self.lock()
+            && let Some(entry) = copies.sessions.get_mut(&session)
+        {
+            entry.keep = true;
+        }
+    }
+
+    /// A command of `session` ended. What it may have written goes from the copies.
+    pub(super) fn after_command(&self, session: GameSessionId) {
+        if let Some(mut copies) = self.lock()
+            && !copies
+                .sessions
+                .get_mut(&session)
+                .is_some_and(|entry| std::mem::take(&mut entry.keep))
+        {
+            copies.drop_part(Whose::Session(session), Part::All);
         }
     }
 

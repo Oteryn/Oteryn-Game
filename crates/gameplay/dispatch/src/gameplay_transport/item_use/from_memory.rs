@@ -264,17 +264,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then(|| (&**journal, SaveSession::of(fence)))
     }
 
-    /// Whether memory knows what the session of `fence` carries. Every writer outside the list
-    /// drops the copy, so while it stands no action was committed since it was read, except by the
-    /// list itself.
-    pub(in crate::gameplay_transport) fn carried_is_known(
-        &self,
-        fence: &CurrentCharacterItemFence,
-    ) -> bool {
-        self.journal_of(fence)
-            .is_some_and(|(journal, session)| journal.carried(session).is_some())
-    }
-
     pub(in crate::gameplay_transport) async fn carried_copy(
         &self,
         journal: &ChannelJournal,
@@ -386,7 +375,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
-    async fn repeated_use(&self, actor: ExactActorRef, command: UseCommand) -> Option<Answer> {
+    pub(in crate::gameplay_transport) async fn repeated_use(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Option<(UseDisposition, Option<PotionUtterance>)> {
         let (runtime, mut states) = self.runtime_with_spell_states().await;
         let gate = states
             .item_uses

@@ -811,6 +811,29 @@ fn current_form(map: &BundleMap, key: u64) -> Option<u16> {
         .map(|facts| facts.appearance_id)
 }
 
+/// Whether a USE of this base object may belong to a quest or to a passage of its own. Known
+/// from Content and memory. Wide on purpose: stage, activation and tool are not asked here.
+pub(super) fn claims_use(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    map: &BundleMap,
+    position: TilePos,
+    key: u64,
+) -> bool {
+    use oteryn_gameplay_domain::domain::soulpit::{PassageTrigger, soulpit_passage};
+    rafzane_elevator::is_winch(position)
+        || soulpit_passage(PassageTrigger::Use, position).is_some()
+        || (22001..=22004).any(|unique| {
+            map.facts
+                .quest_callback_matches(key, Some(unique), None, None)
+        })
+        || map.facts.mummy_jar_step(map.overlay.base(), key).is_some()
+        || owner.scene_receipt_pending(map, key)
+        || owner
+            .callback_content()
+            .iter()
+            .any(|callback| callback.trigger == Trigger::Use && matches(map, callback, key))
+}
+
 pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     if callback.effects.survey.is_some() {
         return false;

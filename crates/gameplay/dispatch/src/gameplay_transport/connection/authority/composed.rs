@@ -77,9 +77,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .item_fence
             .filter(|fence| fence.game_session_id == admitted.game_session_id)
             .ok_or(crate::durability::DurabilityError::Unavailable)?;
-        // The USE route answers from memory first and looks for the receipt itself after that.
+        // The USE route of a session with a list answers from memory first. Before every owner
+        // that reads the database it looks for the receipt itself.
         if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-            && self.carried_is_known(&fence)
+            && self.journal_of(&fence).is_some()
         {
             return Ok(None);
         }
@@ -150,10 +151,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn drop_owner_copies(&self, session: GameSessionId) {
-        use crate::gameplay_transport::owner_copy::{Part, Whose};
-        self.states
-            .owner_copies
-            .drop_part(Whose::Session(session), Part::All);
+        self.states.owner_copies.after_command(session);
     }
 
     async fn staff_refresh(&self, admitted: AdmittedSession) -> bool {
@@ -2099,6 +2097,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         item: item_view::ItemKey,
     ) -> Option<UseOutcome> {
         self.complete_carried_use(actor, command, item, None).await
+    }
+
+    async fn use_object_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Option<UseOutcome> {
+        self.use_map_object_from_memory(actor, command, intent, source, target)
+            .await
     }
 
     async fn use_from_memory(
