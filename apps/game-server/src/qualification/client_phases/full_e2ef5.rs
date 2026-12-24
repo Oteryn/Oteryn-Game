@@ -2628,9 +2628,36 @@ async fn rat(
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
-    travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+    for _ in 0..8 {
+        travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+        let adjacent = adjacent_creatures(client)?;
+        let target = *adjacent
+            .first()
+            .ok_or("rat spawn has no adjacent live monster")?;
+        let Some(extra) = adjacent.get(1) else {
+            hp(&target)?;
+            return Ok(target);
+        };
+        // The journey compares hits on one isolated monster, so the others are killed first.
+        if let Err(error) = select_monster(client, Some(extra.entity)).await
+            && !dead_or_gone(client, extra.entity)
+        {
+            return Err(error);
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while !dead_or_gone(client, extra.entity) && tokio::time::Instant::now() < deadline {
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+        select_monster(client, None).await?;
+    }
+    Err("combat journey requires one isolated adjacent monster, multiple stayed in range".into())
+}
+
+fn adjacent_creatures(
+    client: &DevClientSession,
+) -> TestResult<Vec<oteryn_dev_client::WorldSpatialEntity>> {
     let here = client.world_spatial().actor_position;
-    let mut candidates = client
+    Ok(client
         .world_entities()
         .ok_or("spawn entities absent")?
         .iter()
@@ -2643,19 +2670,9 @@ async fn rat(
                     .abs_diff(here.x)
                     .max(entry.position.y.abs_diff(here.y))
                     <= 1
-        });
-    let target = candidates
-        .next()
+        })
         .copied()
-        .ok_or("rat spawn has no adjacent live monster")?;
-    if candidates.next().is_some() {
-        return Err(
-            "combat journey requires one isolated adjacent monster, multiple visible in range"
-                .into(),
-        );
-    }
-    hp(&target)?;
-    Ok(target)
+        .collect())
 }
 
 fn attributed_damage(
