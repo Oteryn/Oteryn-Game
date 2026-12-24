@@ -46,7 +46,7 @@ fn sources<'a>(
 /// Copy the field casts of a finished memory turn. The write that applies them
 /// runs after the guards are released. A cast its owner refuses is left out, as
 /// the database turn drops it.
-pub(super) fn capture(
+pub(in crate::gameplay_transport) fn capture(
     runtime: &ChannelRuntimeV1,
     room: &QualifiedNativeEntryRoom,
     native: &NativeGameplayState,

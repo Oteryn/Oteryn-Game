@@ -490,7 +490,10 @@ impl retained::ProfilePassOwner {
 
     /// Fields are decoration of a fight, not value: past the bound new ones are
     /// dropped, so a long database outage cannot grow the queue.
-    pub(super) fn queue_source_casts(&mut self, casts: Vec<CapturedCreatureCast>) {
+    pub(in crate::gameplay_transport) fn queue_source_casts(
+        &mut self,
+        casts: Vec<CapturedCreatureCast>,
+    ) {
         let free = SOURCE_CASTS.saturating_sub(self.memory.casts.len());
         self.memory
             .casts

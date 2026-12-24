@@ -2,7 +2,9 @@
 //! connection, and a stale copy is replaced beside the turns.
 use super::fixture::{Harness, debug, run};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::durability::monster_turn_facts::MonsterTurnFactsRequest;
 use crate::durability::observe_passes;
+use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::{ComposedFreshAdmission, fixture_checkout};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::sync::Arc;
@@ -16,6 +18,7 @@ const COPY_REREAD: std::time::Duration = std::time::Duration::from_secs(1);
 enum Case {
     NoPass,
     StaleCopy,
+    ActorsGone,
 }
 
 #[test]
@@ -26,6 +29,11 @@ fn monster_turns_with_nothing_to_save_make_no_pass_postgres() -> TestResult {
 #[test]
 fn a_changed_ground_replaces_the_copy_of_the_monster_turns_postgres() -> TestResult {
     run_case("monster_turn_stale", Case::StaleCopy)
+}
+
+#[test]
+fn a_copy_that_was_asked_for_before_an_actor_left_does_not_bring_it_back_postgres() -> TestResult {
+    run_case("monster_turn_gone", Case::ActorsGone)
 }
 
 fn run_case(name: &'static str, case: Case) -> TestResult {
@@ -68,7 +76,7 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
         false,
     );
     let active = controller.active().ok_or("active generation")?;
-    let (deps, _) = super::creature_field_bundle_fixture::bundle_creature_dependencies(
+    let (deps, rats) = super::creature_field_bundle_fixture::bundle_creature_dependencies(
         original, active, &pin, false, None,
     )?;
     let mut owner = deps.owner(harness, &authority);
@@ -81,6 +89,10 @@ async fn exercise(harness: &Harness, case: Case) -> TestResult {
     match case {
         Case::NoPass => no_pass(harness, &owner).await,
         Case::StaleCopy => stale_copy(&owner).await,
+        Case::ActorsGone => {
+            let player = (deps.actor, deps.admitted.game_session_id);
+            actors_gone(&owner, player, rats).await
+        }
     }
 }
 
@@ -201,4 +213,123 @@ async fn stale_copy(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
     // An older read that finishes late does not replace the newer one.
     assert!(!held.read_after(&next));
     Ok(())
+}
+
+/// A copy asked for while a creature and a player were there arrives after they
+/// left. The turns on it see who is there now, not who was.
+async fn actors_gone(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    player: (ExactActorRef, GameSessionId),
+    [gone, stays]: [ExactActorRef; 2],
+) -> TestResult {
+    turns_at(owner, 1).await;
+    let (gone_thought, _) = thought(owner, gone).await;
+    let (stays_thought, _) = thought(owner, stays).await;
+    assert!(gone_thought.is_some() && stays_thought.is_some());
+
+    let request = request(owner, player).await?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .remove_encounter_actor(gone)
+        .map_err(debug)?;
+    install_late(owner, request).await?;
+    let (_, passes) = observe_passes(async {
+        turns_at(owner, 2).await;
+        turns_at(owner, 3).await
+    })
+    .await;
+    assert_eq!(passes, 0, "nothing is saved for a creature that left");
+    assert!(!owner.runtime.lock().await.contains_live_creature(gone));
+    let (after, _) = thought(owner, gone).await;
+    assert!(
+        after.is_none() || after == gone_thought,
+        "it does not think"
+    );
+    let (after, _) = thought(owner, stays).await;
+    assert_ne!(after, stays_thought, "the other creature goes on");
+
+    let request = self::request(owner, player).await?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .remove_terminal_session(player.1, player.0)
+        .map_err(debug)?;
+    let before = after;
+    install_late(owner, request).await?;
+    let (_, passes) = observe_passes(async {
+        turns_at(owner, 4).await;
+        turns_at(owner, 5).await
+    })
+    .await;
+    assert_eq!(passes, 0, "nothing is saved for a player that left");
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .player_control_facts(player.0, player.1)
+            .is_err()
+    );
+    let (after, target) = thought(owner, stays).await;
+    assert!(
+        after == before || target != Some(player.0),
+        "a creature that thinks again has no target that left"
+    );
+    Ok(())
+}
+
+async fn request(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    player: (ExactActorRef, GameSessionId),
+) -> TestResult<MonsterTurnFactsRequest> {
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    MonsterTurnFactsRequest::sample(
+        &runtime,
+        owner.states.loop_ground.epoch(),
+        &[player],
+        &[],
+        states.native_profile_pass.turn_facts().as_deref(),
+    )
+    .ok_or_else(|| "facts request".into())
+}
+
+/// Replace the copy, with the refresh beside the turns: they run on exactly this one.
+async fn install_late(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    request: MonsterTurnFactsRequest,
+) -> TestResult {
+    let room = owner.monster_ai_room().ok_or("monster room")?;
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native")?;
+    let started = std::time::Instant::now();
+    owner.load_monster_turn_facts(room, native, request).await;
+    let mut states = owner.states.spell_states.lock().await;
+    let copy = states.native_profile_pass.turn_facts().ok_or("late copy")?;
+    assert!(
+        copy.age() <= started.elapsed(),
+        "the late copy is installed"
+    );
+    states.native_profile_pass.note_refresh();
+    Ok(())
+}
+
+/// The last think of a creature and its target.
+async fn thought(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+) -> (Option<u64>, Option<ExactActorRef>) {
+    let states = owner.states.spell_states.lock().await;
+    let table = &states.monster_melee.creature_ai;
+    (
+        table
+            .last_report_for_test(actor)
+            .map(|report| report.sequence),
+        table.state(actor).and_then(|state| state.target()),
+    )
 }

@@ -15,7 +15,7 @@ pub(in crate::gameplay_transport) mod retained;
 pub(in crate::gameplay_transport) mod rotten_area;
 pub(super) mod rotten_waves;
 pub(super) mod source_heals;
-mod source_items;
+pub(super) mod source_items;
 mod turn;
 
 pub(super) fn publish_native_facing(
