@@ -125,6 +125,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
         .await
         .map_err(|error| format!("step=3 observed=reach-rune-target:{error}"))?;
+    // The way down changed floors: an aggressive rune is refused for the stairhop time.
+    client
+        .service_liveness(Duration::from_micros(
+            oteryn_gameplay_spell_rules::cast::STAIRHOP_MICROS,
+        ))
+        .await?;
     let position = client.world_spatial().actor_position;
     let target = client
         .world_entities()
