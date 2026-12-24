@@ -243,6 +243,13 @@ async fn level(client: &mut DevClientSession) -> TestResult<u32> {
     Ok(general_stats::query(client, 1).await?.0.level)
 }
 
+/// The sequence of a frame this session was just served. A session that was only admitted has
+/// its snapshot alone, whose sequence is zero.
+async fn served_sequence(client: &mut DevClientSession) -> TestResult<u64> {
+    level(client).await?;
+    Ok(client.last_server_sequence())
+}
+
 pub(super) async fn current_vocation(client: &mut DevClientSession) -> TestResult<crate::spell::Vocation> {
     spell_vocation(general_stats::query(client, 1).await?.1)
 }
@@ -609,9 +616,10 @@ async fn illusion(
     if client.actor_vitals().copied() != Some(before_negative) {
         return Err("C17c refusal resource change survived fresh admission".into());
     }
-    row.pass("refusal-no-cost", client.last_server_sequence());
-    row.pass("rat-appearance", client.last_server_sequence());
-    row.pass("fresh-admission-condition", client.last_server_sequence());
+    let sequence = served_sequence(client).await?;
+    row.pass("refusal-no-cost", sequence);
+    row.pass("rat-appearance", sequence);
+    row.pass("fresh-admission-condition", sequence);
     let expiry_deadline =
         tokio::time::Instant::now() + Duration::from_millis(duration_ms) + Duration::from_secs(10);
     appearance_sequence = 0;
@@ -634,7 +642,7 @@ async fn illusion(
         return Err("C17c expired illusion reappeared after fresh admission".into());
     }
     row.pass("expiry-restores-outfit", expiry_sequence);
-    row.pass("fresh-admission-expiry", client.last_server_sequence());
+    row.pass("fresh-admission-expiry", served_sequence(client).await?);
     Ok(())
 }
 
@@ -1035,7 +1043,7 @@ async fn haste(
     if !same_cadence(cadence(client, &cells).await?, hasted) {
         return Err("C17a fresh admission lost haste speed".into());
     }
-    row.pass("haste-fresh-admission", client.last_server_sequence());
+    row.pass("haste-fresh-admission", served_sequence(client).await?);
     expire_speed(client, &cells, baseline, started, haste_duration).await?;
     row.pass("haste-expiry", client.last_server_sequence());
     prepare_spell_access(client, strong)
@@ -1080,14 +1088,14 @@ async fn haste(
     if !same_cadence(cadence(client, &cells).await?, stronger) {
         return Err("C17a fresh admission lost strong haste speed".into());
     }
-    row.pass("strong-fresh-admission", client.last_server_sequence());
+    row.pass("strong-fresh-admission", served_sequence(client).await?);
     expire_speed(client, &cells, baseline, started, strong_duration).await?;
     row.pass("strong-expiry", client.last_server_sequence());
     fresh(client, clients, 0xa7).await?;
     if !same_cadence(cadence(client, &cells).await?, baseline) {
         return Err("C17a expired speed condition returned after fresh admission".into());
     }
-    row.pass("expiry-fresh-admission", client.last_server_sequence());
+    row.pass("expiry-fresh-admission", served_sequence(client).await?);
     Ok(())
 }
 
@@ -1945,7 +1953,7 @@ async fn rune_rejoin(
             return Err(format!("fresh admission rune custody mismatch: definition={reference} expected={quantity} observed={}", rune_quantity(client, reference)?).into());
         }
     }
-    Ok(client.last_server_sequence())
+    served_sequence(client).await
 }
 
 // Three equal-ground tiles keep the two observed step timestamps inside the
@@ -2594,6 +2602,13 @@ fn attributed_damage(
             && matches!(kind, PresentationValueKind::DamageDealt | PresentationValueKind::DamageReceived | PresentationValueKind::DamageOthers))
 }
 
+/// Scorch burns; its number is orange, a bare-hand blow's is red.
+fn fire_damage(kind: &oteryn_protocol_oteryn::presentation::PresentationEventKind) -> bool {
+    use oteryn_protocol_oteryn::presentation::{PresentationColor, PresentationEventKind};
+    matches!(kind, PresentationEventKind::ValueText { primary, .. }
+        if primary.color == PresentationColor::Orange)
+}
+
 fn damage_frames(
     client: &mut DevClientSession,
     source: oteryn_dev_client::EntityRef,
@@ -2771,17 +2786,21 @@ async fn aim_observation(
     let own = own_entity(client)?;
     let until = tokio::time::Instant::now() + Duration::from_millis(700);
     let mut damage = 0;
+    // The held attack swings with bare hands at an adjacent target; that blow is not the spell.
+    let mut fist = false;
     loop {
         for event in client.take_events() {
             match event {
-                SessionEvent::Presentation(delta)
-                    if delta.server_sequence > after_sequence
-                        && delta
-                            .value
-                            .iter()
-                            .any(|event| attributed_damage(&event.kind, own, target)) =>
-                {
-                    damage = damage.max(delta.server_sequence);
+                SessionEvent::Presentation(delta) if delta.server_sequence > after_sequence => {
+                    for event in &delta.value {
+                        if attributed_damage(&event.kind, own, target) {
+                            if fire_damage(&event.kind) {
+                                damage = damage.max(delta.server_sequence);
+                            } else {
+                                fist = true;
+                            }
+                        }
+                    }
                 }
                 SessionEvent::WorldSpatialEntities(delta)
                     if delta.value.update.iter().any(|entry| {
@@ -2797,7 +2816,12 @@ async fn aim_observation(
             if entry.position != expected_position {
                 return Err("monster moved before the comparison outcome was observed".into());
             }
-            if !expect_hit && hp(&entry)? != health {
+            if !expect_hit && damage > 0 {
+                return Err("facing-away cast hit the monster".into());
+            }
+            // The HP frame can precede the blow's own frame, so the end of the window judges it.
+            if !expect_hit && !fist && hp(&entry)? != health && tokio::time::Instant::now() >= until
+            {
                 return Err("facing-away comparison changed monster HP".into());
             }
             if expect_hit && damage > after_sequence && hp(&entry)? < health {
@@ -2805,6 +2829,8 @@ async fn aim_observation(
             }
         } else if expect_hit && damage > after_sequence {
             return Ok(damage); // Lethal hit: exact generation left after attributed damage.
+        } else if fist {
+            return Err("monster died of a bare-hand blow before the comparison ended".into());
         } else {
             return Err("monster left visibility without the required attributed spell hit".into());
         }
@@ -2925,7 +2951,12 @@ async fn aim_comparison(
         let before = client.last_server_sequence();
         player_spell(client, book, words, cast.aim.0, cast.aim.1).await?;
         match aim_observation(client, *target, position, health, cast.expect_hit, before).await {
-            Err(error) if moves < 5 && error.to_string().starts_with("monster moved") => {
+            Err(error)
+                if moves < 5
+                    && ["monster moved", "monster died of a bare-hand blow"]
+                        .iter()
+                        .any(|start| error.to_string().starts_with(start)) =>
+            {
                 moves += 1;
                 evidence(&format!(
                     "C18a comparison repeated: {error} attempt={moves}"
@@ -3066,7 +3097,7 @@ async fn combat_rejoin(
                 .into(),
         );
     }
-    row.pass("fresh-admission-costs", client.last_server_sequence());
+    row.pass("fresh-admission-costs", served_sequence(client).await?);
     // In particular, any first vocation obtained from Oressa must survive.
     // Recast directly; reacquiring it here would hide a persistence defect.
     let book = native_spell_book()?;
@@ -4741,7 +4772,7 @@ async fn acquired_companions(
             return Err("relog companion rune debit was lost".into());
         }
     }
-    row.pass("relog-rune-custody", client.last_server_sequence());
+    row.pass("relog-rune-custody", served_sequence(client).await?);
     // Use the second legitimately purchased charge of each rune; nothing is
     // resurrected or replenished after the clean logout.
     let (rat, _) = convince_rat(client, world, convince, convince_ref, &[], mana).await?;
@@ -5255,7 +5286,7 @@ async fn tile_items(
         );
     }
     row.pass("chameleon-payment-appearance", appearance_sequence);
-    row.pass("chameleon-fresh-admission", client.last_server_sequence());
+    row.pass("chameleon-fresh-admission", served_sequence(client).await?);
     row.pass(
         "disintegrate-floor-refusal",
         illegal_floor(client, disintegrate_ref).await?,
@@ -5291,7 +5322,7 @@ async fn tile_items(
         );
     }
     row.pass("empty-tile-success", empty_sequence);
-    row.pass("removal-fresh-admission", client.last_server_sequence());
+    row.pass("removal-fresh-admission", served_sequence(client).await?);
     appearance_sequence = 0;
     while own_look(client)? != baseline || appearance_sequence == 0 {
         let expiry = started + duration + Duration::from_secs(10);
@@ -5312,7 +5343,7 @@ async fn tile_items(
         );
     }
     row.pass("chameleon-natural-expiry", expiry_sequence);
-    row.pass("expiry-fresh-admission", client.last_server_sequence());
+    row.pass("expiry-fresh-admission", served_sequence(client).await?);
     Ok(())
 }
 
