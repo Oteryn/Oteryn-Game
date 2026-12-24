@@ -6993,6 +6993,22 @@ async fn forge_row(clients: &SeamClients<'_>) {
     row.finish(&result);
 }
 
+/// The server accepts a forge command only within one tile of an Exaltation Forge.
+fn near_forge(world: &BundleWorld, at: TilePos) -> bool {
+    use oteryn_protocol_oteryn::forge_world_open::FORGE_ITEM_TYPE_IDS;
+    (at.x.saturating_sub(1)..=at.x.saturating_add(1)).any(|x| {
+        (at.y.saturating_sub(1)..=at.y.saturating_add(1)).any(|y| {
+            world.base().tile(x, y, at.floor).is_some_and(|cell| {
+                cell.ids().iter().any(|&id| {
+                    FORGE_ITEM_TYPE_IDS
+                        .iter()
+                        .any(|&forge| u32::from(forge) == id)
+                })
+            })
+        })
+    })
+}
+
 pub(super) fn forge_next_step(
     world: &BundleWorld,
     from: TilePos,
@@ -7043,6 +7059,12 @@ impl ForgeClient {
             .filter(|e| e.item_definition_ref == definition)
             .map(|e| u64::from(e.count.get()))
             .sum()
+    }
+    async fn walk_to_forge(&mut self, world: &BundleWorld) -> TestResult {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+        self.walk(world, deadline, |at| near_forge(world, at))
+            .await
+            .map_err(|error| format!("walk to the Exaltation Forge: {error}").into())
     }
     async fn walk(
         &mut self,
@@ -7603,6 +7625,7 @@ async fn forge_journey(
         ordinal = ordinal
             .checked_add(1)
             .ok_or("forge baseline budget exhausted")?;
+        client.walk_to_forge(world).await?;
         let before = client.slivers(sliver);
         let value = client
             .forge(
@@ -7647,6 +7670,7 @@ async fn forge_journey(
         ordinal = ordinal
             .checked_add(1)
             .ok_or("forge hunt occurrence budget exhausted")?;
+        client.walk_to_forge(world).await?;
         let before = client.slivers(sliver);
         let value = client
             .forge(
@@ -7690,6 +7714,7 @@ async fn forge_journey(
     ordinal = ordinal
         .checked_add(1)
         .ok_or("forge operation budget exhausted")?;
+    client.walk_to_forge(world).await?;
     let before = client.slivers(sliver);
     let value = client
         .forge(
@@ -7798,6 +7823,28 @@ impl ForgeClient {
 #[cfg(test)]
 mod forge_tests {
     use super::*;
+    #[test]
+    fn forge_journey_has_a_town_route_to_an_exaltation_forge() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                let (world, _, _) =
+                    compiled_town_bundle().map_err(|error| error.to_string())?;
+                let path = forge_next_step(
+                    &world,
+                    TOWN,
+                    |at| near_forge(&world, at),
+                    &[],
+                    &BTreeSet::new(),
+                );
+                path.map(|_| ())
+                    .ok_or_else(|| "no town route to an Exaltation Forge".into())
+            })?
+            .join()
+            .map_err(|_| "forge route check panicked")??;
+        Ok(())
+    }
+
     #[test]
     fn forge_intervals_follow_stacks_and_saturate_at_cap() -> TestResult {
         assert_eq!(forge_dust_interval((0, 59), 5, 100)?, (5, 74));
