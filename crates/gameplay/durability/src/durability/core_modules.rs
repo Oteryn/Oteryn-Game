@@ -180,6 +180,7 @@ pub mod world_reset;
 // End sorted module declarations.
 
 pub use admission_journal::AdmissionReconnectJournal;
+pub use db::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, MAX_READ_CONNECTIONS,
     HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
@@ -296,6 +297,9 @@ pub enum SqlxFailureClass {
     /// or transaction timeout (25P04).
     /// Only a caller that knows its operation is read-only may retry this class.
     RetryableStatement,
+    /// PostgreSQL ended the transaction to break a deadlock (40P01). It rolled everything back,
+    /// so the owner may repeat the whole transaction from its start.
+    Deadlock,
     /// A database-raised error, with its registered SQLSTATE kind when it has one; the payload
     /// itself is never kept.
     Database(Option<sqlstate_codes::SqlstateKind>),
@@ -316,6 +320,7 @@ impl SqlxFailureClass {
             sqlx::Error::Configuration(_) | sqlx::Error::InvalidArgument(_) => Self::Configuration,
             sqlx::Error::Database(database) => match database.code().as_deref() {
                 Some("55P03" | "57014" | "25P04") => Self::RetryableStatement,
+                Some("40P01") => Self::Deadlock,
                 code => Self::Database(code.and_then(sqlstate_codes::SqlstateKind::from_sqlstate)),
             },
             sqlx::Error::Io(_) => Self::Transport,
@@ -506,7 +511,9 @@ impl DurabilityError {
         drop(error);
         if matches!(
             class,
-            SqlxFailureClass::Database(_) | SqlxFailureClass::RetryableStatement
+            SqlxFailureClass::Database(_)
+                | SqlxFailureClass::RetryableStatement
+                | SqlxFailureClass::Deadlock
         ) {
             Self::CommitRejected
         } else {

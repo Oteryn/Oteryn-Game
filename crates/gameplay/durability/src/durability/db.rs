@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::time::Instant as TokioInstant;
 
+mod channel_save;
 mod foreground;
 pub(super) mod holder_metrics;
 use holder_metrics::{Hold, Refusal, Tag};
@@ -27,12 +28,14 @@ pub fn report_holder_tag_summary() {
 mod holder_queue;
 mod holder_recovery;
 mod metrics;
+pub(super) mod pass_locks;
 pub(super) mod publisher_pass;
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
 mod read_pool;
 mod ready_admission;
 
+pub use channel_save::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
 use foreground::HolderPriority;
 pub use holder_queue::HolderWaiter;
 use holder_queue::{HolderQueue, Turn};
@@ -3441,6 +3444,7 @@ pub async fn begin_transaction<'a>(
         })
         .await
         .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+        pass_locks::transaction_began();
 
         let remaining = deadline.saturating_duration_since(TokioInstant::now());
         if remaining.is_zero() {
@@ -3877,6 +3881,11 @@ pub async fn commit_holder_transaction_with_peer(
     peer_closed: impl Future<Output = ()>,
 ) -> Result<(), HolderCommitError> {
     let expired = || HolderCommitError::BeforeCommit(DurabilityError::RootPassDeadlineExceeded);
+    if pass_locks::writes_unlocked() {
+        return Err(HolderCommitError::BeforeCommit(
+            DurabilityError::InvalidConfiguration,
+        ));
+    }
     if TokioInstant::now() >= deadline {
         return Err(expired());
     }
@@ -4041,23 +4050,9 @@ pub(super) async fn lock_admission_domain(
     {
         keys.push((b"recovery-nonce".as_slice(), recovery_grant_nonce.to_vec()));
     }
-    // Stable FNV-1a only chooses serialization buckets. Hash collisions may
-    // over-serialize; complete typed identities remain mandatory SQL predicates.
     let mut physical: Vec<i64> = keys
         .into_iter()
-        .map(|(domain, key)| {
-            let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-            for byte in b"oteryn-admission-v1"
-                .iter()
-                .chain(domain)
-                .chain([0].iter())
-                .chain(&key)
-            {
-                hash ^= u64::from(*byte);
-                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-            }
-            i64::from_be_bytes(hash.to_be_bytes())
-        })
+        .map(|(domain, key)| pass_locks::lock_bucket(domain, &key))
         .collect();
     physical.sort_unstable();
     physical.dedup();
@@ -4075,9 +4070,15 @@ pub(super) async fn lock_admission_domain(
 /// One statement: PostgreSQL takes the listed locks one by one in the listed (lexical)
 /// order, so the order and mode are those of one statement per relation, without one holder
 /// round trip per relation (RC5: these were 44% of all statements).
+///
+/// In a shared pass the lock leaves other shared passes alone and the locks of the owners of
+/// this pass follow it (see [`pass_locks`]).
 pub(super) async fn lock_admission_relations(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<(), DurabilityError> {
+    if let Some(keys) = pass_locks::shared_keys() {
+        return pass_locks::lock_shared(transaction, &keys, SHARED_ADMISSION_RELATIONS_LOCK).await;
+    }
     // Lexical order, complete current ledger. Immediate FK/unique/index work on
     // these relations cannot introduce a new competing writer/row lock after L.
     sqlx::query(ADMISSION_RELATIONS_LOCK)
@@ -4119,26 +4120,39 @@ pub(super) async fn try_lock_admission_relations(
     Ok(())
 }
 
-/// The admission relations in lexical order, locked by [`lock_admission_relations`].
-const ADMISSION_RELATIONS_LOCK: &str = "LOCK TABLE \
-     game_durability_admission_account_guards, \
-     game_durability_admission_character_guards, \
-     game_durability_admission_guard_history, \
-     game_durability_admission_lifecycle_receipts, \
-     game_durability_admission_runtime_guards, \
-     game_durability_admission_signing_trust_guards, \
-     game_durability_control_loss_continuity, \
-     game_durability_executor_custody, \
-     game_durability_fresh_admission_receipts, \
-     game_durability_reconnect_attempts, \
-     game_durability_reconnect_pending_commands, \
-     game_durability_reconnect_sessions, \
-     game_durability_recovery_grant_consumptions, \
-     game_durability_session_replacements, \
-     game_durability_session_use_ledgers, \
-     game_durability_session_use_memberships, \
-     game_durability_transport_ref_reservations \
-     IN EXCLUSIVE MODE";
+/// The admission relations in lexical order, locked in one mode.
+macro_rules! lock_admission_relations_in {
+    ($mode:literal) => {
+        concat!(
+            "LOCK TABLE \
+             game_durability_admission_account_guards, \
+             game_durability_admission_character_guards, \
+             game_durability_admission_guard_history, \
+             game_durability_admission_lifecycle_receipts, \
+             game_durability_admission_runtime_guards, \
+             game_durability_admission_signing_trust_guards, \
+             game_durability_control_loss_continuity, \
+             game_durability_executor_custody, \
+             game_durability_fresh_admission_receipts, \
+             game_durability_reconnect_attempts, \
+             game_durability_reconnect_pending_commands, \
+             game_durability_reconnect_sessions, \
+             game_durability_recovery_grant_consumptions, \
+             game_durability_session_replacements, \
+             game_durability_session_use_ledgers, \
+             game_durability_session_use_memberships, \
+             game_durability_transport_ref_reservations \
+             IN ",
+            $mode,
+            " MODE"
+        )
+    };
+}
+
+/// The lock of [`lock_admission_relations`].
+const ADMISSION_RELATIONS_LOCK: &str = lock_admission_relations_in!("EXCLUSIVE");
+/// The lock of a shared pass: it conflicts with the lock above and not with itself.
+const SHARED_ADMISSION_RELATIONS_LOCK: &str = lock_admission_relations_in!("ROW EXCLUSIVE");
 
 #[test]
 fn soulpit_retry_measurements_reset_after_acquisition() {
