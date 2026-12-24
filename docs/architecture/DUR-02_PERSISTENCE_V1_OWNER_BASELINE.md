@@ -219,8 +219,8 @@ values that were fixed before it entered the order. Several share a physical tra
 the same Character or the order of a container, and the deferred constraints are checked after each. A drop and a loot are committed alone under
 the spell lane of the Channel. Equip, pickup, quick loot, craft, timed state and quest rewards are not declared.
 
-The node records less than what is declared: these item classes, and position with HP, mana and rest. Experience, skills, stamina and conditions are
-still written by their own background routes.
+The node records less than what is declared: these item classes, position with HP, mana and rest, conditions, and skill and magic tries with
+their stamina debit. Experience of a kill is still written by its own background route. Section 8.2.1 of the design names the exceptions.
 
 ## 7. Accepted rule 5 — PITR and restore safety envelope
 

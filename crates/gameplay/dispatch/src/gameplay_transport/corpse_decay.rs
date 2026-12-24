@@ -177,6 +177,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // begins behind the last one that it took.
         let start = self.background_start("corpse", due.len());
         due.rotate_left(start);
+        // With the list on a corpse leaves the view at its time and its commit follows. One that
+        // is refused stays out of view and is tried again in the next round.
+        let hidden = self.states.journal.get().is_some();
+        if hidden && !due.is_empty() {
+            let ids: Vec<_> = due
+                .iter()
+                .map(|corpse| corpse.corpse_item_instance_id)
+                .collect();
+            let mut runtime = self.runtime.lock().await;
+            if runtime.binding().runtime_scope() == fence.runtime_scope
+                && runtime
+                    .owner_fence()
+                    .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
+                && super::list_corpse::hide_due_corpses(&mut runtime, &ids)
+            {
+                self.states
+                    .item_deadline_epoch
+                    .fetch_add(1, std::sync::atomic::Ordering::Release);
+            }
+        }
         let gone = self.retire_due_corpses(permit, fence, &due, most).await;
         if !due.is_empty()
             && let Ok(mut cursors) = self.states.background_cursors.lock()
@@ -262,7 +282,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 }
-                if let Some(position) = corpse.relocated_position() {
+                let over = hidden
+                    && corpse
+                        .decay_at_unix_ms
+                        .is_some_and(|deadline| deadline <= schedule.database_now_unix_ms);
+                if let Some(position) = corpse.relocated_position().filter(|_| !over) {
                     let _ = runtime.relocate_corpse_item(corpse.corpse_item_instance_id, position);
                 }
                 let _ = runtime.refresh_corpse_item(

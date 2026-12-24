@@ -151,7 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::movement::interest::VisibilitySettings::REFERENCE.can_see(origin, position)
             })
         };
-        let corpses = item_ref_admission::visible_corpses(&runtime, self.active_generation);
+        let mut corpses = item_ref_admission::visible_corpses(&runtime, self.active_generation);
         let corpse_identities: std::collections::BTreeSet<_> =
             corpses.iter().map(|corpse| corpse.identity).collect();
         let held_targets = self.states.attack.lock().await.kills().held_targets();
@@ -193,6 +193,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 pending_deaths.insert(entry.actor.placement_identity(), entry);
             }
+        }
+        // With the list on nobody waits to see a death: the creature leaves at once and its body
+        // lies there from memory until the commit binds the corpse Item to it.
+        if self.states.journal.get().is_some() {
+            corpses.extend(
+                std::mem::take(&mut pending_deaths)
+                    .values()
+                    .filter_map(|dead| self.body_from_memory(&runtime, dead)),
+            );
         }
         // Use the wire interest owner's exact floor/rectangle rules before cloning
         // health/policy and reading conditions. A full World has tens of thousands

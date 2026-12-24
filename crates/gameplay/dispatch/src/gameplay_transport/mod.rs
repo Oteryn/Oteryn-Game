@@ -131,6 +131,7 @@ mod journal_logout;
 mod kill_reward;
 mod last_position;
 mod level_up_live;
+mod list_corpse;
 mod list_end;
 mod list_saver;
 mod list_training;
