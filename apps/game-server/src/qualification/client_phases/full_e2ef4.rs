@@ -2874,7 +2874,7 @@ async fn speech(
             ChatDisposition::LevelTooLow => evidence("E2EF4_OBSERVATION S18 yell level-too-low"),
             other => return Err(format!("yell: unexpected disposition {other:?}").into()),
         }
-        Ok(())
+        yell_under_level(client, &mut peer, yell.disposition).await
     }.await;
     let (cleanup, reply, attempts, timeout) = fixture_logout_retrying_busy(&mut peer).await?;
     if cleanup != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -2893,7 +2893,44 @@ async fn speech(
             break;
         }
     }
-    Err("yell-level-premium: need level-eligible yell and both under-level premium states; source:crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:837".into())
+    // The arms below level 20 are checked above. Level 20 without Premium needs 98,800
+    // experience, which this row cannot earn, and the clause may pass only with that arm.
+    Err("yell-level-premium: need a level 20 speaker without Premium who may yell; source:crates/gameplay/social-rules/src/spam.rs:61".into())
+}
+
+/// Below level 20 a yell needs level 2 and Premium. Character 1 is Premium by the node-boot
+/// fixture and character 0 is not.
+async fn yell_under_level(
+    premium: &mut DevClientSession,
+    free: &mut DevClientSession,
+    premium_yell: oteryn_dev_client::ChatDisposition,
+) -> TestResult {
+    use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
+
+    let premium_level = general_stats::query(premium, 1).await?.0.level;
+    let free_level = general_stats::query(free, 1).await?.0.level;
+    if !(2..20).contains(&premium_level) || !(2..20).contains(&free_level) {
+        evidence(&format!(
+            "E2EF4_GAP S18 yell-level-premium: need both speakers at level 2..=19; premium={premium_level} free={free_level}"
+        ));
+        return Ok(());
+    }
+    if premium_yell != ChatDisposition::Ok {
+        return Err(format!("yell-level-premium: Premium speaker at level {premium_level} got {premium_yell:?}").into());
+    }
+    let refused = free
+        .chat(&ChatIntent::Say {
+            mode: ChatSpeechMode::Yell,
+            text: "E2EF4 free yell".into(),
+        })
+        .await?;
+    if refused.disposition != ChatDisposition::LevelTooLow {
+        return Err(format!("yell-level-premium: speaker without Premium at level {free_level} expected LevelTooLow, observed {refused:?}").into());
+    }
+    evidence(&format!(
+        "E2EF4_OBSERVATION S18 yell below level 20: Premium level {premium_level} admitted and free level {free_level} refused"
+    ));
+    Ok(())
 }
 
 fn heard(
