@@ -363,6 +363,7 @@ mod tests {
                     entry(7, "oteryn:item.vial", 1, 2),
                 ],
                 fluids: Default::default(),
+                bound: Default::default(),
             }),
             nested: vec![(id(8), entry(3, "oteryn:item.potion", quantity, 1))],
             keys: Vec::new(),

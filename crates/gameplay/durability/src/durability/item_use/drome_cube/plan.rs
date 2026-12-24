@@ -122,6 +122,7 @@ mod tests {
                 backpack: entry(50, "bag", 1).item,
                 entries,
                 fluids: Default::default(),
+                bound: Default::default(),
             }),
             nested: Vec::new(),
             keys: Vec::new(),

@@ -4,20 +4,28 @@
 //! loop owner, checked against the live actor, and put into the list of the Channel as one
 //! entry. Its ordinary transaction with all its guards is written behind the game.
 //!
-//! Only a move between the main backpack and carried containers is answered. The Ground, worn
+//! A move between the main backpack and carried containers is answered, and a drop of a plain
+//! carried item on a plain tile. A drop is shown to everybody by [`loop_ground`] while it waits.
+//! A pickup is not: a monster, a raid, a sweep or another player may take the stored item between
+//! the answer and the save. It waits until the item is saved, and commits by itself. Worn
 //! equipment, a depot, a House, an Inbox and corpses stay with their owners, and so does every
 //! move of a Character whose items could complete a collect quest: the transaction decides that.
 use super::super::channel_journal::{ChannelJournal, NotRecorded};
-use super::super::item_use::from_memory::{PLANS, SAVED_WITHIN};
+use super::super::item_use::from_memory::{PLANS, SAVED_BEFORE_COMMAND, SAVED_WITHIN};
 use super::super::quest_collections;
 use super::*;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT;
+use crate::durability::item_loop_move::ITEM_LOOP_CHANNEL_DROPS_MAX;
 use crate::durability::item_loop_move::queued::{CarriedMove, MoveIds, plan_carried_move};
 use crate::durability::item_transfer::{ItemWeightLookup, ItemWeightRefused};
 use crate::durability::item_use::ItemUseInventory;
 use tokio::time::Instant;
 
 mod loot;
+
+/// How far from a player a command may use an item on the Ground.
+const DROP_REACH: u32 = 8;
 
 const GOLD_POUCH: &str = "oteryn:item.tibia.i23721";
 
@@ -27,6 +35,16 @@ struct CarriedItems(Arc<NativeGameplayState>);
 impl CarriedItems {
     fn rules(&self) -> NativeItemWeights<'_> {
         NativeItemWeights(&self.0)
+    }
+
+    /// Whether the item is a corpse, or burns down or turns into something else by itself. The
+    /// time of such an item is in the stored rows. An item without a policy counts as one.
+    fn changes_with_time(&self, definition: &TypedDefinitionRef) -> bool {
+        use crate::content::ReferenceItemField::Known;
+        self.0
+            .item_policy(&definition.production_key, &definition.revision_ref)
+            .is_none_or(|policy| matches!(policy.record().semantics.temporal, Known(_)))
+            || self.loop_native_corpse_facts(definition).is_some()
     }
 
     /// A container made for carrying things. A corpse can lie in a backpack too, but it decays
@@ -137,8 +155,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_some_and(|last| last == command.command_id)
     }
 
-    /// One move of command 9 inside the carried tree. `None` leaves it to the owners that read
-    /// and write the database; nothing has happened then.
+    /// One move of command 9 inside the carried tree, or a drop from it. `None` leaves it to the
+    /// owners that read and write the database; nothing has happened then.
     pub(in crate::gameplay_transport) async fn move_carried_from_memory(
         &self,
         actor: ExactActorRef,
@@ -148,13 +166,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let ItemKey::Instance(item) = request.item else {
             return None;
         };
-        let destination = match request.target {
-            LoopTarget::MainBackpack => LoopDestination::MainBackpack,
-            LoopTarget::Container(ItemKey::Instance(container)) => {
-                LoopDestination::Container(container)
-            }
-            LoopTarget::Container(_) | LoopTarget::Ground(_) => return None,
-        };
         let fence = command
             .item_fence
             .filter(|fence| fence.game_session_id == command.game_session_id)?;
@@ -162,12 +173,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
         );
-        let wanted = LoopMoveRequest {
-            item,
-            destination,
-            pickup_cell: None,
-            count: request.count,
-        };
         let (journal, saved) = self.journal_of(&fence)?;
         let deadline = Instant::now() + SAVED_WITHIN;
         let mut result = LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
@@ -181,12 +186,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             match self
-                .carried_move_turn(
-                    actor,
-                    (fence, reference),
-                    (&wanted, request.slot),
-                    (journal, &copy),
-                )
+                .carried_move_turn(actor, (fence, reference), (item, request), (journal, &copy))
                 .await
             {
                 Turn::Answered(known) => {
@@ -221,7 +221,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         (fence, command): (CurrentCharacterItemFence, CommandRef),
-        (request, slot): (&LoopMoveRequest, Option<u32>),
+        (item, wanted): ([u8; 16], LoopMove),
         (journal, carried): (&ChannelJournal, &Arc<ItemUseInventory>),
     ) -> Turn {
         let session = fence.game_session_id;
@@ -231,7 +231,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Turn::NotFromMemory;
         };
-        let (runtime, mut states) = self.runtime_with_spell_states().await;
+        let (mut runtime, mut states) = self.runtime_with_spell_states().await;
         let states = &mut *states;
         let native = native_for_move(
             &runtime,
@@ -255,13 +255,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Turn::NotFromMemory;
         }
-        if !self
-            .states
-            .player_trades
-            .physical(session, Some(request.item))
-        {
+        if !self.states.player_trades.physical(session, Some(item)) {
             return rejected();
         }
+        let content = Arc::new(CarriedItems(content));
+        let destination = match wanted.target {
+            LoopTarget::MainBackpack => LoopDestination::MainBackpack,
+            LoopTarget::Container(ItemKey::Instance(container)) => {
+                LoopDestination::Container(container)
+            }
+            LoopTarget::Container(_) => return Turn::NotFromMemory,
+            LoopTarget::Ground(to) => {
+                let decays = definition_of(carried, item)
+                    .is_none_or(|definition| content.changes_with_time(definition));
+                if decays || runtime.has_corpse_item_binding(item) {
+                    return Turn::NotFromMemory;
+                }
+                match self.plain_tile(&mut runtime, (actor, journal), to) {
+                    Some(ground) => LoopDestination::Ground(ground),
+                    None => return Turn::NotFromMemory,
+                }
+            }
+        };
+        let request = LoopMoveRequest {
+            item,
+            destination,
+            pickup_cell: None,
+            count: wanted.count,
+        };
         let ids = || {
             Some(MoveIds {
                 transaction: crate::operator_files::uuid_v7().ok()?,
@@ -272,12 +293,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(ids) = ids() else {
             return Turn::NotFromMemory;
         };
-        let content = Arc::new(CarriedItems(content));
         let planned = match plan_carried_move(
             carried,
             &*content,
             |definition| content.is_plain_container(definition),
-            (request, slot),
+            (&request, wanted.slot),
             ids,
         ) {
             CarriedMove::Planned(planned) => planned,
@@ -294,12 +314,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return Turn::NotFromMemory;
         }
-        let (entry, after) = planned.into_queued(&fence, command, content);
+        let (entry, after) = planned.into_queued(&fence, command, content, &self.spell_lane);
         match journal.record_item(entry, carried, after) {
             Ok(()) => {
                 states
                     .item_uses
                     .moved(actor, session, command.command_id().get());
+                if let LoopTarget::Ground(to) = wanted.target {
+                    self.states
+                        .browse_fields
+                        .committed_move(wanted.item, Some(to));
+                    self.states.loop_ground.invalidate();
+                }
                 Turn::Answered(LoopMoveResult::Committed)
             }
             Err(NotRecorded::Differs) => Turn::Again,
@@ -314,4 +340,111 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) => rejected(),
         }
     }
+
+    /// The Ground cell of a drop on `to`, if the tile has no rule of its own and surely has room.
+    /// A House, a mailbox, a teleport and every tile that does something with a dropped item are
+    /// left to their owners.
+    fn plain_tile(
+        &self,
+        runtime: &mut crate::foundation::ChannelRuntimeV1,
+        (actor, journal): (ExactActorRef, &ChannelJournal),
+        to: WorldTilePosition,
+    ) -> Option<LoopGround> {
+        let map = self.bundle_map()?;
+        let index = pinned_index(runtime, self.active_generation)?;
+        let (frame, digest) = {
+            let pin = runtime.content_pin();
+            (pin.frame_binding_digest(), pin.server_artifact_digest())
+        };
+        let at = super::super::bundle_map_position(runtime, self.movement_cells(), actor)?;
+        let base = at.map.overlay.base().clone();
+        let at = (at.at.x, at.at.y, at.at.floor);
+        let hops = ground_teleport::drop_position(&base, self.movement_cells(), at, to).ok()?;
+        let tile = TilePos {
+            x: to.x.try_into().ok()?,
+            y: to.y.try_into().ok()?,
+            floor: to.floor.try_into().ok()?,
+        };
+        let ground = self.states.loop_ground.last_read()?;
+        if hops.is_some()
+            || map.facts.house_tile(tile)
+            || super::super::mail::mailbox_at(map, index, tile).is_some()
+            || dreamer_ring::target(map, to, digest, self.reset_epoch).is_some()
+            || seed_drop::target(map, Some(&*ground), to, digest, self.reset_epoch).is_some()
+            || floor_assembly::target(map, to, digest, self.reset_epoch).is_some()
+            || ground_add::rule_at(to).is_some()
+        {
+            return None;
+        }
+        // The last picture may be a moment old, so memory uses only half of each limit.
+        let cell = ground_cell(to.x, to.y, to.floor);
+        let unsaved = journal.unsaved_drops();
+        let lying = ground
+            .overlay()
+            .tile(tile)
+            .map_or(0, |tile| tile.added().len())
+            + unsaved
+                .iter()
+                .filter(|drop| drop.item.ground.spatial_position == cell)
+                .count();
+        let all = ground.ordinals.len() + unsaved.len();
+        if ground.overlay().base().digest() != base.digest()
+            || lying >= GROUND_CELL_ROOT_LIMIT / 2
+            || !i64::try_from(all).is_ok_and(|all| all < ITEM_LOOP_CHANNEL_DROPS_MAX / 2)
+        {
+            return None;
+        }
+        Some(LoopGround {
+            spatial_position: cell,
+            map_revision: map_revision(&base),
+            content_revision: sha256_revision(digest),
+            placement_context: frame.to_vec(),
+        })
+    }
+
+    /// Before an owner reads or writes the stored Ground for `session`: what anybody dropped near
+    /// the player is saved. `false` when it is not saved in time. The caller holds no lane.
+    pub(in crate::gameplay_transport) async fn save_drops_near(
+        &self,
+        session: crate::foundation::GameSessionId,
+    ) -> bool {
+        let Some(journal) = self.states.journal.get() else {
+            return true;
+        };
+        if journal.unsaved_drops().is_empty() {
+            return true;
+        }
+        let at = {
+            let runtime = self.runtime.lock().await;
+            runtime
+                .positioned_player_for_session(session)
+                .ok()
+                .flatten()
+                .map(|(_, snapshot)| snapshot.position())
+        };
+        let Some(at) = at else {
+            return true;
+        };
+        journal
+            .drops_saved(
+                |cell| {
+                    crate::durability::spell_items_abi::decode_ground_cell(cell).is_ok_and(|cell| {
+                        cell.x.abs_diff(at.x) <= DROP_REACH && cell.y.abs_diff(at.y) <= DROP_REACH
+                    })
+                },
+                Instant::now() + SAVED_BEFORE_COMMAND,
+            )
+            .await
+    }
+}
+
+/// The definition of a carried item that lies in the backpack or a container of it.
+fn definition_of(carried: &ItemUseInventory, item: [u8; 16]) -> Option<&TypedDefinitionRef> {
+    carried
+        .backpack
+        .iter()
+        .flat_map(|bag| &bag.entries)
+        .chain(carried.nested.iter().map(|(_, entry)| entry))
+        .find(|entry| entry.item.item_instance_id == item)
+        .map(|entry| &entry.item.definition)
 }

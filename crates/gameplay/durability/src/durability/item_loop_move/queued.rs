@@ -6,7 +6,8 @@
 //! later runs the ordinary transaction. It locks and plans again from the stored rows, as it
 //! always did, and refuses when that plan is not the one the player saw.
 //!
-//! Only the backpack tree is planned here. The Ground, a depot, a corpse, an Inbox, a House and
+//! Only the backpack tree is planned here, and a drop of a plain item from it. The caller proves
+//! that the tile is a plain one with room. A pickup, a depot, a corpse, an Inbox, a House and
 //! equipment have owners, limits or derived values that only their transaction decides.
 use super::*;
 use crate::durability::item_mint_audit::{Type2Transaction, check_uuid_v7};
@@ -14,6 +15,7 @@ use crate::durability::item_queue::{
     QueuedFuture, QueuedItem, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
 };
 use crate::durability::item_use::ItemUseInventory;
+use crate::durability::spell_owner_commit::SpellLane;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -53,6 +55,8 @@ pub struct PlannedMove {
     slot: Option<u32>,
     prepared: PreparedLoopMove,
     touches: Vec<[u8; 16]>,
+    /// What lies on the Ground afterwards, for a drop.
+    dropped: Option<InventoryItem>,
 }
 
 impl PlannedMove {
@@ -62,13 +66,15 @@ impl PlannedMove {
         self.touches.clone()
     }
 
-    /// This move as an entry of the list, and the carried tree after it.
+    /// This move as an entry of the list, and the carried tree after it. A drop is saved alone
+    /// under `lane`, as every writer of the Ground is.
     #[must_use]
     pub fn into_queued<C>(
         self,
         fence: &CurrentCharacterItemFence,
         command: CommandRef,
         content: Arc<C>,
+        lane: &SpellLane,
     ) -> (QueuedItem, ItemUseInventory)
     where
         C: ItemLoopContent + Send + Sync + 'static,
@@ -82,6 +88,9 @@ impl PlannedMove {
             .iter()
             .map(|(item, _, _)| *item)
             .collect();
+        let shown = self
+            .dropped
+            .and_then(|item| shown_drop(item, &self.request.destination, fence, id));
         let write = QueuedMove {
             command,
             content,
@@ -97,8 +106,50 @@ impl PlannedMove {
         } else {
             item.changing_only(changed)
         };
+        let item = match shown {
+            Some(shown) => item.dropping(shown).alone_under(lane.clone()),
+            None => item,
+        };
         (item, self.after)
     }
+}
+
+/// The item on the Ground as its stored row will be read. The ordinal is not known before the
+/// save; whoever shows the item puts it above everything that is stored.
+fn shown_drop(
+    item: InventoryItem,
+    destination: &LoopDestination,
+    fence: &CurrentCharacterItemFence,
+    transaction: [u8; 16],
+) -> Option<LoopGroundItem> {
+    let LoopDestination::Ground(ground) = destination else {
+        return None;
+    };
+    Some(LoopGroundItem {
+        native_corpse: false,
+        player_corpse: false,
+        source_native_ground: false,
+        source_plain_corpse: false,
+        field_collision: None,
+        stack_ordinal: u64::MAX,
+        item: GroundItemInstance {
+            item_instance_id: item.item_instance_id,
+            world_id: fence.runtime_scope.world_id(),
+            runtime_scope: fence.runtime_scope,
+            definition: item.definition,
+            quantity: item.quantity,
+            runtime_scope_ownership_generation: fence.scope_ownership_generation.get(),
+            ground: GroundPlacement {
+                spatial_position: ground.spatial_position.clone(),
+                corpse_ref: [ITEM_LOOP_DROP_REF_PREFIX, transaction.as_slice()].concat(),
+                map_revision: ground.map_revision.clone(),
+                content_revision: ground.content_revision.clone(),
+                native_room_placement_context: ground.placement_context.clone(),
+            },
+            // The copy of the carried items does not know where a whole stack came from.
+            minted_transaction_id: transaction,
+        },
+    })
 }
 
 struct Tree<'a> {
@@ -205,6 +256,9 @@ fn plan<C: ItemLoopContent>(
     let parent = match request.destination {
         LoopDestination::MainBackpack => tree.root,
         LoopDestination::Container(parent) => parent,
+        LoopDestination::Ground(_) if slot.is_none() => {
+            return plan_drop(inventory, content, &tree, request, ids);
+        }
         LoopDestination::Ground(_) => return Ok(None),
     };
     let (Some((from, source)), Some(from_path), Some(above)) = (
@@ -329,6 +383,88 @@ fn plan<C: ItemLoopContent>(
             parent: (rest > 0).then_some(parent),
         },
         touches,
+        dropped: None,
+    }))
+}
+
+/// Put a carried stack, or a part of it, on a tile. What the stored rows know better is left to
+/// the transaction: a container and what lies in it, a fluid that spills, a key, a bound item and
+/// one that breaks.
+fn plan_drop<C: ItemLoopContent>(
+    inventory: &ItemUseInventory,
+    content: &C,
+    tree: &Tree<'_>,
+    request: &LoopMoveRequest,
+    ids: MoveIds,
+) -> Result<Option<PlannedMove>, LoopMoveRefusal> {
+    let (Some((_, source)), Some(path), Some(height)) = (
+        tree.items.get(&request.item),
+        tree.ancestors(request.item),
+        tree.height(request.item),
+    ) else {
+        return Ok(None);
+    };
+    let definition = &source.item.definition;
+    let quantity = source.item.quantity;
+    let Some(facts) = content.loop_facts(definition) else {
+        return Ok(None);
+    };
+    let count = request.count.unwrap_or(quantity);
+    if facts.definition != *definition || count == 0 || count > quantity {
+        return Err(LoopMoveRefusal::Rejected);
+    }
+    let Ok((maximum, _)) = stack_maximum(facts.stack) else {
+        return Err(LoopMoveRefusal::NotSupported);
+    };
+    if quantity > maximum
+        || height > 0
+        || facts.container_capacity.is_some()
+        || inventory.fluids.contains_key(&request.item)
+        || inventory.bound.contains(&request.item)
+        || inventory.key_action(request.item).is_some()
+        || oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
+            &definition.production_key,
+            &definition.revision_ref,
+        )
+    {
+        return Ok(None);
+    }
+    let fresh_id = (count < quantity).then_some(ids.fresh);
+    // A whole stack keeps its id and its quantity, and only leaves the tree.
+    let (lines, left) = match fresh_id {
+        Some(fresh) => (
+            vec![
+                (request.item, quantity, quantity - count),
+                (fresh, 0, count),
+            ],
+            quantity - count,
+        ),
+        None => (vec![(request.item, quantity, quantity)], 0),
+    };
+    let Some(after) = apply(inventory, &[(request.item, quantity, left)], None) else {
+        return Ok(None);
+    };
+    let mut touches: Vec<_> = lines.iter().map(|(item, _, _)| *item).collect();
+    touches.extend(path);
+    touches.sort_unstable();
+    touches.dedup();
+    Ok(Some(PlannedMove {
+        after,
+        request: request.clone(),
+        slot: None,
+        prepared: PreparedLoopMove {
+            transaction_id: ids.transaction,
+            event_id: ids.event,
+            fresh_id,
+            lines,
+            parent: None,
+        },
+        touches,
+        dropped: Some(InventoryItem {
+            item_instance_id: fresh_id.unwrap_or(request.item),
+            definition: definition.clone(),
+            quantity: count,
+        }),
     }))
 }
 
@@ -348,6 +484,11 @@ fn apply(
     placed: Option<Placed>,
 ) -> Option<ItemUseInventory> {
     let mut after = inventory.clone();
+    // Whether a binding follows a part of a stack is known to the stored rows only, so here it
+    // follows every one.
+    if lines.iter().any(|(item, _, _)| after.bound.contains(item)) {
+        after.bound.extend(lines.iter().map(|(item, _, _)| *item));
+    }
     let root = after.backpack.as_ref()?.backpack.item_instance_id;
     let mut flat: Vec<([u8; 16], BackpackEntry)> =
         std::mem::take(&mut after.backpack.as_mut()?.entries)
@@ -475,9 +616,14 @@ impl<C: ItemLoopContent + Send + Sync + 'static> QueuedMove<C> {
                 _ => refuse(LoopMoveRefusal::Rejected),
             };
         }
+        // Only the Ground needs the lane, and the saver holds it for a drop.
+        let permit = context
+            .lane
+            .as_deref()
+            .filter(|_| matches!(self.request.destination, LoopDestination::Ground(_)));
         let receipt = apply_loop_move_with_source_policy(
             tx,
-            None,
+            permit,
             &context.recovery,
             &context.node,
             fence,

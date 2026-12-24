@@ -23,6 +23,8 @@ pub struct ItemUseInventory {
     pub keys: Vec<([u8; 16], u16)>,
     /// I10a: the fluid sub-type of each carried container that holds one (migration 0560).
     pub fluids: std::collections::BTreeMap<[u8; 16], u8>,
+    /// The items with a binding (`game_item_bindings`). Their transactions refuse some moves.
+    pub bound: std::collections::BTreeSet<[u8; 16]>,
 }
 
 impl ItemUseInventory {
@@ -515,7 +517,9 @@ pub(in crate::durability) async fn read_carried_inventory(
          ) SELECT c.item::text, c.world::text AS custody_world, c.parent::text, \
                   c.ordinal::text, c.depth, c.slot, i.world_id::text AS item_world, \
                   i.definition_family, i.definition_production_key, i.definition_revision_ref, \
-                  i.quantity, i.lifecycle, k.key_number, f.fluid_subtype AS fluid \
+                  i.quantity, i.lifecycle, k.key_number, f.fluid_subtype AS fluid, \
+                  EXISTS (SELECT 1 FROM game_item_bindings b \
+                    WHERE b.item_instance_id = c.item) AS bound \
              FROM carried c JOIN game_item_instances i ON i.item_instance_id = c.item \
              LEFT JOIN game_item_keys k ON k.item_instance_id = i.item_instance_id \
              LEFT JOIN game_item_fluid_states f ON f.item_instance_id = i.item_instance_id \
@@ -533,6 +537,7 @@ pub(in crate::durability) async fn read_carried_inventory(
         nested: Vec::new(),
         keys: Vec::new(),
         fluids: std::collections::BTreeMap::new(),
+        bound: std::collections::BTreeSet::new(),
     };
     let mut seen = std::collections::BTreeSet::new();
     let mut tree_items = 0_i64;
@@ -552,6 +557,9 @@ pub(in crate::durability) async fn read_carried_inventory(
         if let Some(fluid) = row.try_get::<Option<i16>, _>("fluid")? {
             let fluid = u8::try_from(fluid).map_err(|_| DurabilityError::InvalidStoredState)?;
             inventory.fluids.insert(id, fluid);
+        }
+        if row.try_get("bound")? {
+            inventory.bound.insert(id);
         }
         let item = InventoryItem {
             item_instance_id: id,
@@ -624,6 +632,7 @@ mod key_tests {
             nested: Vec::new(),
             keys: vec![([7; 16], 4321)],
             fluids: Default::default(),
+            bound: Default::default(),
         };
         assert_eq!(inventory.key_action([7; 16]), Some(4321));
         assert_eq!(inventory.key_action([8; 16]), None);

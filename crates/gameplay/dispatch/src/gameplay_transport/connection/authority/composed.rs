@@ -2156,6 +2156,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> item_use::from_memory::StoredItems {
+        if !self.save_drops_near(admitted.game_session_id).await {
+            return item_use::from_memory::StoredItems::Behind;
+        }
         match admitted.item_fence {
             Some(fence) => self.save_before_stored_items(&fence).await,
             None => item_use::from_memory::StoredItems::NothingRemembered,

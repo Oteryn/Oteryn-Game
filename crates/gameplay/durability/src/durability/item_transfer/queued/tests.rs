@@ -88,6 +88,7 @@ fn carried() -> ItemUseInventory {
             backpack: entry(1, "bag", 1, 0).item,
             entries: vec![entry(2, "arrow", 60, 5)],
             fluids: BTreeMap::new(),
+            bound: Default::default(),
         }),
         nested: Vec::new(),
         keys: Vec::new(),

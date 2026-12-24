@@ -36,6 +36,7 @@ use crate::durability::channel_batch::{
     SavedTraining, TrainingChange,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::item_loop_move::LoopGroundItem;
 use crate::durability::item_queue::QueuedItem;
 use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
@@ -403,6 +404,43 @@ impl ChannelJournal {
         }) else {
             return true;
         };
+        self.wake.notify_one();
+        let reached = self.until(|list| list.reached(until, &[]));
+        matches!(
+            tokio::time::timeout_at(deadline, reached).await,
+            Ok(Some(true))
+        )
+    }
+
+    /// Every item that players dropped and that is not saved on the Ground, oldest first. The
+    /// stored rows do not have them, so whoever shows the Ground adds them.
+    #[must_use]
+    pub fn unsaved_drops(&self) -> Vec<Arc<LoopGroundItem>> {
+        self.lock()
+            .map_or_else(Vec::new, |list| list.unsaved_drops())
+    }
+
+    /// Grows when a drop that was shown went back. A picture of the Ground with an older number
+    /// may show an item that is not there.
+    #[must_use]
+    pub fn drops_lost(&self) -> u64 {
+        self.lock().map_or(0, |list| list.drops_lost())
+    }
+
+    /// Wait until every drop is saved that lies unsaved now on a cell that `near` accepts.
+    /// `false` when it is not by `deadline`. The caller holds no lane: the save of a drop needs
+    /// it.
+    pub async fn drops_saved(&self, near: impl Fn(&[u8]) -> bool, deadline: Instant) -> bool {
+        let until = self.lock().map_or(0, |mut list| {
+            let until = list.last_drop(&near);
+            if until > 0 {
+                list.save_early();
+            }
+            until
+        });
+        if until == 0 {
+            return true;
+        }
         self.wake.notify_one();
         let reached = self.until(|list| list.reached(until, &[]));
         matches!(

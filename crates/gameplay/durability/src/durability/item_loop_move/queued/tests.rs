@@ -91,6 +91,7 @@ fn carried() -> ItemUseInventory {
                 entry(4, "rune", 10, 2),
             ],
             fluids: BTreeMap::new(),
+            bound: Default::default(),
         }),
         nested: vec![(id(2), entry(5, "arrow", 70, 1))],
         keys: Vec::new(),
@@ -238,4 +239,80 @@ fn what_the_copy_does_not_hold_is_left_to_the_transaction() {
         ),
         CarriedMove::NotFromMemory
     ));
+}
+
+fn onto_the_ground(item: u8, count: Option<u32>) -> LoopMoveRequest {
+    LoopMoveRequest {
+        item: id(item),
+        count,
+        pickup_cell: None,
+        destination: LoopDestination::Ground(LoopGround {
+            spatial_position: vec![0; 10],
+            map_revision: "m".into(),
+            content_revision: "c".into(),
+            placement_context: vec![1],
+        }),
+    }
+}
+
+#[test]
+fn a_whole_stack_is_dropped_with_its_id() {
+    let before = carried();
+    let dropped = planned(&before, &onto_the_ground(5, None), None);
+    assert_eq!(dropped.prepared.lines, vec![(id(5), 70, 70)]);
+    assert_eq!(dropped.prepared.fresh_id, None);
+    assert_eq!(dropped.prepared.parent, None);
+    assert!(dropped.after.nested.is_empty());
+    assert_eq!(dropped.dropped, Some(item(5, "arrow", 70)));
+    assert_eq!(total(&before), total(&dropped.after) + 70);
+    for touched in [1, 2, 5] {
+        assert!(dropped.touches.contains(&id(touched)));
+    }
+}
+
+#[test]
+fn a_part_of_a_stack_is_dropped_with_the_given_id() {
+    let before = carried();
+    let dropped = planned(&before, &onto_the_ground(3, Some(20)), None);
+    assert_eq!(
+        dropped.prepared.lines,
+        vec![(id(3), 60, 40), (id(202), 0, 20)]
+    );
+    assert_eq!(dropped.prepared.fresh_id, Some(id(202)));
+    assert_eq!(dropped.dropped, Some(item(202, "arrow", 20)));
+    assert_eq!(total(&before), total(&dropped.after) + 20);
+    for (count, refusal) in [
+        (0, LoopMoveRefusal::Rejected),
+        (61, LoopMoveRefusal::Rejected),
+    ] {
+        assert!(matches!(
+            plan(&before, &onto_the_ground(3, Some(count)), None),
+            CarriedMove::Refused(found) if found == refusal
+        ));
+    }
+}
+
+/// What spills, opens, holds something or belongs to somebody for good. A slot is no place on
+/// the Ground.
+#[test]
+fn a_drop_with_a_rule_of_its_own_is_left_to_the_transaction() {
+    let mut before = carried();
+    before.fluids.insert(id(4), 1);
+    before.keys.push((id(5), 77));
+    let left = |from: &ItemUseInventory, item, slot| {
+        assert!(matches!(
+            plan(from, &onto_the_ground(item, None), slot),
+            CarriedMove::NotFromMemory
+        ));
+    };
+    for item in [1, 2, 4, 5, 99] {
+        left(&before, item, None);
+    }
+    left(&before, 3, Some(0));
+    let mut bound = carried();
+    bound.bound.insert(id(3));
+    left(&bound, 3, None);
+    // The part that is split off a bound stack may be bound as well.
+    let split = planned(&bound, &into(3, Some(5), 1), None);
+    left(&split.after, 202, None);
 }

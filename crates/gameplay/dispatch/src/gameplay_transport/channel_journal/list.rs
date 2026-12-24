@@ -12,6 +12,7 @@ use crate::durability::channel_batch::{
     SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining, ShorterSaves,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::item_loop_move::LoopGroundItem;
 use crate::durability::item_queue::{GroupKeys, QueuedItem};
 use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
@@ -56,6 +57,14 @@ impl Entry {
         match &self.change {
             Change::Item(item) => &item.touches,
             _ => &[],
+        }
+    }
+
+    /// What this entry puts on the Ground.
+    fn dropped(&self) -> Option<&Arc<LoopGroundItem>> {
+        match &self.change {
+            Change::Item(item) => item.ground.as_ref(),
+            _ => None,
         }
     }
 
@@ -315,6 +324,8 @@ pub(super) struct List {
     corpse_writes: usize,
     /// Until then all loot is left to its transaction.
     loot_paused: Option<Instant>,
+    /// How often drops went back that players saw on the Ground.
+    drops_lost: u64,
     /// Reads of carried items that run now. One is good only while its number still stands here.
     reading: BTreeMap<CharacterId, (GameSessionId, u64)>,
     reads: u64,
@@ -361,6 +372,7 @@ impl List {
             corpse_reads: BTreeMap::new(),
             corpse_writes: 0,
             loot_paused: None,
+            drops_lost: 0,
             reading: BTreeMap::new(),
             reads: 0,
             round: 0,
@@ -984,11 +996,41 @@ impl List {
             Corpses::These(ids) => self.last_touching(&[], ids),
             Corpses::Any => self
                 .entries()
-                .filter(|entry| matches!(&entry.change, Change::Item(item) if item.lane.is_some()))
+                .filter(|entry| {
+                    matches!(&entry.change, Change::Item(item)
+                        if item.lane.is_some() && item.ground.is_none())
+                })
                 .map(|entry| entry.number)
                 .max()
                 .unwrap_or(0),
         }
+    }
+
+    /// Every item that lies on the Ground and is not saved there, oldest first.
+    pub(super) fn unsaved_drops(&self) -> Vec<Arc<LoopGroundItem>> {
+        let mut drops: Vec<_> = self
+            .entries()
+            .filter_map(|entry| Some((entry.number, Arc::clone(entry.dropped()?))))
+            .collect();
+        drops.sort_unstable_by_key(|(number, _)| *number);
+        drops.into_iter().map(|(_, item)| item).collect()
+    }
+
+    /// The last unsaved drop on a cell that `near` accepts, or 0.
+    pub(super) fn last_drop(&self, near: &dyn Fn(&[u8]) -> bool) -> u64 {
+        self.entries()
+            .filter(|entry| {
+                entry
+                    .dropped()
+                    .is_some_and(|drop| near(&drop.item.ground.spatial_position))
+            })
+            .map(|entry| entry.number)
+            .max()
+            .unwrap_or(0)
+    }
+
+    pub(super) const fn drops_lost(&self) -> u64 {
+        self.drops_lost
     }
 
     /// A writer outside this list begins on `corpses`. `false`: loot from them is not saved, so it
@@ -1332,6 +1374,7 @@ impl List {
         for entry in self.waiting.drain(..) {
             if entry.touches(&touched) {
                 dropped += 1;
+                self.drops_lost += u64::from(entry.dropped().is_some());
                 touched.items.extend(entry.items());
                 for session in entry.sessions {
                     touched.characters.insert(session.character);
@@ -1373,6 +1416,7 @@ impl List {
 
     /// Another owner has this scope: nothing of the list may be written any more.
     pub(super) fn lose(&mut self) {
+        self.drops_lost += 1;
         self.waiting.clear();
         self.tails.clear();
         self.forget_all_carried();

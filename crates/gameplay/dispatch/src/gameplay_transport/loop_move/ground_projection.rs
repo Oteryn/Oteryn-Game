@@ -316,8 +316,11 @@ async fn loop_ground_with_policy(
         )
     };
     let (epoch, cached, synchronize_sculpture) = admission.states.loop_ground.cached();
+    let journal = admission.states.journal.get();
+    let drops_lost = journal.map_or(0, |journal| journal.drops_lost());
     if let Some(cached) = cached.filter(|cached| {
         cached.field_pin == field_pin
+            && cached.drops_lost == drops_lost
             && cached.overlay.runtime_scope() == scope
             && cached.overlay.base().digest() == base.digest()
     }) {
@@ -356,7 +359,9 @@ async fn loop_ground_with_policy(
         return None;
     }
     let index = index?;
-    let items = foreground_projection_read(
+    // Taken before the stored rows: a drop that is saved meanwhile is in one of them or in both.
+    let unsaved = journal.map_or_else(Vec::new, |journal| journal.unsaved_drops());
+    let mut items = foreground_projection_read(
         admission.root,
         || async {
             let read = async || {
@@ -390,6 +395,19 @@ async fn loop_ground_with_policy(
         |error| retry_busy(refusal(error)),
     )
     .await?;
+    let mut top = items.iter().map(|item| item.stack_ordinal).max();
+    for drop in unsaved {
+        let id = drop.item.item_instance_id;
+        if items.iter().any(|item| item.item.item_instance_id == id) {
+            continue;
+        }
+        let stack_ordinal = top.map_or(0, |top| top.saturating_add(1));
+        top = Some(stack_ordinal);
+        items.push(crate::durability::item_loop_move::LoopGroundItem {
+            stack_ordinal,
+            ..(*drop).clone()
+        });
+    }
     let (taken, seal_reset_at) = if let crate::foundation::RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,
@@ -430,6 +448,7 @@ async fn loop_ground_with_policy(
             .and_then(|generation| generation.native_gameplay()),
     );
     built.seal_reset_at = seal_reset_at;
+    built.drops_lost = drops_lost;
     let valid_source = |key| {
         map_sources::is_top_level(base, key)
             || admission

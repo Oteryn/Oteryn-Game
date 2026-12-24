@@ -13,6 +13,7 @@ use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
 use crate::durability::character_last_position::{LastPositionCell, LastPositionRecord};
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::hunting_xp::HuntingXpModifiers;
+use crate::durability::item_mint::{GroundItemInstance, GroundPlacement, TypedDefinitionRef};
 use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::item_queue::{
     QueuedFuture, QueuedItemError, QueuedItemWrite, QueuedWriteContext,
@@ -225,6 +226,7 @@ fn item(number: u8, actor: u8, touches: &[u8]) -> QueuedItem {
         touches: touches.iter().map(|seed| id(*seed)).collect(),
         keys: touches.iter().map(|seed| id(*seed)).collect(),
         lane: None,
+        ground: None,
         write: Arc::new(NoStatements),
     }
 }
@@ -239,6 +241,7 @@ fn inventory(sign: u16) -> ItemUseInventory {
         nested: Vec::new(),
         keys: vec![([9; 16], sign)],
         fluids: BTreeMap::new(),
+        bound: Default::default(),
     }
 }
 
@@ -1817,4 +1820,108 @@ async fn a_corpse_becomes_free_when_the_time_of_its_owner_ends() {
     seconds(10).await;
     assert!(journal.corpse_is_free(id(CORPSE)));
     assert!(!journal.corpse_is_free(id(90)), "unknown");
+}
+
+/// `actor` drops item `seed` on the cell `cell` with action `number`.
+fn drop_on(journal: &ChannelJournal, (number, actor, seed): (u8, u8, u8), cell: u8) {
+    let lying = LoopGroundItem {
+        native_corpse: false,
+        player_corpse: false,
+        source_native_ground: false,
+        source_plain_corpse: false,
+        field_collision: None,
+        stack_ordinal: 0,
+        item: GroundItemInstance {
+            item_instance_id: id(seed),
+            world_id: scope().world_id(),
+            runtime_scope: scope(),
+            definition: TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: "stone".into(),
+                revision_ref: "r".into(),
+            },
+            quantity: 1,
+            runtime_scope_ownership_generation: generation().get(),
+            ground: GroundPlacement {
+                spatial_position: vec![cell],
+                corpse_ref: Vec::new(),
+                map_revision: "m".into(),
+                content_revision: "c".into(),
+                native_room_placement_context: Vec::new(),
+            },
+            minted_transaction_id: id(number),
+        },
+    };
+    let from = journal.carried(session(actor)).expect("loaded");
+    let dropped = item(number, actor, &[seed])
+        .dropping(lying)
+        .alone_under(SpellLane::for_scope(scope()));
+    journal
+        .record_item(dropped, &from, inventory(u16::from(number)))
+        .expect("drop");
+}
+
+fn lies_on_the_ground(journal: &ChannelJournal) -> Vec<[u8; 16]> {
+    journal
+        .unsaved_drops()
+        .iter()
+        .map(|drop| drop.item.item_instance_id)
+        .collect()
+}
+
+/// Everybody sees a drop from the moment it was made. A command waits for the drops near its
+/// player only. No drop is loot, so the sweep of the corpses does not wait for one.
+#[tokio::test(start_paused = true)]
+async fn a_drop_is_shown_until_it_is_saved() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    load(&journal, B);
+    drop_on(&journal, (1, A, 60), 1);
+    drop_on(&journal, (2, B, 61), 2);
+    assert_eq!(lies_on_the_ground(&journal), [id(60), id(61)]);
+    assert!(journal.write_corpses(Corpses::Any).is_some());
+    assert!(journal.may_loot());
+    assert!(
+        journal
+            .drops_saved(|cell| cell == [3], Instant::now())
+            .await,
+        "nothing lies there"
+    );
+    assert!(
+        !journal
+            .drops_saved(|cell| cell == [2], Instant::now())
+            .await,
+        "not saved yet"
+    );
+    beside(&journal, &store, &owner, async {
+        let deadline = soon();
+        assert!(journal.drops_saved(|cell| cell == [2], deadline).await);
+        assert!(Instant::now() < deadline, "the save came early");
+    })
+    .await;
+    assert!(lies_on_the_ground(&journal).is_empty());
+    assert_eq!(journal.drops_lost(), 0);
+    store.with(|durable| {
+        assert_eq!(durable.items, [id(1), id(2)]);
+        assert_eq!(durable.groups, [1, 1], "the lane is held for one drop");
+    });
+}
+
+/// The transaction refuses a drop. The item is not on the Ground any more, and a picture that
+/// shows it is told so. The drop of another player stays.
+#[tokio::test(start_paused = true)]
+async fn a_refused_drop_goes_from_the_ground() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(1)));
+    load(&journal, A);
+    load(&journal, B);
+    drop_on(&journal, (1, A, 60), 1);
+    drop_on(&journal, (2, A, 61), 1);
+    drop_on(&journal, (3, B, 62), 1);
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert!(lies_on_the_ground(&journal).is_empty());
+    assert_eq!(journal.drops_lost(), 2);
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(3)]);
+    assert!(journal.ending(session(A)).is_some());
+    assert_eq!(journal.ending(session(B)), None);
 }

@@ -719,8 +719,8 @@ fn refused_loop_move(refusal: LoopMoveRefusal, selection: ItemMoveSelection) -> 
     refused(admitted(outcome, selection), detail)
 }
 
-/// The move that `intent` asks for, if both ends are containers of the carried tree as `view`
-/// shows them. An end that is stale is refused by the owner.
+/// The move that `intent` asks for, if it goes from the carried tree as `view` shows it into one
+/// of its containers or to the Ground. An end that is stale is refused by the owner.
 fn carried_move(
     intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
     count: Option<u32>,
@@ -740,7 +740,11 @@ fn carried_move(
             container if view.is_main_backpack(&container) => (LoopTarget::MainBackpack, slot),
             container => (LoopTarget::Container(container), slot),
         },
-        ItemMoveDestination::Equipment(_) | ItemMoveDestination::Ground(_) => return None,
+        ItemMoveDestination::Ground(mut at) => {
+            at.floor = at.floor.checked_neg()?;
+            (LoopTarget::Ground(at), None)
+        }
+        ItemMoveDestination::Equipment(_) => return None,
     };
     Some(LoopMove {
         item,

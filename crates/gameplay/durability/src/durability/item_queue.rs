@@ -9,6 +9,7 @@
 //! differs. It never plans again, because memory already shows the first plan.
 use super::DurabilityError;
 use super::channel_batch::SaveSession;
+use super::item_loop_move::LoopGroundItem;
 use super::item_mint_audit::Type2Transaction;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
@@ -83,6 +84,8 @@ pub struct QueuedItem {
     pub keys: Vec<[u8; 16]>,
     /// The spell lane that the action needs. Such an action is a save of its own.
     pub lane: Option<SpellLane>,
+    /// The item that the action puts on the Ground, as everybody sees it from now on.
+    pub ground: Option<Arc<LoopGroundItem>>,
     pub write: Arc<dyn QueuedItemWrite>,
 }
 
@@ -117,6 +120,7 @@ impl QueuedItem {
             keys: touches.clone(),
             touches,
             lane: None,
+            ground: None,
             write,
         }
     }
@@ -154,6 +158,13 @@ impl QueuedItem {
     #[must_use]
     pub fn alone_under(mut self, lane: SpellLane) -> Self {
         self.lane = Some(lane);
+        self
+    }
+
+    /// The action puts `item` on the Ground.
+    #[must_use]
+    pub fn dropping(mut self, item: LoopGroundItem) -> Self {
+        self.ground = Some(Arc::new(item));
         self
     }
 }

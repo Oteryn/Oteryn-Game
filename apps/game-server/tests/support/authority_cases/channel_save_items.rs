@@ -577,6 +577,11 @@ impl Stage<'_, '_, '_> {
             .collect())
     }
 
+    /// Every live id, sorted.
+    async fn ids(&self) -> TestResult<Vec<String>> {
+        Ok(self.stored().await?.into_keys().collect())
+    }
+
     async fn findings(&self) -> TestResult<Vec<(String, String)>> {
         Ok(sqlx::query_as(
             "SELECT item_instance_id::text, finding FROM game_item_custody_findings()",
@@ -1094,6 +1099,7 @@ fn random_moves_from_memory_leave_the_stored_tree() -> TestResult {
         let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[]));
         stage.load(&journal, A).await?;
         let (session, fence) = (A.save()?, A.fence()?);
+        let lane = SpellLane::for_scope(scope_of(CHANNEL)?);
         let (mut dice, mut moved, mut refused) = (Dice(seed), 0, 0);
         stage
             .beside(&journal, &owner, async {
@@ -1106,7 +1112,7 @@ fn random_moves_from_memory_leave_the_stored_tree() -> TestResult {
                         CarriedMove::Planned(planned) => {
                             let command = command_of(A.session, command)?;
                             let (item, after) =
-                                planned.into_queued(&fence, command, Arc::new(Content));
+                                planned.into_queued(&fence, command, Arc::new(Content), &lane);
                             journal.record_item(item, &from, after).map_err(debug)?;
                             moved += 1;
                             if round >= 60 && round % 7 != 0 {
@@ -1196,6 +1202,7 @@ fn a_slow_group_is_committed_in_parts() -> TestResult {
                     &fence,
                     command_of(A.session, 200 + round)?,
                     Arc::new(Content),
+                    &SpellLane::for_scope(scope_of(CHANNEL)?),
                 );
                 let item = QueuedItem {
                     write: Arc::new(Slow(Arc::clone(&item.write))),
@@ -1303,6 +1310,7 @@ fn loot_is_saved_behind_owners_who_always_wait_postgres() -> TestResult {
                     &A.fence()?,
                     command_of(A.session, 220 + round)?,
                     Arc::new(Content),
+                    &lane,
                 );
             journal
                 .record_item(item.alone_under(lane.clone()), &from, after)
@@ -1352,6 +1360,233 @@ fn loot_is_saved_behind_owners_who_always_wait_postgres() -> TestResult {
             assert!(contended, "round {round}: nobody else had the connection");
             stage.same_tree(&journal, A, "behind the crowd").await?;
         }
+        Ok(())
+    })
+}
+
+/// A group of slow actions stops at its time, and the answer of one of its COMMITs is lost, the
+/// first or the second. The same save is sent again. Every id is there exactly once and no gold
+/// is made or lost, with a plain batch in the save and with item actions only.
+#[test]
+fn a_group_without_an_answer_keeps_every_id_and_the_gold_postgres() -> TestResult {
+    run("channel_save_group_lost", async |stage| {
+        let gold = async || -> TestResult<i64> {
+            Ok(sqlx::query_scalar(
+                "SELECT COALESCE(sum(quantity), 0)::bigint FROM game_item_instances \
+                  WHERE lifecycle = 1 AND definition_production_key = $1",
+            )
+            .bind(COIN)
+            .fetch_one(&stage.h.pool)
+            .await?)
+        };
+        let (session, fence) = (A.save()?, A.fence()?);
+        let lane = SpellLane::for_scope(scope_of(CHANNEL)?);
+        // The full stack comes first and takes nothing from the second.
+        let hoard = stage.carry(A, 2, COIN, 100).await?;
+        let purse = stage.carry(A, 3, COIN, 90).await?;
+        let mut things = Vec::new();
+        for n in 0..4 {
+            let bag = stage.carry(A, 4 + 2 * n, BAG, 1).await?;
+            things.push((bag, stage.carry(A, 5 + 2 * n, STONE, 1).await?));
+        }
+        let turns = [(true, 1), (true, 2), (false, 1), (false, 2)];
+        for ((turn, (batch, skip)), (bag, stone)) in (0_u64..).zip(turns).zip(things) {
+            let when = format!("a batch: {batch}, after {skip} COMMITs");
+            let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[A, B]));
+            owner.quiet.set(true);
+            stage.load(&journal, A).await?;
+            let (gold_before, mut ids) = (gold().await?, stage.ids().await?);
+            if batch {
+                owner.step.set(i32::try_from(turn)?);
+                owner.walk(&journal);
+            }
+            let part = |item, count| LoopMoveRequest {
+                count: Some(count),
+                ..into(item, bag)
+            };
+            let requests = [
+                part(purse, 10),
+                into(stone, bag),
+                LoopMoveRequest {
+                    destination: LoopDestination::MainBackpack,
+                    ..part(hoard, 10)
+                },
+            ];
+            for (round, request) in (turn * 3..).zip(&requests) {
+                let from = journal.carried(session).ok_or("nothing is known")?;
+                let (item, after) = planned(plan_move(&from, request, None, round))?.into_queued(
+                    &fence,
+                    command_of(A.session, 240 + round)?,
+                    Arc::new(Content),
+                    &lane,
+                );
+                if request.count.is_some() {
+                    ids.push(uuid_text(move_ids(round).fresh));
+                }
+                let item = QueuedItem {
+                    write: Arc::new(Slow(Arc::clone(&item.write))),
+                    ..item
+                };
+                journal.record_item(item, &from, after).map_err(debug)?;
+            }
+            let saved = stage.beside(&journal, &owner, async {
+                Ok(journal.items_saved(&[session], &[], soon()).await)
+            });
+            assert!(maybe_lost(true, skip, saved).await?, "{when}");
+            stage.h.root.await_ready().await?;
+
+            let parts: Vec<_> = owner
+                .reports
+                .borrow()
+                .iter()
+                .filter_map(|report| match report {
+                    SaveReport::Saved { entries, .. } => Some(*entries),
+                    _ => None,
+                })
+                .collect();
+            assert!(parts.len() > 1, "{when}: one COMMIT for {parts:?}");
+            assert_eq!(
+                parts.iter().sum::<usize>(),
+                if batch { 5 } else { 3 },
+                "{when}"
+            );
+            assert_eq!(
+                owner.count(|report| matches!(report, SaveReport::Dropped { .. })),
+                0,
+                "{when}"
+            );
+            ids.sort_unstable();
+            assert_eq!(stage.ids().await?, ids, "{when}");
+            assert_eq!(gold().await?, gold_before, "{when}");
+            stage.same_tree(&journal, A, &when).await?;
+        }
+        Ok(())
+    })
+}
+
+// ---- drops that are answered from memory ----
+
+/// `who` drops `count` of `item`, planned from what memory shows now. The id on the Ground.
+fn drop_now(
+    journal: &ChannelJournal,
+    who: Who,
+    (item, count): ([u8; 16], Option<u32>),
+    round: u64,
+) -> TestResult<[u8; 16]> {
+    let from = journal.carried(who.save()?).ok_or("nothing is known")?;
+    let request = LoopMoveRequest {
+        count,
+        ..drop_on_ground(item)
+    };
+    let (entry, after) = planned(plan_move(&from, &request, None, round))?.into_queued(
+        &who.fence()?,
+        command_of(who.session, 300 + round)?,
+        Arc::new(Content),
+        &SpellLane::for_scope(scope_of(CHANNEL)?),
+    );
+    let lying = entry.ground.as_ref().ok_or("it is no drop")?;
+    let lying = lying.item.item_instance_id;
+    journal.record_item(entry, &from, after).map_err(debug)?;
+    Ok(lying)
+}
+
+/// A drops a stone and a part of a stack, and the server dies before the first save, between the
+/// two, or after both. Whatever is saved is a beginning of what A did, and every id is in one
+/// place. Then B picks the stone up. The same when the answer of a COMMIT is lost.
+#[test]
+fn a_drop_from_memory_is_saved_or_never_was_postgres() -> TestResult {
+    run("channel_save_drop", async |stage| {
+        let session = A.save()?;
+        let coins = stage.carry(A, 2, COIN, 90).await?;
+        let stones = [
+            (stage.carry(A, 3, STONE, 1).await?, false, 50),
+            (stage.carry(A, 4, STONE, 1).await?, true, 10),
+        ];
+        for (turn, (stone, lost, left)) in (0_u64..).zip(stones) {
+            let mut memory = stage.stored().await?;
+            let owner = Owner::new(&[]);
+
+            let journal = journal_of(CHANNEL, RARELY)?;
+            stage.load(&journal, A).await?;
+            assert_eq!(drop_now(&journal, A, (stone, None), 10 * turn)?, stone);
+            drop_now(&journal, A, (coins, Some(40)), 10 * turn + 1)?;
+            assert_eq!(journal.unsaved_drops().len(), 2);
+            stage.same(&memory, "nothing was saved").await?;
+
+            let journal = journal_of(CHANNEL, RARELY)?;
+            stage.load(&journal, A).await?;
+            drop_now(&journal, A, (stone, None), 10 * turn + 2)?;
+            let saved = stage.beside(&journal, &owner, async {
+                let saved = journal.items_saved(&[session], &[], soon()).await;
+                drop_now(&journal, A, (coins, Some(40)), 10 * turn + 3)?;
+                Ok(saved)
+            });
+            assert!(maybe_lost(lost, 1, saved).await?);
+            stage.h.root.await_ready().await?;
+            put(&mut memory, stone, 1, "ground");
+            stage.same(&memory, "the first was saved").await?;
+
+            let journal = journal_of(CHANNEL, RARELY)?;
+            stage.load(&journal, A).await?;
+            let part = drop_now(&journal, A, (coins, Some(40)), 10 * turn + 4)?;
+            assert!(
+                stage
+                    .beside(&journal, &owner, async {
+                        Ok(journal.drops_saved(|cell| cell == CELL, soon()).await)
+                    })
+                    .await?
+            );
+            assert!(journal.unsaved_drops().is_empty());
+            put(&mut memory, coins, left, &A.place());
+            put(&mut memory, part, 40, "ground");
+            stage.same(&memory, "both are saved").await?;
+            stage.same_tree(&journal, A, "both are saved").await?;
+
+            let pick = Action::Move(B, 100 + turn, pick_up(stone));
+            stage.send(&pick, false).await?;
+            put(&mut memory, stone, 1, &B.place());
+            stage.same(&memory, "B has the stone").await?;
+        }
+        Ok(())
+    })
+}
+
+/// Something else already moved the first item of A. That drop is refused, the next one of A was
+/// planned after it and goes too, and the drop of B is saved.
+#[test]
+fn a_refused_drop_takes_only_what_depends_on_it_postgres() -> TestResult {
+    run("channel_save_drop_refused", async |stage| {
+        let [gone, kept] = [
+            stage.carry(A, 2, STONE, 1).await?,
+            stage.carry(A, 3, STONE, 1).await?,
+        ];
+        let other = stage.carry(B, 4, STONE, 1).await?;
+        let mut memory = stage.stored().await?;
+        let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[]));
+        stage.load(&journal, A).await?;
+        stage.load(&journal, B).await?;
+        stage
+            .send(&Action::Move(A, 100, drop_on_ground(gone)), false)
+            .await?;
+        put(&mut memory, gone, 1, "ground");
+
+        drop_now(&journal, A, (gone, None), 0)?;
+        drop_now(&journal, A, (kept, None), 1)?;
+        drop_now(&journal, B, (other, None), 2)?;
+        stage
+            .beside(&journal, &owner, async {
+                journal.save_early();
+                until("the list is empty", async || {
+                    Ok(journal.unsaved_drops().is_empty())
+                })
+                .await
+            })
+            .await?;
+        put(&mut memory, other, 1, "ground");
+        stage.same(&memory, "after the refusal").await?;
+        assert_eq!(journal.drops_lost(), 2);
+        assert!(journal.ending(A.save()?).is_some());
+        assert_eq!(journal.ending(B.save()?), None);
         Ok(())
     })
 }

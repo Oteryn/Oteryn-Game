@@ -310,6 +310,8 @@ pub struct LoopGroundOverlay {
     taken_sources: std::collections::BTreeSet<u64>,
     ground_push_definition: Option<NonZeroU32>,
     seal_reset_at: Option<std::time::Instant>,
+    /// How many unsaved drops had gone back before this was read.
+    drops_lost: u64,
 }
 
 impl LoopGroundOverlay {
@@ -540,6 +542,7 @@ impl LoopGroundOverlay {
             taken_sources: Default::default(),
             ground_push_definition,
             seal_reset_at: None,
+            drops_lost: 0,
         }
     }
 
@@ -670,6 +673,8 @@ struct CacheState {
     synchronize_sculpture: bool,
     epoch: u64,
     current: Option<Arc<LoopGroundOverlay>>,
+    /// The last one that was read, also after a change. Only good for a rough look.
+    last: Option<Arc<LoopGroundOverlay>>,
     cask_collision: Option<CaskCollisionPin>,
     pending_origins: std::collections::BTreeMap<u64, CommandRef>,
     uncertain_origins: std::collections::BTreeMap<u64, Arc<map_pickup::UncertainOrigin>>,
@@ -809,11 +814,17 @@ impl LoopGroundCache {
             .unwrap_or((0, None, false))
     }
 
+    /// The Ground as it was read last. Something may have changed since.
+    fn last_read(&self) -> Option<Arc<LoopGroundOverlay>> {
+        self.state.lock().ok()?.last.clone()
+    }
+
     fn store(&self, epoch: u64, built: &Arc<LoopGroundOverlay>) {
         if let Ok(mut state) = self.state.lock()
             && state.epoch == epoch
         {
             state.current = Some(built.clone());
+            state.last = Some(built.clone());
             state.synchronize_sculpture = false;
         }
     }

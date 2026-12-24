@@ -511,6 +511,7 @@ mod tests {
             ruleset_revision: "r".into(),
             equipment: vec![],
             fluids: Default::default(),
+            bound: Default::default(),
             backpack: Some(CharacterBackpack {
                 backpack: InventoryItem {
                     item_instance_id: [1; 16],
