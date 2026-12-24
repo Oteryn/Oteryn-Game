@@ -315,6 +315,17 @@
       "note": "#3547: command serve ended the connection; stage is the closed exit site (retained_npc_receipt_unknown). command_type and command_id are wire numbers. No player identifiers or payloads."
     },
     {
+      "event": "companion_cast_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A Summon or Convince cast was refused. Stage is the closed step; cause is its error, cut to 120 characters. No player identity."
+    },
+    {
       "event": "connection_admit_failed",
       "level": "info",
       "span": false,
