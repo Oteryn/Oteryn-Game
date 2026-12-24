@@ -1932,12 +1932,26 @@ pub(super) async fn cast_rune(
     Ok((sequence, remaining))
 }
 
-/// Whether `cost` was taken from `before`. Natural regeneration may have returned some points
-/// before the vitals were read, but a cast with a cost must still show a loss.
+/// The most points natural regeneration returns in the few seconds between a cast and its
+/// vitals: the observed gain was 4.
+const PAYMENT_REGENERATION: u32 = 20;
+
+/// Whether exactly `cost` was taken from `before`, apart from natural regeneration that came
+/// before the vitals were read.
 fn debited(before: u32, after: u32, cost: u32) -> bool {
     before
         .checked_sub(cost)
-        .is_some_and(|floor| after >= floor && (cost == 0 || after < before))
+        .and_then(|floor| after.checked_sub(floor))
+        .is_some_and(|regained| regained <= PAYMENT_REGENERATION && (cost == 0 || regained < cost))
+}
+
+#[test]
+fn a_rune_payment_allows_only_regeneration() {
+    assert!(debited(1492, 1496, 0));
+    assert!(debited(1000, 604, 400));
+    assert!(!debited(1000, 599, 400));
+    assert!(!debited(1000, 800, 400));
+    assert!(!debited(5, 5, 3));
 }
 
 async fn paid_rune(
@@ -2614,9 +2628,36 @@ async fn rat(
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
-    travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+    for _ in 0..8 {
+        travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+        let adjacent = adjacent_creatures(client)?;
+        let target = *adjacent
+            .first()
+            .ok_or("rat spawn has no adjacent live monster")?;
+        let Some(extra) = adjacent.get(1) else {
+            hp(&target)?;
+            return Ok(target);
+        };
+        // The journey compares hits on one isolated monster, so the others are killed first.
+        if let Err(error) = select_monster(client, Some(extra.entity)).await
+            && !dead_or_gone(client, extra.entity)
+        {
+            return Err(error);
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while !dead_or_gone(client, extra.entity) && tokio::time::Instant::now() < deadline {
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+        select_monster(client, None).await?;
+    }
+    Err("combat journey requires one isolated adjacent monster, multiple stayed in range".into())
+}
+
+fn adjacent_creatures(
+    client: &DevClientSession,
+) -> TestResult<Vec<oteryn_dev_client::WorldSpatialEntity>> {
     let here = client.world_spatial().actor_position;
-    let mut candidates = client
+    Ok(client
         .world_entities()
         .ok_or("spawn entities absent")?
         .iter()
@@ -2629,19 +2670,9 @@ async fn rat(
                     .abs_diff(here.x)
                     .max(entry.position.y.abs_diff(here.y))
                     <= 1
-        });
-    let target = candidates
-        .next()
+        })
         .copied()
-        .ok_or("rat spawn has no adjacent live monster")?;
-    if candidates.next().is_some() {
-        return Err(
-            "combat journey requires one isolated adjacent monster, multiple visible in range"
-                .into(),
-        );
-    }
-    hp(&target)?;
-    Ok(target)
+        .collect())
 }
 
 fn attributed_damage(
@@ -3276,38 +3307,47 @@ async fn challenge(
         // A shield, a weapon or armor blocks most swings of a rat; the row needs hits that land.
         with_idle_observer(&mut peer, unequip(client, &BLOCKING)).await?;
         with_idle_observer(client, unequip(&mut peer, &BLOCKING)).await?;
-        let monster = with_idle_observer(client, rat(&mut peer, world))
+        let mut monster = with_idle_observer(client, rat(&mut peer, world))
             .await?
             .entity;
         row.pass(
             "competing-player-attacked",
             monster_hit(&mut peer, client, monster, 15).await?,
         );
-        let target_at = creature(&peer, monster)?.position;
-        let victim_at = peer.world_spatial().actor_position;
-        // The peer followed the rat below the town, so the caster can need the same ladder.
-        let from = tile(client.world_spatial().actor_position)?;
-        let path = town_action_route_avoiding(world, from, |at| {
-            let at = actor_position(at, basis);
-            at.floor == target_at.floor
-                && at.x.abs_diff(target_at.x).max(at.y.abs_diff(target_at.y)) == 1
-                && world
-                    .base()
-                    .tile(
-                        u16::try_from(at.x).unwrap_or(0),
-                        u16::try_from(at.y).unwrap_or(0),
-                        -i8::try_from(at.floor).unwrap_or(0),
-                    )
-                    .is_some_and(|tile| !tile.protection_zone())
-        }, true, |at| {
-            let at = actor_position(at, basis);
-            at != victim_at && at != target_at
-        })
-        .ok_or_else(|| format!(
-            "C17d no player route to Challenge range from={from:?} rat={target_at:?} victim={victim_at:?}"
-        ))?;
-        with_idle_observer(&mut peer, walk_town_actions(client, world, &path)).await?;
-        with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
+        let mut attempts = 0;
+        loop {
+            let target_at = creature(&peer, monster)?.position;
+            let victim_at = peer.world_spatial().actor_position;
+            // The peer followed the rat below the town, so the caster can need the same ladder.
+            let from = tile(client.world_spatial().actor_position)?;
+            let path = town_action_route_avoiding(world, from, |at| {
+                let at = actor_position(at, basis);
+                at.floor == target_at.floor
+                    && at.x.abs_diff(target_at.x).max(at.y.abs_diff(target_at.y)) == 1
+                    && world
+                        .base()
+                        .tile(
+                            u16::try_from(at.x).unwrap_or(0),
+                            u16::try_from(at.y).unwrap_or(0),
+                            -i8::try_from(at.floor).unwrap_or(0),
+                        )
+                        .is_some_and(|tile| !tile.protection_zone())
+            }, true, |at| {
+                let at = actor_position(at, basis);
+                at != victim_at && at != target_at
+            })
+            .ok_or_else(|| format!(
+                "C17d no player route to Challenge range from={from:?} rat={target_at:?} victim={victim_at:?}"
+            ))?;
+            with_idle_observer(&mut peer, walk_town_actions(client, world, &path)).await?;
+            with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
+            // Clearing the caster's way can kill the chosen rat; another one takes its place.
+            if !dead_or_gone(&peer, monster) || attempts == 3 {
+                break;
+            }
+            attempts += 1;
+            monster = with_idle_observer(client, rat(&mut peer, world)).await?.entity;
+        }
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
         monster_hit(&mut peer, client, monster, 10).await?;

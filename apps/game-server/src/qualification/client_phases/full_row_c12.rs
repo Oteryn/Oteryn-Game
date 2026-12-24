@@ -1028,7 +1028,15 @@ async fn buy_logout_food(
     {
         return Err("C12 Frodo purchase failed exact meat count or gold debit".into());
     }
-    walk_authored_return(client, world, home).await?;
+    // The way to Frodo may use doors and stairs, so the way back plans with them too.
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = super::rat_followup_route(world, from, |at| at == home)
+        .ok_or_else(|| format!("C12 no way back from Frodo: from={from:?} home={home:?}"))?;
+    super::town_actions::walk_town_actions(client, world, &path).await?;
+    let returned = tile(client.world_spatial().actor_position)?;
+    if returned != home {
+        return Err(format!("C12 food return landed at {returned:?}, expected {home:?}").into());
+    }
     Ok(expected)
 }
 
@@ -2367,7 +2375,7 @@ async fn walk_authored_return(
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let path = route(world, from, |at| at == home)
-        .ok_or("C12 no surface return route from the Magic Rope landing")?;
+        .ok_or_else(|| format!("C12 no surface return route: from={from:?} home={home:?}"))?;
     walk_exact_route(client, world, &path).await?;
     let actual = tile(client.world_spatial().actor_position)?;
     if actual != home {
