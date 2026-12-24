@@ -641,8 +641,10 @@ fn compare(entry: &mut Entry, noted: u64, found: &WatchedSession, drops: u64) {
     if entry.identity.is_none() {
         return;
     }
-    if external.is_some_and(|seen| seen != found.external_revision) {
-        // A writer outside the channel changed this Character and does not say which rows.
+    if external != Some(found.external_revision) {
+        // A writer outside the channel changed this Character and does not say which rows. The
+        // first sight of a filled entry counts too: a write between its reads and this proof
+        // would otherwise be taken for the revision they were read at.
         entry.drops = drops;
         entry.clear(Part::All);
     }

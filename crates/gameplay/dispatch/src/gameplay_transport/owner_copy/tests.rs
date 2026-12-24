@@ -132,6 +132,9 @@ fn fill(copies: &OwnerCopies, tag: u8) {
 fn filled(tag: u8) -> OwnerCopies {
     let copies = OwnerCopies::default();
     assert!(!prove(&copies, Vec::new()));
+    // The first sight of the session comes before its copies are read.
+    let _ = copies.note(session(tag));
+    prove(&copies, vec![stored(tag)]);
     fill(&copies, tag);
     assert!(kept(&copies, tag) == (true, true, true));
     copies
@@ -211,8 +214,7 @@ async fn a_raised_external_revision_drops_every_copy_once() {
         ..armed_row(10)
     };
     let copies = armed(10);
-    // The first sight only records the value: the copies were read after it.
-    prove(&copies, vec![row(4)]);
+    prove(&copies, vec![row(0)]);
     assert_eq!(swing(&copies), (true, true, true, true));
     prove(&copies, vec![row(5)]);
     assert_eq!(swing(&copies), (false, false, false, false));
@@ -224,6 +226,28 @@ async fn a_raised_external_revision_drops_every_copy_once() {
     assert_eq!(kept(&copies, 1), (true, true, true));
 }
 
+/// The copies were read at revision 4. The first proof sees 5 and cannot tell when the outside
+/// write ran, so it keeps nothing that was read before it.
+#[tokio::test(start_paused = true)]
+async fn an_outside_change_before_the_first_sight_drops_every_copy() {
+    let row = |external_revision| WatchedSession {
+        external_revision,
+        ..stored(1)
+    };
+    let copies = OwnerCopies::default();
+    prove(&copies, Vec::new());
+    fill(&copies, 1);
+    let late = copies.note(session(1));
+    prove(&copies, vec![row(5)]);
+    assert_eq!(kept(&copies, 1), (false, false, false));
+    // A read that began before that proof is refused as well.
+    copies.install_pvp(late, pvp(fence(1, 1), 1));
+    assert_eq!(kept(&copies, 1), (false, false, false));
+    fill(&copies, 1);
+    prove(&copies, vec![row(5)]);
+    assert_eq!(kept(&copies, 1), (true, true, true));
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_outside_change_during_a_newer_read_is_judged_by_the_next_proof() {
     let row = |external_revision| WatchedSession {
@@ -231,7 +255,7 @@ async fn an_outside_change_during_a_newer_read_is_judged_by_the_next_proof() {
         ..stored(1)
     };
     let copies = filled(1);
-    prove(&copies, vec![row(1)]);
+    prove(&copies, vec![row(0)]);
     let round = copies.begin_round();
     copies.drop_part(Whose::Session(session(1)), Part::Pvp);
     copies.settle(&round, &watch(OwnerStanding::Held, vec![row(2)]));

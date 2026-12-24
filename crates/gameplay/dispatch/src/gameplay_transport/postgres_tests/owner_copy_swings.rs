@@ -235,6 +235,9 @@ async fn cold(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     assert!(read + swung > 0, "an unproven swing reads");
     assert!(owner.states.owner_copies.swing(fight.session).is_none());
     prove(owner).await?;
+    // The first sight of the session comes before its copies are read, or it drops them.
+    let _ = owner.states.owner_copies.note(fight.session);
+    prove(owner).await?;
     let (read, _) = swing(owner, fight).await?;
     assert!(read > 0, "the first proven swing fills the copies");
     let copy = owner
