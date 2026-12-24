@@ -78,31 +78,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         death: actor_spell::PlayerDeath,
         turn: (Option<(u64, actor_spell::ActorVitals)>, bool),
     ) -> Option<(u64, actor_spell::ActorVitals)> {
-        let budget = AdmissionRetryBudget::for_root(&session, self.root);
-        loop {
-            let (outcome, refused) = crate::durability::observe_checkout_refusal(Box::pin(
-                self.root.with_own_background_operation(
+        // The cadence that calls this is background work and may take no queue place, so without
+        // an owner of its own a refused pass would end the turn at once.
+        crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async move {
+            let budget = AdmissionRetryBudget::for_root(&session, self.root);
+            loop {
+                let (outcome, refused) = crate::durability::observe_checkout_refusal(Box::pin(
                     self.player_death_turn(actor, session, death, turn),
-                ),
-            ))
-            .await;
-            if outcome.is_some()
-                || refused.is_none()
-                || !budget
-                    .retries_unavailable(AdmissionRefusal::Unavailable)
-                    .await
-            {
-                return outcome;
+                ))
+                .await;
+                if outcome.is_some()
+                    || refused.is_none()
+                    || !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                {
+                    return outcome;
+                }
+                // The wait held nothing: the actor can have left, or its connection been replaced.
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                if !super::super::resting_area::current_vitals_owner(
+                    &runtime, &states, actor, session, generation,
+                ) || states.player_death(&runtime, actor, session) != Some(death)
+                {
+                    return None;
+                }
             }
-            // The wait held nothing: the actor can have left, or its connection been replaced.
-            let (runtime, states) = self.runtime_with_spell_states().await;
-            if !super::super::resting_area::current_vitals_owner(
-                &runtime, &states, actor, session, generation,
-            ) || states.player_death(&runtime, actor, session) != Some(death)
-            {
-                return None;
-            }
-        }
+        }))
+        .await
     }
 
     async fn player_death_turn(
@@ -636,6 +639,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// retry after the durable release does not write it again. `false` keeps the actor: the
     /// durable attempt had no outcome.
     pub(in crate::gameplay_transport) async fn settle_released_death(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        settled: &mut Option<actor_spell::PlayerDeath>,
+    ) -> bool {
+        // As in [`Self::tick_player_death`]: a settlement is about ten passes, each a single
+        // checkout, and the caller's next attempt begins again at the first. One queue place is
+        // kept for all of them, and a repeat replays the same occurrence.
+        crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async move {
+            let budget = AdmissionRetryBudget::for_root(&session, self.root);
+            loop {
+                let (done, refused) = crate::durability::observe_checkout_refusal(Box::pin(
+                    self.released_death_turn(actor, session, settled),
+                ))
+                .await;
+                if done
+                    || refused.is_none()
+                    || !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                {
+                    return done;
+                }
+            }
+        }))
+        .await
+    }
+
+    async fn released_death_turn(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,

@@ -4209,10 +4209,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(DrainOutcome::Drained);
         }
         let binding = self.runtime.lock().await.binding();
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
         for _ in 0..KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX {
             // One lane turn per pass: casts and swings run between two passes, and a kill
             // they make settles first.
-            let _permit = match self.queued_spell_lane().await {
+            let permit = match self.queued_spell_lane().await {
                 Ok(permit) => permit,
                 Err(error) => {
                     return error.holder_busy().map_or(
@@ -4243,10 +4244,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Ok(false) => {}
                 Err(error) => {
-                    return error.holder_busy().map_or(
-                        Ok(self.kill_reward_deferred("boss_achievement_reconcile", None)),
-                        Err,
-                    );
+                    let Some(busy) = error.holder_busy() else {
+                        return Ok(self.kill_reward_deferred("boss_achievement_reconcile", None));
+                    };
+                    // Under the lane the pass is one attempt. The place in the queue is waited
+                    // for without it; background work may take none and ends here.
+                    drop(permit);
+                    if !budget
+                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(busy);
+                    }
                 }
             }
         }
