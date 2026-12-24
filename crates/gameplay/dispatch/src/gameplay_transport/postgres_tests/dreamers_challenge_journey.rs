@@ -9,7 +9,9 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::{CollisionClass, LogicalCell};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, LogoutReply, SessionContinuity};
+use crate::gameplay_transport::connection::{
+    ControllerBinding, FirstEntryOutcome, LogoutReply, SessionContinuity,
+};
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
@@ -944,21 +946,19 @@ impl Journey<'_, '_, '_> {
 
     async fn reconnect(&mut self, npc: EntityRef, successor: [u8; 16]) -> TestResult {
         let previous = self.admitted.game_session_id;
-        // The last connection's own work can still hold the holder. A busy logout ends nothing.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        loop {
-            let reply = self.owner.logout_session(self.admitted).await;
-            if reply == LogoutReply::Result(LogoutResult::Busy)
-                && tokio::time::Instant::now() < deadline
-            {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                continue;
-            }
-            assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
-            break;
-        }
+        assert_eq!(
+            self.owner.logout_session(self.admitted).await,
+            LogoutReply::Result(LogoutResult::Accepted)
+        );
         let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
+        let transport = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+            self.h.root.clone(),
+        )
+        .current_session(next)
+        .await?
+        .current_transport()
+        .ok_or("successor transport")?;
         let fence = self
             .owner
             .current_quest_fence(next)
@@ -1004,6 +1004,11 @@ impl Journey<'_, '_, '_> {
         self.admitted = AdmittedSession {
             game_session_id: next,
             runtime_actor: Some(actor),
+            // The next logout ends the session of this transport, not of the first one.
+            controller: self
+                .admitted
+                .controller
+                .map(|first| ControllerBinding { transport, ..first }),
             item_fence: Some(fence.item_fence()),
             continuity: SessionContinuity {
                 selected_capabilities: capabilities,
