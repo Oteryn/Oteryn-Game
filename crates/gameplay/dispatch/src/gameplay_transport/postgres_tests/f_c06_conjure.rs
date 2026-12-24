@@ -945,6 +945,34 @@ async fn verify_rune_use(
             identity: victim.actor.placement_identity(),
             generation: victim.generation,
         };
+        let use_under_held_lane = async || {
+            let lane = super::held_spell_lane_fixtures::HeldSpellLane::take(owner).await?;
+            let used = lane
+                .past_deadline(owner.use_rune(
+                    actor,
+                    command,
+                    UseIntent {
+                        use_with: Some(target),
+                        ..intent.clone()
+                    },
+                    Some(ItemKey::Instance(id(71))),
+                    true,
+                    false,
+                ))
+                .await?;
+            lane.release().await?;
+            TestResult::Ok(used)
+        };
+        // A rune which never reached its writer is answered and spends nothing. Without an
+        // answer the command stayed unknown and the player was disconnected.
+        assert_eq!(
+            use_under_held_lane().await?.map(|used| used.disposition),
+            Some(UseDisposition::Rejected)
+        );
+        assert_eq!(
+            (quantity(h, SUDDEN_DEATH).await?, receipt_count(h).await?),
+            (3, 0)
+        );
         assert_eq!(
             use_rune(command, target).await?.disposition,
             UseDisposition::Committed
@@ -968,6 +996,8 @@ async fn verify_rune_use(
             Some(500),
             "the other creature on the tile was untouched"
         );
+        // The paid rune is never refused: its result is still owed to this command.
+        assert!(use_under_held_lane().await?.is_none());
         assert_eq!(
             (quantity(h, SUDDEN_DEATH).await?, receipt_count(h).await?),
             (2, 1)

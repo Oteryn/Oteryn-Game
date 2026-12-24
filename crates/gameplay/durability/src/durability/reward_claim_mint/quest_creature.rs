@@ -124,7 +124,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         }
         let own = runtime.read_actor_position(actor).ok()?.position();
         if let Some(area) = &callback.self_target {
-            let visible = runtime.visible_entities();
+            let visible = runtime.visible_players_and_npcs();
             let player = visible.players.iter().find(|p| p.actor == actor)?;
             if player.actor.placement_identity() != target.identity
                 || player.generation != target.generation

@@ -648,7 +648,9 @@ where
             let selected = session.selected_capabilities;
             let route = crate::durability::track_holder_use(async {
                 let dispatch = route::execute(stream, authority, session, command, outcome).await;
-                park_refused_route(command, &selected, dispatch)
+                let dispatch = park_refused_route(command, &selected, dispatch);
+                log_unresolved_attempt(command, &dispatch);
+                dispatch
             });
             let dispatch = if let Some(deadline) = holder_deadline {
                 crate::durability::with_pass_issuance_deadline(
@@ -696,12 +698,15 @@ fn park_refused_route(
         Ok(Dispatch::Highscores(
             crate::gameplay_transport::highscores::HighscoresReply::Rejected,
         )) => true,
-        // A USE owner reports a refused lane or read as a receipt it could not read.
-        Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
-            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-        ))) => {
-            command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-        }
+        // A USE owner reports a refused lane or read as a receipt it could not read, and the
+        // legacy owners report every failure as a write that may have been issued. The checks
+        // below decide that from the passes this attempt really made.
+        Ok(Dispatch::Interrupted(
+            WriteState::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            )
+            | WriteState::IssuedUnknown(_),
+        )) => command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
         // A STEP parks its own busy holder and carries a typed result for every other refusal.
         Ok(Dispatch::Unregistered) => command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         _ => false,
@@ -716,6 +721,25 @@ fn park_refused_route(
         Some(busy) => Ok(Dispatch::Retry(busy)),
         None => dispatch,
     }
+}
+
+/// An attempt without a result ends its session. Name the passes it made, so the owner that
+/// lost the result can be found.
+fn log_unresolved_attempt(command: ClientCommandView<'_>, dispatch: &Result<Dispatch, ServeEnd>) {
+    let state = match dispatch {
+        Err(ServeEnd::Disconnected) => "disconnected",
+        Err(ServeEnd::CommandRecovery(_)) => "recovery",
+        Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_))) => "issued_unknown",
+        Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(_))) => "receipt_read_failed",
+        _ => return,
+    };
+    let Some(passes) = crate::durability::holder_use_fields() else {
+        return;
+    };
+    operator_event(&format!(
+        "event=command_attempt_unresolved command={} command_id={} state={state} {passes}",
+        command.command_type, command.command_id,
+    ));
 }
 
 /// Speech, NPC dialogue and casts change runtime state before their durable pass, and NPC trades
@@ -2552,6 +2576,25 @@ mod refused_route_tests {
         )))
     }
 
+    /// What a legacy USE owner returns for a refused spell lane.
+    fn perhaps_issued() -> Result<Dispatch, ServeEnd> {
+        let mut session = [1; 16];
+        session[6] = 0x71;
+        session[8] = 0x81;
+        crate::foundation::GameSessionId::decode(&session)
+            .ok()
+            .and_then(|session| {
+                let command = ClientCommandView {
+                    command_id: 1,
+                    command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                    payload: &[],
+                };
+                crate::gameplay_transport::PendingCommand::from_wire(session, command)
+            })
+            .map(|identity| Dispatch::Interrupted(WriteState::IssuedUnknown(identity)))
+            .ok_or(ServeEnd::Disconnected)
+    }
+
     fn unregistered() -> Result<Dispatch, ServeEnd> {
         Ok(Dispatch::Unregistered)
     }
@@ -2579,6 +2622,20 @@ mod refused_route_tests {
         );
         let item_use = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
         assert!(parks(item_use, unread).await);
+        assert!(matches!(perhaps_issued(), Ok(Dispatch::Interrupted(_))));
+        assert!(parks(item_use, perhaps_issued).await);
+        assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, perhaps_issued).await);
+        // A write that this attempt recorded as sent is never repeated.
+        let sent = match perhaps_issued() {
+            Ok(Dispatch::Interrupted(state)) => state,
+            _ => WriteState::not_issued(),
+        };
+        let repeat = parks(item_use, perhaps_issued);
+        assert!(
+            !crate::gameplay_transport::with_command_write(sent, repeat)
+                .await
+                .0
+        );
         assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
         // These owners park a busy holder themselves.
         assert!(!parks(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, unregistered).await);

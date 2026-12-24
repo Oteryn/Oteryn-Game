@@ -142,6 +142,9 @@ struct HolderUse {
     commits: u32,
     read_commits: u32,
     refused_last: bool,
+    /// The owner of the latest pass, and of the first one not followed by a read commit.
+    latest: Option<Site>,
+    unproven: Option<Site>,
 }
 
 impl HolderUse {
@@ -149,6 +152,11 @@ impl HolderUse {
     /// A pass with any other end (an error, a rollback, a plain commit) is not proof.
     fn only_read(self) -> bool {
         self.acquired == self.read_commits && self.commits == self.read_commits
+    }
+
+    fn unproven(self) -> Option<Site> {
+        self.unproven
+            .or_else(|| self.latest.filter(|_| self.acquired > self.read_commits))
     }
 }
 
@@ -189,16 +197,41 @@ pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBu
         .then_some(super::HolderBusy(()))
 }
 
+/// The holder passes of a tracked attempt as log fields, to explain an attempt without a result.
+pub fn holder_use_fields() -> Option<String> {
+    let site = |site: Option<Site>| {
+        site.map_or_else(
+            || "none".to_owned(),
+            |at| format!("{}:{}", at.file(), at.line()),
+        )
+    };
+    let used = HOLDER_USE.try_with(std::cell::Cell::get).ok()?;
+    Some(format!(
+        "passes={} commits={} read_commits={} refused_last={} latest={} unproven={}",
+        used.acquired,
+        used.commits,
+        used.read_commits,
+        used.refused_last,
+        site(used.latest),
+        site(used.unproven()),
+    ))
+}
+
 /// Record a wait for work in front of the holder (the Channel's spell lane) that ended busy,
 /// so [`checkout_refusal_ended_attempt`] reads it like a refused holder request.
 pub fn note_refused_lane_wait() {
-    note_holder_use(false);
+    note_holder_use(None);
 }
 
-fn note_holder_use(acquired: bool) {
+/// A pass taken by the owner at the given place, or a refused request.
+fn note_holder_use(acquired: Option<Site>) {
     update_holder_use(|used| {
-        used.acquired = used.acquired.saturating_add(u32::from(acquired));
-        used.refused_last = !acquired;
+        used.refused_last = acquired.is_none();
+        if acquired.is_some() {
+            used.unproven = used.unproven();
+            used.acquired = used.acquired.saturating_add(1);
+            used.latest = acquired;
+        }
     });
 }
 
@@ -213,11 +246,11 @@ fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
 /// Record a refused holder request without a root, for owners replaced by a test double.
 #[cfg(any(test, feature = "test-support"))]
 pub fn note_refused_checkout_for_test() {
-    note_holder_use(false);
+    note_holder_use(None);
 }
 
 fn note_checkout_refusal() {
-    note_holder_use(false);
+    note_holder_use(None);
     let _ = CHECKOUT_REFUSED.try_with(|refused| {
         if let Some(refused) = refused {
             refused.store(true, Ordering::Relaxed);
@@ -2249,7 +2282,7 @@ impl DurabilityRoot {
     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
-            note_holder_use(false);
+            note_holder_use(None);
             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
         }
         if holder_queue::is_background() {
@@ -2313,7 +2346,7 @@ impl DurabilityRoot {
         let mut connection = connection?;
         #[cfg(any(test, feature = "test-support"))]
         let _ = PASSES.try_with(|passes| passes.fetch_add(1, Ordering::Relaxed));
-        note_holder_use(true);
+        note_holder_use(Some(site));
         static NEXT_CHECKOUT: AtomicU64 = AtomicU64::new(0);
         let owner = HolderOwner {
             generations: holder_generations(),

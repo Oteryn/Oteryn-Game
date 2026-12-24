@@ -446,7 +446,11 @@ async fn exercise(
     verify!(9, 118 => 0);
     say!(bozo, "mission");
     verify!(10, 112 => 0);
-    move_to!(at(WATCH.x - 1, WATCH.y, WATCH.floor));
+    // The chest stands behind the quest door Bozo's mission opens. USE steps onto the doorway.
+    let door = at(WATCH.x, WATCH.y + 1, WATCH.floor);
+    move_to!(at(door.x, door.y + 1, door.floor));
+    claim(owner, a, door).await?;
+    position(owner, a, door).await?;
     claim(owner, a, WATCH).await?;
     verify!(10, 112 => 1);
     move_to!(START);
@@ -581,6 +585,7 @@ async fn use_selected(
     Ok(())
 }
 
+/// USE of the fixed object on `p`: a quest chest or a quest door.
 async fn claim(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,

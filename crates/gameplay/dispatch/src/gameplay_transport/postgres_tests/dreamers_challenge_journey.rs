@@ -128,7 +128,13 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
         )?;
     let generation = controller.active().ok_or("active production content")?;
     let native = generation.native_gameplay().ok_or("native gameplay")?;
-    let world = super::qc_pinned_world::world(native)?;
+    // The pinned World around every room of the quest. The setup with the whole World took
+    // 227 of the case's 480 seconds.
+    let rooms: Vec<_> = (32720..=33008)
+        .step_by(32)
+        .flat_map(|x| (32192..=32384).step_by(32).map(move |y| (x, y)))
+        .collect();
+    let world = super::qc_pinned_world::world_near(native, &rooms)?;
     let npc_position = dream_master_placement()?;
     let cells = world
         .movement_cells(active_pin.qualified_room().movement_cells())
@@ -955,6 +961,24 @@ impl Journey<'_, '_, '_> {
                 .initialize_admitted_position(&mut runtime, actor, next, &decided)
                 .await
                 .map_err(debug)?;
+            // The successor needs its live state before its first join, as a real login makes it.
+            self.owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .initialize(
+                    &runtime,
+                    actor,
+                    next,
+                    crate::spell::cast::CharacterCastFacts {
+                        vocation: crate::spell::Vocation::Monk,
+                        ..crate::gameplay_transport::actor_spell::tests::FACTS
+                    },
+                    (3, 7_000_000),
+                    self.owner.owner_now(),
+                )
+                .ok_or("successor player state")?;
             actor
         };
         super::bind_admitted_lease(&self.owner.runtime, actor, fence.item_fence()).await?;
