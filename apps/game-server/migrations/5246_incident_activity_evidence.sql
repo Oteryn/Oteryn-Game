@@ -2,6 +2,9 @@
 -- case. Every event is written in the transaction of its owner, and only for an enabled case
 -- scope that also has a row in `incident_activity_scopes`. Without one nothing is written.
 --
+-- A failed capture never refuses a login, a logout or a sanction. It leaves a row in
+-- `incident_activity_gaps`, and a read of a window over that gap is refused as incomplete.
+--
 -- The receipt timeline of 3646 is untouched: it keeps its own events and its own revisions.
 --
 -- Retention is a value of the scope with no default, because the owner has not decided it. The
@@ -49,6 +52,20 @@ CREATE TABLE incident_activity_events (
 CREATE TRIGGER incident_activity_events_immutable BEFORE UPDATE OR TRUNCATE
 ON incident_activity_events FOR EACH STATEMENT EXECUTE FUNCTION admin_ledger_append_only();
 
+-- The time in which a fact of the scope was lost. Apart from the scope and insert-only, so a page
+-- that holds the scope does not stop the record of a gap.
+CREATE TABLE incident_activity_gaps (
+    gap_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    scope_ref uuid NOT NULL REFERENCES incident_activity_scopes(scope_ref),
+    family text NOT NULL,
+    lost_from timestamptz NOT NULL,
+    lost_through timestamptz NOT NULL CHECK (lost_through >= lost_from),
+    reason text NOT NULL CHECK (reason ~ '^[0-9A-Z]{5}$')
+);
+CREATE INDEX incident_activity_gaps_scope ON incident_activity_gaps(scope_ref, lost_from);
+CREATE TRIGGER incident_activity_gaps_immutable BEFORE UPDATE OR TRUNCATE
+ON incident_activity_gaps FOR EACH STATEMENT EXECUTE FUNCTION admin_ledger_append_only();
+
 -- An added family is covered from now on, so the coverage of the scope starts again.
 CREATE FUNCTION incident_activity_rotate_policy() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp AS $$
@@ -68,7 +85,7 @@ CREATE TRIGGER incident_activity_scope_revision BEFORE INSERT OR UPDATE
 ON incident_activity_scopes FOR EACH ROW EXECUTE FUNCTION incident_activity_rotate_policy();
 
 -- `p_key` names one transition of one owner row. The same key with the same facts is a repeat.
--- With other facts it aborts the owner, because one of the two would be false evidence.
+-- With other facts it is an error, because one of the two would be false evidence.
 CREATE FUNCTION incident_activity_record(p_character uuid, p_world uuid, p_authority text, p_key text,
     p_family text, p_kind text, p_generation numeric, p_sanction_kind text, p_ref uuid) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -113,10 +130,26 @@ BEGIN
 END
 $$;
 
+CREATE FUNCTION incident_activity_gap(p_character uuid, p_world uuid, p_family text,
+    p_from timestamptz, p_state text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    RAISE WARNING 'incident activity % capture failed with SQLSTATE %', p_family, p_state;
+    INSERT INTO public.incident_activity_gaps(scope_ref, family, lost_from, lost_through, reason)
+    SELECT s.scope_ref, p_family, p_from, clock_timestamp(), p_state
+    FROM public.incident_evidence_scopes s JOIN public.incident_activity_scopes a USING (scope_ref)
+    WHERE s.character_id = p_character AND s.world_id = p_world AND s.enabled
+      AND p_family = ANY (a.families);
+EXCEPTION WHEN query_canceled OR OTHERS THEN
+    RAISE WARNING 'incident activity % gap was not recorded: SQLSTATE %', p_family, SQLSTATE;
+END
+$$;
+
 -- One stay spans every session of its admission: an activity, a house or their return opens a
 -- new session under the same fresh admission. Deferred, so the successor is visible.
 CREATE FUNCTION incident_activity_session() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp AS $$
+SET search_path = pg_catalog, public, pg_temp SET lock_timeout = '100ms' AS $$
+DECLARE v_from timestamptz := clock_timestamp();
 BEGIN
     IF TG_OP = 'INSERT' THEN
         PERFORM public.incident_activity_record(NEW.character_id, NEW.world_id, 'game-session',
@@ -133,6 +166,10 @@ BEGIN
             NULL, NULL, NEW.game_session_id);
     END IF;
     RETURN NULL;
+EXCEPTION WHEN query_canceled OR OTHERS THEN
+    PERFORM public.incident_activity_gap(NEW.character_id, NEW.world_id, 'session_transition',
+        v_from, SQLSTATE);
+    RETURN NULL;
 END
 $$;
 CREATE CONSTRAINT TRIGGER incident_activity_session_started AFTER INSERT ON game_durability_reconnect_sessions
@@ -145,18 +182,23 @@ EXECUTE FUNCTION incident_activity_session();
 -- Platform decisions, native staff mutes and warnings, and staff bans all end in this table.
 -- An account-wide decision names no Character and is not in the scope of a Character case.
 CREATE FUNCTION incident_activity_enforcement() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp AS $$
+SET search_path = pg_catalog, public, pg_temp SET lock_timeout = '100ms' AS $$
+DECLARE v_from timestamptz := clock_timestamp(); v_world uuid;
 BEGIN
     IF TG_OP = 'UPDATE' THEN
         IF (NEW.state, NEW.decision_revision) IS NOT DISTINCT FROM (OLD.state, OLD.decision_revision) THEN
             RETURN NULL;
         END IF;
     END IF;
-    PERFORM public.incident_activity_record(c.character_id, c.world_id, 'game-enforcement',
+    SELECT world_id INTO v_world FROM public.game_character_roots WHERE character_id = NEW.character_id;
+    PERFORM public.incident_activity_record(NEW.character_id, v_world, 'game-enforcement',
         concat_ws(':', NEW.sanction_stream_id, NEW.decision_revision, NEW.state), 'sanction_transition',
         CASE NEW.state WHEN 'ACTIVE' THEN 'APPLIED' ELSE NEW.state END,
-        NULL, lower(NEW.profile), NEW.sanction_stream_id)
-    FROM public.game_character_roots c WHERE c.character_id = NEW.character_id;
+        NULL, lower(NEW.profile), NEW.sanction_stream_id);
+    RETURN NULL;
+EXCEPTION WHEN query_canceled OR OTHERS THEN
+    PERFORM public.incident_activity_gap(NEW.character_id, v_world, 'sanction_transition',
+        v_from, SQLSTATE);
     RETURN NULL;
 END
 $$;
@@ -165,12 +207,17 @@ FOR EACH ROW WHEN (NEW.character_id IS NOT NULL AND NEW.state <> 'PENDING')
 EXECUTE FUNCTION incident_activity_enforcement();
 
 CREATE FUNCTION incident_activity_staff_disconnect() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp AS $$
+SET search_path = pg_catalog, public, pg_temp SET lock_timeout = '100ms' AS $$
+DECLARE v_from timestamptz := clock_timestamp(); v_character uuid; v_world uuid;
 BEGIN
-    PERFORM public.incident_activity_record(s.character_id, s.world_id, 'game-staff',
+    SELECT character_id, world_id INTO v_character, v_world
+    FROM public.game_durability_reconnect_sessions WHERE game_session_id = NEW.game_session_id;
+    PERFORM public.incident_activity_record(v_character, v_world, 'game-staff',
         concat_ws(':', NEW.environment, NEW.operation_id, NEW.game_session_id), 'sanction_transition',
-        'APPLIED', NULL, 'staff_disconnect', NEW.operation_id)
-    FROM public.game_durability_reconnect_sessions s WHERE s.game_session_id = NEW.game_session_id;
+        'APPLIED', NULL, 'staff_disconnect', NEW.operation_id);
+    RETURN NULL;
+EXCEPTION WHEN query_canceled OR OTHERS THEN
+    PERFORM public.incident_activity_gap(v_character, v_world, 'sanction_transition', v_from, SQLSTATE);
     RETURN NULL;
 END
 $$;
@@ -179,13 +226,18 @@ FOR EACH ROW EXECUTE FUNCTION incident_activity_staff_disconnect();
 
 -- Called after `incident_evidence_lock_scope`, which proves the assignment and holds the epoch.
 -- The head is read in one statement: every event up to it is committed.
-CREATE FUNCTION incident_activity_lock_policy(p_scope uuid)
+-- `gap` says that a fact of a requested family was lost in the half-open window.
+CREATE FUNCTION incident_activity_lock_policy(p_scope uuid, p_families text[], p_from bigint, p_through bigint)
 RETURNS TABLE (families text[], source_revision bigint, policy_revision uuid,
-    covered_from_seconds bigint, retention_seconds bigint)
+    covered_from_seconds bigint, retention_seconds bigint, gap boolean)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
     SELECT a.families, coalesce(h.source_revision, 0), a.policy_revision,
            ceil(extract(epoch FROM greatest(a.covered_from, s.covered_from)))::bigint,
-           a.retention_hours * 3600::bigint
+           a.retention_hours * 3600::bigint,
+           EXISTS (SELECT FROM public.incident_activity_gaps g
+               WHERE g.scope_ref = p_scope AND g.family = ANY (p_families)
+                 AND g.lost_through >= to_timestamp(p_from::double precision)
+                 AND g.lost_from < to_timestamp(p_through::double precision))
     FROM public.incident_activity_scopes a
     JOIN public.incident_evidence_scopes s USING (scope_ref)
     LEFT JOIN public.incident_activity_heads h USING (scope_ref)
@@ -196,7 +248,9 @@ $$;
 REVOKE ALL ON FUNCTION incident_activity_rotate_policy(), incident_activity_session(),
     incident_activity_enforcement(), incident_activity_staff_disconnect(),
     incident_activity_record(uuid, uuid, text, text, text, text, numeric, text, uuid),
-    incident_activity_lock_policy(uuid) FROM PUBLIC;
-REVOKE ALL ON incident_activity_scopes, incident_activity_heads, incident_activity_events FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION incident_activity_lock_policy(uuid) TO oteryn_game_admin_agent;
+    incident_activity_gap(uuid, uuid, text, timestamptz, text),
+    incident_activity_lock_policy(uuid, text[], bigint, bigint) FROM PUBLIC;
+REVOKE ALL ON incident_activity_scopes, incident_activity_heads, incident_activity_events,
+    incident_activity_gaps FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION incident_activity_lock_policy(uuid, text[], bigint, bigint) TO oteryn_game_admin_agent;
 GRANT SELECT ON incident_activity_events TO oteryn_game_admin_agent;

@@ -395,7 +395,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-9/snapshot.json` | `9e0e835e13e929678d28a3b361ba084977aaa37d90650b6e1cd76330143b062a` |
 | `gpo-0.md` | `81a056f0fff223e03757f701b4740d20ba79c885df851f267dc160c6edb98c3e` |
 | `gpo-1.md` | `9c8619d745502b53c16774d894b1e5f90cf2c440e39c8c2cea5349504298bc35` |
-| `gpo-10.md` | `e7dd9f69bddb71ac2d2f2a870f7e55131dda95a1a7a857c8b0491264cf4b00b6` |
+| `gpo-10.md` | `e8a74c9a56e492f9956a41e8e0692c24a34dbff8d57b782304df36cb6df94796` |
 | `gpo-11.md` | `10ca3251a69502e24a8a5ffbe6477bf1d3f181c6dd6d2ec9cace644814ac401d` |
 | `gpo-12.md` | `4913857793f723e2f3b821e03bcc45f32a1c6bdde80da21a4479f897564ef7ef` |
 | `gpo-13.md` | `840759d12eeefa55c822c2c7f071de4c150e4d2e315395f1c71090258e454ad1` |
@@ -477,7 +477,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.teleport.params.schema.json` | `65a516440ad25091177916c86fc9bba2a6893975c75c1b371294952021ce819a` |
 | `player.teleport.result.schema.json` | `253fa30f73c8664b4c6af6ce26c1811885b5ab9fb36bba8061ae14c654925dc3` |
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
-| `proposal-17-event-controls-and-activity-timeline.md` | `359cc8dd082e1ab2ba93c2f406dd7b78993556783c848cd363ee2f8c6486f83d` |
+| `proposal-17-event-controls-and-activity-timeline.md` | `31dff1a88ef4e5409271aed8c1dabcd3b4035ff9233ba5c11df1f0393a776609` |
 | `proposal-18-account-session-revocation.md` | `edada224daccd7ce0fc109a017678ecce839c330a9f7b43f04ec490dfb63d821` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
 | `result.schema.json` | `e9feb6c7bf3885e687834a679d3121d7bc466c1b3ea91705f3532a24cfe55a67` |

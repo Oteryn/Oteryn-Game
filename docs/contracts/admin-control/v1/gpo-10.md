@@ -80,6 +80,8 @@ Each event has a closed `transition`:
 
 `occurred_at` is the Game database time when the event enters the projection, as in section 8. Game writes the event in the transaction of the login, logout or sanction.
 
+The capture never refuses its owner and waits at most 100 ms for a lock. If it fails, the login, logout or sanction still commits, and Game writes a warning with the SQLSTATE and records the time of the lost event as a gap of the scope. From then on a window of a lost family over that time returns `EVIDENCE_CUT_INCOMPLETE`, also for a cursor that was given out before. A window that ends before the gap or starts after it is complete and can be read. If the gap itself cannot be recorded, the owner still commits and only the second warning in the database log shows the loss.
+
 - One stay is one `STARTED` and one `ENDED`. Entering or leaving a private activity or a house, a lost connection and a reconnect add no event.
 - `EXPIRED` appears when Game stores the expiry. A sanction that only runs out, such as a staff ban, changes no row and gives no event.
 - A later decision on an active sanction gives a second `APPLIED`.

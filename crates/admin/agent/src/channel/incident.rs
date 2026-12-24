@@ -149,6 +149,8 @@ struct Scope {
     covered_from_seconds: i64,
     #[sqlx(skip)]
     retention: i64,
+    #[sqlx(skip)]
+    gap: bool,
 }
 
 /// The activity policy of a scope. It replaces the values of the receipt timeline.
@@ -159,6 +161,7 @@ struct ActivityPolicy {
     policy_revision: Uuid,
     covered_from_seconds: i64,
     retention_seconds: i64,
+    gap: bool,
 }
 
 async fn lock_scope(tx: &mut PgConnection, q: &Query, actor: &str) -> Result<Scope, FinishError> {
@@ -177,12 +180,16 @@ async fn lock_scope(tx: &mut PgConnection, q: &Query, actor: &str) -> Result<Sco
         scope.retention = RETENTION;
         return Ok(scope);
     }
-    let policy: ActivityPolicy = sqlx::query_as("SELECT * FROM incident_activity_lock_policy($1)")
-        .bind(q.scope)
-        .fetch_optional(tx)
-        .await
-        .map_err(read_error)?
-        .ok_or(E::EventFamilyDenied)?;
+    let policy: ActivityPolicy =
+        sqlx::query_as("SELECT * FROM incident_activity_lock_policy($1,$2,$3,$4)")
+            .bind(q.scope)
+            .bind(&q.families)
+            .bind(q.from)
+            .bind(q.through)
+            .fetch_optional(tx)
+            .await
+            .map_err(read_error)?
+            .ok_or(E::EventFamilyDenied)?;
     if !q
         .families
         .iter()
@@ -194,6 +201,7 @@ async fn lock_scope(tx: &mut PgConnection, q: &Query, actor: &str) -> Result<Sco
     scope.policy_revision = policy.policy_revision;
     scope.covered_from_seconds = policy.covered_from_seconds;
     scope.retention = policy.retention_seconds;
+    scope.gap = policy.gap;
     Ok(scope)
 }
 
@@ -401,7 +409,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             return Err(E::AdmForbidden.into());
         }
         q.check_window(db_now(&mut tx).await?, scope.retention)?;
-        if q.from < scope.covered_from_seconds {
+        if q.from < scope.covered_from_seconds || scope.gap {
             return Err(E::EvidenceCutIncomplete.into());
         }
         let access_revision = digest(&(

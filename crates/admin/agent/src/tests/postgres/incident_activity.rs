@@ -267,10 +267,146 @@ async fn activity(pool: &sqlx::PgPool) -> Result<(), WireError> {
     repeats(pool).await?;
     pages(&mut agent, &read, events).await?;
     disclosure(pool, &mut agent, &read, &stream).await?;
-    refusals(pool, &mut agent, &read, from).await
+    let after = gaps(pool, &mut agent, &read, through).await?;
+    refusals(pool, &mut agent, &read, from, after).await
 }
 
-/// A repeat of one owner fact is dropped. The same key with other facts aborts.
+/// A failed capture leaves the owner's row committed and a gap that only its window sees.
+async fn gaps(
+    pool: &sqlx::PgPool,
+    agent: &mut ActivityAgent,
+    read: &Request,
+    through: i64,
+) -> Result<i64, WireError> {
+    let gaps = async || {
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT family,reason FROM incident_activity_gaps ORDER BY gap_id",
+        )
+        .fetch_all(pool)
+        .await
+    };
+    let gap = |family: &str, reason: &str| (format!("{family}_transition"), reason.to_owned());
+    let ended = async |session: &str| {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT session_state=3 FROM game_durability_reconnect_sessions WHERE game_session_id=$1::uuid",
+        )
+        .bind(session)
+        .fetch_one(pool)
+        .await
+    };
+    let mut start = through;
+    let mut windows = vec![];
+    let logins = [
+        [
+            "019a5620-0000-7000-8000-0000000000d1",
+            "019a5620-0000-7000-8000-0000000000d2",
+        ],
+        [
+            "019a5620-0000-7000-8000-0000000000d3",
+            "019a5620-0000-7000-8000-0000000000d4",
+        ],
+    ];
+
+    // Every event is refused: a login, a logout and a sanction each lose one.
+    wait_db_after(pool, start).await?;
+    sql(
+        pool,
+        "ALTER TABLE incident_activity_events ADD CONSTRAINT refuse CHECK(false) NOT VALID;".into(),
+    )
+    .await?;
+    login(pool, 4, logins[0]).await?;
+    assert!(ended(logins[0][0]).await? && ended(logins[0][1]).await?);
+    assert_eq!(
+        gaps().await?,
+        [gap("session", "23514"), gap("session", "23514")]
+    );
+    let end: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM max(lost_through)))::bigint+1 FROM incident_activity_gaps",
+    )
+    .fetch_one(pool)
+    .await?;
+    wait_db_after(pool, end).await?;
+    windows.push(("session_transition", "sanction_transition", start, end));
+    start = end;
+    let stream = uuid::Uuid::now_v7();
+    let sanction = format!(
+        "INSERT INTO game_platform_enforcement_streams(sanction_stream_id,decision_revision,profile,account_id,
+             character_id,state,effective_at_ms,admin_origin)
+         VALUES('{stream}',1,'BAN_CHARACTER','{ACCOUNT}','{CHARACTER}','ACTIVE',1,true);"
+    );
+    sql(pool, sanction).await?;
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM game_platform_enforcement_streams WHERE sanction_stream_id=$1",
+    )
+    .bind(stream)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(state, "ACTIVE");
+    assert_eq!(gaps().await?[2..], [gap("sanction", "23514")]);
+
+    // The owner commits even when the gap cannot be written.
+    sql(
+        pool,
+        "ALTER TABLE incident_activity_gaps ADD CONSTRAINT refuse CHECK(false) NOT VALID;".into(),
+    )
+    .await?;
+    sql(pool, format!("UPDATE game_platform_enforcement_streams SET state='REVOKED' WHERE sanction_stream_id='{stream}';")).await?;
+    assert_eq!(gaps().await?.len(), 3);
+    sql(
+        pool,
+        "ALTER TABLE incident_activity_gaps DROP CONSTRAINT refuse;
+         ALTER TABLE incident_activity_events DROP CONSTRAINT refuse;"
+            .into(),
+    )
+    .await?;
+    let end: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint+1")
+            .fetch_one(pool)
+            .await?;
+    wait_db_after(pool, end).await?;
+    windows.push(("sanction_transition", "session_transition", start, end));
+
+    for (lost, kept, from, through) in windows {
+        let mut window = read.clone();
+        window.params["from"] = json!(utc(from)?);
+        window.params["through"] = json!(utc(through)?);
+        window.params["event_families"] = json!([lost]);
+        assert_eq!(
+            refusal(agent, window.clone()).await?,
+            ErrorCode::EvidenceCutIncomplete,
+            "{lost}"
+        );
+        window.params["event_families"] = json!([kept]);
+        assert_eq!(page(agent, &mut window).await?["events"], json!([]));
+    }
+    // The history before the gap is still complete.
+    assert_eq!(
+        page(agent, &mut read.clone()).await?["events"]
+            .as_array()
+            .map(Vec::len),
+        Some(6)
+    );
+
+    // A held lock costs the login 100 ms and its event, not the login.
+    let mut holder = pool.begin().await?;
+    sqlx::query("SELECT FROM incident_activity_heads FOR UPDATE")
+        .execute(&mut *holder)
+        .await?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), login(pool, 5, logins[1])).await??;
+    holder.rollback().await?;
+    assert!(ended(logins[1][1]).await?);
+    assert_eq!(
+        gaps().await?[3..],
+        [gap("session", "55P03"), gap("session", "55P03")]
+    );
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM incident_activity_events")
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+/// A repeat of one owner fact is dropped. The same key with other facts is an error.
 async fn repeats(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let record = |generation: u8| {
         format!(
@@ -369,6 +505,7 @@ async fn refusals(
     agent: &mut ActivityAgent,
     read: &Request,
     from: i64,
+    recorded: i64,
 ) -> Result<(), WireError> {
     for (member, value, expected) in [
         (
@@ -456,6 +593,6 @@ async fn refusals(
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM incident_activity_events")
         .fetch_one(pool)
         .await?;
-    assert_eq!(count, 6);
+    assert_eq!(count, recorded);
     Ok(())
 }

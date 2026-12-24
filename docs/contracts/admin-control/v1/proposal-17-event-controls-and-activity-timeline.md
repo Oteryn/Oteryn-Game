@@ -173,7 +173,9 @@ material, tokens, raw journal rows, other Characters and the free text of a sanc
 - Coverage starts when the row is added. Earlier history is not filled in, and a window
   that starts earlier is refused with `EVIDENCE_CUT_INCOMPLETE`.
 - A repeated projection of one owner row is a no-op. The same key with other content
-  aborts the owner's transaction.
+  is a failed capture.
+- A failed capture never refuses the login, logout or sanction. It leaves a gap, and a
+  window over the gap is refused with `EVIDENCE_CUT_INCOMPLETE`.
 
 ### B.4 Not available
 
