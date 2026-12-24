@@ -170,7 +170,8 @@ impl crate::durability::DurabilityRoot {
         let mut recipients = recipients.to_vec();
         recipients.sort_unstable_by_key(|recipient| *recipient.character_id.as_bytes());
         let mut context = (native, reward);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (native, reward) = context;

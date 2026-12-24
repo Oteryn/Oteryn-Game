@@ -45,7 +45,8 @@ impl DurabilityRoot {
         session: GameSessionId,
     ) -> Result<Option<HouseTransferRecovery>, DurabilityError> {
         let root = self.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |pass, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(pass, deadline).await?;
@@ -68,7 +69,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -108,7 +110,7 @@ impl DurabilityRoot {
     ) -> Result<(), DurabilityError> {
         let root = self.clone();
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |pass, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |pass, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(pass, deadline).await?;
                 // Let ingress retry a busy admission writer without holding the
@@ -163,7 +165,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |pass, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(pass, deadline).await?;

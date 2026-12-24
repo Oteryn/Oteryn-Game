@@ -508,7 +508,7 @@ impl RevisionSlot {
         {
             return Err(CharacterProgressionError::AuthorityRejected);
         }
-        let pass = root.try_issue_semantic_pass()?;
+        let pass = root.issue_semantic_pass_in_turn().await?;
         *self.cursor = None;
         drop(self);
         root.commit_character_build_on_pass(authority, node, fence, request, formula, None, Some(pass))

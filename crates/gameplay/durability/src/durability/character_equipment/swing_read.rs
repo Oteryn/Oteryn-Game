@@ -74,7 +74,8 @@ impl DurabilityRoot {
         let store = FreshAdmissionStore::from_root(self.clone());
         let node = node.clone();
         let mut context = content;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, content| {
                 Box::pin(async move {
                     let content = *content;

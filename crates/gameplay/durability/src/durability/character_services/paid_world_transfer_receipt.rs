@@ -47,7 +47,7 @@ impl DurabilityRoot {
             return Evidence::Conflict;
         }
 
-        let (Ok(recovery), Ok(pass)) = (authority.record_for(self), self.try_issue_semantic_pass())
+        let (Ok(recovery), Ok(pass)) = (authority.record_for(self), self.issue_semantic_pass_in_turn().await)
         else {
             return Evidence::ReadFailed;
         };

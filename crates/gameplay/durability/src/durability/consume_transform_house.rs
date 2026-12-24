@@ -348,7 +348,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let house = house.clone();
         let request = request.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
             if let Some(receipt) = read_house_item_action_receipt(&mut tx, fence, &house, &request).await? {
                 crate::durability::command_replay::finish_receipt_read(tx, deadline).await?;
@@ -377,7 +377,8 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -448,7 +449,8 @@ impl DurabilityRoot {
     ) -> Result<bool, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -474,7 +476,8 @@ impl DurabilityRoot {
         context: HouseActionContext,
     ) -> Result<Option<HouseInteriorSnapshot>, DurabilityError> {
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -526,7 +529,7 @@ impl DurabilityRoot {
         }
         let node = node.clone();
         let mut native = native;
-        self.try_issue_semantic_pass()?.run_with_context(&mut native, move |holder, deadline, native| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut native, move |holder, deadline, native| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             let fence = context.fence;
             if let Some(receipt) = read_house_item_action_receipt(&mut tx, fence, &context.house, &request).await? {

@@ -136,7 +136,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let catalogue = BlessingCatalogue::load().map_err(|_| DurabilityError::InvalidStoredState)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_observation_transaction(holder, deadline).await?;
             observe_recovery_fence(&mut tx, &recovery).await?;
             if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
@@ -177,7 +177,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let root = self.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_observation_transaction(holder,deadline).await?;observe_recovery_fence(&mut tx,&recovery).await?;
             if observe_item_only_fence(&mut tx,&fence.item_fence(),&node).await?.is_err(){return Ok(Err(CharacterProgressionError::AuthorityRejected));}
             let row=sqlx::query("SELECT p.level,p.total_experience,b.vocation, \

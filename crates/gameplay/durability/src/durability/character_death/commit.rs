@@ -37,7 +37,8 @@ impl DurabilityRoot {
         let durability = self.clone();
 
         let mut owners = (formula, premium);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut owners, move |holder, deadline, owners| {
                 Box::pin(async move {
                     let (formula, premium) = owners;

@@ -179,7 +179,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = content;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,content| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,content| Box::pin(async move {
             let content=*content;
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             let actual=read_current_equipment_snapshot_in_transaction(&mut tx,&record,&node,&fence,content.loop_content_digest()).await.map_err(|_| DurabilityError::Unavailable)?;
@@ -1533,7 +1533,8 @@ impl DurabilityRoot {
             .map_err(|_| rejected("equipment recovery root"))?;
         let node = node.clone();
         let fence = *fence;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -1708,7 +1709,8 @@ impl DurabilityRoot {
             .map_err(|_| rejected("equipment recovery root"))?;
         let node = node.clone();
         let fence = *fence;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -1756,7 +1758,8 @@ impl DurabilityRoot {
             runtime_scope: fence.runtime_scope,
             scope_ownership_generation: fence.scope_ownership_generation,
         };
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_background_sensitive_transaction(holder, deadline).await?;
@@ -1807,7 +1810,7 @@ impl DurabilityRoot {
         if operation.authorization.candidate_session != fence.game_session_id {
             return Err(rejected("equipment admission session binding"));
         }
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             let authority=assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,None,content_digest)
                 .await.map_err(|error| admission_equipment_unavailable("assert_current", error))?;

@@ -33,7 +33,7 @@ impl DurabilityRoot {
         hash.update(kind.to_be_bytes());
         hash.update(preview.as_bytes());
         let receipt = hash.finalize().to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_admission_relations(&mut tx).await?;

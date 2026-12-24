@@ -165,7 +165,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -435,7 +436,7 @@ impl DurabilityRoot {
         // A charged map dispenser mint brings the holder its unit already paid for.
         let pass = match kept {
             Some(pass) => pass,
-            None => self.try_issue_semantic_pass()?.last(),
+            None => self.issue_semantic_pass_in_turn().await?.last(),
         };
         pass.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;

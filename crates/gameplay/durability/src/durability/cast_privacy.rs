@@ -86,7 +86,7 @@ impl DurabilityRoot {
         check_uuid_v7(&instance).map_err(|_| DurabilityError::InvalidStoredState)?;
         let started = Instant::now();
         let node = node.clone();
-        let cursor=self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        let cursor=self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             current(&mut tx,&node).await?;
             let cursor=control(&mut tx).await?;
@@ -138,7 +138,7 @@ impl DurabilityRoot {
             let remaining = worker.valid_until().saturating_duration_since(Instant::now());
             self.try_issue_semantic_pass_by(tokio::time::Instant::now() + remaining)?
         } else {
-            self.try_issue_semantic_pass()?
+            self.issue_semantic_pass_in_turn().await?
         };
         // Date the new lease before SQL, after waiting for the previous lease's
         // holder. The wait still runs within the previous lease's deadline.
@@ -221,7 +221,7 @@ impl DurabilityRoot {
         worker: CastConsentWorker,
     ) -> Result<(), DurabilityError> {
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             current(&mut tx,&node).await?;
             assert_worker(&mut tx,&node,worker.instance,worker.cursor).await?;

@@ -352,7 +352,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let character = fence.character_id;
         let sources = Sources::new(cosmetics, discovery);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
@@ -409,7 +409,7 @@ impl DurabilityRoot {
     ) -> Result<Vec<u8>, CharacterInfoReadError> {
         let catalogue = info_catalogue()?;
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let allowed: bool = super::cyclopedia_character::character_visible(&mut tx, viewer, target).await?;
@@ -490,7 +490,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let sources = Sources::new(cosmetics, discovery);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
@@ -572,7 +572,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let sources = Sources::new(cosmetics, discovery);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
@@ -622,7 +622,8 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
         let character = fence.character_id;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -715,7 +716,8 @@ impl DurabilityRoot {
         let character = fence.character_id;
         let exploration_title = now_unix_ms.is_some()
             && matches!(title, Some(CharacterTitle::DedicatedEntrepreneur | CharacterTitle::Globetrotter));
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

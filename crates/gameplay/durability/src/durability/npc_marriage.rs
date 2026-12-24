@@ -259,7 +259,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -286,7 +287,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut content = content;
-        self.try_issue_semantic_pass()?.run_with_context(&mut content,move |holder,deadline,content|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut content,move |holder,deadline,content|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?; lock_admission_relations(&mut tx).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:npc-marriage:'||encode($1,'hex')||':'||$2,0))")
@@ -420,7 +421,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?; assert_recovery_fence(&mut tx,&recovery).await?;
             let row:Option<(Option<String>,Option<bool>)>=sqlx::query_as("SELECT t.text,sha256(convert_to(t.text,'UTF8'))=r.inscription_sha256 FROM game_item_marriage_records r JOIN game_item_instances i ON i.item_instance_id=r.anchor_item_id LEFT JOIN game_item_texts t ON t.item_instance_id=i.item_instance_id WHERE r.anchor_item_id=encode($1,'hex')::uuid AND r.world_id=encode($2,'hex')::uuid AND i.world_id=r.world_id AND i.lifecycle=1 AND r.inscription_sha256 IS NOT NULL")
                 .bind(item.as_slice()).bind(world.as_slice()).fetch_optional(&mut **tx).await?;

@@ -263,7 +263,8 @@ impl DurabilityRoot {
         let node = node.clone();
         let query_plan = plan.clone();
         let (event_id, occurred_at, used) = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -355,7 +356,8 @@ impl DurabilityRoot {
             .map_err(|_| RewardClaimInboxError::AuthorityRejected)?;
         let charge = candidate.frozen.clone();
         let (used, pass) = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

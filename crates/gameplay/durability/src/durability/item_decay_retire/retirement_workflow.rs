@@ -27,7 +27,8 @@ impl DurabilityRoot {
         let activity_node =
             matches!(step.cause, RetireCause::ActivityRetirement(_)).then(|| node.clone());
         let reservation = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -174,7 +175,8 @@ impl DurabilityRoot {
         let activity_node = candidate.activity_node.clone();
         let cause = candidate.step.cause;
         let charged = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -622,7 +624,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DecayRetireError::AuthorityRejected)?;
         let live_entries = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

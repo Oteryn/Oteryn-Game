@@ -137,7 +137,7 @@ impl crate::durability::DurabilityRoot {
         else {
             return Ok(None);
         };
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             let target = sqlx::query_as(
                 "SELECT i.definition_production_key, g.map_revision, g.spatial_position
@@ -207,7 +207,7 @@ impl crate::durability::DurabilityRoot {
             return Ok(None);
         };
         permit.check_channel(world_id, channel_id)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = async {

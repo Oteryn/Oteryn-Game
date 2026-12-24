@@ -162,7 +162,7 @@ impl DurabilityRoot {
         let pass = if wait_for_busy {
             self.issue_publisher_pass().await?
         } else {
-            self.try_issue_semantic_pass()?
+            self.issue_semantic_pass_in_turn().await?
         };
         pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;

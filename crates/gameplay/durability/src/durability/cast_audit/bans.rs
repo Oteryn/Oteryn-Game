@@ -10,7 +10,7 @@ impl DurabilityRoot {
         subject: [u8; 16],
     ) -> Result<bool, DurabilityError> {
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             if !prove_current_incarnation(&mut tx,&node).await? {return Err(DurabilityError::Unavailable);}
             let banned=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_cast_account_bans WHERE owner_account=$1 AND subject_account=$2)").bind(owner.as_slice()).bind(subject.as_slice()).fetch_one(&mut *tx).await?;
@@ -37,7 +37,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             if !prove_current_incarnation(&mut tx,&node).await? {return Err(DurabilityError::Unavailable);}
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex'),1095))").bind(owner.as_slice()).execute(&mut *tx).await?;
