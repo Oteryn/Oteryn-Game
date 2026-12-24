@@ -117,8 +117,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut builders_ok = true;
     for expected in 1..=5 {
         let attempt = async {
-            select_melee_target(&mut client, world, &metadata.spawns).await?;
-            cast(&mut client, &book, "exori infir pug", Some(expected)).await
+            cast_at_rat(&mut client, world, &metadata.spawns, &book, "exori infir pug", Some(expected)).await
         }.await;
         if let Err(error) = attempt {
             verdict::record_error(error.as_ref());
@@ -131,9 +130,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.pass("builders-to-five", client.actor_vitals());
     }
     let spender = async {
-        select_melee_target(&mut client, world, &metadata.spawns).await?;
         require_spender_harmony(&client, 5)?;
-        cast(&mut client, &book, "exori infir nia", Some(0)).await
+        cast_at_rat(&mut client, world, &metadata.spawns, &book, "exori infir nia", Some(0)).await
     }.await;
     match spender {
         Ok(reply) => row.pass("spender-to-zero", reply),
@@ -143,9 +141,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // The native rules permit a zero-Harmony spender at normal mana cost.
     // Require an actual successful cast with no Harmony change.
     let zero_spender = async {
-        select_melee_target(&mut client, world, &metadata.spawns).await?;
         require_spender_harmony(&client, 0)?;
-        cast(&mut client, &book, "exori infir nia", Some(0)).await
+        cast_at_rat(&mut client, world, &metadata.spawns, &book, "exori infir nia", Some(0)).await
     }.await;
     match zero_spender {
         Ok(outcome) => row.pass("zero-spender-path", outcome),
@@ -170,8 +167,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("fresh admission lost the chosen Monk vocation".into());
     }
     let fresh_builder = async {
-        select_melee_target(&mut fresh, world, &metadata.spawns).await?;
-        cast(&mut fresh, &book, "exori infir pug", Some(1)).await
+        cast_at_rat(&mut fresh, world, &metadata.spawns, &book, "exori infir pug", Some(1)).await
     }.await;
     match fresh_builder {
         Ok(reply) if fresh.actor_vitals().is_some_and(|v| v.serene) => {
@@ -226,6 +222,41 @@ async fn select_melee_target(
     Ok(())
 }
 
+/// Cast at a rat in melee range. A rat that dies or walks off before the cast answers
+/// TargetRequired and costs nothing, so the player picks the next one.
+async fn cast_at_rat(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    book: &crate::spell::SpellBook,
+    words: &str,
+    harmony: Option<u32>,
+) -> TestResult<oteryn_dev_client::CastOutcome> {
+    use oteryn_protocol_oteryn::actor_spell::SpellCastDisposition;
+    const TARGETS: usize = 5;
+    for attempt in 1..=TARGETS {
+        select_melee_target(client, world, spawns).await?;
+        let before = client
+            .actor_vitals()
+            .copied()
+            .ok_or("C11 pre-cast vitals absent")?;
+        let outcome = send_cast(client, book, words).await?;
+        client.session_mut().attack_target(None).await?;
+        if attempt < TARGETS
+            && outcome.status == CommandStatus::Accepted
+            && outcome.disposition == SpellCastDisposition::TargetRequired
+            && outcome.actor_vitals_delta.is_none()
+        {
+            evidence(&format!(
+                "row=C11.full target-lost attempt={attempt} command={words}"
+            ));
+            continue;
+        }
+        return check_cast(book, words, before, outcome, harmony);
+    }
+    Err("C11 cast has no attempt left".into())
+}
+
 async fn send_cast(
     client: &mut DevClientSession,
     book: &crate::spell::SpellBook,
@@ -239,18 +270,13 @@ async fn send_cast(
         )
         .await?)
 }
-async fn cast(
-    client: &mut DevClientSession,
+fn check_cast(
     book: &crate::spell::SpellBook,
     words: &str,
+    before: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+    outcome: oteryn_dev_client::CastOutcome,
     harmony: Option<u32>,
 ) -> TestResult<oteryn_dev_client::CastOutcome> {
-    let before = client
-        .actor_vitals()
-        .copied()
-        .ok_or("C11 pre-cast vitals absent")?;
-    let outcome = send_cast(client, book, words).await?;
-    client.session_mut().attack_target(None).await?;
     let spell = book.spoken(words).ok_or("C11 spell absent")?.spell;
     let crate::spell::ManaCost::Fixed(cost) = spell.mana else {
         return Err("C11 non-fixed mana".into());

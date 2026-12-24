@@ -6209,8 +6209,11 @@ async fn pvp_walk(
                 }
                 break;
             }
-            if result.disposition != StepDisposition::TooEarly
-                || tokio::time::Instant::now() >= deadline
+            // A passing Player or creature can hold the tile for a moment.
+            if !matches!(
+                result.disposition,
+                StepDisposition::TooEarly | StepDisposition::Blocked
+            ) || tokio::time::Instant::now() >= deadline
             {
                 return Err(format!("PvP route refused:{:?}", result.disposition).into());
             }
