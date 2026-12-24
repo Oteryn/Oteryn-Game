@@ -2459,7 +2459,9 @@ fn scenario_case(
             _ if rookie_pile => Some(5),
             // Senja’s trapped corridor damages the walker before the lever.
             _ if alawars_vault => Some(150),
-            _ if koshei => Some(150),
+            // Koshei has 3000 health (Fandom); the starter staff must wear it down through his
+            // defence and armor within the fixture's bounded rounds.
+            _ if koshei => Some(300),
             // The trapped Senja corridor damages the walker before the lever.
             _ if alawars_vault => Some(150),
             _ if magnolia || full_shards => Some(550),

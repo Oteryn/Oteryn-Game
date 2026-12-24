@@ -1728,11 +1728,12 @@
     {
       "kind": "gameplay",
       "quest": "oteryn:quest.what_a_foolish_quest",
-      "current": "f3d6ef6be52ec3bd40680814d024066fa4d9d7ac675b75fe733b82c492dadb1d",
+      "current": "dccf0c79eb2f72d3c4b275f5e73b23b3bad8a94c25b86c668a2d03d0ea9ceb6f",
       "previous": [
-        "aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850"
+        "aac6f37be0dff0e8d60321d043d09fc82b3553b76ba6eaee94aff096f3649850",
+        "f3d6ef6be52ec3bd40680814d024066fa4d9d7ac675b75fe733b82c492dadb1d"
       ],
-      "note": "q115 train 6 pie writers; measured with quest_definition_hashes on staging 831da7fd (active) and on 8c78f7e402, the staging definition before train 6."
+      "note": "The special flask replaces the plain one for the quara ink. Measured with quest_definition_hashes on f6a74b03 (active); the previous rows are staging 831da7fd (train 6 pie writers) and 8c78f7e402 before it."
     },
     {
       "kind": "gameplay",
@@ -1742,6 +1743,15 @@
         "d21eef22e4c7b552a7d527c7a4fd423d3469cfe20caf6c255e8ac660d4bfe19b"
       ],
       "note": "The burn callback declares the initial value of its track."
+    },
+    {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "current": "f9a20365d15bb67d04499035fdb559c0081d9b553aaa1dd4bab3090cfa8720cc",
+      "previous": [
+        "330419a7c9cfbd002f00c488bca49027efedec3350602862f29401a4f6f523c3"
+      ],
+      "note": "Palimuth takes the Yalaharian crest and grants the side's achievement on the spoken route. Measured with quest_definition_hashes on bca4431b."
     },
     {
       "kind": "native_gameplay",

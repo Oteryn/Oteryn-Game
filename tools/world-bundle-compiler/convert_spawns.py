@@ -50,6 +50,9 @@ QUARRY = Path(__file__).with_name("quarry-survey-spawns.json")
 QUARRY_SHARD = "spawns-quarry-survey.json"
 MARAPUR_WEDDING = Path(__file__).with_name("marapur-wedding-spawns.json")
 MARAPUR_WEDDING_SHARD = "spawns-marapur-wedding.json"
+# Crystal a9d2094: one renamed and two added points in the Yalahar Cemetery Quarter.
+YALAHAR = Path(__file__).with_name("yalahar-cemetery-spawns.json")
+YALAHAR_SHARD = "spawns-yalahar-cemetery.json"
 BOSSES = Path(__file__).with_name("boss-spawns.json")
 PIRATE_SCUM = Path(__file__).with_name("q115-spectral-scum-spawns.json")
 BOSS_CHANCES = Path(__file__).with_name("held-boss-chances.json")
@@ -555,6 +558,46 @@ def warrens_spawns(source: dict, known: set[str], existing: list[dict]) -> list[
     return original_fixed_spawns(source, known, existing, "drift_watch_warrens", WARRENS)
 
 
+def rename_points(records: list[dict], renames: list[dict], known: set[str]) -> None:
+    by_key = {record["declaration"]["identity"]["key"]: record for record in records}
+    for rename in renames:
+        points = by_key[rename["key"]]["declaration"]["points"]
+        matches = [
+            point for point in points
+            if [point["cell"][axis] for axis in ("x", "y", "floor")] == rename["cell"]
+            and point["creature"] == rename["from"]
+        ]
+        if len(matches) != 1 or rename["to"] not in known:
+            raise ValueError(f"{rename['key']}: spawn rename does not match the source")
+        matches[0]["creature"] = rename["to"]
+
+
+def authored_spawns(source: dict, known: set[str], existing: list[dict]) -> list[dict]:
+    """Added source-backed points, each on a free cell under a new key."""
+    keys = {record["declaration"]["identity"]["key"] for record in existing}
+    occupied = {
+        tuple(point["cell"][axis] for axis in ("x", "y", "floor"))
+        for record in existing
+        for point in record["declaration"]["points"]
+    }
+    for record in source["records"]:
+        declaration = record["declaration"]
+        cells = {
+            tuple(point["cell"][axis] for axis in ("x", "y", "floor"))
+            for point in declaration["points"]
+        }
+        if (
+            declaration["identity"]["key"] in keys
+            or cells & occupied
+            or any(
+                point["creature"] not in known or point["respawn_ms"] <= 0
+                for point in declaration["points"]
+            )
+        ):
+            raise ValueError(f"{declaration['identity']['key']}: invalid authored spawn")
+    return source["records"]
+
+
 def original_fixed_spawns(
     source: dict, known: set[str], existing: list[dict], site: str, descriptor: Path,
     *, expected_cells: int = 2,
@@ -824,6 +867,9 @@ def convert(xml: bytes) -> dict[str, str]:
         sys.exit("Farmine mine leader placement is missing")
     records.append(mine_leader)
     records.append(renegade)
+    yalahar_bytes = YALAHAR.read_bytes()
+    yalahar = json.loads(yalahar_bytes)
+    rename_points(records, yalahar["rename"], known)
     files, shards, retained_records = {}, [], []
     for start in range(0, len(records), SHARD_SIZE):
         part = records[start : start + SHARD_SIZE]
@@ -948,6 +994,12 @@ def convert(xml: bytes) -> dict[str, str]:
     files[scum_name] = dump(scum)
     shards.append(f"content/world/spawns/{scum_name}")
     all_records.extend(scum["records"])
+    added = authored_spawns(yalahar, known, all_records)
+    files[YALAHAR_SHARD] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": added}
+    )
+    shards.append(f"content/world/spawns/{YALAHAR_SHARD}")
+    all_records.extend(added)
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,
@@ -1035,6 +1087,11 @@ def convert(xml: bytes) -> dict[str, str]:
                     "path": PIRATE_SCUM.relative_to(ROOT).as_posix(),
                     "sha256": hashlib.sha256(scum_bytes).hexdigest(),
                     "record_count": len(scum["records"]),
+                },
+                {
+                    "path": YALAHAR.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(yalahar_bytes).hexdigest(),
+                    "record_count": len(added),
                 },
             ],
         }

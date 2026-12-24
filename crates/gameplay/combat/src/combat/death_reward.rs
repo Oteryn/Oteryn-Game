@@ -1276,7 +1276,8 @@ mod tests {
             .expect("retained source tables");
         for (name, corpse, required, chance, count) in [
             ("demon_skeleton", 5963, 3062, 5581, 16),
-            ("calamary", 13853, 3581, 122700, 1),
+            // Fandom loot statistics (creature_reference_corrections.json).
+            ("calamary", 13853, 3581, 103_495, 1),
             ("seacrest_serpent", 21893, 21747, 69559, 20),
         ] {
             let creature = format!("oteryn:creature.{name}");

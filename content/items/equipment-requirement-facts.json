@@ -1250,6 +1250,61 @@
       ],
       "reserved_slots": [],
       "exclusion_groups": []
+    },
+    {
+      "key": "oteryn:item.tibia.i53197",
+      "slot": "AMULET",
+      "level": 270,
+      "vocations": [
+        "KNIGHT"
+      ],
+      "reserved_slots": [],
+      "exclusion_groups": [],
+      "source": "client cyclopedia capture item-cyclopedia-capture-1 (neck, level 270, vocation); Crystal bd77467a items.xml slot necklace"
+    },
+    {
+      "key": "oteryn:item.tibia.i53199",
+      "slot": "AMULET",
+      "level": 270,
+      "vocations": [
+        "PALADIN"
+      ],
+      "reserved_slots": [],
+      "exclusion_groups": [],
+      "source": "client cyclopedia capture item-cyclopedia-capture-1 (neck, level 270, vocation); Crystal bd77467a items.xml slot necklace"
+    },
+    {
+      "key": "oteryn:item.tibia.i53201",
+      "slot": "AMULET",
+      "level": 270,
+      "vocations": [
+        "SORCERER"
+      ],
+      "reserved_slots": [],
+      "exclusion_groups": [],
+      "source": "client cyclopedia capture item-cyclopedia-capture-1 (neck, level 270, vocation); Crystal bd77467a items.xml slot necklace"
+    },
+    {
+      "key": "oteryn:item.tibia.i53203",
+      "slot": "AMULET",
+      "level": 270,
+      "vocations": [
+        "DRUID"
+      ],
+      "reserved_slots": [],
+      "exclusion_groups": [],
+      "source": "client cyclopedia capture item-cyclopedia-capture-1 (neck, level 270, vocation); Crystal bd77467a items.xml slot necklace"
+    },
+    {
+      "key": "oteryn:item.tibia.i53205",
+      "slot": "AMULET",
+      "level": 270,
+      "vocations": [
+        "MONK"
+      ],
+      "reserved_slots": [],
+      "exclusion_groups": [],
+      "source": "client cyclopedia capture item-cyclopedia-capture-1 (neck, level 270, vocation); Crystal bd77467a items.xml slot necklace"
     }
   ]
 }

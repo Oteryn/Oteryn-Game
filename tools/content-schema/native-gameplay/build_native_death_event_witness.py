@@ -6,10 +6,13 @@ alone cannot bless changed source semantics. Existing source caches are read
 only; no engine or tool installation is required.
 """
 from pathlib import Path
-import argparse, copy, hashlib, json, re
+import argparse, copy, hashlib, json, re, sys
 import death_event_source as p
 ROOT=Path(__file__).resolve().parents[3]
-EXPECTED_PARENT_ROWS_SHA256='f71d0c8535c7d8f0df8437445953a5d527d172f11653e3d32819591efd3d3adb'
+CORRECTIONS_ROOT=ROOT
+sys.path.insert(0,str(CORRECTIONS_ROOT/'tools/content-migration'))
+from creature_reference_corrections import install_native
+EXPECTED_PARENT_ROWS_SHA256='b1bf9c1bfd96546210bea8160636d8df97b3bfb0455d34418278a5efe86eaab2'
 # At the captured Canary revision the two empty-registration parents name
 # the fresh bodies. The old native capture used their first decay successors.
 FRESH_ROOTTHING_BODIES = {
@@ -20,6 +23,9 @@ def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,s
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 
 def qualify_parent_rows(rows):
+ # The reviewed bodies carry the reviewed creature corrections and nothing else.
+ rows = copy.deepcopy(rows)
+ install_native(CORRECTIONS_ROOT, {'records': [{'profile': row['native_profile']} for row in rows]})
  reviewed = []
  current = []
  for row in rows:

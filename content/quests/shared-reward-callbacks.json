@@ -1261,7 +1261,12 @@
           "preserve": true
         }
       ],
-      "take": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9041",
+          "count": 1
+        }
+      ],
       "give": null,
       "outfit": {
         "outfit": "oteryn:outfit.yalaharian",
@@ -1273,13 +1278,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db",
-        "https://tibia.fandom.com/index.php?curid=62819&oldid=753357"
-      ],
-      "present": [
-        {
-          "item": "oteryn:item.tibia.i9041",
-          "count": 1
-        }
+        "https://tibia.fandom.com/index.php?curid=62819&oldid=753357",
+        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
       ]
     },
     {
@@ -1306,7 +1306,12 @@
           "preserve": true
         }
       ],
-      "take": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9041",
+          "count": 1
+        }
+      ],
       "give": null,
       "outfit": {
         "outfit": "oteryn:outfit.yalaharian",
@@ -1318,13 +1323,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db",
-        "https://tibia.fandom.com/index.php?curid=62818&oldid=753121"
-      ],
-      "present": [
-        {
-          "item": "oteryn:item.tibia.i9041",
-          "count": 1
-        }
+        "https://tibia.fandom.com/index.php?curid=62818&oldid=753121",
+        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
       ]
     },
     {

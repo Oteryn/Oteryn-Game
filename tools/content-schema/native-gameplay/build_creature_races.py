@@ -121,6 +121,9 @@ def build(checkouts):
     if reviewed:
         raise ValueError('unused reviewed monster files: ' + repr(sorted(reviewed)))
     records.sort(key=lambda r: r['creature']['key'])
+    from creature_reference_corrections import correct_races
+
+    correct_races(ROOT, records)
     return {
         'schema': 'OTERYN_CREATURE_RACES/v1',
         'decision': 'SPELL-PRESENT-0 §3',

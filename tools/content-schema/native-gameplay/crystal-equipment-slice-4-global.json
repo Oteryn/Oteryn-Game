@@ -1,0 +1,601 @@
+{
+ "schema": "OTERYN_CRYSTAL_EQUIPMENT_GLOBAL_VALUES/v1",
+ "note": "Values that the current Global client gives where crystal-equipment-slice-4.json keeps the older Crystal one. Source: docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl.",
+ "values": [
+  {
+   "id": "40594",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 3
+  },
+  {
+   "id": "40594",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value",
+   "value": 3
+  },
+  {
+   "id": "40594",
+   "pointer": "/semantics/weapon/value/defense/value",
+   "value": 32
+  },
+  {
+   "id": "47368",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 3
+  },
+  {
+   "id": "47369",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 3
+  },
+  {
+   "id": "47370",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 3
+  },
+  {
+   "id": "47372",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value",
+   "value": 2
+  },
+  {
+   "id": "47373",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value",
+   "value": 2
+  },
+  {
+   "id": "47374",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 3
+  },
+  {
+   "id": "47375",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 3
+  },
+  {
+   "id": "47376",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 3
+  },
+  {
+   "id": "49524",
+   "pointer": "/semantics/weapon/value/extra_defense/value",
+   "value": 0
+  },
+  {
+   "id": "49526",
+   "pointer": "/semantics/weapon/value/extra_defense/value",
+   "value": 0
+  },
+  {
+   "id": "49530",
+   "pointer": "/semantics/weapon/value/extra_defense/value",
+   "value": 0
+  },
+  {
+   "id": "50158",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/4/parameter/value/value",
+   "value": 4
+  },
+  {
+   "id": "50158",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 45
+  },
+  {
+   "id": "50160",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value",
+   "value": [
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "ELEMENTAL_BOND",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "ELEMENT",
+       "value": "EARTH"
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    },
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "SKILL_FIST",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "SIGNED_POINTS",
+       "value": 3
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    }
+   ]
+  },
+  {
+   "id": "50160",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 43
+  },
+  {
+   "id": "50161",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 43
+  },
+  {
+   "id": "50162",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value/numerator",
+   "value": 5
+  },
+  {
+   "id": "50162",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 43
+  },
+  {
+   "id": "50163",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 39
+  },
+  {
+   "id": "50164",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 40
+  },
+  {
+   "id": "50165",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 41
+  },
+  {
+   "id": "50167",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 42
+  },
+  {
+   "id": "50168",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 40
+  },
+  {
+   "id": "50169",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 42
+  },
+  {
+   "id": "50170",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 42
+  },
+  {
+   "id": "50176",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value",
+   "value": [
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "ELEMENTAL_BOND",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "ELEMENT",
+       "value": "ENERGY"
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    },
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "SKILL_FIST",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "SIGNED_POINTS",
+       "value": 2
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    }
+   ]
+  },
+  {
+   "id": "50176",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 40
+  },
+  {
+   "id": "50186",
+   "pointer": "/semantics/protection/value/armor/value",
+   "value": 6
+  },
+  {
+   "id": "50251",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 43
+  },
+  {
+   "id": "50252",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 43
+  },
+  {
+   "id": "50253",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 43
+  },
+  {
+   "id": "50270",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value",
+   "value": 1
+  },
+  {
+   "id": "50270",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 40
+  },
+  {
+   "id": "50275",
+   "pointer": "/semantics/protection/value/resistances/value/0/percent/value/numerator",
+   "value": -7
+  },
+  {
+   "id": "50275",
+   "pointer": "/semantics/protection/value/resistances/value/1/percent/value/numerator",
+   "value": 7
+  },
+  {
+   "id": "52335",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value",
+   "value": 1
+  },
+  {
+   "id": "52335",
+   "pointer": "/semantics/weapon/value/attack/value",
+   "value": 45
+  },
+  {
+   "id": "52335",
+   "pointer": "/semantics/weapon/value/defense/value",
+   "value": 20
+  },
+  {
+   "id": "52350",
+   "pointer": "/semantics/protection/value/resistances/value",
+   "value": [
+    {
+     "kind": "ICE",
+     "percent": {
+      "state": "KNOWN",
+      "value": {
+       "denominator": 1,
+       "numerator": 8
+      }
+     }
+    },
+    {
+     "kind": "PHYSICAL",
+     "percent": {
+      "state": "KNOWN",
+      "value": {
+       "denominator": 1,
+       "numerator": 3
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "52355",
+   "pointer": "/semantics/weapon/value/defense/value",
+   "value": 34
+  },
+  {
+   "id": "52356",
+   "pointer": "/semantics/weapon/value/defense/value",
+   "value": 34
+  },
+  {
+   "id": "52357",
+   "pointer": "/semantics/weapon/value/defense/value",
+   "value": 52
+  },
+  {
+   "id": "52649",
+   "pointer": "/semantics/weapon/value/defense/value",
+   "value": 54
+  },
+  {
+   "id": "53207",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53208",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53209",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53210",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53211",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53212",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53213",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53213",
+   "pointer": "/semantics/weapon/value/elemental/value/0/element",
+   "value": "ENERGY"
+  },
+  {
+   "id": "53214",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53214",
+   "pointer": "/semantics/weapon/value/elemental/value/0/element",
+   "value": "ENERGY"
+  },
+  {
+   "id": "53215",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53216",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53217",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53218",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53219",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53220",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53221",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/2/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53222",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/2/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53223",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/2/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53224",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/2/parameter/value/value",
+   "value": 6
+  },
+  {
+   "id": "53225",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 5
+  },
+  {
+   "id": "53226",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 5
+  },
+  {
+   "id": "53227",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 5
+  },
+  {
+   "id": "53228",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/0/parameter/value/value",
+   "value": 5
+  },
+  {
+   "id": "53229",
+   "pointer": "/semantics/protection/value/resistances/value/1/percent/value/numerator",
+   "value": 8
+  },
+  {
+   "id": "53229",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value",
+   "value": [
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "MAGIC_LEVEL_POINTS",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "SIGNED_POINTS",
+       "value": 1
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    },
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "SKILL_AXE",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "SIGNED_POINTS",
+       "value": 4
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    },
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "SKILL_CLUB",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "SIGNED_POINTS",
+       "value": 4
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    },
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "SKILL_SWORD",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "SIGNED_POINTS",
+       "value": 4
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    }
+   ]
+  },
+  {
+   "id": "53230",
+   "pointer": "/semantics/protection/value/resistances/value/1/percent/value/numerator",
+   "value": 6
+  },
+  {
+   "id": "53230",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value",
+   "value": [
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "HOLY_MAGIC_LEVEL_POINTS",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "SIGNED_POINTS",
+       "value": 2
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    },
+    {
+     "evaluation_phase": {
+      "state": "UNKNOWN"
+     },
+     "kind": "SKILL_DISTANCE",
+     "parameter": {
+      "state": "KNOWN",
+      "value": {
+       "kind": "SIGNED_POINTS",
+       "value": 4
+      }
+     },
+     "priority": {
+      "state": "UNKNOWN"
+     },
+     "target_domain": {
+      "state": "UNKNOWN"
+     }
+    }
+   ]
+  },
+  {
+   "id": "53232",
+   "pointer": "/semantics/protection/value/resistances/value/0/kind",
+   "value": "ENERGY"
+  },
+  {
+   "id": "53233",
+   "pointer": "/semantics/skill_modifiers/value/modifiers/value/1/parameter/value/value",
+   "value": 3
+  }
+ ]
+}

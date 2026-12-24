@@ -72,10 +72,12 @@ fn slice_one_reconciled_points_realize_from_world_sources() -> Result<(), Box<dy
     // Includes the fixed Renegade Orc at (33059, 31299, 7).
     // Both authored Drift Watch Warrens and both Quarry Survey Rat spawns are realized.
     // Includes the q115 Pirate lighthouse Spectral Scum source and its five points.
-    assert_eq!((report.sources, report.points), (55_143, 88_902));
+    // Includes the Yalahar Cemetery Corrupted Ghost and Corrupted Skeleton (Crystal a9d2094).
+    assert_eq!((report.sources, report.points), (55_145, 88_904));
     // q115 train 2 adds the Marapur Wedding Venerable Foam Stalker at (33762, 32776, 9).
     // Includes the seven Inquisition seal bosses.
-    assert_eq!(report.realized_points, 86_823);
+    // Includes the Yalahar Cemetery Corrupted Ghost and Corrupted Skeleton (Crystal a9d2094).
+    assert_eq!(report.realized_points, 86_825);
     for (source, cell) in [
         (
             "oteryn:spawn.quarry_survey.x32532_y31026_z10",

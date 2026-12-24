@@ -8,6 +8,7 @@ from pathlib import Path
 
 import cake_native_successor as cake
 import crystal_creature_parity as crystal
+import creature_reference_corrections as corrections
 import raid_catalogue
 from crystal_spawn_creatures import KEYS as CRYSTAL_SPAWN_KEYS
 from cyclopedia_creatures import inventory as cyclopedia_inventory
@@ -36,7 +37,10 @@ def ctgap_inventory(root, rows, native):
     canonical = {cake.identity(row["definition"]["identity"]): row for row in rows}
     active = {cake.identity(row["profile"]["target"]): row for row in native}
     bindings = {cake.identity(row["target"]): row for row in cohort.bindings}
-    profiles = {cake.identity(row["target"]): row for row in cohort.profiles.values()}
+    _, authored = corrections.corrected(
+        [], list(cohort.profiles.values()), corrections.load_facts(root)
+    )
+    profiles = {cake.identity(row["target"]): row for row in authored}
     linked_illusions = illusion_targets(json.loads((root / SPELL_APPEARANCES).read_bytes()))
     shared_bodies = {
         royal: ("Creature", "oteryn:creature." + normal, "definition-r1")
@@ -286,12 +290,17 @@ def validate_inventory(root, rows, native, schedules, ctgap_creatures, ctgap_sch
                 len(authored["data"]["profile"].get(group, []))
                 for group in ("attacks", "defenses")
             )
+    facts = corrections.load_facts(root)
     for entry in packet["schedules"]:
         key = crystal.identity(entry["creature"])
         behavior = active[key]["behavior"]["data"]["profile"]
-        if behavior.get(entry["group"], []).count(entry["schedule"]) != 1:
+        schedule = corrections.corrected_schedule(
+            entry["schedule"], key[1], entry["group"], facts
+        )
+        if behavior.get(entry["group"], []).count(schedule) != 1:
             raise ValueError(f"Crystal schedule inventory mismatch: {key}")
         parity_schedules += 1
+    parity_schedules += len(corrections.added_attacks(facts))
     if (
         len(rows) - 1 - additions - len(crystal_keys) - ctgap_creatures
         != 1863 + 1 + parity_creatures
@@ -410,6 +419,8 @@ def generated(root):
             counts["SourceItem"] += 1
         else:
             counts["Spell"] += 1
+    for attack in corrections.added_attacks(corrections.load_facts(root)):
+        counts[abilities[crystal.identity(attack["ability"])]["kind"]] += 1
 
     # The generic spell constructor intentionally leaves source Item casts to
     # their existing Item owner. The parser census still counts those slots.

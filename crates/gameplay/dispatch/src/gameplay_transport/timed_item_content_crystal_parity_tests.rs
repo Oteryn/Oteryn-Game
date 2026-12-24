@@ -149,14 +149,15 @@ fn i05_crystal_charged_amulet_matches() {
 }
 
 #[test]
-fn death_ring_uses_crystal_active_time_budget() {
+fn death_ring_uses_client_active_time_budget() {
     let controller = native();
     let native = native_state(&controller);
     let definition = typed_of(native, 6299).expect("death ring");
     let equipped = equipped_definition(native, &definition).expect("active death ring");
     assert_eq!(equipped.production_key, key(6300));
     let (budget, target) = facts(native, &definition).expect("active death ring budget");
-    assert_eq!(budget.full.remaining_ms(), Some(480_000));
+    // Client Cyclopedia capture "Total Expire Time": 7 minutes, 30 seconds.
+    assert_eq!(budget.full.remaining_ms(), Some(450_000));
     assert!(target.is_none());
 }
 
@@ -435,7 +436,12 @@ fn xdecay_worn_crystal_rows_resolve_through_the_equipment_owner()
         let equipped = equipped_definition(native, &definition).ok_or("equipped form")?;
         assert_eq!(equipped.production_key, key(u32::try_from(active)?));
         let (budget, target) = facts(native, &definition).ok_or("worn budget")?;
-        let seconds: u64 = source["duration"].as_str().ok_or("duration")?.parse()?;
+        let seconds: u64 = match active {
+            // The client Cyclopedia "Total Expire Time" supersedes Crystal.
+            6300 => 450,
+            22766 => 43_200,
+            _ => source["duration"].as_str().ok_or("duration")?.parse()?,
+        };
         assert_eq!(budget.full.remaining_ms(), Some(seconds * 1_000), "{base}");
         let target_id: u32 = source["decayTo"].as_str().ok_or("target")?.parse()?;
         assert_eq!(

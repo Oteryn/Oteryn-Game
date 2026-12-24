@@ -234,9 +234,14 @@ def refresh_authoring(root, world):
 
 def _write_cohort(root, world, cohort, digest):
     from cake_native_successor import source_profile
+    from creature_reference_corrections import corrected, load_facts
     from import_spell_families import canonical_bytes
     from questpc7_world_seal import refresh
 
+    # An installed package already carries the reviewed corrections of these rows.
+    records, profiles = corrected(
+        list(cohort.records.values()), list(cohort.profiles.values()), load_facts(root)
+    )
     locators = (
         'definitions/reference.json',
         'definitions/declarations.json',
@@ -247,11 +252,11 @@ def _write_cohort(root, world, cohort, digest):
     reference, declarations, sources, imports = documents
 
     existing = {identity(row['identity']): row for row in reference['records']}
-    available = existing | {identity(row['identity']): row for row in cohort.records.values()}
+    available = existing | {identity(row['identity']): row for row in records}
     for binding in cohort.bindings:
         if identity(binding['target']) not in available:
             raise ValueError(f'CTGAP source binding target missing: {binding}')
-    for row in (*cohort.records.values(), *cohort.profiles.values()):
+    for row in (*records, *profiles):
         missing = set(exact_definition_refs(row)) - available.keys()
         if missing:
             raise ValueError(f'CTGAP references missing from WorldProject: {sorted(missing)}')
@@ -266,8 +271,8 @@ def _write_cohort(root, world, cohort, digest):
     foreign_loot = foreign_loot_keys(reference['records'], sources['source_identity_bindings'])
     skipped = set()
     for rows, additions, field in (
-        (reference['records'], cohort.records.values(), 'identity'),
-        (declarations['authoring_profiles'], cohort.profiles.values(), 'target'),
+        (reference['records'], records, 'identity'),
+        (declarations['authoring_profiles'], profiles, 'target'),
     ):
         by_identity = {identity(row[field]): row for row in rows}
         for row in additions:
@@ -314,7 +319,7 @@ def _write_cohort(root, world, cohort, digest):
     for path, document in zip(locators, documents, strict=True):
         (world / path).write_bytes(canonical_bytes(document))
     refresh(root, world)
-    return sorted(row['identity']['key'] for row in cohort.records.values()
+    return sorted(row['identity']['key'] for row in records
                   if (row.get('loot') or {}).get('key') in skipped)
 
 

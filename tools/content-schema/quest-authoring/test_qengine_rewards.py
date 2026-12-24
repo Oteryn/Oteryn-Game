@@ -1734,7 +1734,7 @@ class QuestRewards(unittest.TestCase):
             )
             self.assertTrue(callback["sources"][0].startswith(f"crystal:{revision}:"), key)
 
-    def test_l1_handins_preserve_source_crest_identity_and_exclusive_sides(self):
+    def test_l1_handins_take_the_crest_and_keep_exclusive_sides(self):
         callbacks = {c["key"].split("/")[-1]: c for c in self.callbacks["callbacks"]}
         for name, side, bit in [("sage", 1, 1), ("villain", 2, 2)]:
             c = callbacks["l1-yalaharian-" + name]
@@ -1742,10 +1742,9 @@ class QuestRewards(unittest.TestCase):
             self.assertEqual(
                 c["achievement"], f"oteryn:achievement/yalahari_of_{achievement}"
             )
-            self.assertEqual(c["take"], [])
-            self.assertEqual(
-                c["present"], [{"item": "oteryn:item.tibia.i9041", "count": 1}]
-            )
+            # Palimuth takes the crest with the addon (Crystal 86818a4).
+            self.assertEqual(c["take"], [{"item": "oteryn:item.tibia.i9041", "count": 1}])
+            self.assertNotIn("present", c)
             self.assertEqual(c["outfit"]["addons"], bit)
             self.assertTrue(
                 any(

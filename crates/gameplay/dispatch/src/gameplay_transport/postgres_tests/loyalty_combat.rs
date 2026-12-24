@@ -326,7 +326,24 @@ fn justice_display() -> TestResult {
         let display = SkillDisplay::decode(&bytes).ok_or("skill display")?;
         assert_eq!((display.trained.skills[1].level, display.loyalty_levels[1]), (110, 114));
         assert_eq!(swing.attack, 122);
-        assert_eq!(display.current_levels.map(|levels| levels[1]), Some(swing.attack));
+        // The display adds the worn equipment. The starter jo staff gives fist fighting +1
+        // (TibiaWiki and Crystal bd77467 items.xml, `skillfist`).
+        let worn = owner
+            .read_admission_effects(admitted.game_session_id)
+            .await
+            .map_err(|()| "admission effects")?
+            .ok_or("admission effects")?;
+        let worn_fist = worn
+            .0
+            .skills
+            .get(&oteryn_gameplay_content::content::item_abilities::AbilitySkill::Fist)
+            .copied()
+            .unwrap_or(0);
+        assert_eq!(worn_fist, 1);
+        assert_eq!(
+            display.current_levels.map(|levels| i64::from(levels[1])),
+            Some(i64::from(swing.attack) + worn_fist)
+        );
 
         drop(owner);
         drop(authority);

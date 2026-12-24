@@ -132,7 +132,8 @@ fn crystal_equipped_combat_stats_survive_production_loading() -> TestResult {
             "melee attack for {id}",
         );
     }
-    for (id, range) in [(3072, 3), (3075, 3), (8092, 3), (22866, 6), (25700, 5)] {
+    // Global wands and rods reach 4 cells; the donor entries carry 3 or 5.
+    for (id, range) in [(3072, 4), (3075, 4), (8092, 4), (22866, 6), (25700, 4)] {
         let policy = content.item_policy_for_source_id(id).ok_or("item policy")?;
         let ReferenceItemField::Known(weapon) = &policy.record().semantics.weapon else {
             return Err(format!("missing ranged weapon {id}").into());

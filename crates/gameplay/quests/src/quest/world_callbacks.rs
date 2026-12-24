@@ -4794,6 +4794,41 @@ mod tests {
     }
 
     #[test]
+    fn dream_courts_nexus_gateways_need_all_three_cleansed() -> Result<(), String> {
+        let callbacks = load()?;
+        let lowered = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|e| format!("{e:?}"))?;
+        for (name, from, to) in [
+            ("entry", (33618, 32546, -13), (32723, 32270, -8)),
+            ("return", (32720, 32270, -8), (33618, 32544, -13)),
+        ] {
+            let key = format!("oteryn:quest-callback/dream-courts/nexus-gateway-{name}");
+            let gate = callbacks
+                .iter()
+                .find(|callback| callback.key == key)
+                .ok_or("nexus gateway")?;
+            let source = gate.selector.native.as_ref().ok_or("native source")?;
+            let position = |(x, y, floor)| Position { x, y, floor };
+            assert_eq!(source.position, position(from));
+            assert_eq!(gate.teleport, Some(position(to)));
+            assert!(gate.is_read_only() && gate.return_on_failure);
+            let [storage] = gate.storage.as_slice() else {
+                return Err("one questline guard".into());
+            };
+            assert_eq!(storage.minimum, 2);
+            assert_eq!(
+                lowered
+                    .catalogue()
+                    .track(&storage.track)
+                    .ok_or("questline track")?
+                    .quest,
+                gate.quest
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn quest_world_callbacks_three_bounded_action_classes_are_source_witnessed()
     -> Result<(), String> {
         let callbacks = load()?;

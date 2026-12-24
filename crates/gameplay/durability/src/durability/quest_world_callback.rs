@@ -570,7 +570,7 @@ pub(super) async fn consume_reward_inputs(
             }
         }
     }
-    // Read-only hand-ins (Palimuth's crest) prove custody without replacing
+    // Read-only hand-ins prove custody without replacing
     // the original instance or manufacturing a second MINT receipt.
     for evidence in &callback.present {
         let mut needed = i64::from(evidence.count);
