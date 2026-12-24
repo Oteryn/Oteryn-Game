@@ -34,6 +34,8 @@ pub(super) mod publisher_pass;
 mod quest_clock;
 mod read_pool;
 mod ready_admission;
+#[cfg(test)]
+mod serial_sites_tests;
 
 pub use channel_save::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
 use foreground::HolderPriority;
