@@ -1745,6 +1745,15 @@
       "note": "The burn callback declares the initial value of its track."
     },
     {
+      "kind": "gameplay",
+      "quest": "oteryn:quest.in_service_of_yalahar_quest",
+      "current": "f9a20365d15bb67d04499035fdb559c0081d9b553aaa1dd4bab3090cfa8720cc",
+      "previous": [
+        "330419a7c9cfbd002f00c488bca49027efedec3350602862f29401a4f6f523c3"
+      ],
+      "note": "Palimuth takes the Yalaharian crest and grants the side's achievement on the spoken route. Measured with quest_definition_hashes on bca4431b."
+    },
+    {
       "kind": "native_gameplay",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "current": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
