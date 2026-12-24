@@ -1,13 +1,14 @@
-//! C20d: a dead player settles and respawns in one cadence turn while other owners keep taking
-//! the durability holder, and pays its death loss once.
+//! C20d: the cadence of a dead player returns at once while other owners keep taking the
+//! durability holder. The Channel settles and respawns the player behind them in one handover,
+//! and the player pays its death loss once.
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
 use super::fixture::{Harness, debug, id, join_two, run};
 use super::house_transfer_fixtures::hold_holder;
 use super::{Dependencies, TestResult, prepare_current_session};
-use crate::durability::DurabilityRoot;
 use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
+use crate::durability::{DurabilityRoot, ROOT_RECOVERY_WINDOW};
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{CharacterId, CharacterLease, MovementLocalPosition};
 use oteryn_gameplay_combat::ability::creature_bite::CreatureBiteVitals;
@@ -150,12 +151,35 @@ async fn scenario(admin: String) -> TestResult {
 
     h.root.await_ready().await.map_err(debug)?;
     let first = hold_holder(&h.root, Duration::from_millis(1_200))?;
+    let respawn = async {
+        // The connection of the player awaits its cadence, which must not wait for the holder.
+        for _ in 0..2 {
+            let turn = tokio::time::timeout(
+                Duration::from_millis(500),
+                DurabilityRoot::with_background_holder(owner.tick_actor_vitals(
+                    actor,
+                    session,
+                    &admitted.continuity,
+                )),
+            )
+            .await
+            .map_err(|_| "the cadence of the dead player waited for the holder")?;
+            assert!(turn.is_none(), "nothing settled while the holder is taken");
+        }
+        while owner.states.spell_states.lock().await.is_dead(actor) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        TestResult::Ok(())
+    };
+    let settled = async {
+        tokio::select! {
+            respawned = tokio::time::timeout(ROOT_RECOVERY_WINDOW, respawn) => respawned
+                .map_err(|_| "the Channel neither settled nor respawned the player")?,
+            () = owner.run_handed_deaths() => Err("the Channel's settlements ended".into()),
+        }
+    };
     let (respawned, others) = join_two(
-        DurabilityRoot::with_holder_owner(owner.tick_actor_vitals(
-            actor,
-            session,
-            &admitted.continuity,
-        )),
+        settled,
         DurabilityRoot::with_holder_owner(async {
             first.await?.map_err(debug)?;
             other_owners(&h.root).await
@@ -163,7 +187,12 @@ async fn scenario(admin: String) -> TestResult {
     )
     .await;
     others?;
-    let (revision, vitals) = respawned.ok_or("the busy turn neither settled nor respawned")?;
+    respawned?;
+    let (revision, vitals) = owner
+        .observe_actor_vitals(actor, session)
+        .await
+        .ok_or("the vitals of the respawned player")?;
+    assert!(revision > admitted.continuity.vitals_revision);
     assert_eq!(
         (vitals.health, vitals.mana),
         (vitals.max_health, vitals.max_mana)

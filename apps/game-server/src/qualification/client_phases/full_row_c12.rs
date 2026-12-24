@@ -1767,14 +1767,13 @@ async fn acquire_pema(
     {
         return Err("Pema greeting did not open a conversation for the resolved actor".into());
     }
-    let details = client
-        .selected_capabilities()
-        .contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
     let trade_before = client
         .session_mut()
         .gated_snapshot(npc::STATE_DOMAIN_NPC_TRADE_WINDOW)
-        .ok_or("Pema trade window pre-state absent")?;
-    if npc::decode_npc_trade_window_for(&trade_before.payload, details)
+        .ok_or("Pema trade window pre-state absent")?
+        .payload
+        .to_vec();
+    if qualification_npc_trade_window(&trade_before, client.selected_capabilities())
         .map_err(|error| format!("Pema trade window pre-state: {error:?}"))?
         .open
         .is_some()
@@ -1796,7 +1795,7 @@ async fn acquire_pema(
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = npc::decode_npc_trade_window_for(&delta.payload, details)
+    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|e| format!("Pema trade window: {e:?}"))?;
     let (window_actor, catalogue_revision) = window.open.ok_or("Pema trade window closed")?;
     if window_actor != actor {
@@ -2091,7 +2090,8 @@ async fn fresh_c12_admission(
     clients: &SeamClients<'_>,
 ) -> TestResult<DevClientSession> {
     let previous = client.join_snapshot().game_session_id;
-    logout(&mut client, clients.url, false).await?;
+    // This logout only reloads the prepared character; the row asserts its own logouts later.
+    harness_support::seed_logout(&mut client).await?;
     drop(client);
     let closed = std::time::Instant::now();
     let fresh = connect_c12_character(clients).await.map_err(|error| {

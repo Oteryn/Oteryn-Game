@@ -4997,20 +4997,26 @@ async fn pvp_journey(
     // Release the victim before awaiting the killer's natural 15-minute block.
     let respawn = b.position;
     pvp_release(b, Duration::from_secs(70)).await?;
+    *b = PvpClient::connect(clients, 0xfb, 1).await?;
+    if b.position != respawn {
+        return Err("fresh admission lost victim respawn position".into());
+    }
+    pvp_release(b, Duration::from_secs(70)).await?;
+    // The victim respawns at its own hometown, Newhaven, which has no road to the killer in
+    // Thais. The harness returns the released fixture to the town start, as before every row.
+    reset_fixture_position(clients, 1, town_start()).await?;
     pvp_fresh(a, clients, 0).await?;
     if pvp_history(a).await? != new_kills {
         return Err("fresh admission lost durable frag history".into());
     }
     // White expires naturally; the victim must still see the durable orange revenge mark.
     *b = PvpClient::connect(clients, 0xf7, 1).await?;
-    if b.position != respawn {
-        return Err("fresh admission lost victim respawn position".into());
-    }
+    let start = tile(b.world_spatial().actor_position)?;
     let pos = tile(a.world_spatial().actor_position)?;
-    let path = route(world, tile(b.world_spatial().actor_position)?, |at| {
+    let path = route(world, start, |at| {
         at != pos && at.floor == pos.floor && at.x.abs_diff(pos.x).max(at.y.abs_diff(pos.y)) <= 1
     })
-    .ok_or("fresh peer cannot approach durable skull")?;
+    .ok_or_else(|| format!("fresh peer at {start:?} cannot approach durable skull at {pos:?}"))?;
     pvp_walk(b, a, world, &path).await?;
     if skull(b, pvp_ref(a)?).await? != 6 {
         return Err("fresh admission did not retain victim-relative orange revenge skull".into());
@@ -7149,9 +7155,10 @@ const GUILD_EAST_EXIT: TilePos = TilePos {
     floor: -6,
 };
 
-/// The Guild island around the arrival, its exits and the forge.
+/// The Guild island around the arrival, its exits and the forge. The island is wider than the
+/// Guild house, so only a far tile, such as the city temple, counts as outside.
 fn in_guild(at: TilePos) -> bool {
-    at.x.abs_diff(GUILD_ARRIVAL.x) <= 35 && at.y.abs_diff(GUILD_ARRIVAL.y) <= 35
+    at.x.abs_diff(GUILD_ARRIVAL.x) <= 80 && at.y.abs_diff(GUILD_ARRIVAL.y) <= 80
 }
 
 /// The Thais temple of the server's Stone table (`adventurers_stone.rs` `TEMPLES`, town 8).

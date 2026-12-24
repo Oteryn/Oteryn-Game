@@ -210,7 +210,7 @@ fn scenario() -> TestResult {
                     "unique {unique}"
                 );
                 assert_eq!(
-                    owner.home_town(session, None).await,
+                    stored_town(&owner, session).await,
                     Some(current_town),
                     "unique {unique}, progress {progress:?}"
                 );
@@ -238,6 +238,22 @@ fn scenario() -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+/// The stored home town. A background read of the step may still hold the durability root,
+/// and the read refuses instead of waiting, so an unanswered read is asked again.
+async fn stored_town(
+    owner: &super::super::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> Option<u32> {
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    loop {
+        let town = owner.home_town(session, None).await;
+        if town.is_some() || tokio::time::Instant::now() >= deadline {
+            return town;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }
 
 fn world(world: crate::foundation::WorldId) -> TestResult<crate::map::boot::BundleWorld> {

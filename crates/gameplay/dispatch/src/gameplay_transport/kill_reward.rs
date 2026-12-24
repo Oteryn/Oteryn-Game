@@ -109,6 +109,9 @@ fn bestiary_completion_affects_titles(outcome: &BestiaryKillOutcome) -> bool {
 
 /// KILLRW-RL-01: queued plus in-flight unsettled kills of one Channel.
 pub const KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX: usize = 64;
+/// How long the settlement steps of one combat refresh wait for a busy holder. One settlement
+/// takes some twenty passes, so it must fit; a cast waits 1 s for the lane a settlement holds.
+pub(super) const KILL_REWARD_TURN: std::time::Duration = std::time::Duration::from_millis(750);
 
 type BossSlotBonuses = Vec<([u8; 16], u16)>;
 
@@ -3965,6 +3968,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(busy) => {
                 super::flag_busy(busy);
                 DrainOutcome::Deferred
+            }
+        }
+    }
+
+    /// The kill queue's turn in one combat refresh. Every step of a settlement takes the holder
+    /// with a single attempt, which has no place in the holder order, so on a busy Channel a
+    /// kill could be refused at some step in every refresh. A drain that a busy holder refused
+    /// takes one ticket, kept through all later passes of this refresh, and runs again; a step
+    /// refused in it then waits and is tried again by itself, for at most [`KILL_REWARD_TURN`]
+    /// in all. The turn counts once per refresh, not per kill, and one connection of the
+    /// Channel takes it at a time.
+    pub(super) async fn refresh_kill_rewards(&self, session: GameSessionId) {
+        let (outcome, busy) =
+            super::observe_parking(Box::pin(self.drain_kill_rewards(session))).await;
+        if busy.is_none()
+            || outcome == DrainOutcome::Drained
+            || !self.states.attack.lock().await.kills().has_pending()
+        {
+            return;
+        }
+        let Ok(_turn) = self.states.kill_reward_turn.try_lock() else {
+            return;
+        };
+        let until = tokio::time::Instant::now() + KILL_REWARD_TURN;
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        while let Ok(true) = tokio::time::timeout_at(
+            until,
+            budget.retries_unavailable(super::AdmissionRefusal::Unavailable),
+        )
+        .await
+        {
+            let ((outcome, busy), refused) = crate::durability::DurabilityRoot::with_step_turns(
+                until,
+                super::observe_parking(crate::durability::with_holder_deadline(
+                    until,
+                    self.drain_kill_rewards(session),
+                )),
+            )
+            .await;
+            if let Some(step) = refused {
+                self.kill_reward_deferred(&format!("{}:{}", step.file(), step.line()), None);
+            }
+            if busy.is_none() || outcome == DrainOutcome::Drained {
+                return;
             }
         }
     }

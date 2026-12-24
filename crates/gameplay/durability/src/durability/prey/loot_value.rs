@@ -29,7 +29,7 @@ impl DurabilityRoot {
             .map_err(|_| Error::AuthorityRejected)?;
         let corpse = corpse.clone();
         let prices = prices.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_step_pass().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
