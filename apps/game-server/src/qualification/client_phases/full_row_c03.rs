@@ -442,7 +442,19 @@ async fn spawn_north(client: &mut DevClientSession, key: &str) -> TestResult<Ent
 /// Equip a carried item and wait until the inventory shows it worn.
 async fn equip(client: &mut DevClientSession, id: u32) -> TestResult {
     let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
-    let reply = provisioning::equip_prepared(client, reference).await?;
+    // A move built on an inventory the server has just replaced answers Stale and moves nothing:
+    // read the new projection and equip from it. Every other refusal is final.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let reply = loop {
+        let reply = provisioning::equip_prepared(client, reference).await?;
+        if reply.outcome != items::ItemMoveOutcome::Stale
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        evidence(&format!("C03_EQUIP item={id} stale move repeated"));
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if reply.status != CommandStatus::Accepted || reply.outcome != items::ItemMoveOutcome::Moved {
         return Err(format!("equip item={id} observed={reply:?}").into());
     }
