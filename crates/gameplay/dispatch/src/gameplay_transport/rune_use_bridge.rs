@@ -857,7 +857,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         if !self.ensure_source_map_initialized().await {
-            return None;
+            let native = self.active_generation.and_then(|a| a.native_gameplay())?;
+            let id = crate::foundation::CommandId::new(command.command_id).ok()?;
+            let reference = crate::foundation::CommandRef::new(command.game_session_id, id);
+            return match self
+                .refuse_unstarted_native_cast("rune_source_map", actor, reference, native)
+                .await
+            {
+                NativeCastDispatch::Outcome(cast) => {
+                    // The proof above shows that nothing was issued, so the command may repeat.
+                    if let Some(busy) = crate::durability::checkout_refusal_ended_attempt(true) {
+                        super::flag_busy(busy);
+                    }
+                    Some(outcome(spell_disposition(cast.disposition)))
+                }
+                _ => None,
+            };
         }
         // Like a spoken cast, the rune waits for a busy holder before its access is decided.
         let access_budget = super::AdmissionRetryBudget::for_command(self.root);
