@@ -218,6 +218,7 @@ struct Copies {
     replaced: bool,
     world: World,
     facts: timer_facts::Facts,
+    ordinary: timer_facts::Ordinary,
     sessions: HashMap<GameSessionId, Entry>,
     drops: u64,
 }
@@ -750,7 +751,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     failing = true;
                 }
             }
-            tokio::time::sleep_until(next).await;
+            self.watch_ordinary_until(next, &mut failing).await;
+        }
+    }
+
+    /// Keeps the answer of staff enforcement no older than one visibility round between two
+    /// proofs. A failed read only sends the players to their own reads.
+    async fn watch_ordinary_until(&self, until: Instant, failing: &mut bool) {
+        while Instant::now() < until {
+            let next = Instant::now() + timer_facts::ORDINARY_EVERY;
+            if let Err(error) = self.refresh_ordinary().await
+                && !*failing
+            {
+                super::operator_event(&format!("event=owner_watch_unavailable error={error:?}"));
+                *failing = true;
+            }
+            tokio::time::sleep_until(next.min(until)).await;
         }
     }
 }

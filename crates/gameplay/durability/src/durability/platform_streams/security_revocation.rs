@@ -108,6 +108,7 @@ pub(super) async fn apply_page(
     };
     pass.run_before_pool_return(&mut (), move |holder, deadline, _| {
             Box::pin(async move {
+                let _change = super::super::owner_watch::EnforcementChange::begin();
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 super::super::db::lock_admission_relations(&mut tx).await?;
                 let stored: Option<String> = sqlx::query_scalar(CURSOR_SQL)

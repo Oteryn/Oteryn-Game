@@ -7,7 +7,7 @@ use super::{
     signed_bytes, uuid_text, write_error,
 };
 use crate::{
-    durability::runtime_scope_assignment::NodeRegistrationFact,
+    durability::{owner_watch::EnforcementChange, runtime_scope_assignment::NodeRegistrationFact},
     foundation::{ChannelId, WorldId},
 };
 use oteryn_admin_contracts::{
@@ -88,6 +88,7 @@ pub async fn execute_character_session_disconnect(
             });
         }
     };
+    let _change = EnforcementChange::begin();
     match prepare(&mut holder, &scope, input).await {
         Ok(reply) | Err(reply) => reply,
     }

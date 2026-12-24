@@ -123,8 +123,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return false;
             }
-            // For an ordinary player without staff state the once-per-second read of the
-            // whole Channel has already answered. Everyone else is read here.
+            // For an ordinary player without staff state the read of the whole Channel in this
+            // round has already answered. Everyone else is read here.
             if admitted.item_fence.is_some_and(|fence| {
                 fence.game_session_id == admitted.game_session_id
                     && fence.connection_generation.get()

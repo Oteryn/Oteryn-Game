@@ -5,7 +5,9 @@ use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::imbuement::EquippedImbuement;
 use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::owner_watch::{GuildStanding, TimerFacts};
+use crate::durability::owner_watch::{
+    EnforcementChange, GuildStanding, OrdinarySession, TimerFacts, enforcement_changes,
+};
 use crate::durability::spell_items_abi::{QualifiedItemDefinition, SpellFieldClass};
 use crate::foundation::{ChannelId, ConnectionGeneration, WorldId};
 use oteryn_protocol_oteryn::guild_emblem::Emblem;
@@ -702,7 +704,6 @@ fn timer_facts(tag: u8, guild: Option<(u8, &[u8])>) -> TimerFacts {
         session: session(tag),
         character: id(tag),
         connection_generation: 1,
-        ordinary: true,
         guild: guild.map(|(guild, enemies)| GuildStanding {
             guild: id(guild),
             enemies: enemies.iter().map(|enemy| id(*enemy)).collect(),
@@ -710,25 +711,70 @@ fn timer_facts(tag: u8, guild: Option<(u8, &[u8])>) -> TimerFacts {
     }
 }
 
+fn ordinary(tag: u8) -> OrdinarySession {
+    OrdinarySession {
+        session: session(tag),
+        character: id(tag),
+        connection_generation: 1,
+    }
+}
+
+/// Installs a read that began now. Another test of this process may announce a change at any
+/// time, so the answer is asked again until no change fell between the read and the question.
+fn installed_ordinary(copies: &OwnerCopies, read: &[OrdinarySession], asking: u8) -> bool {
+    loop {
+        let changes = enforcement_changes();
+        copies.install_ordinary(Instant::now(), changes, read.to_vec());
+        let answer = copies.ordinary(&fence(asking, 1).item_fence());
+        if changes == enforcement_changes() {
+            return answer;
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
-async fn timer_facts_answer_only_their_own_connection_and_only_while_fresh() {
+async fn an_ordinary_session_is_known_for_one_round_and_for_its_own_connection() {
     let copies = OwnerCopies::default();
-    let asking = fence(1, 1).item_fence();
-    copies.install_facts(Instant::now(), vec![timer_facts(1, None)]);
-    assert!(!copies.ordinary(&asking), "nothing is proven yet");
+    assert!(
+        !installed_ordinary(&copies, &[ordinary(1)], 1),
+        "not proven"
+    );
     assert!(!prove(&copies, Vec::new()));
-    copies.install_facts(Instant::now(), vec![timer_facts(1, None)]);
-    assert!(copies.ordinary(&asking));
-    assert!(!copies.ordinary(&fence(1, 2).item_fence()), "a reconnect");
-    assert!(!copies.ordinary(&fence(2, 1).item_fence()), "not read");
-    tokio::time::advance(Duration::from_secs(2)).await;
-    assert!(!copies.ordinary(&asking), "two seconds old");
-    let banned = TimerFacts {
-        ordinary: false,
-        ..timer_facts(1, None)
+    assert!(installed_ordinary(&copies, &[ordinary(1)], 1));
+    assert!(!installed_ordinary(&copies, &[ordinary(1)], 2), "not read");
+    assert!(
+        !installed_ordinary(&copies, &[ordinary(2)], 1),
+        "left out since the read found something"
+    );
+    let reconnected = OrdinarySession {
+        connection_generation: 2,
+        ..ordinary(1)
     };
-    copies.install_facts(Instant::now(), vec![banned]);
-    assert!(!copies.ordinary(&asking));
+    assert!(!installed_ordinary(&copies, &[reconnected], 1));
+    assert!(installed_ordinary(&copies, &[ordinary(1)], 1));
+    tokio::time::advance(Duration::from_millis(250)).await;
+    assert!(
+        !copies.ordinary(&fence(1, 1).item_fence()),
+        "one round has passed"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_announced_enforcement_change_ends_the_short_cut_of_every_channel() {
+    let channels = [OwnerCopies::default(), OwnerCopies::default()];
+    for copies in &channels {
+        assert!(!prove(copies, Vec::new()));
+        assert!(installed_ordinary(copies, &[ordinary(1)], 1));
+    }
+    // A read that began before the COMMIT may have missed the change, however late it ends.
+    let before = enforcement_changes();
+    drop(EnforcementChange::begin());
+    for copies in &channels {
+        assert!(!copies.ordinary(&fence(1, 1).item_fence()));
+        copies.install_ordinary(Instant::now(), before, vec![ordinary(1)]);
+        assert!(!copies.ordinary(&fence(1, 1).item_fence()));
+        assert!(installed_ordinary(copies, &[ordinary(1)], 1));
+    }
 }
 
 #[tokio::test(start_paused = true)]
