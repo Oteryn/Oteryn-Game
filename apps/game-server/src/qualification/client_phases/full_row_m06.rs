@@ -145,7 +145,7 @@ async fn use_carried_on_door(
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload)
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("M06 USE-WITH reply {:?}: {error:?}", reply.status))?;
     Ok((reply.status, disposition))
 }

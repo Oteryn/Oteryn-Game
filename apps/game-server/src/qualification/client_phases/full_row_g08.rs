@@ -75,7 +75,7 @@ async fn use_by_definition(
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition = world_object::decode_use_result(&reply.payload)
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("step=use observed=reply-decode:{error:?}"))?;
     Ok((reply.status, disposition))
 }

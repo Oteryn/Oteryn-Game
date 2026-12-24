@@ -325,7 +325,7 @@ async fn use_map_tool(
         encode_item_use_intent(&intent).map_err(|error| format!("map tool encode: {error:?}"))?;
     let response = client.session_mut().world_context_use(&payload).await?;
     if response.status != CommandStatus::Accepted
-        || decode_use_result(&response.payload)
+        || crate::qualification::decode_use_reply(&response.payload)
             .map_err(|error| format!("map tool result: {error:?}"))?
             != UseDisposition::Committed
     {

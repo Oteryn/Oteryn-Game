@@ -1380,7 +1380,7 @@ mod e2ef1 {
         let (result, disposition) = loop {
             let result = client.session_mut().world_context_use(&payload).await?;
             let disposition =
-                decode_use_result(&result.payload).map_err(|e| format!("rope result: {e:?}"))?;
+                crate::qualification::decode_use_reply(&result.payload).map_err(|e| format!("rope result: {e:?}"))?;
             // A busy server refuses the USE and moves nobody: pull the rope again, as a player
             // does. A refusal that has another cause still fails when the time is up.
             if disposition != UseDisposition::Rejected

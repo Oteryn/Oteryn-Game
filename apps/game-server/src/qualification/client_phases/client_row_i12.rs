@@ -155,7 +155,7 @@ async fn refine(
         .service_liveness_discarding_events(Duration::from_secs(1))
         .await?;
     let reply = client.world_context_use(&payload).await?;
-    let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&reply.payload)
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("pick reply: {error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!("pick refine returned {:?}/{disposition:?}", reply.status).into());
