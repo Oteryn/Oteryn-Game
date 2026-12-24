@@ -874,7 +874,17 @@ async fn solo_hunt_award(
                     })
             }))
     })
-    .await?;
+    .await
+    .map_err(|error| {
+        let view = bots[0].session.as_ref().and_then(|client| {
+            let target = client
+                .world_entities()?
+                .get(&target)
+                .map(|entity| (entity.position, hunt_health(entity.detail)));
+            Some((client.world_spatial().actor_position, target))
+        });
+        format!("{error};leader_and_target={view:?}")
+    })?;
     attack_target(&mut bots[0], None).await?;
     let leader = tile(bots[0].client()?.world_spatial().actor_position)?;
     let distant = tile(bots[2].client()?.world_spatial().actor_position)?;

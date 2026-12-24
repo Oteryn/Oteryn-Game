@@ -141,6 +141,8 @@ async fn fight_beside_landing(
         {
             break;
         }
+        // Several creatures beside a level 1 character outlast its 150 health.
+        creature_sweep::restore_fixture_health(client).await?;
         let beside = client.world_entities().and_then(|entities| {
             entities
                 .iter()
