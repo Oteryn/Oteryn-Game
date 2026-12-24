@@ -6670,7 +6670,6 @@ struct ForgeClient {
     inventory: native::item_view::CharacterInventory,
     container: native::item_view::OpenContainer,
     released: bool,
-    tree: native::container_tree::ContainerViews,
     database_url: String,
     character: [u8; 16],
 }
@@ -6820,7 +6819,7 @@ impl ForgeClient {
                 .payload,
         )
         .map_err(|e| format!("forge container:{e:?}"))?;
-        let tree = selected_container_views(
+        selected_container_views(
             &accepted.selected_capabilities,
             domains
                 .iter()
@@ -6848,7 +6847,6 @@ impl ForgeClient {
             inventory,
             container,
             released: false,
-            tree,
             database_url: clients.url.to_owned(),
             character: clients.characters[index],
         })
@@ -6960,8 +6958,8 @@ impl ForgeClient {
                     .map_err(|e| format!("forge container:{e:?}"))?
             }
             14 => {
-                self.tree = selected_container_views(&self.selected, delta.payload)
-                    .map_err(|e| format!("forge tree:{e:?}"))?
+                selected_container_views(&self.selected, delta.payload)
+                    .map_err(|e| format!("forge tree:{e:?}"))?;
             }
             21 => match delta.delta_type {
                 1 => {
@@ -7910,27 +7908,36 @@ async fn forge_hunt_inner(
         return Err("forge target vanished without earned experience".into());
     }
     if fiendish {
-        use native::container_tree as tree;
-        let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
-            handle: corpse,
-            replace_view: Some(0),
-        })
-        .map_err(|e| format!("forge corpse input:{e:?}"))?;
-        let reply = client.gated_command(14, 21, &payload).await?;
-        if reply.status != CommandStatus::Accepted
-            || tree::decode_container_view_result(&reply.payload)
-                .map_err(|e| format!("forge corpse:{e:?}"))?
-                != tree::ContainerViewOutcome::Opened
-        {
-            return Err(format!("forge corpse open refused:{reply:?}").into());
-        }
-        client.barrier().await?;
-        let view = client
-            .tree
-            .views
-            .iter()
-            .find(|v| v.container_handle == corpse)
-            .ok_or("forge corpse view frame absent")?;
+        // A corpse opens with USE; the container view command reads ordinary containers only.
+        let opened = tokio::time::Instant::now() + Duration::from_secs(10);
+        verdict::Harness::global().bounded_wait(opened, "forge-corpse");
+        let mut used = false;
+        let view = loop {
+            if !used {
+                let reply = client
+                    .gated_command(
+                        native::world_object::CAPABILITY_ITEM_USE_V1,
+                        native::world_object::COMMAND_TYPE_USE_INTENT,
+                        &native::world_object::encode_use_item_intent(corpse),
+                    )
+                    .await?;
+                // A busy server refuses the USE and changes nothing.
+                let busy = reply.status == CommandStatus::Rejected
+                    && reply.payload == native::COMMAND_BUSY_REFUSAL;
+                if !busy && reply.status != CommandStatus::Accepted {
+                    return Err(format!("forge corpse open refused:{reply:?}").into());
+                }
+                used = !busy;
+            }
+            client.barrier().await?;
+            if client.container.container_handle == Some(corpse) {
+                break client.container.clone();
+            }
+            if tokio::time::Instant::now() >= opened {
+                return Err(format!("used forge corpse did not open;used={used}").into());
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         let loot: Vec<_> = view
             .entries
             .iter()
@@ -7961,17 +7968,6 @@ async fn forge_hunt_inner(
         client.barrier().await?;
         if client.slivers(sliver) != before + amount {
             return Err("fiendish corpse/inventory sliver delta mismatch".into());
-        }
-        let payload =
-            tree::encode_container_view_intent(&tree::ContainerViewIntent::Close { view_id: 0 })
-                .map_err(|e| format!("forge close:{e:?}"))?;
-        let reply = client.gated_command(14, 21, &payload).await?;
-        if reply.status != CommandStatus::Accepted
-            || tree::decode_container_view_result(&reply.payload)
-                .map_err(|e| format!("forge close:{e:?}"))?
-                != tree::ContainerViewOutcome::Closed
-        {
-            return Err("forge corpse close refused".into());
         }
     }
     Ok((stacks, entity.entity))

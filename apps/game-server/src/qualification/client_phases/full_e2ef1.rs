@@ -608,7 +608,16 @@ mod e2ef1 {
         .await?;
         let before = tile(client.world_spatial().actor_position)?;
         let revision = *revisions.get(&(object.at, object.ordinal)).unwrap_or(&0);
-        let disposition = door_use(client, world, object, revision).await?;
+        let mut disposition = door_use(client, world, object, revision).await?;
+        // A busy server refuses the USE and moves nobody: use the door again, as a player does.
+        let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
+        while disposition == UseDisposition::Rejected
+            && tile(client.world_spatial().actor_position)? == before
+            && tokio::time::Instant::now() < busy_until
+        {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            disposition = door_use(client, world, object, revision).await?;
+        }
         let after = tile(client.world_spatial().actor_position)?;
         if disposition != UseDisposition::Committed
             || distance(after, object.at) > 1
