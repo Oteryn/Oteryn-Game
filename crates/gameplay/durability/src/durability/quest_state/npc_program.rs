@@ -535,7 +535,7 @@ impl DurabilityRoot {
                 level: u32::try_from(state.try_get::<i64,_>("level")?).map_err(|_| DurabilityError::InvalidStoredState)?,
                 vocation: format!("oteryn:vocation.{vocation}"),
                 premium_current: content.wheel_premium_current(account),
-                completed_areas: if source.needs_cyclopedia(&request.npc) {
+                completed_areas: if source.needs_cyclopedia(&request.npc, &request.message) {
                     if let Some(membership) = content.npc_cyclopedia_membership() {
                         Some(super::super::character_cyclopedia::discovery::completed_areas(
                             &mut tx, character, membership,

@@ -335,6 +335,18 @@ pub(super) async fn apply(
         Ok(RewardClaimMintOutcome::Committed(_) | RewardClaimMintOutcome::AlreadyCommitted(_)) => {
             committed_reply(admission, actor, command.game_session_id, &intent, &context).await
         }
+        Err(RewardClaimMintError::Unavailable(error)) if error.is_holder_unavailable() => {
+            super::busy(
+                admission,
+                command,
+                &intent,
+                error,
+                "santa_present",
+                |state| {
+                    state.seasonal = None;
+                },
+            )
+        }
         Err(RewardClaimMintError::Unavailable(_)) => unknown(),
         Err(error) => {
             clear(admission, command.game_session_id);

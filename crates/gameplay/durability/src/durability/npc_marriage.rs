@@ -4,7 +4,10 @@ use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
     state_matches_root,
 };
-use super::db::{begin_type2_transaction, lock_admission_relations};
+use super::db::{
+    begin_semantic_transaction, begin_type2_transaction, commit_semantic_read,
+    lock_admission_relations,
+};
 use super::item_loop_move::ItemLoopContent;
 use super::item_mint::TypedDefinitionRef;
 use super::item_mint_audit::check_uuid_v7;
@@ -263,12 +266,12 @@ impl DurabilityRoot {
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let result = load(&mut tx, character, command)
                         .await?
                         .map(|(_, receipt)| receipt);
-                    tx.commit(deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(result)
                 })
             })

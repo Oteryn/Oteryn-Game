@@ -456,7 +456,7 @@ pub struct Conversation {
 }
 
 /// Created only by a fenced greeting while the occurrence was outstanding.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RecognizedBag {
     fence: CurrentCharacterItemFence,
     conversation: Conversation,

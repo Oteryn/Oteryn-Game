@@ -29,15 +29,17 @@ pub(super) fn uses_winterberry_gate(request: &NpcProgramRequest) -> bool {
         && request.message.eq_ignore_ascii_case("yes")
 }
 
-/// These existing source participants cannot publish an optimistic reply/topic.
+/// These existing source participants cannot publish an optimistic reply/topic. A talk whose
+/// words reach no custody rule has nothing to compare and answers from held facts.
 pub fn requires_current_inventory(request: &NpcProgramRequest, source: &NpcRuleCatalog) -> bool {
-    uses_winterberry_gate(request)
-        || hot_cuisine_m42::owns(request)
-        || fathers_burden::owns(request)
-        || marlin_trophy::owns(request)
-        || source.outfit_exchange_keys(&request.npc).is_some()
-        || source.item_exchange_keys(&request.npc).is_some()
-        || source.equipped_storage_requirements(&request.npc).is_some()
+    hot_cuisine_m42::owns(request)
+        || (source.needs_custody(&request.npc, &request.message)
+            && (uses_winterberry_gate(request)
+                || fathers_burden::owns(request)
+                || marlin_trophy::owns(request)
+                || source.outfit_exchange_keys(&request.npc).is_some()
+                || source.item_exchange_keys(&request.npc).is_some()
+                || source.equipped_storage_requirements(&request.npc).is_some()))
 }
 
 /// Prefetch the supported owners before the runtime/NPC identity recheck.
