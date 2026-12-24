@@ -81,6 +81,17 @@
       "note": "GCOREFIX A: one census entity skipped during appearance observation instead of failing the live connection; class is visibility, reason is entity_left_census, player_hidden, peer_appearance_unavailable, companion_snapshot_unavailable or object_look_unpinned. Identity and generation are the opaque wire entity reference (hex), not an account or character name."
     },
     {
+      "event": "appearance_refresh_slow",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "count",
+        "limit"
+      ],
+      "codes": [],
+      "note": "A periodic appearance refresh ran out of its window with a late read, so the last sent view stays. Count is the number in a row; at the limit the session ends as for a lost read. No player identity."
+    },
+    {
       "event": "arena_portal_gate_busy",
       "level": "info",
       "span": false,
@@ -191,6 +202,16 @@
       ],
       "codes": [],
       "note": "Bestiary or Charm command input guard recovered within its existing budget. Session is the connection trace. Stage is house_transfer_input or activity_transfer_input. Error is the first transient durability error kind and attempts counts all attempts through recovery."
+    },
+    {
+      "event": "chat_console_levels_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The level lookup of the chat console met an error other than a busy holder, which parks the command. Error is the typed authority error."
     },
     {
       "event": "coin_transfer_refused",
@@ -420,7 +441,7 @@
         "command_id"
       ],
       "codes": [],
-      "note": "S7-1 port: a daily reward command could not read its reward view. Phase is reward_view; error is the typed claim error debug form; command_id correlates the refusal. No player identity."
+      "note": "S7-1 port: a daily reward command could not read its reward view or run its returner reward. Phase is reward_view or returner; error is the typed claim error debug form; command_id correlates the refusal. No player identity."
     },
     {
       "event": "dispenser_cask_collision_failed",
