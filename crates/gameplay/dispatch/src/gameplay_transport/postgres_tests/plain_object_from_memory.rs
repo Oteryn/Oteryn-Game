@@ -177,7 +177,7 @@ async fn ladder_and_door(h: &Harness) -> TestResult {
         pin.identity().client_artifact_digest(),
         room.frame_binding().digest(),
         room.map_revision_digest(),
-        (start.x, start.y, 7),
+        (i32::from(start.x), i32::from(start.y), 7),
     );
     let mut deps = Dependencies::with_content(content, room.clone(), native.spell_book().clone())?;
     deps.combat_room = Some(room.clone());

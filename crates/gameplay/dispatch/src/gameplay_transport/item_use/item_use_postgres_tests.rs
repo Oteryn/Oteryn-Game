@@ -859,7 +859,8 @@ async fn scenario(
             | DrinkCase::LateDrink
             | DrinkCase::LateWealthDuplex
             | DrinkCase::ReceiptKey { .. }
-            | DrinkCase::LostReceipt { .. },
+            | DrinkCase::LostReceipt { .. }
+            | DrinkCase::FromMemory,
         ) => {
             unreachable!("these cases use the fresh actor fixture")
         }

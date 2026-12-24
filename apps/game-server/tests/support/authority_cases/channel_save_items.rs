@@ -938,11 +938,12 @@ fn tree(inventory: &ItemUseInventory) -> TestResult<(ItemUseInventory, Vec<Strin
 
 impl Stage<'_, '_, '_> {
     async fn carried(&self, who: Who) -> TestResult<ItemUseInventory> {
-        self.h
+        Ok(self
+            .h
             .root
             .read_item_use_inventory(self.authority, &self.h.node, who.fence()?)
             .await
-            .map_err(debug)
+            .map_err(debug)?)
     }
 
     /// Read what `who` carries into memory, as after a login.
