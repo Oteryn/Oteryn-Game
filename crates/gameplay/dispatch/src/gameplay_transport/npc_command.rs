@@ -221,6 +221,7 @@ mod classic_quests;
 mod coin_exchange;
 pub(super) use coin_exchange::resume as resume_coin_exchange;
 mod dark_trails;
+mod dialogue_snapshot;
 mod endgame;
 mod fire_feathered;
 mod greeting_encounter;

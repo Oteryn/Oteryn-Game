@@ -15,6 +15,7 @@ enum Prompt {
     Cancel,
     Divorce,
 }
+#[derive(Clone)]
 pub(super) struct Pending {
     prompt: Prompt,
     context: (u64, u64, String),
