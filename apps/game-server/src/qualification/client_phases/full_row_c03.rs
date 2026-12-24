@@ -70,8 +70,7 @@ const STATIONARY: &str = "oteryn:creature.training_machine";
 const SOULBITER: u32 = 34_084;
 const ELDRITCH_GREATAXE: u32 = 36_661;
 const ELDRITCH_WAND: u32 = 36_668;
-const SPIRITTHORN_ARMOR: u32 = 39_147;
-const SPIRITTHORN_HELMET: u32 = 39_148;
+const ELDRITCH_SHIELD: u32 = 36_656;
 /// Fatal chance 9.05 % a swing; both axes are class 4, whose tier limit this is.
 const TIER: u8 = 10;
 
@@ -882,8 +881,7 @@ async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestRe
     let gear = [
         (SOULBITER, 1),
         (ELDRITCH_GREATAXE, 1),
-        (SPIRITTHORN_ARMOR, 1),
-        (SPIRITTHORN_HELMET, 1),
+        (ELDRITCH_SHIELD, 1),
     ];
     let (clients, mut seed) = prepared(
         clients,
@@ -1008,8 +1006,7 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
     }
 
     // reflect: the player does not attack, so any damage it deals is reflected.
-    equip(client, SPIRITTHORN_ARMOR, 0).await?;
-    equip(client, SPIRITTHORN_HELMET, 0).await?;
+    equip(client, ELDRITCH_SHIELD, 0).await?;
     spend_mana(client).await?;
     let reflection = projected(client, |stats| stats.def(Stat::PhysicalReflection) > 0)
         .await?
