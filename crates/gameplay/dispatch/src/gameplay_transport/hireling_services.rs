@@ -20,6 +20,7 @@ pub(in crate::gameplay_transport) use trade::{authorize_trade, resolve_trade};
 
 type Context = (u64, u64, String);
 
+#[derive(Clone)]
 pub(super) struct State {
     context: Context,
     pub(super) npc: EntityRef,

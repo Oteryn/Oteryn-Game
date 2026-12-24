@@ -2058,6 +2058,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         entry.actor,
                         target,
                         applied,
+                        swing_element(&selected.weapon),
                         perfect != 0,
                     )
                 {
@@ -3182,6 +3183,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 hit.actor,
                 hit.target,
                 applied,
+                swing_element(&hit.weapon),
                 perfect_shot,
             )
         {
@@ -3196,6 +3198,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map.facts.emit_creature_visual(runtime, cue);
         }
     }
+}
+
+/// The element of a swing's primary damage: a wand, rod or storm arrow deals its own.
+fn swing_element(weapon: &WeaponFacts) -> oteryn_protocol_oteryn::damage_element::DamageElement {
+    weapon.ranged.as_ref().map_or(
+        oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
+        |ranged| ranged.primary_element(),
+    )
 }
 
 fn clear_refused_pvp_target(attack: &mut ChannelAttackStates, hit: &PvpSwing) {

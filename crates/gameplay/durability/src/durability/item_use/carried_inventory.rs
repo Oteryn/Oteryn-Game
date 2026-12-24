@@ -293,6 +293,8 @@ impl DurabilityRoot {
                             } else {
                                 None
                             };
+                            // The repair of a carried death tree is idempotent and belongs to no
+                            // command, so for the command this pass is a read.
                             commit_semantic_read(tx, deadline).await?;
                             Ok(Ok((inventory, equipment)))
                         }

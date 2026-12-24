@@ -697,6 +697,14 @@ impl RangedLoadout {
     pub(super) fn elemental_primary(&self) -> bool {
         matches!(self.damage, RangedDamage::Magic { .. }) || self.storm_element().is_some()
     }
+
+    /// The element of the shot's primary damage, which colours its damage text.
+    pub(super) fn primary_element(&self) -> oteryn_protocol_oteryn::damage_element::DamageElement {
+        analyser_element(match self.damage {
+            RangedDamage::Magic { element, .. } => element,
+            RangedDamage::Distance { .. } => self.storm_element().unwrap_or(Element::Physical),
+        })
+    }
 }
 
 impl RangedDamage {
