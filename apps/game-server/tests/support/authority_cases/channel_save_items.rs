@@ -1835,6 +1835,8 @@ fn loot_from_memory_has_one_owner_and_a_death_takes_it_postgres() -> TestResult 
             stage.same_tree(&journal, who, "both are saved").await?;
         }
 
+        // The next process: the saver of the last one is gone.
+        let journal = stage.beside_corpse(corpse).await?;
         assert!(loot_now(&journal, A, (corpse, third), 5)?);
         let saved = stage.beside(&journal, &owner, async {
             let ready = journal.commit_first(&[A.save()?], soon()).await;
@@ -1888,6 +1890,77 @@ fn loot_from_memory_has_one_owner_and_a_death_takes_it_postgres() -> TestResult 
     })
 }
 
+/// `who` moves an item inside the backpack tree, planned from what memory shows now.
+fn move_now(
+    journal: &ChannelJournal,
+    who: Who,
+    request: &LoopMoveRequest,
+    round: u64,
+) -> TestResult {
+    let from = journal.carried(who.save()?).ok_or("nothing is known")?;
+    let (item, after) = planned(plan_move(&from, request, None, round))?.into_queued(
+        &who.fence()?,
+        command_of(who.session, 200 + round)?,
+        Arc::new(Content),
+        &SpellLane::for_scope(scope_of(CHANNEL)?),
+    );
+    journal.record_item(item, &from, after).map_err(debug)?;
+    Ok(())
+}
+
+/// A logs in again while a move is unsaved, and the connection of its COMMIT breaks before the
+/// database has it. The list finds that nothing was written and saves the move again, once. Only
+/// then the old session ends, and the new one goes on from the moved item.
+#[test]
+fn a_login_waits_for_an_unsaved_move_and_its_lost_commit_postgres() -> TestResult {
+    run("channel_save_move_login", async |stage| {
+        let bag = stage.carry(A, 2, BAG, 1).await?;
+        let stones = [
+            stage.carry(A, 3, STONE, 1).await?,
+            stage.carry(A, 4, STONE, 1).await?,
+        ];
+        let memory = stage.stored().await?;
+        let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[]));
+        stage.load(&journal, A).await?;
+        let lose = Arc::new(AtomicBool::new(false));
+        let next = Who {
+            session: 52,
+            lease: 2,
+            ..A
+        };
+        with_commit_transport_loss(
+            Arc::clone(&lose),
+            stage.beside(&journal, &owner, async {
+                move_now(&journal, A, &into(stones[0], bag), 0)?;
+                assert!(journal.items_saved(&[A.save()?], &[], soon()).await);
+                move_now(&journal, A, &into(stones[1], bag), 1)?;
+                lose.store(true, Ordering::Release);
+                let left = journal.leave(A.save()?, soon()).await.map_err(debug)?;
+                assert!(!lose.load(Ordering::Acquire), "no COMMIT was lost");
+                stage
+                    .same_tree(&journal, A, "saved before the login")
+                    .await?;
+                stage.swap(A, next).await?;
+                left.released(A.save()?);
+                assert!(journal.carried(A.save()?).is_none());
+
+                stage.load(&journal, next).await?;
+                let out = LoopMoveRequest {
+                    destination: LoopDestination::MainBackpack,
+                    ..into(stones[1], bag)
+                };
+                move_now(&journal, next, &out, 2)?;
+                assert!(journal.items_saved(&[next.save()?], &[], soon()).await);
+                stage.same_tree(&journal, next, "after the login").await
+            }),
+        )
+        .await?;
+        assert!(owner.count(|report| matches!(report, SaveReport::Again { .. })) > 0);
+        assert_eq!(stage.h.count("game_item_loop_move_receipts").await?, 3);
+        stage.same(&memory, "after the login").await
+    })
+}
+
 /// A picks a stone up that B dropped, puts it into a bag and takes it out again from memory, and
 /// trades it at once. The trade finds both moves saved.
 #[test]
@@ -1910,20 +1983,16 @@ fn a_trade_waits_for_the_moves_after_a_pickup_postgres() -> TestResult {
             ..into(stone, bag)
         };
         for (round, request) in (0..).zip([into(stone, bag), out]) {
-            let from = journal.carried(A.save()?).ok_or("nothing is known")?;
-            let (item, after) = planned(plan_move(&from, &request, None, round))?.into_queued(
-                &A.fence()?,
-                command_of(A.session, 200 + round)?,
-                Arc::new(Content),
-                &SpellLane::for_scope(scope_of(CHANNEL)?),
-            );
-            journal.record_item(item, &from, after).map_err(debug)?;
+            move_now(&journal, A, &request, round)?;
         }
         let trade = stage.beside(&journal, &owner, async {
             let ready = journal
                 .commit_first(&[A.save()?, B.save()?], soon())
                 .await
                 .map_err(debug)?;
+            stage
+                .same_tree(&journal, A, "saved before the trade")
+                .await?;
             let trade = stage.trade(0, [stone, theirs]).await?;
             stage.send(&trade, true).await?;
             drop(ready);
@@ -1931,6 +2000,11 @@ fn a_trade_waits_for_the_moves_after_a_pickup_postgres() -> TestResult {
         });
         trade.await?;
         stage.h.root.await_ready().await?;
+        assert_eq!(
+            owner.count(|report| matches!(report, SaveReport::Dropped { .. })),
+            0
+        );
+        assert_eq!(journal.ending(A.save()?), None);
         put(&mut memory, stone, 1, &B.place());
         put(&mut memory, theirs, 1, &A.place());
         stage.same(&memory, "after the trade").await
