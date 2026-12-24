@@ -883,6 +883,7 @@ mod summary_tests {
             CREATE TEMP TABLE game_item_instances(item_instance_id uuid,lifecycle smallint,world_id uuid,definition_family text,definition_production_key text,definition_revision_ref text,quantity bigint);
             CREATE TEMP TABLE game_item_keys(item_instance_id uuid,key_number integer);
             CREATE TEMP TABLE game_item_fluid_states(item_instance_id uuid,fluid_subtype smallint);
+            CREATE TEMP TABLE game_item_bindings(item_instance_id uuid);
             CREATE TEMP TABLE game_character_depot_box_counters(character_id uuid,committed bigint);
             CREATE TEMP TABLE game_character_inbox_counters(character_id uuid,committed bigint);
             CREATE TEMP TABLE game_character_stash_balances(character_id uuid,quantity bigint);

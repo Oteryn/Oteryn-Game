@@ -481,18 +481,32 @@ pub async fn record_field_pvp_harm_in_transaction(
 }
 
 /// Creates and locks PvP state rows in ascending Character order. The Party XP lock comes
-/// before each row, because it also covers a row that does not exist yet.
+/// before each row, because it also covers a row that does not exist yet. Only a missing row is
+/// inserted: the triggers of an INSERT lock the Character root even when the row exists.
 async fn lock_pvp_rows(
     tx: &mut Transaction<'_, Postgres>,
     world_id: &[u8; 16],
     ids: &std::collections::BTreeSet<[u8; 16]>,
 ) -> Result<()> {
+    const LOCK: &str = "SELECT world_id=encode($2,'hex')::uuid FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE";
     for id in ids {
         super::party_pz_fact::lock_in_transaction(tx, id).await?;
-        sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ON CONFLICT DO NOTHING")
-            .bind(id.as_slice()).bind(world_id.as_slice()).execute(&mut **tx).await?;
-        let valid:bool=sqlx::query_scalar("SELECT world_id=encode($2,'hex')::uuid FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-            .bind(id.as_slice()).bind(world_id.as_slice()).fetch_one(&mut **tx).await?;
+        let stored: Option<bool> = sqlx::query_scalar(LOCK)
+            .bind(id.as_slice())
+            .bind(world_id.as_slice())
+            .fetch_optional(&mut **tx)
+            .await?;
+        let valid = if let Some(valid) = stored {
+            valid
+        } else {
+            sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ON CONFLICT DO NOTHING")
+                .bind(id.as_slice()).bind(world_id.as_slice()).execute(&mut **tx).await?;
+            sqlx::query_scalar(LOCK)
+                .bind(id.as_slice())
+                .bind(world_id.as_slice())
+                .fetch_one(&mut **tx)
+                .await?
+        };
         if !valid {
             return Err(refused());
         }

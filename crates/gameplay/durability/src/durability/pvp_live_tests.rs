@@ -70,15 +70,27 @@ async fn authority(
     super::super::spell_owner_commit::SpellLanePermit,
     SpellItemAuthority,
 )> {
-    let permit =
-        super::super::spell_owner_commit::SpellLanePermit::of_fresh_scope(harness::scope()?)
-            .await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let recovery = h
         .root
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
+    authority_under(tx, h, &recovery, n).await
+}
+
+async fn authority_under(
+    tx: &mut Transaction<'_, Postgres>,
+    h: &Harness,
+    recovery: &super::super::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    n: u64,
+) -> TestResult<(
+    super::super::spell_owner_commit::SpellLanePermit,
+    SpellItemAuthority,
+)> {
+    let permit =
+        super::super::spell_owner_commit::SpellLanePermit::of_fresh_scope(harness::scope()?)
+            .await?;
     let command = CommandRef::new(
         harness::item_fence()?.game_session_id,
         CommandId::new(n).map_err(debug)?,
@@ -88,7 +100,7 @@ async fn authority(
             tx,
             &permit,
             &h.root,
-            &recovery,
+            recovery,
             &h.node,
             &harness::item_fence()?,
             command,
@@ -317,6 +329,13 @@ fn players_who_hit_each_other_at_once_lock_their_pvp_rows_in_one_order() -> Test
         const LOW: u8 = 31;
         const { assert!(LOW < CHARACTER && CHARACTER < 61) };
         let world = id(WORLD);
+        // Opened first: the check of the whole store refuses the bare roots added below.
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let recovery = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         let mut setup = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *setup)
@@ -336,7 +355,7 @@ fn players_who_hit_each_other_at_once_lock_their_pvp_rows_in_one_order() -> Test
             .map_err(debug)?;
         let cast = async {
             let mut tx = h.pool.begin().await?;
-            let (_permit, authority) = authority(&mut tx, h, 905).await?;
+            let (_permit, authority) = authority_under(&mut tx, h, &recovery, 905).await?;
             let high = facts()?;
             let mut low = facts()?;
             low.target = id(LOW);
@@ -407,8 +426,9 @@ fn players_who_hit_each_other_at_once_lock_their_pvp_rows_in_one_order() -> Test
             Ok::<_, Box<dyn std::error::Error>>(())
         };
         let (harmed, others) = tokio::join!(cast, others);
-        others?;
+        // A failed cast is the cause when the others waited for it in vain.
         assert_eq!(harmed?, 2);
+        others?;
         Ok(())
     })
 }
