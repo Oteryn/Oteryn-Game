@@ -456,8 +456,8 @@ detect a delegated request that was signed as a direct one.
   cannot establish the current drain generation or saved revision. The
   deferred-stage reader checks the admitted plan, authorization revision and
   current owner without closing or reissuing a Game stage.
-- No runtime issues the drain receipt: `node.drain`, `world.save_now` and
-  `world.restart` are not active node operations yet. `stop`, `restart` and
+- No runtime issues the drain receipt: `node.drain` is active, but
+  `world.save_now` and `world.restart` are not active node operations yet. `stop`, `restart` and
   `deploy` stay refused on an installed host until they are.
 - No ADM-01 path issues a host delegation yet. Host audit export also remains
   pending. Real infrastructure provisioning is outside ADM-03.

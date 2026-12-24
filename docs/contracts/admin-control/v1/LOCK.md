@@ -6,7 +6,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 
 | Path | SHA-256 |
 |---|---|
-| `README.md` | `5aa9d95d9f0ab9e41a68fae5a41a9166dee58c7d7034d879f6bb255c3d6365e1` |
+| `README.md` | `357aa5d58348d1da8cae82b87e06e09d002235e1d24ff0fd2e6981c38bbbed05` |
 | `adm-g10.md` | `508b91bf0c3aef022de98af171e7d2c6c83a43666beb30adf19509fe46fa1a30` |
 | `adm-g11.md` | `d792f172bb4e424af7dc26477cdcc28c9262138de8440beef9e5de5fabc64f4b` |
 | `adm-g12.md` | `3bf6a8e1f3849de46146bdc5cc4e41da74cbae230dac9965612568b5fd66b323` |
@@ -389,7 +389,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-9/result-signer.json` | `2b5e6e7d997de2f016e8ba5b5eb6325946edfcf0e00323ec110b961bbaa4377d` |
 | `fixtures/gpo-9/snapshot.json` | `9e0e835e13e929678d28a3b361ba084977aaa37d90650b6e1cd76330143b062a` |
 | `gpo-0.md` | `81a056f0fff223e03757f701b4740d20ba79c885df851f267dc160c6edb98c3e` |
-| `gpo-1.md` | `a53aea20bd92ea4f61045fed3af3f636531a615bb73bd39012c1cc67fc2f6e84` |
+| `gpo-1.md` | `8bd609f4edcb3e2de45b4889ef207682c69394fafe6c1d3ec0a37c8f8c6538bd` |
 | `gpo-10.md` | `76071c24b33d2e70bc41029b871ac112b13024eaab826c6822f5912502f409d9` |
 | `gpo-11.md` | `a6b2aa0559e8d8634461fac353c52efea492a92d6300be0728be07c0f97071bb` |
 | `gpo-12.md` | `4913857793f723e2f3b821e03bcc45f32a1c6bdde80da21a4479f897564ef7ef` |

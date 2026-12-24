@@ -173,6 +173,7 @@ pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
     Operation::HouseReset,
     Operation::HouseTransfer,
     Operation::MarketOfferCancel,
+    Operation::NodeDrain,
     Operation::PlayerGmGrant,
     Operation::PlayerKick,
     Operation::PlayerMessage,

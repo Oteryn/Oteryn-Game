@@ -926,7 +926,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.game_ledger_id = Some(receipt.ledger_id);
         response.completed_at = Some(receipt.completed_at);
         if let Some(preview) = receipt.preview {
-            if matches!(op, Operation::WorldStateSet | Operation::PlayerKick) {
+            if matches!(
+                op,
+                Operation::NodeDrain | Operation::PlayerKick | Operation::WorldStateSet
+            ) {
                 // Receipts retained before preview_revision carried the observation
                 // in the World admission effect.
                 let revision = receipt
@@ -936,7 +939,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                             .effects
                             .iter()
                             .find(|effect| match op {
-                                Operation::WorldStateSet => effect.aggregate == "world_admission",
+                                Operation::NodeDrain | Operation::WorldStateSet => {
+                                    effect.aggregate == "world_admission"
+                                }
                                 _ => effect.aggregate == "session_fence",
                             })
                             .map(|effect| {

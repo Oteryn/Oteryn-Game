@@ -47,6 +47,7 @@ pub(crate) use adm_g12_test::execute_adm_g12_case;
 mod character_rescue;
 #[cfg(test)]
 pub(crate) mod conformance_socket;
+mod drain;
 pub(super) mod gpo_3;
 mod guild_disband;
 mod guild_moderation;
@@ -900,6 +901,15 @@ async fn prepare_in(
                         .await;
                     }
                 }
+            }
+            NodeCommand::NodeDrain(params) => {
+                let (result, planned) =
+                    drain::execute(admission, scope, request, params, canonical_preview).await?;
+                let preview = planned.map(|(revision, preview)| {
+                    preview_revision = Some(revision);
+                    preview
+                });
+                (result, preview)
             }
             command @ NodeCommand::PlayerGmGrant(_) => {
                 adm_g10::prepare(

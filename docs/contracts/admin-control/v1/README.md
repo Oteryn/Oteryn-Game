@@ -367,6 +367,20 @@ against the closed `node-admin.command.schema.json` operation union.
   `effective_revision`. Revision `0` means the implicit open state with no
   admission row and is accepted as `expected_revision`. A successful
   mutation returns the new revision in its envelope.
+- `node.drain` closes World login admission and reports the sessions left. The
+  signed target names both the World and the node. A node that shares the World
+  with another node returns `ADM_PRECONDITION_FAILED`. The command never ends a
+  session, also not at a deadline: players finish, or an operator ends their
+  sessions with a separate command. Each command observes the World once and is
+  final. Repeat it with a new operation ID until `sessions_remaining` is `0`.
+  The count includes a disconnected session until its grace period ends.
+  `gameplay_sealed` is true only when admission is closed and no session
+  remains. A World that is already closed or in maintenance keeps its state and
+  revision. The result envelope carries no `effective_revision`; `world.get`
+  returns the admission revision. The preview digest covers the node, World,
+  admission state and revision, not the changing session count.
+  `world.state.set` with `open` admits players again and makes the drain
+  evidence stale.
 - Every successful preview returns `result: null`, a non-empty
   `dry_run_preview.digest`, and the aggregate revision observed in the same
   transaction as `effective_revision`. That revision uses the matching read

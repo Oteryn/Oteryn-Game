@@ -76,7 +76,7 @@ The signed job plan below binds the Game preview to the shared deferred job. The
 
 [Signed preview, admission and refusal fixtures](fixtures/gpo-1/world-maintenance-control.v1.json)
 
-The GPO-1 supervisor stages will call the Game effect functions owned by ADM-G4R and shared by legacy `world.state.set`, `node.drain` and `world.restart`. GPO-1 owns its request, impact preview, job admission and stage receipts. ADM-G4R supplies `set_world_admission` for the admission transition. The shared drain and restart effects are pending. [ADM-G4R World admission function](https://github.com/Oteryn/Oteryn-Game/blob/0ec9c91d46cdfb87b8881492ee904810b899fba4/apps/game-server/src/node/world_admission.rs#L123)
+The GPO-1 supervisor stages will call the Game effect functions owned by ADM-G4R and shared by legacy `world.state.set`, `node.drain` and `world.restart`. GPO-1 owns its request, impact preview, job admission and stage receipts. ADM-G4R supplies `set_world_admission` for the admission transition. `node.drain` supplies the drain effect: it closes admission and reports the remaining sessions without ending them. The restart effect is pending. [ADM-G4R World admission function](https://github.com/Oteryn/Oteryn-Game/blob/0ec9c91d46cdfb87b8881492ee904810b899fba4/apps/game-server/src/node/world_admission.rs#L123)
 
 The host lifecycle contract requires a verified drain and save receipt before a separately authorized process transition. Its current delegation supports legacy `world.restart` and `node.drain`. GPO-1 restart needs a host executor and a delegation binding for its admitted job and exact stage evidence. [Host lifecycle delegation](../../../architecture/ADM-03_HOST_LIFECYCLE_CONTRACT.md#delegated-transition-authorization)
 
