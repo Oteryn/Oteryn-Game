@@ -391,6 +391,10 @@ fn source_cast_refused(error: &SpellItemError) -> bool {
         SpellItemError::Database(sqlx::Error::Database(database)) => {
             !database.code().is_some_and(|code| passes_later(&code))
         }
+        // The same refusal, classified by a shared durability helper.
+        SpellItemError::Durability(crate::durability::DurabilityError::Database(
+            crate::durability::SqlxFailureClass::Database(_),
+        )) => true,
         error => super::super::source_commit_definitely_rejected(error),
     }
 }
