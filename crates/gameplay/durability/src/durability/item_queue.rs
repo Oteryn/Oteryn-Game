@@ -14,6 +14,7 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use std::collections::BTreeSet;
 use std::fmt;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -74,11 +75,13 @@ pub struct QueuedItem {
     /// Every item instance the action reads, changes or makes, and every container it takes from
     /// or puts into. When the action is refused, everything later with one of them goes too.
     pub touches: Vec<[u8; 16]>,
+    /// What no other action of the same physical transaction may touch, see [`GroupKeys`].
+    pub keys: Vec<[u8; 16]>,
     pub write: Arc<dyn QueuedItemWrite>,
 }
 
 impl QueuedItem {
-    /// An action of the session and scope that `fence` names.
+    /// An action of the session and scope that `fence` names. It changes everything it touches.
     #[must_use]
     pub fn new(
         id: [u8; 16],
@@ -91,8 +94,57 @@ impl QueuedItem {
             session: SaveSession::of(fence),
             scope: fence.runtime_scope,
             generation: fence.scope_ownership_generation,
+            keys: touches.clone(),
             touches,
             write,
         }
+    }
+
+    /// The action moves the equipment revision of its Character as well. The Character stands for
+    /// that row.
+    #[must_use]
+    pub fn changing_equipment(mut self) -> Self {
+        self.keys.push(*self.session.character.as_bytes());
+        self
+    }
+}
+
+/// Which actions may share one physical transaction.
+///
+/// The guards of the item tables run when their constraints are checked, and the store checks them
+/// after every action of a group ([`super::channel_batch::ChannelSave`]). So each receipt meets the
+/// rows exactly as its own action left them, as if it stood alone. What is left are the proofs that
+/// hold one row for the whole transaction. For uses, fluids and carried moves they were read in
+/// their last definition, and these keys follow from them:
+///
+/// - an item that an action changes. Its row version is proven by the one receipt of this
+///   transaction that names it (`game_item_instance_change_proven`,
+///   `game_item_use_consistency_guard`, `game_item_loop_line_proven`,
+///   `game_item_fluid_state_proven`), and a loop line of the item in this transaction switches its
+///   other proofs off (`game_item_loop_line_current`);
+/// - the equipment row of a Character, which one receipt moves by one revision
+///   (`game_item_use_consistency_guard` with a worn source, `game_equipment_state_proven`).
+///
+/// A container that is only on the way to an item is read and not changed, so any number of
+/// actions may share it. It is a key of the action that moves the container itself.
+#[derive(Debug, Default)]
+pub struct GroupKeys {
+    keys: BTreeSet<[u8; 16]>,
+    touched: BTreeSet<[u8; 16]>,
+}
+
+impl GroupKeys {
+    /// Add `item` when it may share the transaction of all the others. `false` adds nothing.
+    pub fn add(&mut self, item: &QueuedItem) -> bool {
+        let apart = item
+            .keys
+            .iter()
+            .all(|key| !self.keys.contains(key) && !self.touched.contains(key))
+            && item.touches.iter().all(|item| !self.keys.contains(item));
+        if apart {
+            self.keys.extend(&item.keys);
+            self.touched.extend(&item.touches);
+        }
+        apart
     }
 }

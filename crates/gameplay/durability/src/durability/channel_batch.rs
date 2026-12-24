@@ -33,6 +33,7 @@ use super::character_progression::{
     CharacterProgressionError, ExperienceRewardOccurrence, policy_digest,
 };
 use super::hunting_xp::HuntingXpModifiers;
+use super::item_queue::{GroupKeys, QueuedItem};
 use super::item_transfer::CurrentCharacterItemFence;
 use super::party_kill_xp::decoded_death_scope;
 use crate::domain::progression::{
@@ -43,6 +44,7 @@ use crate::domain::{CharacterId, CharacterRevision};
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use oteryn_simulation_determinism::ExactI64;
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::time::Instant;
 
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
@@ -51,6 +53,9 @@ const INVALID: CharacterProgressionError = CharacterProgressionError::InvalidInp
 /// The most Characters and kills of one save. A longer list is saved in several.
 pub const MAX_BATCH_CHARACTERS: usize = 1_024;
 pub const MAX_BATCH_KILLS: usize = 2_048;
+/// The most item actions of one save. Each is about a dozen statements, so with a few milliseconds
+/// for each statement a full group still ends well within one attempt.
+pub const MAX_GROUP_ITEMS: usize = 64;
 /// A full rest: 42 hours.
 const FULL_STAMINA_MINUTES: u16 = 2_520;
 
@@ -357,7 +362,7 @@ pub struct ChannelBatch {
     pub number: u64,
     pub id: ChannelBatchId,
     /// Needed when a Character has experience in this save.
-    pub rules: Option<std::sync::Arc<dyn ExperienceRules>>,
+    pub rules: Option<Arc<dyn ExperienceRules>>,
     /// In Character order, each Character once.
     pub characters: Vec<CharacterSave>,
     pub kills: Vec<KillFacts>,
@@ -436,6 +441,60 @@ impl ChannelBatch {
     }
 }
 
+/// One physical transaction of the saver: a prefix of the list. Its plain entries are folded into
+/// one batch, and each of its item actions is written by its own statements, in list order after
+/// the batch. All of it is committed or none.
+///
+/// The batch has the number that proves the whole save. Without a batch each action proves itself
+/// by its own receipt.
+#[derive(Clone)]
+pub struct ChannelSave {
+    pub scope: RuntimeScopeRefV1,
+    pub generation: ScopeOwnershipGeneration,
+    pub batch: Option<Arc<ChannelBatch>>,
+    pub items: Vec<Arc<QueuedItem>>,
+}
+
+impl From<Arc<ChannelBatch>> for ChannelSave {
+    fn from(batch: Arc<ChannelBatch>) -> Self {
+        Self {
+            scope: batch.scope,
+            generation: batch.generation,
+            batch: Some(batch),
+            items: Vec::new(),
+        }
+    }
+}
+
+impl ChannelSave {
+    /// The rules that hold for every save whatever the database contains.
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        let owner = (self.scope, self.generation);
+        let mut keys = GroupKeys::default();
+        (self.batch.is_some() || !self.items.is_empty())
+            && self
+                .batch
+                .as_ref()
+                .is_none_or(|batch| (batch.scope, batch.generation) == owner && batch.valid())
+            && self.items.len() <= MAX_GROUP_ITEMS
+            && self
+                .items
+                .iter()
+                .all(|item| (item.scope, item.generation) == owner && keys.add(item))
+    }
+
+    /// Every Character whose play this save holds.
+    #[must_use]
+    pub fn characters(&self) -> BTreeSet<CharacterId> {
+        let batch = self.batch.iter().flat_map(|batch| &batch.characters);
+        batch
+            .map(|save| save.session.character)
+            .chain(self.items.iter().map(|item| item.session.character))
+            .collect()
+    }
+}
+
 fn group_valid(group: &ExperienceGroup, rules: &dyn ExperienceRules) -> bool {
     let sum = group
         .rewards
@@ -471,12 +530,15 @@ pub struct SaveRefusal {
     /// The Characters whose play cannot be saved. Empty when the database refused the save
     /// without naming one; the owner then looks for the entry by halves.
     pub characters: Vec<CharacterId>,
+    /// The item action that was refused, by its id. `None` when it was not an item action, or when
+    /// that is not known.
+    pub item: Option<[u8; 16]>,
     pub reason: SaveRefusalReason,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveRefusalReason {
-    /// The save breaks a rule of [`ChannelBatch::valid`].
+    /// The save breaks a rule of [`ChannelSave::valid`].
     Malformed,
     /// The session or the lease of these Characters is over, or another one holds them.
     SessionEnded,

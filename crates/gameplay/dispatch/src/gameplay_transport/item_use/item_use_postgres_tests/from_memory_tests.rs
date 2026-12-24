@@ -143,6 +143,11 @@ pub(super) async fn verify(
         }
     }
     assert_eq!(harness.count("game_item_use_records").await?, 2);
+    let transactions: i64 =
+        sqlx::query_scalar("SELECT count(DISTINCT created_xact_id) FROM game_item_use_records")
+            .fetch_one(&harness.pool)
+            .await?;
+    assert_eq!(transactions, 1, "two stacks of one Character share a save");
     assert_eq!(quantities(harness).await?, [2, 1]);
     assert_eq!(findings(harness).await?, before);
     Ok(())

@@ -136,6 +136,8 @@ enum Outcome {
 struct Planned {
     id: [u8; 16],
     touches: Vec<[u8; 16]>,
+    /// The item is worn, so its use moves the equipment as well.
+    worn: bool,
     write: Arc<dyn QueuedItemWrite>,
     after: ItemUseInventory,
     outcome: Outcome,
@@ -533,7 +535,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Err(disposition) = started {
             return refused(disposition);
         }
-        let entry = QueuedItem::new(planned.id, &fence, planned.touches, planned.write);
+        let mut entry = QueuedItem::new(planned.id, &fence, planned.touches, planned.write);
+        if planned.worn {
+            entry = entry.changing_equipment();
+        }
         if let Err(error) = journal.record_item(entry, carried, planned.after) {
             // Nothing happened, so nothing has a cooldown.
             (gate.food_ready_ms, gate.potion_ready_ms) = ready;
@@ -830,6 +835,7 @@ fn plan_use(
     Ok(Planned {
         id,
         touches: queued.touches(),
+        worn: equipped,
         after: queued.after(carried).ok_or(UseDisposition::StaleState)?,
         write: Arc::new(queued),
         outcome,
@@ -892,6 +898,7 @@ fn plan_fluid(
     Ok(Planned {
         id,
         touches: queued.touches(),
+        worn: false,
         after: queued.after(carried).ok_or(UseDisposition::StaleState)?,
         write: Arc::new(queued),
         outcome,

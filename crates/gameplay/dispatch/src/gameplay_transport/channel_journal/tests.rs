@@ -6,8 +6,8 @@ use crate::domain::progression::{
     FiniteProgressionPolicy, LevelThreshold, ProgressionRevisionContext,
 };
 use crate::durability::channel_batch::{
-    ChannelBatch, ChannelBatchId, ChannelStore, KillMember, OpenFailure, SaveOutcome, SaveRefusal,
-    SaveRefusalReason, SavedBatch,
+    ChannelBatch, ChannelBatchId, ChannelSave, ChannelStore, KillMember, OpenFailure, SaveOutcome,
+    SaveRefusal, SaveRefusalReason, SavedBatch,
 };
 use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
 use crate::durability::character_last_position::{LastPositionCell, LastPositionRecord};
@@ -220,6 +220,7 @@ fn item(number: u8, actor: u8, touches: &[u8]) -> QueuedItem {
         scope: scope(),
         generation: generation(),
         touches: touches.iter().map(|seed| id(*seed)).collect(),
+        keys: touches.iter().map(|seed| id(*seed)).collect(),
         write: Arc::new(NoStatements),
     }
 }
@@ -296,6 +297,8 @@ struct Durable {
     /// The sessions of this Character are over in the database.
     ended: Option<u8>,
     sends: usize,
+    /// How many item actions each send had.
+    groups: Vec<usize>,
     /// A newer owner has the scope since before the first save.
     replaced: bool,
 }
@@ -320,7 +323,18 @@ impl Store {
 }
 
 impl Durable {
-    fn refusal(&self, batch: &ChannelBatch) -> Option<SaveRefusal> {
+    /// The batch is written first, so its refusal comes before that of an item action.
+    fn refusal(&self, save: &ChannelSave) -> Option<SaveRefusal> {
+        let batch = save.batch.as_ref().and_then(|batch| self.bad_batch(batch));
+        batch.or_else(|| {
+            save.items
+                .iter()
+                .find(|item| self.bad_item == Some(item.id))
+                .map(|item| item_changed(item.id))
+        })
+    }
+
+    fn bad_batch(&self, batch: &ChannelBatch) -> Option<SaveRefusal> {
         let named = self.ended.map(|seed| session(seed).character);
         if let Some(character) = named
             && batch
@@ -330,6 +344,7 @@ impl Durable {
         {
             return Some(SaveRefusal {
                 characters: vec![character],
+                item: None,
                 reason: SaveRefusalReason::SessionEnded,
             });
         }
@@ -339,12 +354,35 @@ impl Durable {
             .any(|kill| kill.death_key.last() == self.bad_kill.as_ref())
             .then_some(SaveRefusal {
                 characters: Vec::new(),
+                item: None,
                 reason: SaveRefusalReason::Database,
             })
     }
 
+    /// Whether an earlier send of this save was committed: the number tells it for the whole
+    /// save, and without a batch each receipt does.
+    fn has(&self, save: &ChannelSave) -> bool {
+        let known = |item: &Arc<QueuedItem>| self.items.contains(&item.id);
+        let saved = match &save.batch {
+            Some(batch) => self.id == Some(batch.id),
+            None => save.items.iter().all(known),
+        };
+        assert!(
+            save.items.iter().all(|item| known(item) == saved),
+            "a group is committed as a whole or not at all"
+        );
+        saved
+    }
+
     /// The whole save or nothing, as one transaction.
-    fn apply(&mut self, batch: &ChannelBatch) {
+    fn apply(&mut self, save: &ChannelSave) {
+        if let Some(batch) = &save.batch {
+            self.apply_batch(batch);
+        }
+        self.items.extend(save.items.iter().map(|item| item.id));
+    }
+
+    fn apply_batch(&mut self, batch: &ChannelBatch) {
         assert_eq!(batch.number, self.number + 1, "one save after the other");
         for save in &batch.characters {
             let character = save.session.character;
@@ -375,6 +413,14 @@ impl Durable {
     }
 }
 
+fn item_changed(item: [u8; 16]) -> SaveRefusal {
+    SaveRefusal {
+        characters: Vec::new(),
+        item: Some(item),
+        reason: SaveRefusalReason::ItemChanged,
+    }
+}
+
 impl ChannelStore for Store {
     async fn open(
         &self,
@@ -390,10 +436,11 @@ impl ChannelStore for Store {
         })
     }
 
-    async fn save(&self, batch: &Arc<ChannelBatch>, _: Instant) -> SaveOutcome {
-        assert!(batch.valid(), "the owner sends only well formed saves");
+    async fn save(&self, save: &ChannelSave, _: Instant) -> SaveOutcome {
+        assert!(save.valid(), "the owner sends only well formed saves");
         let latency = self.with(|durable| {
             durable.sends += 1;
+            durable.groups.push(save.items.len());
             durable.latency
         });
         tokio::time::sleep(latency).await;
@@ -409,55 +456,19 @@ impl ChannelStore for Store {
                 Some(Fault::NotSent) => return SaveOutcome::Retry,
                 Some(Fault::LostBefore) => return SaveOutcome::Unknown,
                 Some(Fault::LostRight) => return SaveOutcome::LostRight,
-                Some(Fault::Refused | Fault::LostAfter) | None => {}
-            }
-            if durable.id == Some(batch.id) {
-                return SaveOutcome::AlreadySaved(SavedBatch::default());
-            }
-            if let Some(refusal) = durable.refusal(batch) {
-                return SaveOutcome::Refused(refusal);
-            }
-            durable.apply(batch);
-            match fault {
-                Some(_) => SaveOutcome::Unknown,
-                None => SaveOutcome::Saved(SavedBatch::default()),
-            }
-        })
-    }
-
-    async fn save_item(&self, item: &Arc<QueuedItem>, _: Instant) -> SaveOutcome {
-        let latency = self.with(|durable| {
-            durable.sends += 1;
-            durable.latency
-        });
-        tokio::time::sleep(latency).await;
-        self.with(|durable| {
-            if durable
-                .down_until
-                .is_some_and(|until| Instant::now() < until)
-            {
-                return SaveOutcome::Retry;
-            }
-            let refused = SaveOutcome::Refused(SaveRefusal {
-                characters: Vec::new(),
-                reason: SaveRefusalReason::ItemChanged,
-            });
-            let fault = durable.faults.pop_front();
-            match fault {
-                Some(Fault::NotSent) => return SaveOutcome::Retry,
-                Some(Fault::LostBefore) => return SaveOutcome::Unknown,
-                Some(Fault::LostRight) => return SaveOutcome::LostRight,
-                Some(Fault::Refused) => return refused,
+                Some(Fault::Refused) => {
+                    let item = save.items.first().expect("an item action");
+                    return SaveOutcome::Refused(item_changed(item.id));
+                }
                 Some(Fault::LostAfter) | None => {}
             }
-            // The receipt answers first, as every writer does it.
-            if durable.items.contains(&item.id) {
-                return SaveOutcome::Saved(SavedBatch::default());
+            if durable.has(save) {
+                return SaveOutcome::AlreadySaved(SavedBatch::default());
             }
-            if durable.bad_item == Some(item.id) {
-                return refused;
+            if let Some(refusal) = durable.refusal(save) {
+                return SaveOutcome::Refused(refusal);
             }
-            durable.items.push(item.id);
+            durable.apply(save);
             match fault {
                 Some(_) => SaveOutcome::Unknown,
                 None => SaveOutcome::Saved(SavedBatch::default()),
@@ -983,8 +994,8 @@ async fn a_slot_held_during_a_commit_first_blocks_nobody_for_ever() {
     }
 }
 
-/// Ten potions in a row are ten transactions in their order, and all of them follow each other in
-/// one round. Kills between them keep their place.
+/// Ten potions of one stack are ten transactions in their order, and all of them follow each other
+/// in one round. The kill after each of them goes with it.
 #[tokio::test(start_paused = true)]
 async fn item_actions_are_saved_one_by_one_in_the_order_of_play() {
     let (journal, store, owner) = (journal(), Store::default(), Owner::default());
@@ -1006,7 +1017,8 @@ async fn item_actions_are_saved_one_by_one_in_the_order_of_play() {
     .await;
     store.with(|durable| {
         assert_eq!(durable.items, (1..=10).map(id).collect::<Vec<_>>());
-        assert_eq!(durable.number, 10, "a run of kills ends before each potion");
+        assert_eq!(durable.sends, 10, "the same stack twice ends a group");
+        assert_eq!(durable.number, 10);
     });
     assert_eq!((store.total(A), store.total(B)), (10, 10));
 }
@@ -1082,6 +1094,174 @@ async fn a_refused_item_action_takes_everything_that_depends_on_it() {
     }
     assert_eq!(journal.ending(session(C)), None);
     assert!(journal.carried(session(C)).is_some());
+}
+
+/// One round of a full Channel is a handful of transactions, although kills, steps and potions
+/// follow each other without order.
+#[tokio::test(start_paused = true)]
+async fn a_full_channel_is_saved_in_a_few_groups() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let mut memory = Memory::new();
+    let player = |number: u8| {
+        let (mut character, mut game_session) = (id(number), id(number));
+        (character[0], game_session[0]) = (201, 202);
+        SaveSession {
+            character: CharacterId::from_bytes(character).expect("character"),
+            game_session: GameSessionId::decode(&game_session).expect("session"),
+            lease_generation: 1,
+        }
+    };
+    for number in 1..=200 {
+        let session = player(number);
+        let read = journal
+            .begin_carried_read(session)
+            .expect("nothing unsaved");
+        assert!(journal.keep_carried(read, Arc::new(inventory(0))));
+        let from = journal.carried(session).expect("loaded");
+        let potion = QueuedItem {
+            session,
+            ..item(number, A, &[number])
+        };
+        journal
+            .record_item(potion, &from, inventory(1))
+            .expect("potion");
+        journal
+            .record_position(session, position(1, i32::from(number)))
+            .expect("step");
+        if number % 4 == 0 {
+            memory.kill(&journal, &[A, B], 1).expect("kill");
+        }
+    }
+    beside(&journal, &store, &owner, seconds(6)).await;
+    store.with(|durable| {
+        assert_eq!(durable.items, (1..=200).map(id).collect::<Vec<_>>());
+        assert_eq!(durable.positions.len(), 200);
+        assert_eq!(durable.groups, [64, 64, 64, 8], "no group is too long");
+    });
+    assert_eq!(store.total(A), 50);
+}
+
+/// What one transaction can prove only once ends a group: the same stack, and the equipment of one
+/// Character.
+#[tokio::test(start_paused = true)]
+async fn a_group_changes_nothing_twice() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    load(&journal, B);
+    act(&journal, 1, A, &[50]).expect("potion");
+    act(&journal, 2, A, &[51]).expect("another stack");
+    act(&journal, 3, A, &[50]).expect("the first stack again");
+    act(&journal, 4, B, &[52]).expect("potion");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(
+        store.with(|durable| std::mem::take(&mut durable.groups)),
+        [2, 2]
+    );
+
+    let worn = |number, actor, stack| {
+        let from = journal.carried(session(actor)).expect("loaded");
+        let used = item(number, actor, &[stack]).changing_equipment();
+        journal.record_item(used, &from, inventory(u16::from(number)))
+    };
+    worn(5, A, 60).expect("worn");
+    worn(6, B, 61).expect("worn by another");
+    worn(7, A, 62).expect("worn");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(store.with(|durable| durable.groups.clone()), [2, 1]);
+}
+
+/// One member of a group is refused. What came before it and what shares nothing with it is saved.
+#[tokio::test(start_paused = true)]
+async fn a_refused_member_drops_only_what_depends_on_it() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(2)));
+    let mut memory = Memory::new();
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    act(&journal, 1, A, &[50]).expect("before");
+    act(&journal, 2, B, &[60]).expect("refused");
+    act(&journal, 3, C, &[70]).expect("independent");
+    act(&journal, 4, B, &[61]).expect("of the same Character");
+    memory.kill(&journal, &[A], 5).expect("independent");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1), id(3)]);
+    assert_eq!(store.total(A), 5);
+    assert_eq!(owner.dropped(), [(vec![session(B).character], 2)]);
+    assert_eq!(journal.ending(session(A)), None);
+}
+
+/// A bad kill in a group is refused without a name. The potion that its Character drank before it
+/// is saved.
+#[tokio::test(start_paused = true)]
+async fn a_refused_kill_leaves_the_items_before_it() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_kill = Some(2));
+    let mut memory = Memory::new();
+    load(&journal, A);
+    load(&journal, C);
+    act(&journal, 1, A, &[50]).expect("before");
+    memory.kill(&journal, &[A], 10).expect("before");
+    act(&journal, 2, A, &[51]).expect("before");
+    memory.kill(&journal, &[A], 10).expect("refused");
+    act(&journal, 3, C, &[70]).expect("independent");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(
+        store.with(|durable| durable.items.clone()),
+        [id(1), id(2), id(3)]
+    );
+    assert_eq!(store.total(A), 10);
+    assert_eq!(owner.dropped(), [(vec![session(A).character], 1)]);
+}
+
+/// The answer to a group is lost. The same group goes out again and takes effect once, with a
+/// batch in it and without one.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_commit_of_a_group_is_settled_as_a_whole() {
+    for fault in [Fault::LostBefore, Fault::LostAfter] {
+        for with_kill in [false, true] {
+            let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+            store.with(|durable| durable.faults = [fault, Fault::NotSent].into());
+            let mut memory = Memory::new();
+            for actor in [A, B, C] {
+                load(&journal, actor);
+                act(&journal, actor, actor, &[50 + actor]).expect("potion");
+            }
+            if with_kill {
+                memory.kill(&journal, &[A], 10).expect("kill");
+            }
+            beside(&journal, &store, &owner, seconds(6)).await;
+            store.with(|durable| {
+                assert_eq!(durable.items, [id(1), id(2), id(3)], "{fault:?}");
+                assert_eq!(durable.groups, [3, 3, 3], "{fault:?}: unchanged");
+            });
+            assert_eq!(store.total(A), if with_kill { 10 } else { 0 });
+            assert!(owner.dropped().is_empty());
+        }
+    }
+}
+
+/// A group that does not end within its time is sent in smaller ones, but never while the answer
+/// of one of its COMMITs is missing.
+#[tokio::test(start_paused = true)]
+async fn a_group_that_is_too_slow_becomes_smaller() {
+    for (first, expected) in [
+        (None, vec![4, 4, 4, 2, 2]),
+        (Some(Fault::LostBefore), vec![4, 4, 4, 4, 4]),
+    ] {
+        let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+        let slow = [Fault::NotSent; 3];
+        store.with(|durable| durable.faults = first.into_iter().chain(slow).collect());
+        load(&journal, A);
+        for number in 1..=4 {
+            act(&journal, number, A, &[50 + number]).expect("potion");
+        }
+        beside(&journal, &store, &owner, seconds(10)).await;
+        store.with(|durable| {
+            assert_eq!(durable.groups, expected);
+            assert_eq!(durable.items, (1..=4).map(id).collect::<Vec<_>>());
+        });
+    }
 }
 
 /// New item actions stop at the brake, three seconds before the hold. Fighting goes on.

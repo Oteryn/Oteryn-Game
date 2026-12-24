@@ -1,11 +1,12 @@
 //! The background task that saves the list: one save at a time, the same one again until its
 //! result is known.
-use super::list::{List, Save, Settled};
+use super::list::{List, Settled};
 use super::{ChannelJournal, new_id};
 use crate::domain::CharacterId;
-use crate::durability::channel_batch::{ChannelStore, OpenFailure, SaveRefusalReason};
+use crate::durability::channel_batch::{ChannelSave, ChannelStore, OpenFailure, SaveRefusalReason};
 use crate::durability::character_revision_sequencer::{CharacterRevisionSequencer, RevisionSlot};
 use oteryn_foundation::CancellationToken;
+use std::collections::BTreeSet;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -39,7 +40,7 @@ pub enum SaveReport {
         character: CharacterId,
         unsaved: usize,
     },
-    /// Refused without a name. Smaller saves follow until the entry is found.
+    /// Refused as a whole. Smaller saves follow until the refused entry stands alone.
     Halved {
         unsaved: usize,
     },
@@ -192,10 +193,7 @@ impl ChannelJournal {
             }
         };
         let deadline = Instant::now() + self.timing.attempt;
-        let (outcome, saved) = match &save {
-            Save::Batch(batch) => (store.save(batch, deadline).await, batch.characters.len()),
-            Save::Item(item) => (store.save_item(item, deadline).await, 1),
-        };
+        let outcome = store.save(&save, deadline).await;
         // The save moved these revisions, or may have. The next writer reads them again.
         for slot in &mut slots {
             slot.observe_committed_action();
@@ -206,7 +204,7 @@ impl ChannelJournal {
         owner.report(match &settled {
             Settled::Saved { entries } => SaveReport::Saved {
                 entries: *entries,
-                characters: saved,
+                characters: save.characters().len(),
                 took: started.elapsed(),
             },
             Settled::Again => SaveReport::Again {
@@ -236,20 +234,19 @@ impl ChannelJournal {
 /// this order. `Err` names the Character whose slot was not free by `deadline`: a caller that holds
 /// it while it waits in `commit_first` waits for this save, so this must not wait for ever.
 async fn revision_slots(
-    save: &Save,
+    save: &ChannelSave,
     sequencer: &CharacterRevisionSequencer,
     deadline: Instant,
 ) -> Result<Vec<RevisionSlot>, CharacterId> {
     let mut slots = Vec::new();
-    let characters: Vec<_> = match save {
-        Save::Batch(batch) => batch
-            .characters
-            .iter()
-            .filter(|save| save.experience.is_some() || save.training.is_some())
-            .map(|save| save.session.character)
-            .collect(),
-        Save::Item(item) => vec![item.session.character],
-    };
+    let characters: BTreeSet<_> = save
+        .batch
+        .iter()
+        .flat_map(|batch| &batch.characters)
+        .filter(|save| save.experience.is_some() || save.training.is_some())
+        .map(|save| save.session.character)
+        .chain(save.items.iter().map(|item| item.session.character))
+        .collect();
     for character in characters {
         let slot = tokio::time::timeout_at(deadline, sequencer.acquire(character)).await;
         slots.push(slot.map_err(|_| character)?);

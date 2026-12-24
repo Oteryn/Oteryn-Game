@@ -51,7 +51,11 @@ impl Stop {
         if characters.is_empty() {
             return Ok(());
         }
-        Err(self.set(Stopped::Refused(SaveRefusal { characters, reason })))
+        Err(self.set(Stopped::Refused(SaveRefusal {
+            characters,
+            item: None,
+            reason,
+        })))
     }
 }
 
@@ -79,8 +83,8 @@ struct Root {
     revision: u64,
 }
 
-/// Write everything after the number of the save. The caller holds the row of the scope, the
-/// scope and node fence and the admission relation locks.
+/// Write everything after the number of the save. The caller holds the recovery fence, the
+/// admission relation locks, the row of the scope and the scope and node fence.
 pub(super) async fn write_batch(
     tx: &mut Transaction<'_, Postgres>,
     batch: &ChannelBatch,

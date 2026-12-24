@@ -273,7 +273,7 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
         first.characters[0].position = Some(position(5, 100)?);
         first.characters[0].conditions = Some(conditions());
         let first = Arc::new(first);
-        let SaveOutcome::Saved(saved) = store.save(&first, deadline()).await else {
+        let SaveOutcome::Saved(saved) = store.save(&first.clone().into(), deadline()).await else {
             return Err("the save was not written".into());
         };
         assert_eq!(saved.training.len(), 1);
@@ -283,7 +283,7 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
         assert_eq!(stored(h).await?, written);
 
         assert_eq!(
-            store.save(&first, deadline()).await,
+            store.save(&first.clone().into(), deadline()).await,
             SaveOutcome::AlreadySaved(saved)
         );
         assert_eq!(stored(h).await?, written);
@@ -297,7 +297,9 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
         );
         // Another save under a used number means that somebody else saves this Channel.
         assert_eq!(
-            store.save(&Arc::new(batch(1, 61)?), deadline()).await,
+            store
+                .save(&Arc::new(batch(1, 61)?).into(), deadline())
+                .await,
             SaveOutcome::LostRight
         );
         assert_eq!(stored(h).await?, written);
@@ -335,14 +337,14 @@ fn a_save_never_covers_newer_values() -> TestResult {
             total: 6_501,
         };
         hunt(&mut late, wrong, 70, &[10])?;
-        let outcome = store.save(&Arc::new(late), deadline()).await;
+        let outcome = store.save(&Arc::new(late).into(), deadline()).await;
         assert!(
             refused(&outcome, SaveRefusalReason::ValuesChanged)?,
             "{outcome:?}"
         );
         let mut late = batch(1, 61)?;
         late.characters[0].training = Some(training(80, 3, 12, (2_520, 2_520))?);
-        let outcome = store.save(&Arc::new(late), deadline()).await;
+        let outcome = store.save(&Arc::new(late).into(), deadline()).await;
         assert!(
             refused(&outcome, SaveRefusalReason::ValuesChanged)?,
             "{outcome:?}"
@@ -352,7 +354,7 @@ fn a_save_never_covers_newer_values() -> TestResult {
         let mut older = batch(1, 62)?;
         older.characters[0].position = Some(position(8, 100)?);
         assert!(matches!(
-            store.save(&Arc::new(older), deadline()).await,
+            store.save(&Arc::new(older).into(), deadline()).await,
             SaveOutcome::Saved(_)
         ));
         assert_eq!(stored(h).await?, "1|9|6500|0|0|0|-|200/90/5|0|1");
@@ -377,7 +379,7 @@ fn an_ended_session_writes_nothing() -> TestResult {
         let mut reconnected = batch(1, 60)?;
         hunt(&mut reconnected, START, 70, &[100])?;
         assert!(matches!(
-            store.save(&Arc::new(reconnected), deadline()).await,
+            store.save(&Arc::new(reconnected).into(), deadline()).await,
             SaveOutcome::Saved(_)
         ));
         let written = "2|9|6600|1|1|1|-|-|0|1";
@@ -394,7 +396,7 @@ fn an_ended_session_writes_nothing() -> TestResult {
         let mut other = session()?;
         other.game_session = GameSessionId::decode(&id(51)).map_err(debug)?;
         for (tag, stale) in [(61, lease), (62, other)] {
-            let outcome = store.save(&next(tag, stale)?, deadline()).await;
+            let outcome = store.save(&next(tag, stale)?.into(), deadline()).await;
             assert!(
                 refused(&outcome, SaveRefusalReason::SessionEnded)?,
                 "{outcome:?}"
@@ -404,7 +406,7 @@ fn an_ended_session_writes_nothing() -> TestResult {
         sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state = 3")
             .execute(&h.pool)
             .await?;
-        let outcome = store.save(&next(63, session()?)?, deadline()).await;
+        let outcome = store.save(&next(63, session()?)?.into(), deadline()).await;
         assert!(
             refused(&outcome, SaveRefusalReason::SessionEnded)?,
             "{outcome:?}"
@@ -413,7 +415,7 @@ fn an_ended_session_writes_nothing() -> TestResult {
         let mut foreign = batch(2, 64)?;
         foreign.generation = ScopeOwnershipGeneration::new(2).map_err(debug)?;
         assert_eq!(
-            store.save(&Arc::new(foreign), deadline()).await,
+            store.save(&Arc::new(foreign).into(), deadline()).await,
             SaveOutcome::LostRight
         );
         assert_eq!(stored(h).await?, written);

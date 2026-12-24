@@ -1,7 +1,7 @@
 //! One transaction for a whole save, over the ordinary semantic pass.
 use super::super::db::{
     DurabilityRoot, HolderCommitError, begin_semantic_transaction, begin_type2_transaction,
-    commit_holder_transaction, holder_wait_forbidden, lock_admission_relations,
+    commit_holder_transaction, holder_wait_forbidden,
 };
 use super::super::item_mint_audit::Type2Transaction;
 use super::super::{DurabilityError, HolderBusy};
@@ -24,17 +24,13 @@ pub(super) enum PassOutcome<T> {
 pub(super) type PassFuture<'t, T> =
     Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>;
 
-/// The statements of one item action, in the transaction its audit event needs.
-pub(super) type ItemFuture<'t> =
-    Pin<Box<dyn Future<Output = Result<(), DurabilityError>> + Send + 't>>;
-
 struct Run<T, F> {
     operation: Option<F>,
     commit_sent: bool,
     committed: Option<T>,
 }
 
-/// Wait in turn, BEGIN, the relation locks, `operation`, COMMIT. `deadline` bounds all of it.
+/// Wait in turn, BEGIN, `operation`, COMMIT. `deadline` bounds all of it.
 pub(super) async fn run<T, F>(
     root: &DurabilityRoot,
     deadline: Instant,
@@ -63,7 +59,6 @@ where
                     return Err(DurabilityError::RootTaskFailed);
                 };
                 let mut transaction = begin_semantic_transaction(holder, deadline).await?;
-                lock_admission_relations(&mut transaction).await?;
                 let value = operation(&mut transaction).await?;
                 run.commit_sent = true;
                 match commit_holder_transaction(transaction, deadline).await {
@@ -83,14 +78,16 @@ where
     outcome(run.commit_sent, run.committed, ended)
 }
 
-/// As [`run`], for one item action: BEGIN takes the audit fence that every item writer takes.
-pub(super) async fn run_item<F>(
+/// As [`run`], for a save with item actions: BEGIN takes the audit fence that every item writer
+/// takes.
+pub(super) async fn run_items<T, F>(
     root: &DurabilityRoot,
     deadline: Instant,
     operation: F,
-) -> PassOutcome<()>
+) -> PassOutcome<T>
 where
-    F: for<'t, 'c> FnOnce(&'t mut Type2Transaction<'c>) -> ItemFuture<'t> + Send + 'static,
+    T: Send + 'static,
+    F: for<'t, 'c> FnOnce(&'t mut Type2Transaction<'c>) -> PassFuture<'t, T> + Send + 'static,
 {
     if holder_wait_forbidden() {
         return PassOutcome::Refused(DurabilityError::HolderBusy(HolderBusy(())));
@@ -111,12 +108,11 @@ where
                     return Err(DurabilityError::RootTaskFailed);
                 };
                 let mut transaction = begin_type2_transaction(holder, deadline).await?;
-                lock_admission_relations(&mut transaction).await?;
-                operation(&mut transaction).await?;
+                let value = operation(&mut transaction).await?;
                 run.commit_sent = true;
                 match commit_holder_transaction(transaction.into_inner(), deadline).await {
                     Ok(()) => {
-                        run.committed = Some(());
+                        run.committed = Some(value);
                         Ok(())
                     }
                     Err(HolderCommitError::BeforeCommit(error)) => {

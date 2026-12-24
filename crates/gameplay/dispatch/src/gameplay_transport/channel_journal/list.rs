@@ -7,12 +7,12 @@
 use super::{Change, Ended, NotRecorded, Play, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
-    ChannelBatch, ChannelBatchId, CharacterSave, ExperienceGroup, ExperiencePoint, ExperienceRules,
-    MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, SaveOutcome, SaveRefusal, SaveRefusalReason,
-    SaveSession, SavedTraining,
+    ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
+    ExperienceRules, MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, MAX_GROUP_ITEMS, SaveOutcome,
+    SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
-use crate::durability::item_queue::QueuedItem;
+use crate::durability::item_queue::{GroupKeys, QueuedItem};
 use crate::durability::item_use::ItemUseInventory;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -23,6 +23,8 @@ use tokio::time::Instant;
 pub(super) const MAX_RUN: usize = 512;
 /// The most entries that may wait. The clock stops play long before; this bounds the memory.
 pub(super) const MAX_WAITING: usize = 20_000;
+/// So many sends of one save without a result, and its item actions are sent in smaller groups.
+const SLOW_SENDS: u8 = 3;
 
 /// One thing that happened, with every Character it touches.
 #[derive(Debug, Clone)]
@@ -91,21 +93,25 @@ struct Carried {
     inventory: Arc<ItemUseInventory>,
 }
 
-/// One transaction of the saver.
-#[derive(Clone)]
-pub(super) enum Save {
-    /// The final values of a run of entries.
-    Batch(Arc<ChannelBatch>),
-    /// One item action, alone.
-    Item(Arc<QueuedItem>),
-}
-
 /// A save on its way. A resend passes the same save again.
 struct Flight {
     entries: Vec<Entry>,
-    save: Save,
+    save: ChannelSave,
     /// The refusal of this save was answered with one repeat already.
     repeated: bool,
+    /// The answer of a COMMIT is missing. Until the same save told it, nothing else may be sent.
+    unknown: bool,
+    /// Sends that surely wrote nothing.
+    failed: u8,
+}
+
+/// Where the refused entry is, as far as that is known.
+#[derive(Debug, Clone, Copy)]
+enum Suspect {
+    /// This item action. Everything before it goes out as one save, then it stands alone.
+    Item(u64),
+    /// Any entry up to this one. Halves follow, and no item action shares a save.
+    UpTo(u64),
 }
 
 /// What the answer to a save changed.
@@ -151,8 +157,11 @@ pub(super) struct List {
     reads: u64,
     /// The last entry of the present round. Everything up to it is saved without a pause.
     round: u64,
-    /// While a refused save is taken apart: the last entry of it.
-    suspect: Option<u64>,
+    /// While a refused save is taken apart.
+    suspect: Option<Suspect>,
+    /// The most item actions of the next save. It halves while the store is too slow for a group
+    /// and doubles again with every save.
+    group_items: usize,
     trained: BTreeMap<CharacterId, SavedTraining>,
     drops: VecDeque<Instant>,
     held_since: Option<Instant>,
@@ -187,6 +196,7 @@ impl List {
             reads: 0,
             round: 0,
             suspect: None,
+            group_items: MAX_GROUP_ITEMS,
             trained: BTreeMap::new(),
             drops: VecDeque::new(),
             held_since: None,
@@ -606,61 +616,87 @@ impl List {
 
     /// The save to send now: the one on its way, or the next prefix. `None` when nothing waits
     /// or no identifier could be made.
-    pub(super) fn cut(&mut self, new_id: &mut dyn FnMut() -> Option<[u8; 16]>) -> Option<Save> {
+    pub(super) fn cut(
+        &mut self,
+        new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
+    ) -> Option<ChannelSave> {
         if let Some(flight) = &self.flight {
             return Some(flight.save.clone());
         }
         if self.lost {
             return None;
         }
-        let count = self.run_length();
+        let count = self.group_length();
         if count == 0 {
             return None;
         }
-        let save = match self.waiting.front().map(|entry| &entry.change) {
-            Some(Change::Item(item)) => Save::Item(Arc::clone(item)),
-            _ => Save::Batch(Arc::new(self.fold(count, new_id)?)),
-        };
+        let save = self.fold(count, new_id)?;
         self.flight = Some(Flight {
             entries: self.waiting.drain(..count).collect(),
             save: save.clone(),
             repeated: false,
+            unknown: false,
+            failed: 0,
         });
         Some(save)
     }
 
-    /// How many entries the next save takes. An item action is always a save of its own, because
-    /// the guards of its tables compare its receipt with the item as the transaction leaves it.
-    fn run_length(&mut self) -> usize {
-        if self
-            .waiting
-            .front()
-            .is_some_and(|entry| matches!(entry.change, Change::Item(_)))
-        {
-            return 1;
-        }
-        let mut limit = MAX_RUN;
-        if let Some(last) = self.suspect {
-            let suspects = self
-                .waiting
-                .iter()
-                .take_while(|entry| entry.number <= last)
-                .count();
-            if suspects == 0 {
-                self.suspect = None;
-            } else {
-                limit = suspects.div_ceil(2).min(MAX_RUN);
+    /// How many entries the next save takes. Plain entries are folded, and item actions share
+    /// the save as long as their [`GroupKeys`] allow it. The first one that may not ends it: the
+    /// save stays a prefix.
+    fn group_length(&mut self) -> usize {
+        let (mut limit, mut items_alone) = (MAX_RUN, false);
+        match self.suspect {
+            Some(Suspect::Item(number)) => {
+                let place = self
+                    .waiting
+                    .iter()
+                    .take_while(|entry| entry.number < number)
+                    .count();
+                if place > 0 {
+                    limit = place.min(MAX_RUN);
+                } else if self
+                    .waiting
+                    .front()
+                    .is_some_and(|entry| entry.number == number)
+                {
+                    return 1;
+                } else {
+                    self.suspect = None;
+                }
             }
+            Some(Suspect::UpTo(last)) => {
+                let suspects = self
+                    .waiting
+                    .iter()
+                    .take_while(|entry| entry.number <= last)
+                    .count();
+                if suspects == 0 {
+                    self.suspect = None;
+                } else {
+                    limit = suspects.div_ceil(2).min(MAX_RUN);
+                    items_alone = true;
+                }
+            }
+            None => {}
         }
-        let (mut characters, mut kills, mut count) = (BTreeSet::new(), 0, 0);
+        let (mut characters, mut kills) = (BTreeSet::new(), 0);
+        let (mut keys, mut items, mut count) = (GroupKeys::default(), 0, 0);
         for entry in self.waiting.iter().take(limit) {
-            if matches!(entry.change, Change::Item(_)) {
-                break;
-            }
-            characters.extend(entry.sessions.iter().map(|session| session.character));
-            kills += usize::from(matches!(entry.change, Change::Kill { .. }));
-            if characters.len() > MAX_BATCH_CHARACTERS || kills > MAX_BATCH_KILLS {
-                break;
+            if let Change::Item(item) = &entry.change {
+                if items_alone {
+                    return count.max(1);
+                }
+                if items == self.group_items || !keys.add(item) {
+                    break;
+                }
+                items += 1;
+            } else {
+                characters.extend(entry.sessions.iter().map(|session| session.character));
+                kills += usize::from(matches!(entry.change, Change::Kill { .. }));
+                if characters.len() > MAX_BATCH_CHARACTERS || kills > MAX_BATCH_KILLS {
+                    break;
+                }
             }
             count += 1;
         }
@@ -672,10 +708,14 @@ impl List {
         &self,
         count: usize,
         new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
-    ) -> Option<ChannelBatch> {
+    ) -> Option<ChannelSave> {
         let mut characters: BTreeMap<CharacterId, CharacterSave> = BTreeMap::new();
-        let mut kills = Vec::new();
+        let (mut kills, mut items) = (Vec::new(), Vec::new());
         for entry in self.waiting.iter().take(count) {
+            if let Change::Item(item) = &entry.change {
+                items.push(Arc::clone(item));
+                continue;
+            }
             for session in &entry.sessions {
                 characters
                     .entry(session.character)
@@ -714,18 +754,27 @@ impl List {
                 }
                 Change::Position(value) => own?.position = Some(value.clone()),
                 Change::Conditions(value) => own?.conditions = Some(value.clone()),
-                // `run_length` ends a run before an item action.
-                Change::Item(_) => return None,
+                Change::Item(_) => {}
             }
         }
-        Some(ChannelBatch {
+        let batch = if characters.is_empty() {
+            None
+        } else {
+            Some(Arc::new(ChannelBatch {
+                scope: self.scope,
+                generation: self.generation,
+                number: self.saved_batch.checked_add(1)?,
+                id: ChannelBatchId::from_bytes(new_id()?).ok()?,
+                rules: Some(Arc::clone(&self.rules)),
+                characters: characters.into_values().collect(),
+                kills,
+            }))
+        };
+        Some(ChannelSave {
             scope: self.scope,
             generation: self.generation,
-            number: self.saved_batch.checked_add(1)?,
-            id: ChannelBatchId::from_bytes(new_id()?).ok()?,
-            rules: Some(Arc::clone(&self.rules)),
-            characters: characters.into_values().collect(),
-            kills,
+            batch,
+            items,
         })
     }
 
@@ -736,9 +785,10 @@ impl List {
         };
         match outcome {
             SaveOutcome::Saved(saved) | SaveOutcome::AlreadySaved(saved) => {
-                if let Save::Batch(batch) = &flight.save {
+                if let Some(batch) = &flight.save.batch {
                     self.saved_batch = batch.number;
                 }
+                self.group_items = (self.group_items * 2).min(MAX_GROUP_ITEMS);
                 self.trained.extend(
                     saved
                         .training
@@ -754,55 +804,84 @@ impl List {
             }
             // Whether it was written is not known, so nothing newer may be sent before the same
             // save told it.
-            SaveOutcome::Retry | SaveOutcome::Unknown => {
-                if matches!(flight.save, Save::Item(_)) {
-                    flight.repeated = false;
+            SaveOutcome::Unknown => {
+                flight.unknown = true;
+                self.again(flight)
+            }
+            SaveOutcome::Retry => {
+                flight.failed = flight.failed.saturating_add(1);
+                let items = flight.save.items.len();
+                // A group that never ends within its time would stop the list for ever. It was
+                // not written, so its entries may go out in another way.
+                if items > 1 && flight.failed >= SLOW_SENDS && !flight.unknown {
+                    self.group_items = items / 2;
+                    self.put_back(flight.entries);
+                    return Settled::Again;
                 }
-                self.flight = Some(flight);
-                Settled::Again
+                self.again(flight)
             }
             SaveOutcome::LostRight => {
                 self.lose();
                 Settled::LostRight
             }
-            SaveOutcome::Refused(refusal) if matches!(flight.save, Save::Item(_)) => {
-                // A send whose COMMIT got no answer may still have been running while this one
-                // looked for its receipt. This send then waited for the locks of that one and
-                // found the item changed by the action itself. So a refusal counts only when a
-                // send that began after it is refused too.
-                if !flight.repeated {
-                    flight.repeated = true;
-                    self.flight = Some(flight);
-                    return Settled::Again;
-                }
-                let characters = flight
-                    .entries
-                    .iter()
-                    .flat_map(|entry| &entry.sessions)
-                    .map(|session| session.character)
-                    .collect();
-                let reason = refusal.reason;
-                self.drop_refused(flight, SaveRefusal { characters, reason }, now)
-            }
-            SaveOutcome::Refused(refusal) => {
-                let alone = flight.entries.len() == 1;
-                if refusal.characters.is_empty() {
-                    // One repeat before anything is taken apart or dropped, because a deadlock
-                    // is refused without a name as well.
-                    if !flight.repeated && (alone || self.suspect.is_none()) {
-                        flight.repeated = true;
-                        self.flight = Some(flight);
-                        return Settled::Again;
-                    }
-                    if !alone {
-                        self.suspect = flight.entries.last().map(|entry| entry.number);
-                        self.put_back(flight.entries);
-                        return Settled::Halved;
-                    }
-                }
-                self.drop_refused(flight, refusal, now)
+            SaveOutcome::Refused(refusal) => self.refused(flight, refusal, now),
+        }
+    }
+
+    /// Send the same save again.
+    fn again(&mut self, mut flight: Flight) -> Settled {
+        if !flight.save.items.is_empty() {
+            flight.repeated = false;
+        }
+        self.flight = Some(flight);
+        Settled::Again
+    }
+
+    /// Nothing of the save was written. Find the entry that is to blame, and drop it only when it
+    /// stood alone or is a plain entry whose Characters have a name.
+    fn refused(&mut self, mut flight: Flight, refusal: SaveRefusal, now: Instant) -> Settled {
+        let alone = flight.entries.len() == 1;
+        let items = !flight.save.items.is_empty();
+        let last = flight.entries.last().map(|entry| entry.number);
+        let named = refusal.item.and_then(|id| {
+            flight
+                .entries
+                .iter()
+                .find(|entry| matches!(&entry.change, Change::Item(item) if item.id == id))
+                .map(|entry| entry.number)
+        });
+        if !alone {
+            // The item action goes alone next. The Characters of a refused batch would take
+            // their item actions with them, also those from before the bad entry, so a mixed
+            // group is taken apart first.
+            let suspect = match named {
+                Some(number) => Some(Suspect::Item(number)),
+                None if items && !refusal.characters.is_empty() => last.map(Suspect::UpTo),
+                None => None,
+            };
+            if suspect.is_some() {
+                self.suspect = suspect;
+                self.put_back(flight.entries);
+                return Settled::Halved;
             }
         }
+        if refusal.characters.is_empty() || items {
+            // One repeat before anything is taken apart or dropped. A deadlock is refused without
+            // a name as well, and an item action is dropped only when a send that began after its
+            // first refusal is refused too.
+            let halving = matches!(self.suspect, Some(Suspect::UpTo(_)));
+            if !flight.repeated && (alone || !halving) {
+                flight.repeated = true;
+                self.flight = Some(flight);
+                return Settled::Again;
+            }
+            if !alone {
+                self.suspect = last.map(Suspect::UpTo);
+                self.put_back(flight.entries);
+                return Settled::Halved;
+            }
+        }
+        self.drop_refused(flight, refusal, now)
     }
 
     fn put_back(&mut self, entries: Vec<Entry>) {
