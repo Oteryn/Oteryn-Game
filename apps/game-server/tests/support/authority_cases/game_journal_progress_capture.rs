@@ -163,10 +163,11 @@ fn game_journal_progress_off_by_default_writes_nothing() -> TestResult {
         super::engnpc2_live_transport::fresh(h).await?;
         logout(h).await?;
         // The families alone do not start it: the worker that expires the payloads is off.
-        sqlx::query("UPDATE game_journal_progress_settings SET families=ARRAY['achievement']")
+        sqlx::query("UPDATE game_journal_progress_settings SET families=ARRAY['skull']")
             .execute(&h.pool)
             .await?;
-        grant_achievement(h, 1).await?;
+        only_capture(h, "game_character_pvp_state", &["game_journal_skull_set"]).await?;
+        change_skull(h, 1).await?;
         let written = count(
             h,
             "SELECT (SELECT count(*) FROM game_journal_progress_streams)+ \
@@ -176,11 +177,14 @@ fn game_journal_progress_off_by_default_writes_nothing() -> TestResult {
         )
         .await?;
         assert_eq!(written, 0);
-        let house_rent =
-            sqlx::query("UPDATE game_journal_progress_settings SET families=ARRAY['house_rent']")
+        // Achievements have their own feed.
+        for family in ["house_rent", "achievement"] {
+            let switched = sqlx::query("UPDATE game_journal_progress_settings SET families=$1")
+                .bind([family].as_slice())
                 .execute(&h.pool)
                 .await;
-        assert!(house_rent.is_err(), "no producer, no switch");
+            assert!(switched.is_err(), "no producer, no switch: {family}");
+        }
         Ok(())
     })
 }
@@ -516,63 +520,54 @@ fn game_journal_progress_quest_and_skull_send_the_committed_state() -> TestResul
     })
 }
 
-/// One Account grant, written as its owner writes it.
-async fn grant_achievement(h: &Harness, event: u8) -> TestResult {
-    sqlx::query(
-        "WITH r AS (INSERT INTO game_account_achievement_grant_requests \
-          VALUES('oteryn:test',$3,'oteryn:achievement/test_'||$4::text,'r1',$1::uuid, \
-          encode($2,'hex')::uuid,1790000000123) RETURNING *) \
-         INSERT INTO game_account_achievements \
-         SELECT account_id,achievement_key,source_kind,source_event_id FROM r",
+/// The next skull change of the Character; `$2` is its revision, from 1.
+const SKULL: &str = "INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until,revision) \
+    SELECT character_id,world_id,1,to_timestamp(1790000000+$2),$2 FROM game_character_roots \
+    WHERE character_id=encode($1,'hex')::uuid \
+    ON CONFLICT(character_id) DO UPDATE SET skull_until=EXCLUDED.skull_until,revision=EXCLUDED.revision";
+
+/// Turns the skull family on, on an owner table that takes `SKULL`.
+async fn enable_skull(h: &Harness) -> TestResult {
+    enable(h, &["skull"]).await?;
+    only_capture(
+        h,
+        "game_character_pvp_state",
+        &["game_journal_skull_set", "game_journal_skull_changed"],
     )
-    .bind(ACCOUNT)
-    .bind(id(CHARACTER).as_slice())
-    .bind([event].as_slice())
-    .bind(i32::from(event))
-    .execute(&h.pool)
-    .await?;
+    .await
+}
+
+async fn change_skull(h: &Harness, revision: i32) -> TestResult {
+    sqlx::query(SKULL)
+        .bind(id(CHARACTER).as_slice())
+        .bind(revision)
+        .execute(&h.pool)
+        .await?;
     Ok(())
 }
 
-#[test]
-fn game_journal_progress_achievement_is_an_account_record() -> TestResult {
-    run("jprog_achievement", async |h| {
-        enable(h, &["achievement"]).await?;
-        for event in 1..=3 {
-            grant_achievement(h, event).await?;
-        }
-        let records = records(h, "achievement").await?;
-        let revisions: Vec<_> = records.iter().map(|r| r.source_revision.as_str()).collect();
-        assert_eq!(revisions, ["1", "2", "3"]);
-        assert!(records.iter().all(|r| r.character_id.is_none()));
-        assert_eq!(records[0].occurred_at_unix_ms, "1790000000123");
-        assert_eq!(gaps(h).await?, 0);
-        Ok(())
-    })
-}
-
-/// A busy stream and a missing outbox cost the record, never the grant, and leave a gap.
+/// A busy stream and a missing outbox cost the record, never the change, and leave a gap.
 #[test]
 fn game_journal_progress_failure_never_refuses_the_owner() -> TestResult {
     run("jprog_failure", async |h| {
-        enable(h, &["achievement"]).await?;
-        grant_achievement(h, 1).await?;
+        enable_skull(h).await?;
+        change_skull(h, 1).await?;
         let mut holder = h.pool.begin().await?;
         sqlx::query("SELECT 1 FROM game_journal_progress_streams FOR UPDATE")
             .execute(&mut *holder)
             .await?;
-        grant_achievement(h, 2).await?;
+        change_skull(h, 2).await?;
         holder.rollback().await?;
         sqlx::query("ALTER TABLE game_journal_progress_outbox RENAME TO gone")
             .execute(&h.pool)
             .await?;
-        grant_achievement(h, 3).await?;
+        change_skull(h, 3).await?;
         sqlx::query("ALTER TABLE gone RENAME TO game_journal_progress_outbox")
             .execute(&h.pool)
             .await?;
-        grant_achievement(h, 4).await?;
+        change_skull(h, 4).await?;
         assert_eq!(
-            count(h, "SELECT count(*) FROM game_account_achievements").await?,
+            count(h, "SELECT revision::bigint FROM game_character_pvp_state").await?,
             4
         );
         let reasons: Vec<(String, String)> =
@@ -582,12 +577,12 @@ fn game_journal_progress_failure_never_refuses_the_owner() -> TestResult {
         assert_eq!(
             reasons,
             [
-                ("achievement".into(), "55P03".into()),
-                ("achievement".into(), "42P01".into())
+                ("skull".into(), "55P03".into()),
+                ("skull".into(), "42P01".into())
             ]
         );
         // The stream itself stays contiguous.
-        let records = records(h, "achievement").await?;
+        let records = records(h, "skull").await?;
         let revisions: Vec<_> = records.iter().map(|r| r.source_revision.as_str()).collect();
         assert_eq!(revisions, ["1", "2"]);
         Ok(())
@@ -598,25 +593,21 @@ fn game_journal_progress_failure_never_refuses_the_owner() -> TestResult {
 #[test]
 fn game_journal_progress_runtime_role_has_no_direct_write() -> TestResult {
     run("jprog_role", async |h| {
-        enable(h, &["achievement"]).await?;
+        enable_skull(h).await?;
+        change_skull(h, 1).await?;
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
             .execute(&mut *tx)
             .await?;
-        for sql in [
-            "INSERT INTO game_account_achievement_grant_requests SELECT 'oteryn:test','\\x01', \
-             'oteryn:achievement/test','r1',account_id,character_id,1 FROM game_character_roots \
+        sqlx::query(
+            "UPDATE game_character_pvp_state SET skull_until=to_timestamp(1790000002) \
              WHERE character_id=encode($1,'hex')::uuid",
-            "INSERT INTO game_account_achievements SELECT account_id,'oteryn:achievement/test', \
-             'oteryn:test','\\x01' FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
-        ] {
-            sqlx::query(sql)
-                .bind(id(CHARACTER).as_slice())
-                .execute(&mut *tx)
-                .await?;
-        }
+        )
+        .bind(id(CHARACTER).as_slice())
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
-        assert_eq!(records(h, "achievement").await?.len(), 1);
+        assert_eq!(records(h, "skull").await?.len(), 2);
         let denied: bool = sqlx::query_scalar(
             "SELECT bool_and(NOT has_table_privilege('oteryn_game_runtime',t,p)) \
              FROM unnest(ARRAY['game_journal_progress_settings','game_journal_progress_streams', \
@@ -641,16 +632,15 @@ fn game_journal_progress_runtime_role_has_no_direct_write() -> TestResult {
 #[test]
 fn game_journal_progress_purge_expires_and_erases() -> TestResult {
     run("jprog_purge", async |h| {
-        enable(h, &["achievement", "skill_history"]).await?;
+        enable(h, &["game_login", "skill_history"]).await?;
         only_capture(
             h,
             "game_character_build_receipts",
             &["game_journal_build_skills"],
         )
         .await?;
-        for event in 1..=2 {
-            grant_achievement(h, event).await?;
-        }
+        super::engnpc2_live_transport::fresh(h).await?;
+        logout(h).await?;
         receipt(h, "game_character_build_receipts", 1, 1, BUILD).await?;
         let purge = "SELECT game_journal_progress_purge()::bigint";
         assert_eq!(count(h, purge).await?, 0, "nothing is due");
@@ -669,7 +659,7 @@ fn game_journal_progress_purge_expires_and_erases() -> TestResult {
         assert_eq!(
             floors,
             [
-                ("achievement".into(), "1".into()),
+                ("game_login".into(), "1".into()),
                 ("skill_history".into(), "0".into())
             ]
         );
@@ -691,7 +681,7 @@ fn game_journal_progress_purge_expires_and_erases() -> TestResult {
         .await?;
         assert_eq!(count(h, purge).await?, 1);
         assert!(records(h, "skill_history").await?.is_empty());
-        assert_eq!(records(h, "achievement").await?.len(), 1);
+        assert_eq!(records(h, "game_login").await?.len(), 1);
         assert_eq!(
             count(h, "SELECT count(*) FROM game_journal_progress_fences").await?,
             0

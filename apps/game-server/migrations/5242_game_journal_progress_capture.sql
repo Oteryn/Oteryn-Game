@@ -1,4 +1,5 @@
--- G-11 progress journal: capture of login, skill, quest, skull and granted-achievement facts.
+-- G-11 progress journal: capture of login, skill, quest and skull facts. Granted achievements
+-- are not journalled: their only source for Platform is OTERYN_GAME_ACHIEVEMENT_FEED_V1.
 --
 -- Each record is written in the transaction of the fact's owner by a deferred constraint
 -- trigger, so a gameplay action makes no extra round trip and sees the state it commits. Capture
@@ -11,7 +12,7 @@
 CREATE TABLE game_journal_progress_settings (
  singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK(singleton),
  families TEXT[] NOT NULL DEFAULT '{}'
-  CHECK(families <@ ARRAY['game_login','skill_history','quest','skull','achievement'] AND array_position(families,NULL) IS NULL)
+  CHECK(families <@ ARRAY['game_login','skill_history','quest','skull'] AND array_position(families,NULL) IS NULL)
 );
 INSERT INTO game_journal_progress_settings DEFAULT VALUES;
 
@@ -299,29 +300,6 @@ CREATE CONSTRAINT TRIGGER game_journal_skull_changed AFTER UPDATE ON game_charac
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
  WHEN((OLD.skull,OLD.skull_until,OLD.kill_block_until) IS DISTINCT FROM (NEW.skull,NEW.skull_until,NEW.kill_block_until))
  EXECUTE FUNCTION game_journal_capture_skull();
-
--- achievement: Account grants only; the earning Character is not sent.
-CREATE FUNCTION game_journal_capture_achievement() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public SET lock_timeout='100ms' AS $$
-DECLARE v_source TEXT; g RECORD;
-BEGIN
- BEGIN
-  v_source:=public.game_journal_progress_source('achievement');
-  IF v_source IS NULL THEN RETURN NULL; END IF;
-  SELECT r.achievement_revision,r.earned_at INTO STRICT g FROM public.game_account_achievement_grant_requests r
-   WHERE r.source_kind=NEW.source_kind AND r.source_event_id=NEW.source_event_id AND r.achievement_key=NEW.achievement_key;
-  PERFORM public.game_journal_progress_enqueue(v_source,'achievement',NEW.account_id,NULL,NULL,NULL,NULL,
-   NEW.achievement_key,g.earned_at,
-   concat('{"achievement_key":',to_json(NEW.achievement_key),',"definition_revision":',to_json(g.achievement_revision),
-    ',"progress":null,"target":null,"granted_at_unix_ms":"',g.earned_at,'"}'));
- EXCEPTION WHEN query_canceled OR OTHERS THEN
-  PERFORM public.game_journal_progress_gap('achievement',NEW.account_id,NULL,SQLSTATE);
- END;
- RETURN NULL;
-END $$;
-REVOKE ALL ON FUNCTION game_journal_capture_achievement() FROM PUBLIC;
-CREATE CONSTRAINT TRIGGER game_journal_achievement_granted AFTER INSERT ON game_account_achievements
- DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_journal_capture_achievement();
 
 -- A transfer to another Account and an Account closure only queue the erasure here; the worker
 -- does it. `character_id` NULL covers the whole Account.
