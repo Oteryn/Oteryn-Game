@@ -1,13 +1,24 @@
 # Proposal 18 · Account-wide session revocation from the panel
 
-**Status: PROPOSED.** Nothing in this file is accepted, advertised or executable.
-It adds no schema file, no catalogue entry and no permission grant.
-[GPO-4](gpo-4.md) stays the accepted contract of the revocation effect and wins where
-this file differs. Production needs a separate owner decision.
+**Status: ANSWERED BY PLATFORM, IMPLEMENTED IN GAME, NOT ADVERTISED.**
+[GPO-4](gpo-4.md) is the contract of the revocation effect and of the status read, and
+it wins where this file differs. This file keeps the reasons and the decisions.
+Production needs a separate owner decision.
 
 Source references are `path:line` at Game commit `7c62b4896c`. `M/` stands for
 `apps/game-server/migrations/`, `D/` for `crates/gameplay/durability/src/durability/`,
 `G/` for `crates/gameplay/dispatch/src/gameplay_transport/`.
+
+## Decisions
+
+| Question | Platform answer | In Game |
+| --- | --- | --- |
+| Is the generation raised in the transaction of a staff kick? | Yes. A record with cause 4 always has a generation above the one of the open session. | No change. Cause 4 always captures the open session. |
+| Is polling enough? | Yes: every 2 seconds, stop at 60 seconds, keep showing the last state. | No event. |
+| Is an `applied_at` column needed? | No. | No column. |
+
+**Open for the owner:** whether players see "removed by staff". Until then the player
+sees a lost connection, as today.
 
 ## 1. Proposal in short
 
@@ -15,9 +26,8 @@ Source references are `path:line` at Game commit `7c62b4896c`. `M/` stands for
   account, Platform commits a revocation with cause 4 (staff kick) and publishes it on
   `POST /internal/v1/identity/security-revocations/stream/read`. Game proposes no
   second write path: two writers would give two security generations for one account.
-- **What is missing is the answer.** Platform cannot see whether Game applied the
-  revocation and whether the player is gone. This proposal adds one read:
-  `account.session.revocation.status.get` v1.
+- **The answer is a read.** `account.session.revocation.status.get` v1 tells Platform
+  whether Game applied the revocation and whether the player is gone.
 - To end one named session, use [`character.session.disconnect`](gpo-3.md).
 
 ## 2. The effect (accepted, restated)
@@ -42,8 +52,8 @@ kick are Platform's: ADM risk classes do not apply to the stream.
   is lower than `native_security_generation` or unknown (`:208-210`). Cause 3 also
   captures a session whose grant was issued at or before `effective_at_ms`, because a ban
   leaves the generation unchanged (`:211-212`, `:219-227`). An unknown generation counts as revoked (`:296-312`).
-- **Platform must raise the generation before it publishes a kick.** A session that
-  already has the same generation is not captured by cause 4.
+- Cause 4 does not capture a session that already has the same generation. Platform
+  therefore raises the generation in the same transaction as the stream record.
 - The marker is terminal. The database refuses a new transport, a new connection
   generation or a prepared reconnect for a marked session (`M/2827:40-48`) and refuses
   a new session below the floor (`M/2827:52-56`).
@@ -145,15 +155,14 @@ another account), `ADM_FORBIDDEN`, `ADM_INVALID_PARAMS`, `ADM_EXPIRED`, `ADM_REP
   the revocation.
 - Audit: actor, case reference if given, `revocation_id`, account reference and returned
   `state`. No Character ID, token or reconnect material.
-- One account per request. Proposed poll interval: not below 2 seconds, stop after
+- One account per request. Poll interval: not below 2 seconds, stop after
   60 seconds and show the last state.
 - Indexed point reads on the read-only connection. No gameplay lock is taken.
 
-## 4. Not available today
+## 4. Not available
 
-- The status read itself: schema, view, grant and executor.
 - Which sessions a revocation captured, and when Game applied it. The receipt stores
-  neither (`M/2827:2-9`). An `applied_at` value would need a new column.
+  neither (`M/2827:2-9`). An `applied_at` value is not planned.
 - A push from Game when the player is gone. The panel must poll.
 - A typed close reason for the client. It needs a change of the game protocol.
 - A selective kick of one World or Channel through the stream. Use
@@ -162,13 +171,6 @@ another account), `ADM_FORBIDDEN`, `ADM_INVALID_PARAMS`, `ADM_EXPIRED`, `ADM_REP
 ## 5. Enablement
 
 The stream stays off per environment until the owner approves it. The pinned Platform
-receiver refuses the whole `/hello` for an unknown operation, so Platform accepts the
-catalogue entry before the agent policy advertises the read.
-
-## 6. Questions for Platform and the owner
-
-1. Does Platform raise the account security generation in the same transaction as a
-   staff kick? Without that, cause 4 captures nobody.
-2. Is the poll-based status enough, or is a Game event needed?
-3. Should the receipt get an `applied_at` column, for a "removed after" time in the panel?
-4. Does the owner want players to see "removed by staff"? That is separate protocol work.
+receiver refuses the whole `/hello` for an unknown operation, so the read is not
+advertised by default. Game merges the schemas and the signed vectors, Platform pins and
+deploys them and confirms, and then the operator adds the policy rule.

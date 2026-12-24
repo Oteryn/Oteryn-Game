@@ -1,20 +1,32 @@
 # Proposal 17 · Game event controls and case-bound activity timeline
 
-**Status: PROPOSED.** Nothing in this file is accepted, advertised or executable.
-It adds no schema file, no catalogue entry and no permission grant. It extends
-[GPO-11 §10.2 and §10.3](gpo-11.md) and [GPO-10 §8](gpo-10.md). The accepted
-documents win where they differ. Production needs a separate owner decision.
+**Status: ANSWERED BY PLATFORM, IMPLEMENTED IN GAME, NOT ADVERTISED.** The contracts
+are [GPO-11 §10.2 and §10.3](gpo-11.md) and [GPO-10 §9](gpo-10.md), and they win
+where this file differs. This file keeps the reasons and the decisions. Production
+needs a separate owner decision.
 
 Source references are `path:line` at Game commit `7c62b4896c`. `M/` stands for
 `apps/game-server/migrations/`, `D/` for `crates/gameplay/durability/src/durability/`.
 
+## Decisions
+
+| Question | Platform answer | In Game |
+| --- | --- | --- |
+| Is `CANCEL` alone useful as the first release? | Yes, at R4 with an approval, and only together with a live list of the instances. | `world.event.instance.list` v1 and `world.event.control` v1 come together. |
+| The five new event codes or only the fallbacks? | The new codes go into the schema. Game sends the fallbacks until Platform says that its new pin is deployed. | One agent switch, `event_error_codes_enabled`, off by default. |
+| Version 2 of the timeline or a separate operation? | A separate operation at version 1. The Platform catalogue takes only version 1 of a name. | `incident.evidence.activity.list` v1. The timeline v1 is unchanged. |
+| Is an account-wide subject needed? | No. | It stays refused with `CASE_SCOPE_REQUIRED`. |
+
+**Open for the owner:** the retention of the two activity families. 30 days is only a
+proposal. Game has no default: a scope must state its `retention_hours`, and no purge exists.
+
 ## Part A · `world.event.control` v1
 
-### A.1 What can be built today
+### A.1 What each action can do
 
 | Action | State today | Proposal |
 | --- | --- | --- |
-| `CANCEL` of a reserved legacy raid before its start | The Game effect exists (`M/3647`). It is revoked from every role (`M/3647:105-106`, `:177-178`) and has no agent, socket or executor registration. | Implement first. |
+| `CANCEL` of a reserved legacy raid before its start | The Game effect exists (`M/3647`). Migration 5244 connects it to the node socket. | Implemented. |
 | `START` of a new firing | Exists as `world.raid.trigger` and `world.raid.schedule` ([ADM-G13](adm-g13.md)), both R4. | Keep those operations. `START` here refuses with `EVENT_TRANSITION_INVALID`. |
 | `START` of an already reserved firing ahead of its time | Not available. The facts of a firing are immutable (`M/0153:44-55`). | Refuse. Cancel and trigger instead. |
 | `STOP` of a running firing | Not available. No operator owner exists. The scheduler only ends a run at its own end or on scope loss (`D/raid_runner/effects.rs:156`), and only that path has a cleanup action (`M/0782:57-58`). | Refuse with `EVENT_CLEANUP_UNSAFE` until a fenced cleanup owner with an exact asset manifest exists. Then R4. |
@@ -33,7 +45,7 @@ A receiver must offer only `CANCEL` until a later revision accepts another row.
   that is a strict subset of the World, with a step-up of at most five minutes and
   a dry run. No current event qualifies, so v1 refuses an R3 request with
   `ADM_RISK_CLASS_MISMATCH`.
-- Both requester and approver need a current grant in the Game authority snapshot
+- Requester and approver each need a current grant in the Game authority snapshot
   at commit ([GPO-0](gpo-0.md)).
 
 ### A.3 Request
@@ -68,16 +80,16 @@ Execution recomputes the plan under the scheduler locks and refuses a difference
 | `targets[]` = `channel_id`, `owner_generation` | frozen Channel owners, `M/3647:80-86`; at most 12 |
 | `old_state`, `new_state` | `SCHEDULED`, `CANCELLED`, `M/3647:92-102` |
 | `reward_impact`, `cleanup_impact` | `NONE`, `NONE`. Nothing was spawned or announced. |
-| `transitioned_at_ms`, new `state_revision` | execution only, `M/3647:163-170` |
+| `transitioned_at_ms`, new `state_revision` | execution only, `M/3647:163-170`. The result has `kind: transitioned`. |
 
 The result says that Game will not start this firing. The runner reads the
 withdrawal before it reserves, starts or announces (`D/raid_runner.rs:188`, `:256`, `:597`).
 
 ### A.5 Refusals
 
-The codes marked *new* are not in the closed `ErrorCode` enum
-(`crates/admin/contracts/src/envelope.rs`). The implementing revision adds them. For
-a receiver that does not know them, Game sends the fallback.
+The codes marked *new* were added to the closed `ErrorCode` enum
+(`crates/admin/contracts/src/envelope.rs`). Until the operator turns on
+`event_error_codes_enabled`, the agent sends the fallback.
 
 | Code | New | Retry | Fallback | Meaning |
 | --- | --- | --- | --- | --- |
@@ -96,8 +108,8 @@ a receiver that does not know them, Game sends the fallback.
 
 - The receipt key is `(issuer, operation_id)` and one firing can be cancelled once
   (`M/3647:5-13`). An exact replay returns the stored result and does nothing else.
-- Receipt, withdrawal and Game ledger entry commit in one transaction. The first two
-  exist. The ledger and effect-authority binding is part of the implementation.
+- Receipt, withdrawal and Game ledger entry commit in one transaction. The effect
+  authority of requester and approver is checked in the same transaction.
 - After an unknown commit, Platform reads the retained result. It never sends the
   operation again under a new ID.
 - Audit: actor, approver, ticket, definition and revision, targets, window, old and
@@ -105,104 +117,81 @@ a receiver that does not know them, Game sends the fallback.
 - One instance per command, at most 12 Channels, one command in flight per World.
 - The database owner reads the clock. A cancel at or after the start refuses.
 
-### A.7 Not available today
+### A.7 Not available
 
-- An executor, socket route, agent mapping, schema and vectors for this operation.
 - `STOP`, a Channel-scoped firing, and control of world event epochs or rounds.
 - A cancel of a firing whose advance announcement was already sent.
 - A reason text shown to players when an event is cancelled.
 
-The [event observation v1](gpo-11.md) supplies the instance list. It is opt-in per
-environment. The panel needs it, because no operation here lists instances.
+The [Runtime Status observation](gpo-11.md) lists running firings only, so a reserved
+firing never appears there. `world.event.instance.list` v1 is therefore an own
+operation. It shows reserved and running instances and whether each can be cancelled.
 
-## Part B · Activity families for `incident.evidence.timeline.list`
+## Part B · `incident.evidence.activity.list` v1
 
 ### B.1 Scope
 
-The accepted v1 returns only `case_linked_game_receipt` for a Character
-(`crates/admin/agent/src/channel/incident.rs:10-14`). Its closed schemas already name
-the families `session_transition` and `sanction_transition` and the subject
-`account`; Game refuses them. This part proposes Game producers for the two families
-and a version 2 result. It is a history for one assigned case. It is not general
-monitoring of players.
+The timeline `incident.evidence.timeline.list` v1 returns only
+`case_linked_game_receipt` and has no transition kind. Its schemas name the families
+`session_transition` and `sanction_transition`, and Game refuses them there. The two
+families have their own operation. It is a history for one assigned case. It is not
+general monitoring of players.
 
-Kind `query`, **R1**, version **2**. Permission `game.incident.evidence.read`.
-Restricted references need `game.incident.evidence.restricted.read` in addition.
-Both apply only inside the assigned case, World and subject.
+Kind `query`, **R1**, version **1**, permission `game.incident.evidence.read`.
+Restricted references need `game.incident.evidence.restricted.read` in addition. Both
+apply only inside the assigned case, World and Character.
 
-### B.2 Request
+### B.2 Request and result
 
-Same closed parameters as v1. `event_families` may now contain
-`session_transition` and `sanction_transition`. `subject.type` stays `character`.
-
-### B.3 Result version 2
-
-Version 1 carries no transition kind, so an old receiver cannot show what happened.
-Version 2 keeps every v1 field and adds the closed object `transition`:
+The params are those of the timeline v1. `event_families` takes the two activity
+families only. An event has the members of a timeline event and the closed object
+`transition`. The page adds `covered_from`, which also keeps an empty page apart from
+an empty timeline page.
 
 | Family | `kind` | Detail | Game owner |
 | --- | --- | --- | --- |
-| `session_transition` | `STARTED` | `session_generation` | `game_durability_reconnect_sessions`, start time `M/0180:5`, set by the database clock `:8-26` |
-| `session_transition` | `ENDED` | none | `game_character_session_ends`, `M/0596:10-14`, trigger `:23-38` |
-| `sanction_transition` | `APPLIED`, `REVOKED`, `EXPIRED` | `sanction_kind` | receipts `M/2835:26-35`, state streams `:14-23`; staff bans `M/0988:19-33`; staff disconnects `M/0988:38-44` |
-| `case_linked_game_receipt` | `RECEIPT` | `operation` | `M/3646:44-54`, projection `:61-105` |
+| `session_transition` | `STARTED` | `session_generation` | `game_durability_reconnect_sessions`, a fresh admission |
+| `session_transition` | `ENDED` | none | the same row, when the last session of the admission ends |
+| `sanction_transition` | `APPLIED`, `REVOKED`, `EXPIRED` | `sanction_kind` | `game_platform_enforcement_streams`, which also holds staff bans, mutes and warnings; `game_staff_disconnects` |
 
-`occurred_at` is the owner's committed database time. `evidence_epoch`,
-`source_revision`, redaction, watermark and gap state keep the v1 meaning. A
-restricted field stays masked unless the second permission holds.
+`occurred_at` is the database time of the projection, as in the timeline v1. The owner
+time that this file first proposed can be older than a page that was already read, and
+that page would then miss the event.
 
 Never included: chat or private messages, IP addresses, device data, reconnect
 material, tokens, raw journal rows, other Characters and the free text of a sanction.
 
-### B.4 How Game records it
+### B.3 How Game records it
 
-- A projection trigger on the owner's row inserts the event in the owner's own
-  transaction, only when an enabled scope matches the World and Character. It adds
-  no database round trip to a gameplay action. Without a matching scope it writes nothing.
-- The v1 event table requires an admin operation and ledger reference, both unique
-  (`M/3646:44-54`). The new families need their own table with the key
-  `(source_authority, evidence_epoch, event_id)`.
-- Coverage starts when the scope is enabled. Earlier history is not filled in, and
-  the response reports the start of coverage as a gap.
-- A duplicate projection of one owner row is a no-op. A row with the same key and
-  other content aborts.
+- Triggers of migration 5246 insert the event in the owner's own transaction, only for
+  an enabled case scope that also has a row in `incident_activity_scopes`. They add no
+  database round trip to a gameplay action. Without such a row they write nothing.
+- The families have their own table with the key
+  `(source_authority, evidence_epoch, event_id)` and their own revisions.
+- Private activities and houses open a successor session under the same admission.
+  These pairs are folded into one stay.
+- Coverage starts when the row is added. Earlier history is not filled in, and a window
+  that starts earlier is refused with `EVIDENCE_CUT_INCOMPLETE`.
+- A repeated projection of one owner row is a no-op. The same key with other content
+  aborts the owner's transaction.
 
-### B.5 Refusals, replay, audit, limits
+### B.4 Not available
 
-- `CASE_SCOPE_REQUIRED`, `EVENT_FAMILY_DENIED`, `WINDOW_OUTSIDE_RETENTION`,
-  `CURSOR_STALE`, `EVIDENCE_CUT_INCOMPLETE` exist and keep their meaning. A family
-  that is not enabled for the scope returns `EVENT_FAMILY_DENIED`.
-- Each page binds actor, case, query, evidence cut and policy revision. The same
-  operation returns the retained page receipt (`M/3646:144-149`). Access is checked
-  again for each page.
-- Each page writes a read audit (`M/3646:122-140`) with scope, window, families,
-  count and cursor digest, not with the disclosed values.
-- Page size 1–100, window at most 7 days, retention 30 days, purge at most 1,000 rows
-  per call (`M/3646:154-167`).
-
-### B.6 Not available today
-
-- Any producer for the two families and the version 2 schemas.
-- An `account` subject. Scopes are bound to one Character (`M/3646:3-14`). It needs
-  new scope columns and a policy decision.
-- A history of connection losses, reconnects and Channel switches. Game keeps only
-  the last release cause per Character, best effort (`M/5217:34-44`).
-- A filter for entries into and returns from private activities. Each uses its own session
-  row, so it would show as an extra end and start. The producer must fold these pairs.
-- The reason a session ended, and ends of sessions of a Character without a root row.
-- A start time for sessions created before `M/0180`.
+- An `account` subject, and sanctions of a whole account.
+- A history of connection losses, reconnects and Channel switches as such. A Channel
+  switch is a logout and a login, so it shows as an end and a start.
+- The reason a session ended.
+- An `EXPIRED` event for a sanction that only runs out and whose row does not change.
 - Character deaths. The receipts exist (`M/0016:39`) and could be a later family.
+- A purge of old activity events. It waits for the retention decision of the owner.
 
 ## Enablement
 
-The pinned Platform receiver refuses the whole `/hello` when it sees an operation or
-version it does not know, as recorded in [GPO-10](gpo-10.md#environment-enablement).
-Platform must therefore accept the catalogue first. The agent policy stays off until then.
+No operation of this file is in `/hello` by default. The pinned Platform receiver
+refuses the whole `/hello` when it sees an operation it does not know
+([GPO-10](gpo-10.md#environment-enablement)). The order is:
 
-## Questions for Platform and the owner
-
-1. Is `CANCEL` alone useful as the first release of `world.event.control`?
-2. Should Platform map the five new codes, or does it want only the fallbacks?
-3. Does Platform accept a version 2 timeline result, or a separate operation?
-4. Does the owner approve the two activity families, and 30 days of retention for them?
-5. Is an account-wide subject needed? Until decided it stays refused.
+1. Game merges the schemas and the signed vectors.
+2. Platform pins and deploys them.
+3. Platform confirms.
+4. The operator adds the policy rules, and turns on `event_error_codes_enabled`.

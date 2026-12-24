@@ -477,8 +477,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.teleport.params.schema.json` | `65a516440ad25091177916c86fc9bba2a6893975c75c1b371294952021ce819a` |
 | `player.teleport.result.schema.json` | `253fa30f73c8664b4c6af6ce26c1811885b5ab9fb36bba8061ae14c654925dc3` |
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
-| `proposal-17-event-controls-and-activity-timeline.md` | `ffcfa9d22f95e7387f273b7d3ec38287f8f3addef16995edeb74655ffed59abc` |
-| `proposal-18-account-session-revocation.md` | `3c0861fcc2f5ac186d4c5deb105ba8b4b60db3cc0916aafd982a3d9d66f88869` |
+| `proposal-17-event-controls-and-activity-timeline.md` | `359cc8dd082e1ab2ba93c2f406dd7b78993556783c848cd363ee2f8c6486f83d` |
+| `proposal-18-account-session-revocation.md` | `edada224daccd7ce0fc109a017678ecce839c330a9f7b43f04ec490dfb63d821` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
 | `result.schema.json` | `e9feb6c7bf3885e687834a679d3121d7bc466c1b3ea91705f3532a24cfe55a67` |
 | `revisions/2/result.schema.json` | `a68cea82f34f2d2310a0b7289065aac1d17dcfc9476f5a68eb28023cd4b4f7b4` |
