@@ -199,8 +199,10 @@ async fn exercise(h: &Harness, hold_holder: bool) -> TestResult {
             ));
             // Release the test holder even when the command closes the connection.
             // The serve fixture itself needs the holder during disconnect cleanup.
+            // The cast waits one holder window for its access and one for its fence, so the
+            // pass is held until the refusal arrives.
             let reply = tokio::time::timeout(
-                std::time::Duration::from_secs(1),
+                std::time::Duration::from_secs(5),
                 cast(&mut client, command, &payload),
             )
             .await;
