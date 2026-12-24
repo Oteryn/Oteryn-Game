@@ -103,10 +103,7 @@ pub(in crate::qualification) async fn provision_profile(
             .iter()
             .any(|entry| entry.item.item_definition_ref == reference)
     }) {
-        let response = client
-            .session_mut()
-            .equip_item_definition(reference)
-            .await?;
+        let response = equip_prepared(&mut client, reference).await?;
         if response.status != CommandStatus::Accepted
             || response.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
         {
@@ -133,6 +130,25 @@ pub(in crate::qualification) async fn provision_profile(
         "provisioning build=fenced level={expected_level} items=axe,rope,shovel reload=fresh_admission"
     ));
     Ok(client)
+}
+
+/// Prepares a fixture's equipment. A press the server refuses before dispatch, because a durable
+/// owner is busy, is sent again; every dispatched outcome returns to the caller.
+pub(super) async fn equip_prepared(
+    client: &mut oteryn_dev_client::DevClientSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult<oteryn_dev_client::ItemMoveOutcomeResult> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let response = client
+            .session_mut()
+            .equip_item_definition(reference)
+            .await?;
+        if response.status != CommandStatus::Rejected || tokio::time::Instant::now() >= deadline {
+            return Ok(response);
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
 }
 
 pub(super) fn item_index() -> TestResult<crate::content::item_ref::ItemDefinitionIndex> {

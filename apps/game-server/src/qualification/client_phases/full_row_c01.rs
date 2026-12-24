@@ -283,7 +283,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         {
             return Err(format!("step=equipment item={id} observed=no-carried-item").into());
         }
-        let outcome = client.session_mut().equip_item_definition(reference).await?;
+        let outcome = provisioning::equip_prepared(&mut client, reference).await?;
         if outcome.status != CommandStatus::Accepted || outcome.outcome != ItemMoveOutcome::Moved {
             return Err(format!("step=equipment item={id} slot={slot:?} observed={outcome:?} need=Moved").into());
         }

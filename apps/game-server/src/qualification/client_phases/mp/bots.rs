@@ -755,15 +755,10 @@ pub(super) async fn equip_axe(
         let (bot, after) = remaining.split_first_mut().ok_or("axe wielder missing")?;
         let equipped = while_servicing_liveness(
             async {
-                let result = async {
-                    TestResult::Ok(
-                        bot.client()?
-                            .session_mut()
-                            .equip_item_definition(axe)
-                            .await?,
-                    )
-                }
-                .await;
+                let result = match bot.client() {
+                    Ok(client) => provisioning::equip_prepared(client, axe).await,
+                    Err(error) => Err(error),
+                };
                 bot.contextualize("equip-axe", result)
             },
             async || {

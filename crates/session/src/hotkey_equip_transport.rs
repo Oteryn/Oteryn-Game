@@ -24,16 +24,21 @@ impl<S: SessionStream> Session<S> {
                 &payload,
             )
             .await?;
-        let decoded = if result.status != CommandStatus::Accepted {
-            Err(SessionError::InconsistentCommandResult {
+        // Like command 9, the server can refuse this one before dispatch. That keeps the session.
+        let decoded = if result.is_busy() {
+            self.last_refusal_detail = None;
+            Ok(ItemMoveOutcomeResult {
                 command_id: result.command_id,
                 status: result.status,
+                outcome: ItemMoveOutcome::Rejected,
+                result_server_sequence: result.server_sequence,
             })
         } else {
             self.item_result_payload(&result.payload)
                 .and_then(|(payload, detail)| {
                     let outcome =
                         hotkey_equip::decode_reply(payload).map_err(SessionError::ItemView)?;
+                    item_movement::check_move_status(result.command_id, result.status, outcome)?;
                     if outcome == ItemMoveOutcome::Moved && detail.is_some() {
                         return Err(SessionError::ItemView(
                             item_view::ItemViewWireError::Malformed,

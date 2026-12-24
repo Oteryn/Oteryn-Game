@@ -328,7 +328,7 @@ pub(super) async fn provision_boss_knight(
     };
     // The equip hotkey toggles an already-worn axe off.
     if !axe_equipped(&client) {
-        let equip = client.session_mut().equip_item_definition(weapon).await?;
+        let equip = provisioning::equip_prepared(&mut client, weapon).await?;
         if equip.status != CommandStatus::Accepted
             || equip.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
         {
