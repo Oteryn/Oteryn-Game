@@ -1,5 +1,5 @@
 //! Monster turns from memory: a turn with nothing to save asks for no write
-//! connection, and a stale copy is replaced before the turn after it.
+//! connection, and a stale copy is replaced beside the turns.
 use super::fixture::{Harness, debug, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::observe_passes;
@@ -7,8 +7,10 @@ use crate::gameplay_transport::{ComposedFreshAdmission, fixture_checkout};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::sync::Arc;
 
-/// A copy is read again at this age, which a slow machine can reach between two turns.
-const COPY_SERVES: std::time::Duration = std::time::Duration::from_secs(1);
+/// A turn trusts a refreshed copy up to this age, and the refresh reads it again
+/// at the second one. A slow machine can reach both between two steps of a case.
+const COPY_SERVES: std::time::Duration = std::time::Duration::from_secs(3);
+const COPY_REREAD: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -22,7 +24,7 @@ fn monster_turns_with_nothing_to_save_make_no_pass_postgres() -> TestResult {
 }
 
 #[test]
-fn a_changed_ground_replaces_the_copy_of_the_next_monster_turn_postgres() -> TestResult {
+fn a_changed_ground_replaces_the_copy_of_the_monster_turns_postgres() -> TestResult {
     run_case("monster_turn_stale", Case::StaleCopy)
 }
 
@@ -129,16 +131,22 @@ async fn no_pass(harness: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>) 
         sequence = next;
     }
     held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    // With the connection free a turn still does not take it.
+    for second in 5..=6 {
+        let (next, passes) = observe_passes(turns_at(owner, second)).await;
+        assert!(next > sequence, "second {second}: the think pass ran");
+        assert_eq!(passes, 0, "second {second}, free connection");
+        sequence = next;
+    }
 
     // The control: the same turns on the database do ask for the connection.
     set_memory_turn(owner, false).await;
-    let (_, passes) = observe_passes(turns_at(owner, 5)).await;
+    let (_, passes) = observe_passes(turns_at(owner, 7)).await;
     assert!(passes > 0, "the database turn makes a pass");
     Ok(())
 }
 
 async fn stale_copy(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
-    turns_at(owner, 1).await;
     let copy = async || {
         owner
             .states
@@ -149,24 +157,48 @@ async fn stale_copy(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
             .turn_facts()
             .ok_or("a copy of the facts")
     };
+    // Nothing refreshes the copy beside these turns: each reads its own first.
+    turns_at(owner, 1).await;
     let first = copy().await?;
     turns_at(owner, 2).await;
+    let held = copy().await?;
+    assert!(held.read_after(&first));
+
+    // With the refresh beside them the turns read nothing.
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .native_profile_pass
+        .note_refresh();
+    turns_at(owner, 3).await;
     assert!(
-        Arc::ptr_eq(&first, &copy().await?) || first.age() >= COPY_SERVES,
-        "nothing changed: the copy serves on without a read"
+        Arc::ptr_eq(&held, &copy().await?) || held.age() >= COPY_SERVES,
+        "the copy serves on without a read"
     );
     owner.states.loop_ground.invalidate();
     let epoch = owner.states.loop_ground.epoch();
-    assert!(
-        first.stale(epoch),
-        "a drop or a pickup makes the copy stale"
-    );
-    turns_at(owner, 3).await;
-    let next = copy().await?;
-    assert!(!Arc::ptr_eq(&first, &next), "the stale copy was discarded");
-    assert!(!next.stale(epoch) || next.age() >= COPY_SERVES);
-    assert!(next.read_after(&first));
+    assert!(held.stale(epoch), "a drop or a pickup makes the copy stale");
+    let shutdown = oteryn_foundation::CancellationToken::new();
+    let next = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::select! {
+            () = owner.run_monster_turn_facts(&shutdown) => Err("the refresh ended"),
+            next = async {
+                loop {
+                    let next = copy().await?;
+                    if !Arc::ptr_eq(&held, &next) {
+                        return Ok::<_, &'static str>(next);
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            } => next,
+        }
+    })
+    .await??;
+    assert!(!next.stale(epoch) || next.age() >= COPY_REREAD);
+    assert!(next.read_after(&held));
     // An older read that finishes late does not replace the newer one.
-    assert!(!first.read_after(&next));
+    assert!(!held.read_after(&next));
     Ok(())
 }

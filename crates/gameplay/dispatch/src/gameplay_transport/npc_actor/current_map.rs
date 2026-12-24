@@ -127,7 +127,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let native = self.active_generation?.native_gameplay()?;
         let map = self.bundle_map()?;
         let expected = proposal.expected_position();
-        let facts = self.npc_walk_facts(room, native).await?;
+        let facts = self.npc_walk_facts(room, native).await;
         // The database read shares the Item owner's lane; memory waits for no writer.
         let permit = match facts {
             Some(_) => None,
@@ -262,35 +262,31 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// The Channel's copy of the current Item rows, read again when an Item changed.
-    /// `Some(None)` selects the database read; `None` ends this think without a step.
+    /// `None` selects the database read: the switch is off, or there is no copy.
     async fn npc_walk_facts(
         &self,
         room: &crate::content::QualifiedNativeEntryRoom,
         native: &NativeGameplayState,
-    ) -> Option<Option<std::sync::Arc<MonsterTurnFacts>>> {
+    ) -> Option<std::sync::Arc<MonsterTurnFacts>> {
         use super::super::monster_profile_cycle::memory_turn::reads_memory;
         let due = {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             if !reads_memory(&states, room) {
-                return Some(None);
+                return None;
             }
             self.monster_turn_facts_due(&runtime, &mut states, room, native)
         };
-        if let Some(request) = due
-            && !self.load_monster_turn_facts(room, native, request).await
-        {
-            return None;
+        if let Some(request) = due {
+            self.load_monster_turn_facts(room, native, request).await;
         }
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
-        // A Ground too large for a copy keeps the database read.
-        Some(
-            states
-                .native_profile_pass
-                .turn_facts()
-                .filter(|facts| facts.matches(&runtime)),
-        )
+        // Without a copy (too much Ground, a failed read) the database read runs.
+        states
+            .native_profile_pass
+            .turn_facts()
+            .filter(|facts| facts.matches(&runtime))
     }
 
     /// One step from memory. The Item copy may be up to one change behind: an item

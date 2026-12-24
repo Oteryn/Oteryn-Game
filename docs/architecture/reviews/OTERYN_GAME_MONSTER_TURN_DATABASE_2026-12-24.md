@@ -69,16 +69,18 @@ memory only. After a restart monsters spawn again.
 2. Rows 2, 4 to 9 come from `MonsterTurnFacts` (`D/monster_turn_facts.rs`), one copy per channel. It
    is read outside every guard on the secondary connections, not on the write connection. A copy of
    another owner, scope generation or content is refused; a changed ground epoch, a changed set of
-   players or an age of one second asks for a new one.
+   players or an age of one second asks for a new one. A refresh beside the turns reads it every
+   100 ms at most; a turn on its own reads it first. After a failed read the turn uses the copy it
+   has, or the database without one: monsters never stand still for a lost read.
 3. A fact the copy lacks stops that part of the turn before it changed anything. It is read for the
-   next turn.
+   next turn. A rule that needs its own rows puts the turns of the next second on the database.
 4. Facts only steer the turn. A write never trusts them: its own transaction reads the rows it
    changes again under their lock, and refuses when they moved.
 5. Item pushes and creature fields that a turn decided (row 14, `commit_creature_source_items`) are
    written after the turn, by the same exactly-once writers and receipts, without a guard.
 6. Kill credit, corpses and loot keep their queue and their exactly-once settlement. The corpse and
-   its items are created in one transaction with one `ItemInstanceId` each, and a pickup moves that
-   row; memory never owns an item.
+   each of its items has one `ItemInstanceId` and one mint receipt; an item can only be minted into a
+   corpse that is saved, and a pickup moves that same row. Memory never owns an item.
 
 The switch is `OTERYN_MONSTER_TURN_MEMORY`. It is on by default; exactly `0` returns monster turns,
 NPC steps, raid waves and raid waiting to the database. Three changes only removed a needless pass
@@ -101,6 +103,9 @@ None of these is reached by an ordinary monster's turn.
 | Place | Why it stays |
 |---|---|
 | Turn of a pinned quest room; living herald; Bakragore's first think; Megalomania's flood (`GT/monster_profile_cycle.rs`) | the turn itself fixes a durable quest phase, kill credit or removal; the old transaction keeps both sides together |
+| Rules that need their own rows (`MAP::database`, `scope_transaction`): Rotten Blood taints, Rotten area players, Bakragore preparation, the Dead Aspect floor step | only their quest rooms and bosses ask; the turn is refused once, then runs on the database for up to a second |
+| NPC step with the switch off or without a copy (`GT/npc_actor/current_map.rs`) | the fallback; the ordinary step makes no pass |
+| Spell lane of a memory wave, cue or push (`optional_spell_lane_permit`) | not a pass, but it waits for an item writer of the channel; it keeps one order between placement and item writes |
 | Ground of more than 65,536 rows in one channel | too large for a copy; the database turn runs, a copy is tried again after 60 s |
 | First copy of a channel, and a fact the copy lacks | the turn needs its first facts; no guard is held |
 | `read_native_health_names` (`GT/monster_ai_cycle.rs`) | only while a creature whose health name is unknown lives |
@@ -112,6 +117,7 @@ None of these is reached by an ordinary monster's turn.
 | Raid wave or cue whose area does not fit a copy | falls back to the old transaction |
 | Cake extraction, Feroxa map and spectators, Pale Count lair (`GT/raid_live_world/`) | the event state is durable and shared by the channels |
 | `check_raid_schedules` once a minute, `publish_raid_activity` | the draw changes the durable chance and check slot of the World, which all channels share under one lock; background pass, no guard |
+| `poll_bank_robbery`, `poll_world_creature_cycle`, `project_world_change_counters` (`apps/game-server/src/node/raid_scheduler.rs`), each one pass a second in every channel, also with nothing due | not part of a turn and another owner's file; the largest idle load that is left, and a World clock in memory would remove it |
 | Item and world sweeps (`GT/source_item_cycle.rs`) | item deadlines and map items; not part of a turn |
 | NPC town crier text (`GT/npc_voice.rs`) | the announcement board; only when that NPC speaks |
 

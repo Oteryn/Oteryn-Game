@@ -410,10 +410,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(room) = self.monster_ai_room()
         {
             drop(runtime);
-            if self.load_monster_turn_facts(room, content, request).await {
-                Box::pin(self.drain_monster_melee_with_permit(permit, now)).await?;
-            }
-            return Ok(());
+            self.load_monster_turn_facts(room, content, request).await;
+            return Box::pin(self.drain_monster_melee_with_permit(permit, now)).await;
         }
         // SPAWN-1a (CREATURE-AI-0 §6.3): the respawn occurrences due on this owner turn run
         // before the creature think pass, whether or not melee content is active.
@@ -767,14 +765,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || runtime.has_pending_source_creature_deaths()
         {
             // The first turn of this Channel, or one after creatures were just
-            // admitted: read its facts first. The pass stays due.
+            // admitted: read its facts first, then run this turn.
             if states.native_profile_pass.turn_facts().is_none()
                 && let Some(request) =
                     self.monster_turn_facts_due(&runtime, &mut states, room, content)
             {
                 drop((attack, states, runtime));
                 self.load_monster_turn_facts(room, content, request).await;
-                return Ok(());
+                return Box::pin(self.drain_monster_melee_with_permit(permit, now)).await;
             }
             #[cfg(test)]
             trace.set("ai_profile_call");

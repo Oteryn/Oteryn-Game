@@ -1,6 +1,7 @@
 //! Independently current read at the physical spawn/publication boundary.
-//! The caller retains this transaction through the live effect; the returned
-//! boolean is not an ownership token and must never escape that owner turn.
+//! A caller that holds the runtime retains the transaction through the live effect.
+//! [`DurabilityRoot::prove_raid_effect`] reads the same rows with no guard held; its
+//! answer is no ownership token, and the acknowledgement proves every fact again.
 use super::{
     ClaustrophobicRaidCue, CommittedRaidAction, CommittedRaidStep, DurabilityError, DurabilityRoot,
     NodeIncarnationProof, begin_semantic_transaction, claustrophobic_cue_pending_in_transaction,
@@ -14,7 +15,7 @@ use sqlx::{Postgres, Row, Transaction};
 /// False means the identical effect is already acknowledged and must not be
 /// published or spawned again. A changed pin, body, generation or lost effect
 /// authorizes no live action. Existing lock order is reset -> assignment ->
-/// firing -> run -> effect; the caller's physical Item guard stays held too.
+/// firing -> run -> effect.
 pub async fn raid_effect_pending_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,

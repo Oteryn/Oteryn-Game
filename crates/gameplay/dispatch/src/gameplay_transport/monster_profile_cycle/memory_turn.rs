@@ -27,6 +27,10 @@ const REFUSAL_HOLD: std::time::Duration = std::time::Duration::from_secs(60);
 /// Reads that a raid effect may spend until its whole area is in memory.
 const AREA_READS: usize = 4;
 
+/// After a failed read turns run on the copy they have, or on the database
+/// without one, for this long. Monsters never stand still for a lost read.
+const READ_RETRY: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// How often the copy is refreshed beside the turns while something changed.
 const REFRESH_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 /// A turn trusts the refresh beside it only while that one is alive and the copy
@@ -74,21 +78,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<MonsterTurnFactsRequest> {
         if !reads_memory(states, room)
             || states.native_profile_pass.facts_refused()
+            || states.native_profile_pass.read_failed()
+            || states.native_profile_pass.database_turn_held()
             || states.native_profile_pass.take_fresh_facts()
             || states.native_profile_pass.refreshed_beside(runtime)
         {
             return None;
         }
-        self.stale_facts_request(runtime, states, room, native)
+        // Without a refresh beside the turns every turn reads its own copy.
+        let alone = !states.native_profile_pass.refresher_runs();
+        self.stale_facts_request(runtime, states, room, native, alone)
     }
 
-    /// The read that makes the copy current, when something changed.
+    /// The read that makes the copy current, when something changed or `alone`.
     fn stale_facts_request(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         room: &QualifiedNativeEntryRoom,
         native: &NativeGameplayState,
+        alone: bool,
     ) -> Option<MonsterTurnFactsRequest> {
         let epoch = self.states.loop_ground.epoch();
         let players = states
@@ -100,10 +109,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let current = current.as_deref().filter(|facts| facts.matches(runtime));
         // Without a player nothing here is seen: the copy serves until a turn
         // misses a fact.
-        if current.is_some_and(|facts| {
-            !facts.stale(epoch)
-                || (players.is_empty() && !facts.has_misses() && !facts.database_required())
-        }) {
+        if !alone
+            && current.is_some_and(|facts| {
+                !facts.stale(epoch)
+                    || (players.is_empty() && !facts.has_misses() && !facts.database_required())
+            })
+        {
             return None;
         }
         let published = self
@@ -157,7 +168,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .native_profile_pass
                     .turn_facts()
                     .filter(|facts| facts.matches(&runtime))
-                    .and_then(|_| self.stale_facts_request(&runtime, &states, room, native))
+                    .and_then(|_| self.stale_facts_request(&runtime, &states, room, native, false))
             };
             if let Some(request) = request {
                 self.load_monster_turn_facts(room, native, request).await;
@@ -165,14 +176,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// Read the facts with no guard held. `false` when they could not be read:
-    /// the turn stays due.
+    /// Read the facts with no guard held. After a failed read the next turn runs
+    /// on the copy it has, or on the database.
     pub(in crate::gameplay_transport) async fn load_monster_turn_facts(
         &self,
         room: &QualifiedNativeEntryRoom,
         native: &NativeGameplayState,
         request: MonsterTurnFactsRequest,
-    ) -> bool {
+    ) {
         let previous = self
             .states
             .spell_states
@@ -180,7 +191,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .native_profile_pass
             .turn_facts();
-        let Ok(facts) = self
+        let read = self
             .root
             .load_monster_turn_facts(
                 self.character,
@@ -190,17 +201,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request,
                 previous.as_deref(),
             )
-            .await
-        else {
-            return false;
-        };
-        self.states
-            .spell_states
-            .lock()
-            .await
-            .native_profile_pass
-            .install_turn_facts(facts.map(Arc::new));
-        true
+            .await;
+        let mut states = self.states.spell_states.lock().await;
+        match read {
+            Ok(facts) => states
+                .native_profile_pass
+                .install_turn_facts(facts.map(Arc::new)),
+            Err(_) => states.native_profile_pass.note_failed_read(),
+        }
     }
 
     /// The Item facts of these areas, read now with no guard held. `None` selects
@@ -378,6 +386,7 @@ pub(super) struct MemoryTurnState {
     refreshed: Option<std::time::Instant>,
     /// When this Channel's Ground last was more than a copy may hold.
     refused_at: Option<std::time::Instant>,
+    failed_at: Option<std::time::Instant>,
     casts: std::collections::VecDeque<Arc<CapturedCreatureCast>>,
     #[cfg(test)]
     enabled: Option<bool>,
@@ -411,19 +420,43 @@ impl retained::ProfilePassOwner {
             return;
         }
         self.memory.refused_at = facts.is_none().then(std::time::Instant::now);
+        self.memory.failed_at = None;
         self.memory.facts = facts;
         self.memory.fresh = true;
     }
 
-    fn note_refresh(&mut self) {
+    fn note_failed_read(&mut self) {
+        self.memory.failed_at = Some(std::time::Instant::now());
+    }
+
+    fn read_failed(&self) -> bool {
+        self.memory
+            .failed_at
+            .is_some_and(|at| at.elapsed() < READ_RETRY)
+    }
+
+    /// A turn met a rule that needs its rows: the turns after it run on the
+    /// database, and a new copy is tried a second later.
+    fn database_turn_held(&self) -> bool {
+        self.memory
+            .facts
+            .as_ref()
+            .is_some_and(|facts| facts.database_required() && facts.age() < READ_RETRY)
+    }
+
+    pub(in crate::gameplay_transport) fn note_refresh(&mut self) {
         self.memory.refreshed = Some(std::time::Instant::now());
+    }
+
+    fn refresher_runs(&self) -> bool {
+        self.memory
+            .refreshed
+            .is_some_and(|at| at.elapsed() < REFRESH_ALIVE)
     }
 
     /// Whether the held copy is complete and kept current beside the turns.
     fn refreshed_beside(&self, runtime: &ChannelRuntimeV1) -> bool {
-        self.memory
-            .refreshed
-            .is_some_and(|at| at.elapsed() < REFRESH_ALIVE)
+        self.refresher_runs()
             && self.memory.facts.as_ref().is_some_and(|facts| {
                 facts.matches(runtime)
                     && facts.age() < REFRESH_ALIVE
@@ -499,5 +532,16 @@ mod tests {
             owner.facts_refused(),
             "a Ground that no copy holds keeps the database turn"
         );
+    }
+
+    #[test]
+    fn a_failed_read_holds_no_turn_and_ends_with_the_next_read() {
+        let mut owner = retained::ProfilePassOwner::default();
+        assert!(!owner.read_failed());
+        owner.note_failed_read();
+        assert!(owner.read_failed(), "the next turn asks for no read");
+        assert!(owner.turn_facts().is_none(), "without a copy: the database");
+        owner.install_turn_facts(None);
+        assert!(!owner.read_failed());
     }
 }
