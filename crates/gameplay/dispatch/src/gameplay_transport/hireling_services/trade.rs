@@ -2,6 +2,7 @@
 use super::*;
 use crate::durability::npc_trade::{HirelingTradeSelection, NpcTradeError};
 
+#[derive(Clone)]
 pub(super) struct Window {
     category: u8,
     page: u32,

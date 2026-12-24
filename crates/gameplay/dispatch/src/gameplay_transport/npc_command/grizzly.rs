@@ -12,7 +12,7 @@ use oteryn_gameplay_quests::quest::grizzly_adams::{
 
 type Context = (u64, u64, String);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Conversation {
     context: Option<Context>,
     topic: Topic,

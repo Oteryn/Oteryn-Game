@@ -89,12 +89,26 @@ fn nested_food_two_bags_deep_burns_once_and_replays() -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let inventory = used
-            .harness
-            .root
-            .read_item_use_inventory(&authority, &used.harness.node, item_fence()?)
-            .await
-            .map_err(debug)?;
+        // The passes of this read are reads: a holder refused after them leaves nothing issued,
+        // so the USE parks and repeats instead of ending its session.
+        let (inventory, refused) = crate::durability::track_holder_use(async {
+            let inventory = used
+                .harness
+                .root
+                .read_item_use_inventory(&authority, &used.harness.node, item_fence()?)
+                .await
+                .map_err(debug)?;
+            crate::durability::note_refused_checkout_for_test();
+            Ok::<_, Box<dyn std::error::Error>>((
+                inventory,
+                crate::durability::checkout_refusal_ended_attempt(false),
+            ))
+        })
+        .await?;
+        assert!(
+            refused.is_some(),
+            "a carried inventory read counts as issued"
+        );
         assert_eq!(inventory.nested.len(), 4);
         assert!(
             inventory

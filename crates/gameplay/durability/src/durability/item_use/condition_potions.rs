@@ -325,7 +325,7 @@ impl DurabilityRoot {
                 Err(error) => return Ok(Err(error)),
             }
             if !write_new {
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Ok(None));
             }
             let tuple = tx.tuple();

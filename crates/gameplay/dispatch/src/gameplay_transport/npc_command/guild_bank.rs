@@ -14,7 +14,7 @@ pub(super) struct Conversation<'a> {
     pub npc_key: &'a str,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Context {
     fence: CurrentCharacterItemFence,
     npc: EntityRef,
@@ -22,12 +22,14 @@ struct Context {
     conversation_generation: u64,
 }
 
+#[derive(Clone)]
 pub(super) struct Pending {
     context: Context,
     expires_at_ms: u64,
     step: Step,
 }
 
+#[derive(Clone)]
 enum Step {
     Amount,
     Recipient(u64),

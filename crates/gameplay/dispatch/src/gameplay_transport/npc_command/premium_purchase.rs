@@ -9,6 +9,7 @@ use crate::durability::npc_purchase::{
 };
 use crate::foundation::{CommandId, CommandRef};
 
+#[derive(Clone)]
 pub(super) struct PendingPurchase {
     service: PremiumNpcService,
     quest_stage: Option<QuestBlessingOffer>,

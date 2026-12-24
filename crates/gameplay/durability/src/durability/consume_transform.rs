@@ -488,7 +488,7 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;
                 return Ok(Some(result));
             }
-            if probe { tx.commit(deadline).await?; return Ok(None); }
+            if probe { tx.commit_read(deadline).await?; return Ok(None); }
             let mut request = request;
             if let ActionContext::DispenserMapTarget(frozen) = context.3 {
                 use super::map_item_mint::{MapItemMintError, MapItemMintOutcome, commit_frozen_in_transaction};
