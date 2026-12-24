@@ -15,9 +15,13 @@ use tokio::time::Instant;
 /// connections come after this. In the usual case one save takes some milliseconds.
 pub const LIST_SAVED_AT_STOP: Duration = Duration::from_secs(15);
 
-/// The most time the positions and the training of one round may take. The save of what waits already is not held
+/// The most time the positions of one round may take. The save of what waits already is not held
 /// up by a lock of the running game.
 const POSITIONS_WITHIN: Duration = Duration::from_secs(1);
+
+/// As [`POSITIONS_WITHIN`], for the tries, the mana and the stamina. The players that it does not
+/// reach are taken in a later round.
+const TRAINING_WITHIN: Duration = Duration::from_secs(1);
 
 /// From one line about ordinary saves to the next.
 const LINE_EVERY: Duration = Duration::from_secs(60);
@@ -77,17 +81,19 @@ struct ListOwner<'o, 'a, 'f, 's> {
 
 impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
     async fn collect(&self, journal: &ChannelJournal) {
-        let present = async {
-            tokio::join!(
-                self.owner.record_positions(journal),
-                self.owner.record_everybody_s_training(journal),
-            );
-        };
-        if tokio::time::timeout(POSITIONS_WITHIN, present)
+        let positions = self.owner.record_positions(journal);
+        if tokio::time::timeout(POSITIONS_WITHIN, positions)
             .await
             .is_err()
         {
             operator_event("event=channel_save_positions_late");
+        }
+        let training = self.owner.record_everybody_s_training(journal);
+        if tokio::time::timeout(TRAINING_WITHIN, training)
+            .await
+            .is_err()
+        {
+            operator_event("event=channel_save_training_late");
         }
     }
 

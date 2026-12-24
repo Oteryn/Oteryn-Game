@@ -9,6 +9,7 @@ use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelSave, ChannelStore, GROUP_TIME, KillMember, OpenFailure,
     SaveOutcome, SaveRefusal, SaveRefusalReason, SavedBatch,
 };
+use crate::durability::character_build::{BuildFormula, BuildOccurrence, DurableBuildState};
 use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
 use crate::durability::character_last_position::{LastPositionCell, LastPositionRecord};
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
@@ -1269,6 +1270,63 @@ async fn an_action_under_the_spell_lane_needs_no_revision_slot() {
         () = seconds(6) => {}
     }
     assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+}
+
+struct Steps;
+
+impl BuildFormula for Steps {
+    fn required(&self, _: &str, _: usize, _: u16) -> Option<u64> {
+        Some(1_000)
+    }
+
+    fn digest(&self) -> [u8; 32] {
+        [1; 32]
+    }
+
+    fn content_revision(&self) -> &str {
+        "content-1"
+    }
+}
+
+/// Sword tries from `from` to `to`, and one minute of hunting.
+fn tries(seed: u8, (from, to): (u64, u64), minutes: u16) -> TrainingChange {
+    let build = |tries| {
+        let mut skills = [(10, 0); 7];
+        skills[2] = (10, tries);
+        DurableBuildState::new("knight", (0, 0), skills).expect("build")
+    };
+    TrainingChange::new(
+        BuildOccurrence::from_bytes(id(seed)).expect("occurrence"),
+        build(from),
+        build(to),
+        (minutes, minutes - 1),
+        &Steps,
+    )
+    .expect("training")
+}
+
+/// A writer of tries or stamina outside the list asks whether the stored build is behind memory.
+/// It is until the save, whose COMMIT was not answered at first, and only for that player.
+#[tokio::test(start_paused = true)]
+async fn unsaved_training_is_known_until_it_is_saved() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.faults = [Fault::LostAfter].into());
+    let trained = |actor| journal.owes_training(session(actor).game_session);
+    load(&journal, A);
+    act(&journal, 1, A, &[50]).expect("potion");
+    assert!(!trained(A), "an item is not training");
+    journal
+        .record_training(session(A), tries(60, (0, 5), 100))
+        .expect("tries");
+    journal
+        .record_training(session(A), tries(61, (5, 9), 99))
+        .expect("more tries");
+    assert!(trained(A));
+    assert!(!trained(B));
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert!(!trained(A));
+    assert_eq!(store.with(|durable| durable.number), 1, "written once");
+    assert_eq!(owner.dropped(), []);
 }
 
 /// One member of a group is refused. What came before it and what shares nothing with it is saved.

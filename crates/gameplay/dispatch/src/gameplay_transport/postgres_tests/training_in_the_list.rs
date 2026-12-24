@@ -124,6 +124,7 @@ async fn play(h: &Harness) -> TestResult {
         states.load_stamina(&runtime, actor, session, rested);
     }
     owner.open_list(true).await.ok_or("a new list")?;
+    let journal = std::sync::Arc::clone(owner.states.journal.get().ok_or("the list is on")?);
     assert!(owner.track_restored(session, actor, &AdmissionPosition::FirstLogin, fence));
     let item_fence = fence.item_fence();
     let hunt = async |now| {
@@ -141,8 +142,11 @@ async fn play(h: &Harness) -> TestResult {
     assert!(spent < rested);
     assert_eq!(
         owner.save_spell_training(actor, session, false).await,
-        TrainingSave::Saved
+        TrainingSave::NotApplicable,
+        "no level is reached, so the next round takes it"
     );
+    assert!(!owner.owes_training(session));
+    owner.record_everybody_s_training(&journal).await;
     {
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
@@ -164,15 +168,16 @@ async fn play(h: &Harness) -> TestResult {
     // The next tries take the minutes along. Both entries are one receipt, and a forced save
     // answers when it is durable.
     hit(&owner, actor, session, formula).await?;
-    assert_eq!(
-        owner.save_spell_training(actor, session, false).await,
-        TrainingSave::Saved
-    );
+    owner.record_everybody_s_training(&journal).await;
     let stop = CancellationToken::new();
     let (end, played) = tokio::join!(owner.run_list_saver(&stop), async {
         let played = async {
             let saved = owner.save_spell_training(actor, session, true).await;
-            assert_ne!(saved, TrainingSave::Unknown);
+            assert_eq!(
+                saved,
+                TrainingSave::NotApplicable,
+                "nothing new, and all is saved"
+            );
             assert!(!owner.owes_training(session));
             assert_eq!(receipts(h).await?, before + 1);
             assert_eq!(stored_stamina().await?, i32::from(spent));
@@ -186,10 +191,7 @@ async fn play(h: &Harness) -> TestResult {
             // The end of a session saves what is recorded. What comes after it goes past the
             // closed list.
             hit(&owner, actor, session, formula).await?;
-            assert_ne!(
-                owner.save_spell_training(actor, session, false).await,
-                TrainingSave::Unknown
-            );
+            owner.record_everybody_s_training(&journal).await;
             let left = owner
                 .leave_list([item_fence], Duration::from_secs(5))
                 .await

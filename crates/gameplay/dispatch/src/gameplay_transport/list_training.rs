@@ -18,6 +18,18 @@ use std::time::Duration;
 /// that writes is a run.
 const RUN_WITHIN: Duration = Duration::from_millis(20);
 
+/// Which training is recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Take {
+    /// All of it now. It waits for whoever has the Character.
+    Forced,
+    /// All of it. A Character that is busy is left for the next round.
+    Round,
+    /// Only what reaches a level now. The rest goes with the next round of the saver, so that the
+    /// commands that need the stored rows do not find an unsaved entry between two rounds.
+    Due,
+}
+
 /// What became of the training of one session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Listed {
@@ -33,7 +45,8 @@ enum Listed {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Save the training of `session` through the list. `None`: write it directly. A forced save
-    /// answers when it is durable. Another one answers when it is recorded.
+    /// answers when it is durable. Another one records a new level only, and leaves the rest to
+    /// the next round of the saver.
     ///
     /// The caller holds no lane, no `RevisionSlot` and no guard of the runtime.
     pub(super) async fn list_training(
@@ -44,7 +57,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         budget: &AdmissionRetryBudget<'_>,
     ) -> Option<TrainingSave> {
         let (journal, owner) = self.training_list(session)?;
-        let listed = self.record_training(journal, owner, actor, force).await;
+        let take = if force { Take::Forced } else { Take::Due };
+        let listed = self.record_training(journal, owner, actor, take).await;
         if force
             && journal.owes_training(session)
             && !journal.items_saved(&[owner], &[], budget.deadline).await
@@ -70,12 +84,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_some_and(|journal| journal.owes_training(session))
     }
 
+    /// Whether the next round of the saver takes the hunting stamina of `session` along with the
+    /// tries and the mana that wait.
+    pub(super) async fn next_round_trains(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.training_list(session).is_some()
+            && self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .waits_to_train(actor, session)
+    }
+
     /// The training of every player here, for one round of the saver.
     pub(super) async fn record_everybody_s_training(&self, journal: &ChannelJournal) {
         for (session, actor) in self.states.last_positions.tracked_actors() {
             if let Some((_, owner)) = self.training_list(session) {
                 // What is not recorded now is taken in the next round, or by the direct writers.
-                let _ = self.record_training(journal, owner, actor, false).await;
+                let _ = self
+                    .record_training(journal, owner, actor, Take::Round)
+                    .await;
             }
         }
     }
@@ -95,7 +127,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         journal: &ChannelJournal,
         owner: SaveSession,
         actor: ExactActorRef,
-        force: bool,
+        take: Take,
     ) -> Listed {
         let session = owner.game_session;
         if journal.ending(owner) == Some(Ended::Over) {
@@ -109,11 +141,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Listed::Direct;
         };
         {
+            let now = self.owner_now().get();
             let states = self.states.spell_states.lock().await;
-            let tries = states.actors.iter().any(|(owned, played, state)| {
-                *owned == actor && *played == session && state.has_training_to_flush()
-            });
-            if !tries && !states.stamina_to_flush(actor, session) {
+            let wanted = match take {
+                Take::Forced | Take::Round => {
+                    states.waits_to_train(actor, session) || states.stamina_to_flush(actor, session)
+                }
+                Take::Due => states.actors.iter().any(|(owned, played, state)| {
+                    *owned == actor
+                        && *played == session
+                        && state.training_checkpoint_due_at(formula, now, false)
+                }),
+            };
+            if !wanted {
                 return Listed::Nothing;
             }
         }
@@ -122,7 +162,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !matches!(run, Ok(false)) {
             return Listed::Direct;
         }
-        let (_slot, runtime, mut states) = if force {
+        let (_slot, runtime, mut states) = if take == Take::Forced {
             match self.lock_training_turn(owner.character).await {
                 Ok(turn) => turn,
                 Err(_) => return Listed::Busy,
@@ -209,6 +249,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 impl ChannelSpellStates {
+    fn waits_to_train(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.actors.iter().any(|(owned, played, state)| {
+            *owned == actor && *played == session && state.has_training_to_flush()
+        })
+    }
+
     /// The last banked stamina and what hunting left of it. `None` while a direct write of the
     /// stamina is not settled. Stamina that grew is not in the answer.
     fn listed_stamina(&self, actor: ExactActorRef, session: GameSessionId) -> Option<(u16, u16)> {

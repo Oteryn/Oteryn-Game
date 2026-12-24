@@ -213,7 +213,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return TrainingSave::NotApplicable;
         }
         let budget = AdmissionRetryBudget::for_optional_read(self.root);
-        self.save_training_support(actor, session, false, &budget)
+        // The next round of the list takes the stamina with the tries that wait for it.
+        let listed = self
+            .next_round_trains(actor, session)
+            .await
+            .then_some(TrainingSave::NotApplicable);
+        self.save_training_support(actor, session, false, listed, &budget)
             .await
             .map_or_else(|outcome| outcome, |()| TrainingSave::NotApplicable)
     }
@@ -253,14 +258,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<TrainingSave, DurabilityError> {
+        let listed = self.list_training(actor, session, force, budget).await;
+        if force && listed == Some(TrainingSave::Unknown) {
+            return Ok(TrainingSave::Unknown);
+        }
         if let Err(outcome) = self
-            .save_training_support(actor, session, force, budget)
+            .save_training_support(actor, session, force, listed, budget)
             .await
         {
             return Ok(outcome);
         }
-        self.save_training_checkpoint(actor, session, force, budget)
-            .await
+        let last = self
+            .save_training_checkpoint(actor, session, force, budget)
+            .await?;
+        Ok(match last {
+            TrainingSave::NotApplicable => listed.unwrap_or(last),
+            last => last,
+        })
     }
 
     async fn save_training_support(
@@ -268,6 +282,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         force: bool,
+        listed: Option<TrainingSave>,
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<(), TrainingSave> {
         match self
@@ -277,10 +292,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             TrainingSave::Unknown => return Err(TrainingSave::Unknown),
             TrainingSave::FencedOut => return Err(TrainingSave::FencedOut),
             TrainingSave::NotApplicable | TrainingSave::Saved => {}
-        }
-        let listed = self.list_training(actor, session, force, budget).await;
-        if force && listed == Some(TrainingSave::Unknown) {
-            return Err(TrainingSave::Unknown);
         }
         // Resting gains use their own retained occurrence and must be acknowledged before
         // hunting debits. If activity continued after an unknown gain outcome, the debit is
