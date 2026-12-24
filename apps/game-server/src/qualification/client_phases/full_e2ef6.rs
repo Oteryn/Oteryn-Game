@@ -2504,7 +2504,7 @@ const WISDOM: (&str, &str, &str) = (
     "oteryn:blessing.the_wisdom_of_solitude",
 );
 const TWIST: (&str, &str, &str) = (
-    "oteryn:npc.temple_npc",
+    "oteryn:npc.quentin",
     "Twist of Fate",
     "oteryn:blessing.twist_of_fate",
 );
