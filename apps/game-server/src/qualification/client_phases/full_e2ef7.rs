@@ -7351,6 +7351,25 @@ impl ForgeClient {
         }
         Ok(())
     }
+    /// A player whose way is closed by creatures fights the one next to it and lets the others
+    /// move. The walk's own deadline and step budget bound the wait.
+    async fn clear_way(&mut self, at: TilePos) -> TestResult {
+        let adjacent = self.entities.iter().find_map(|entity| {
+            let next = tile(entity.position).ok()?;
+            (entity.kind == spatial::EntityKind::Creature
+                && next.floor == at.floor
+                && next.x.abs_diff(at.x).max(next.y.abs_diff(at.y)) == 1)
+                .then_some(entity.entity)
+        });
+        if let Some(entity) = adjacent {
+            let reply = self.attack_target(Some(&entity)).await?;
+            evidence(&format!(
+                "forge_walk blocked at={at:?} fighting={entity:?} reply={:?}",
+                reply.disposition
+            ));
+        }
+        self.service_liveness(Duration::from_secs(1)).await
+    }
     async fn walk(
         &mut self,
         world: &BundleWorld,
@@ -7366,8 +7385,15 @@ impl ForgeClient {
             if goal(before) {
                 return Ok(());
             }
-            let direction = forge_next_step(world, before, &goal, &self.entities, &blocked)
-                .ok_or_else(|| format!("forge route has no available step at {before:?}"))?;
+            let Some(direction) = forge_next_step(world, before, &goal, &self.entities, &blocked)
+            else {
+                // Only creatures close this route: the same search without them found it.
+                forge_next_step(world, before, &goal, &[], &BTreeSet::new())
+                    .ok_or_else(|| format!("forge route has no available step at {before:?}"))?;
+                self.clear_way(before).await?;
+                blocked.clear();
+                continue;
+            };
             let landing =
                 destination(world, before, direction).ok_or("forge route landing absent")?;
             let step_deadline =
