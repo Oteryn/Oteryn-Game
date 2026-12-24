@@ -35,6 +35,7 @@ pub(super) struct PendingItemEffect {
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static NOVELTY_PROBE_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+    pub(super) static BEFORE_NOVELTY_WRITE: std::cell::Cell<Option<super::logout::RetryBarrier>>;
 }
 
 pub(super) fn is_watch(key: &str) -> bool {
@@ -446,18 +447,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(disposition)));
             }
         }
-        let receipt = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                false,
-            )
+        #[cfg(test)]
+        if let Ok(Some(barrier)) = BEFORE_NOVELTY_WRITE.try_with(std::cell::Cell::take) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        // The reads above return the holder in the background, so another owner can have it
+        // now. A refused checkout has issued nothing: wait for the turn, do not end the session.
+        let receipt = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("event_item_use", || {
+                self.root.consume_transform_detailed(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    native,
+                    &content,
+                    false,
+                )
+            })
             .await
             .map_err(|_| ())?
             .ok_or(())?;

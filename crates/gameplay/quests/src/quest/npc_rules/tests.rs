@@ -3076,9 +3076,22 @@ fn dangerous_depths_escort_turn_in_points_bonus_and_repeat_boundary() -> Result<
             plan.track_changes
                 .iter()
                 .any(|change| change.key == format!("{prefix}points")
-                    && change.after - change.before == i64::from(count))
+                    && change.after - change.before == i64::try_from(count).unwrap_or(i64::MAX))
         );
-        assert!(plan.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::GiveItem { item, count: grants, .. } if item == "oteryn:item.tibia.i27654" && *grants == count)));
+        // The jar does not stack: the bonus is a second single jar.
+        let jars: Vec<_> = plan
+            .effects
+            .iter()
+            .filter_map(|effect| match effect {
+                NpcRuleEffect::GiveItem { item, count, .. }
+                    if item == "oteryn:item.tibia.i27654" =>
+                {
+                    Some(*count)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(jars, vec![1; count]);
     }
     facts.tracks.insert(mission, 3);
     let now = facts

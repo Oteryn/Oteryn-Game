@@ -588,8 +588,7 @@ pub(super) async fn consume_reward_inputs(
     let retained_sample = callback.corpse_target.is_some()
         && callback.corpse_transform().is_none()
         && callback.take.is_empty();
-    if callback.carried_item.is_some()
-        && (callback.temporary_creature.is_some() || retained_sample)
+    if callback.carried_item.is_some() && (callback.temporary_creature.is_some() || retained_sample)
     {
         let Some((row, use_)) = selected_source else {
             return Ok(false);

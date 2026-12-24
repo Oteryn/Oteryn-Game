@@ -1310,12 +1310,17 @@ pub(crate) async fn mint(
     .map(std::result::Result::ok)
 }
 
-/// The mint reports one opaque stored-state error. Test builds print the step and its error.
+/// The mint reports one opaque stored-state error. The event names the failed step; only test
+/// builds add the error text.
 pub(super) fn invalid_mint(stage: &str, error: impl std::fmt::Debug) -> DurabilityError {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let line = Line::new(Level::Warn, "durability", "reward_mint_invalid")
+        .field("stage", FieldValue::Owned(stage.to_owned()));
     #[cfg(any(test, feature = "test-support"))]
-    eprintln!("REWARD_MINT invalid stored state stage={stage} error={error:?}");
+    let line = line.field("error", FieldValue::Owned(format!("{error:?}")));
     #[cfg(not(any(test, feature = "test-support")))]
-    let _ = (stage, error);
+    let _ = error;
+    oteryn_error_codes::emit("oteryn-game-server", &line);
     DurabilityError::InvalidStoredState
 }
 
