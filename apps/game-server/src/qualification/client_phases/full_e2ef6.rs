@@ -2805,12 +2805,17 @@ async fn observed_pvp_death(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut damaged = false;
     let mut player_hit = false;
-    let mut last_attack = String::new();
+    let mut lowest = hp;
+    // A player selects the target once; the swings follow without another command. The target is
+    // selected again only to survive a lost selection.
+    let mut attack = attacker.session_mut().attack_target(Some(&target)).await?;
+    let mut selected = tokio::time::Instant::now();
     loop {
         verdict::Harness::global().bounded_wait(deadline, "pvp-death");
-        let attack = attacker.session_mut().attack_target(Some(&target)).await?;
-        last_attack.clear();
-        last_attack.push_str(&format!("{attack:?}"));
+        if selected.elapsed() >= Duration::from_secs(5) {
+            attack = attacker.session_mut().attack_target(Some(&target)).await?;
+            selected = tokio::time::Instant::now();
+        }
         victim.service_liveness(Duration::from_millis(50)).await?;
         attacker.service_liveness(Duration::from_millis(50)).await?;
         if victim.world_entities().is_some_and(|view| {
@@ -2825,6 +2830,7 @@ async fn observed_pvp_death(
                     damaged |= attack.status == CommandStatus::Accepted
                         && attack.disposition == attack::AttackIntentDisposition::Ok
                         && delta.value.health < hp;
+                    lowest = lowest.min(delta.value.health);
                 }
                 SessionEvent::Presentation(delta) => {
                     use oteryn_protocol_oteryn::presentation::{
@@ -2865,7 +2871,7 @@ async fn observed_pvp_death(
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("PvP player prerequisite/encounter blocked: required both level>=8, Open policy, legal damage and lethal hit; incoming_damage={damaged} matching_player_damage_frame={player_hit} last={last_attack} victim_build={before:?}").into());
+            return Err(format!("PvP player prerequisite/encounter blocked: required both level>=8, Open policy, legal damage and lethal hit; incoming_damage={damaged} matching_player_damage_frame={player_hit} hp={hp} lowest={lowest} last={attack:?} victim_build={before:?}").into());
         }
     }
     attacker.session_mut().attack_target(None).await?;
