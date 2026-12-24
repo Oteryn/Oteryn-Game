@@ -572,11 +572,15 @@ pub(super) async fn qualify_live_condition_tick(
         assert_eq!(owner.owner_now().get(), armed_at + interval_us);
         assert_eq!(health().await, Some(before), "standing-tile facts require the holder");
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        // The reads of the tick take real time. Advancing Tokio's clock by one millisecond
+        // per poll would outrun them: it expires their deadlines and makes every background
+        // sweep due again at once. The owner clock stays exactly on the due tick.
+        tokio::time::resume();
         let limit = std::time::Instant::now() + Duration::from_millis(500);
         while health().await == Some(before) && std::time::Instant::now() < limit {
-            tokio::time::advance(Duration::from_millis(1)).await;
-            tokio::task::yield_now().await;
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
+        tokio::time::pause();
         assert_eq!(
             health().await,
             Some(before - 2),
