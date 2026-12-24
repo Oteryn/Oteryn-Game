@@ -33,7 +33,7 @@ pub(super) use attacks::{
     PreparedSoulWarArea, RetainedSoulWarAttack, capture_attack_proposal,
     drive_due_through as drive_attack_due_through, drive_retained_attack_proposal,
 };
-pub(super) use player_source::publish_command_source;
+pub(super) use player_source::{plan_command_source, publish_command_source};
 pub(super) use taint_one::drive_due_through as drive_taint_one_due_through;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

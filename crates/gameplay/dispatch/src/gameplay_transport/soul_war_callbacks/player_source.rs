@@ -1,5 +1,8 @@
 //! One private current-caster DATA snapshot in an existing real command read.
 use super::*;
+use crate::durability::admission_journal::party_target_binding::{
+    CurrentVisibleActorObservation, observe_current_visible_actor_for_source_read,
+};
 use crate::durability::spell_item_transaction::SpellItemAuthority;
 use crate::foundation::{CommandRef, GameSessionId};
 use oteryn_gameplay_entities::carrier::soul_war_player_source::{
@@ -139,6 +142,48 @@ fn realm(geometry: Option<taints::Geometry>, position: MovementLocalPosition) ->
     .find_map(|(bounds, kind)| inside(bounds).then_some(kind))
 }
 
+/// Where the caster stands in the Soul War, from the pinned map alone.
+fn current_realm(
+    active: &crate::content::ActiveGeneration,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    position: MovementLocalPosition,
+) -> Result<Option<Realm>, crate::durability::DurabilityError> {
+    let geometry = if let Some(role) = room
+        .pinned_activity_source_room()
+        .filter(|role| taints::boss_room(*role))
+    {
+        if runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
+            || runtime.map_revision_digest() != room.map_revision_digest()
+        {
+            return Err(crate::durability::DurabilityError::Unavailable);
+        }
+        Some(taints::Geometry::Boss(role))
+    } else {
+        active
+            .qualify_published_world_context(room, runtime.content_pin())
+            .map(|proof| taints::Geometry::World(proof.source_frame()))
+    };
+    Ok(realm(geometry, position))
+}
+
+/// The caster whose taints [`publish_command_source`] will ask for, to read them before the
+/// owner holds its guards. `None`: it asks for none here.
+pub(in crate::gameplay_transport) fn plan_command_source(
+    active: &crate::content::ActiveGeneration,
+    room: &QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> Option<CurrentVisibleActorObservation> {
+    if !qualifies_source(runtime, active.native_gameplay()?) {
+        return None;
+    }
+    let position = runtime.read_actor_position(actor).ok()?.position();
+    current_realm(active, room, runtime, position).ok()??;
+    observe_current_visible_actor_for_source_read(runtime, actor, session)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::gameplay_transport) async fn publish_command_source(
     tx: &mut Transaction<'_, Postgres>,
@@ -161,22 +206,7 @@ pub(in crate::gameplay_transport) async fn publish_command_source(
         .read_actor_position(actor)
         .map_err(|_| refuse())?
         .position();
-    let geometry = if let Some(role) = room
-        .pinned_activity_source_room()
-        .filter(|role| taints::boss_room(*role))
-    {
-        if runtime.content_pin().frame_binding_digest() != room.frame_binding().digest()
-            || runtime.map_revision_digest() != room.map_revision_digest()
-        {
-            return Err(refuse());
-        }
-        Some(taints::Geometry::Boss(role))
-    } else {
-        active
-            .qualify_published_world_context(room, runtime.content_pin())
-            .map(|proof| taints::Geometry::World(proof.source_frame()))
-    };
-    let realm = realm(geometry, position);
+    let realm = current_realm(active, room, runtime, position)?;
     let taints = if realm.is_some() {
         crate::durability::spell_item_transaction::read_current_soul_war_caster_taints_in_transaction(
             tx,authority,runtime,actor).await.map_err(|_|refuse())?.count

@@ -87,7 +87,20 @@ pub(super) mod test_faults {
         static TILE_READS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
     }
 
-    /// Counts a cast's guarded tile read: answered from its prefetch, or read in place.
+    thread_local! {
+        static GUARDED_TILE_SQL: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// Counts a tile a cast read from the database while it held the Channel guards.
+    pub(in crate::gameplay_transport) fn count_guarded_tile_sql() {
+        GUARDED_TILE_SQL.set(GUARDED_TILE_SQL.get() + 1);
+    }
+
+    pub(in crate::gameplay_transport) fn take_guarded_tile_sql() -> u32 {
+        GUARDED_TILE_SQL.replace(0)
+    }
+
+    /// Counts a cast's guarded tile read: answered from its prefetch, or missing from it.
     pub(in crate::gameplay_transport) fn count_tile_read(prefetched: bool) {
         let (served, in_place) = TILE_READS.get();
         TILE_READS.set(if prefetched {
@@ -97,7 +110,7 @@ pub(super) mod test_faults {
         });
     }
 
-    /// The counts since the last call: prefetched, in place.
+    /// The counts since the last call: prefetched, missing.
     pub(in crate::gameplay_transport) fn take_tile_reads() -> (u32, u32) {
         TILE_READS.replace((0, 0))
     }

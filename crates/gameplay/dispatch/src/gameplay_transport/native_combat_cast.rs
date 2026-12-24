@@ -4,6 +4,8 @@
 //! LocalObject door -> attack. The Channel guards are held through preparation, the
 //! staged installation and the new-write verdict (S), then released; the `COMMIT`, the
 //! post-commit transaction and every write after S run with only the lane held.
+//! S answers from reads made before it. A read it misses is noted, the guards are released,
+//! the read is made and S starts again, at most [`SPAN_REREADS`] times.
 #![allow(
     dead_code,
     reason = "spell import candidate; awaits its production owner caller"
@@ -18,12 +20,15 @@ use crate::ability::AbilityOccurrence;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{QualifiedNativeEntryRoom, SpellTileLookupError};
 use crate::durability::DurabilityError;
+use crate::durability::admission_journal::party_target_binding::{
+    CurrentPartyPresence, CurrentVisibleActorObservation,
+};
 use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::character_build::{
     BuildChangeRequest, BuildOccurrence, CommittedBuildChange,
 };
 use crate::durability::spell_item_transaction::{
-    SpellItemAuthority, read_spell_tile_in_transaction,
+    SpellItemAuthority, SpellItemError, read_spell_tile_in_transaction,
 };
 use crate::durability::spell_owner_commit::{SpellLanePermit, SpellWriterPass, UnresolvedLane};
 use crate::foundation::{
@@ -2164,6 +2169,13 @@ pub(in crate::gameplay_transport) async fn read_projectile_tile(
     if let Some(facts) = served {
         return Ok(facts.map(tile_flags));
     }
+    if authority.note_missing_tile(cell(position)) {
+        return reject();
+    }
+    #[cfg(test)]
+    if authority.serves_tiles() {
+        super::super::rune_use_bridge::test_faults::count_guarded_tile_sql();
+    }
     let static_tile = match crate::spell::world_execution::qualified_combat_tile_in_transaction(
         tx,
         authority,
@@ -2272,6 +2284,142 @@ fn plan_reads(
         planned.tiles.insert(tile(caster.position()));
     }
     planned
+}
+
+/// Whether the World's field policy is still the one the cast's fields were chosen under.
+async fn field_policy_is_current(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &crate::durability::DurabilityRoot,
+    authority: &SpellItemAuthority,
+    expected: Option<&str>,
+) -> bool {
+    let Some(expected) = expected else {
+        return true;
+    };
+    match crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
+        tx,
+        root,
+        authority.runtime_scope(),
+        authority.scope_generation(),
+    )
+    .await
+    {
+        Ok(Some(current)) => current.bind(&*tx).revision() == expected,
+        _ => false,
+    }
+}
+
+/// How often a cast may release its Channel guards for a read the guarded span misses. After
+/// that the span reads the rest in place, so a cast in a moving crowd still ends.
+const SPAN_REREADS: u8 = 2;
+
+/// ARCH-SPELL-LOCK-2 §1.5: what one round of the guarded span needs from the database. It is
+/// planned under the Channel guards and read without them.
+struct SpanReads {
+    tiles: Option<(PreparedProjectileMap, BTreeSet<TilePosition>)>,
+    players: Vec<super::super::pvp_live::PreparedPvpTarget>,
+    /// The other players of the Channel, for a cast that asks for the caster's party.
+    party: Option<Vec<(CurrentPartyPresence, [u8; 16])>>,
+    taints: Option<CurrentVisibleActorObservation>,
+}
+
+/// The cast a [`SpanReads`] is planned for.
+struct SpanCast<'a> {
+    active: &'a crate::content::ActiveGeneration,
+    room: &'a QualifiedNativeEntryRoom,
+    spell: &'a SpellDefinition,
+    actor: ExactActorRef,
+    session: GameSessionId,
+}
+
+impl SpanCast<'_> {
+    fn plan(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        objects: &LocalObjectRuntime,
+        planned: PlannedReads,
+        pending: Option<&PendingNativeCast>,
+    ) -> SpanReads {
+        let (actor, session) = (self.actor, self.session);
+        let players = super::super::pvp_live::PvpPairReads::plan(
+            runtime,
+            states,
+            self.room,
+            objects,
+            (actor, session),
+            |position| planned.players_on.contains(&tile(position)),
+        );
+        let party = self
+            .asks_for_party(runtime, states, pending)
+            .then(|| self.present_players(runtime, states));
+        SpanReads {
+            tiles: PreparedProjectileMap::new(self.room, runtime, objects)
+                .ok()
+                .map(|map| (map, planned.tiles)),
+            players,
+            party,
+            taints: if pending.is_none() {
+                super::super::soul_war_callbacks::plan_command_source(
+                    self.active,
+                    self.room,
+                    runtime,
+                    actor,
+                    session,
+                )
+            } else {
+                None
+            },
+        }
+    }
+
+    fn asks_for_party(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        pending: Option<&PendingNativeCast>,
+    ) -> bool {
+        if let Some(attempt) = pending {
+            return attempt.prepared.party.is_some();
+        }
+        matches!(self.spell.execution, Execution::PartyBuff(_))
+            || may_heal_player(self.spell)
+            || states
+                .get(runtime, self.actor, self.session)
+                .is_some_and(|state| {
+                    matches!(
+                        state.source_party_vocation(),
+                        crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk
+                    )
+                })
+    }
+
+    fn present_players(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> Vec<(CurrentPartyPresence, [u8; 16])> {
+        states
+            .actors
+            .iter()
+            .filter(|(actor, _, _)| *actor != self.actor)
+            .filter_map(|(actor, session, _)| {
+                let lease = runtime.bound_attacker_lease(*actor, *session).ok()?;
+                let presence = CurrentPartyPresence::qualify(runtime, *actor, *session)?;
+                Some((presence, *lease.character_id().as_bytes()))
+            })
+            .collect()
+    }
+}
+
+/// A refused read leaves its fact to the guarded span; a failed statement ends the transaction.
+fn unless_failed(result: Result<(), SpellItemError>) -> Result<(), DurabilityError> {
+    match result {
+        Err(
+            SpellItemError::Database(_) | SpellItemError::Durability(DurabilityError::Database(_)),
+        ) => Err(DurabilityError::Unavailable),
+        Ok(()) | Err(_) => Ok(()),
+    }
 }
 
 /// Canary 99902524 map.cpp 845–949: endpoint-exclusive u16 Wu accumulator.
@@ -3516,16 +3664,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 runtime_scope:fence.runtime_scope,scope_ownership_generation:fence.scope_ownership_generation};
             // §1.5: the caster's rows are read without the Channel guards. The guarded span
             // below proves the owner again before any effect.
-            let (detached_source,planned_tiles,planned_players)=if animate{(None,None,Vec::new())}else{
+            let span=SpanCast{active,room,spell,actor,session};
+            let (mut detached_source,mut span_reads)=if animate{(None,None)}else{
                 let (runtime,states,objects)=guards.take().ok_or(DurabilityError::Unavailable)?;
                 let source=rune.as_ref().filter(|_|pending.as_ref().is_none_or(|attempt|attempt.legacy.is_some()))
                     .map(|_|rune_item_cast::source_context(session,&runtime,room,content,spell));
                 let planned=plan_reads(&runtime,&states,spell,&intent,parameter.is_some(),actor,
                     legacy.as_ref().and_then(|r|r.creature).or(held_target),owner.owner_now(),pending.as_ref());
-                let players=super::super::pvp_live::PvpPairReads::plan(&runtime,&states,room,&objects,(actor,session),
-                    |position|planned.players_on.contains(&tile(position)));
-                let tiles=PreparedProjectileMap::new(room,&runtime,&*objects).ok().map(|map|(map,planned.tiles));
-                (source,tiles,players)
+                (source,Some(span.plan(&runtime,&states,&objects,planned,pending.as_ref())))
             };
             let mut tx=item_tx::begin_field_owner_transaction(holder,deadline).await?;
             if animate {
@@ -3545,6 +3691,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut detached_reservation=None;
             let mut detached_reconnect=None;
             let mut detached_talisman=None;
+            let mut named_read=None;
             let mut pvp_reads=super::super::pvp_live::PvpPairReads::default();
             if !animate {
                 detached_read=Some(super::super::spell_access_facts::read_owned_cast_facts_in_transaction(
@@ -3559,7 +3706,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     // A cast that is refused later has read this one row for nothing.
                     detached_talisman=Some(crate::durability::task_board::read_talisman_in_transaction(&mut tx,fence).await);
                 }
-                if let (Some(source),Some(r))=(detached_source,rune.as_ref()) {
+                if let (Some(source),Some(r))=(detached_source.take(),rune.as_ref()) {
                     detached_reservation=Some(match source{
                         Ok((definition,placement))=>rune_item_cast::reserve_at(
                             &mut tx,&authority,content,r,&definition,&placement).await.ok(),
@@ -3568,12 +3715,37 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 detached_reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
                     &mut tx,&authority,&pending.as_ref().map_or(fence,|attempt|attempt.fence),&item_fence).await?;
-                let detached_tiles=match planned_tiles {
+                if pending.is_none() && !native_companion_item_cast::direct_applicable(spell)
+                    && let Some(parameter)=parameter.as_ref() {
+                    named_read=Some(super::parameter_cast::read_named_player_in_transaction(
+                        &mut tx,owner.root,&authority,parameter).await);
+                }
+            }
+            let mut rereads=0_u8;
+            let mut attack_target=legacy.as_ref().and_then(|r|r.creature).or(held_target);
+            let mut animate_read=None;
+            let (verdict,harm)='span: loop {
+            if let Some(reads)=span_reads.take() {
+                // No Channel guard is held here.
+                if detached_skull_clear.is_none() && !super::super::pvp_live::skull_permits_spell(spell,held_target.is_some()) {
+                    detached_skull_clear=Some(super::super::pvp_live::black_skull_is_clear(&mut tx,&authority).await);
+                }
+                if let (Some(Ok((definition,placement))),Some(r))=(detached_source.take(),rune.as_ref()) {
+                    detached_reservation=Some(rune_item_cast::reserve_at(
+                        &mut tx,&authority,content,r,&definition,&placement).await.ok());
+                }
+                let detached_tiles=match reads.tiles {
                     Some((map,tiles))=>Some(map.prefetch(&mut tx,&authority,room,tiles.into_iter().map(cell)).await
                         .map_err(|_|DurabilityError::Unavailable)?),
                     None=>None,
                 };
-                pvp_reads=super::super::pvp_live::PvpPairReads::read(&mut tx,owner.root,&authority,room,planned_players).await?;
+                pvp_reads=super::super::pvp_live::PvpPairReads::read(&mut tx,owner.root,&authority,room,reads.players).await?;
+                if let Some(present)=reads.party {
+                    unless_failed(item_tx::keep_world_party_in_transaction(&mut tx,owner.root,&authority,&present).await)?;
+                }
+                if let Some(observed)=reads.taints {
+                    unless_failed(item_tx::keep_soul_war_caster_taints_in_transaction(&mut tx,&authority,observed).await)?;
+                }
                 #[cfg(test)]
                 super::super::rune_use_bridge::test_faults::after_read(
                     super::super::rune_use_bridge::test_faults::Read::Caster).await;
@@ -3597,11 +3769,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         return Ok(NativeCastDispatch::RuneRefused(disposition));
                     }
                 }
-                // The reservation names the caster's tile; a caster that stepped reserves again in S.
-                if let Some(Some(reserved))=&detached_reservation
-                    && !rune_item_cast::source_context(session,&runtime,room,content,spell)
-                        .is_ok_and(|(_,placement)|placement==reserved.consumption().caster_ground) {
-                    detached_reservation=None;
+                // The reservation names the caster's tile; a caster that stepped reserves again.
+                if let Some(Some(reserved))=&detached_reservation {
+                    let source=rune_item_cast::source_context(session,&runtime,room,content,spell);
+                    if !source.as_ref().is_ok_and(|(_,placement)|*placement==reserved.consumption().caster_ground) {
+                        detached_reservation=None;
+                        detached_source=Some(source);
+                    }
                 }
                 let objects=owner.door.lock().await;
                 // The held target may have been switched, cleared or lost during the reads.
@@ -3611,6 +3785,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 held_target=attack.combat_state(actor,session,owner.owner_now()).target;
                 pvp_modes=attack.expert_modes(actor,session);
                 drop(attack);
+                attack_target=legacy.as_ref().and_then(|r|r.creature).or(held_target);
+                // Only a held target that was lost during the reads leaves the skull unread.
+                let skull_unread=detached_skull_clear.is_none()
+                    && !super::super::pvp_live::skull_permits_spell(spell,held_target.is_some());
+                if (detached_source.is_some() || skull_unread) && rereads<SPAN_REREADS {
+                    rereads+=1;
+                    let planned=plan_reads(&runtime,&states,spell,&intent,parameter.is_some(),actor,
+                        attack_target,owner.owner_now(),pending.as_ref());
+                    span_reads=Some(span.plan(&runtime,&states,&objects,planned,pending.as_ref()));
+                    continue 'span;
+                }
                 if let Some(tiles)=detached_tiles {
                     authority.serve_tiles(tiles,room,&runtime,&*objects);
                 }
@@ -3618,8 +3803,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 // the transaction keeps the rune row locked.
                 *guards=Some((runtime,states,objects));
             }
-            let attack_target=legacy.as_ref().and_then(|r|r.creature).or(held_target);
-            let mut animate_read=if let Some(snapshot)=&animate_snapshot {
+            if let Some(snapshot)=&animate_snapshot && animate_read.is_none() {
                 let rune=rune.as_ref().ok_or(DurabilityError::Unavailable)?;
                 let read=match Box::pin(native_animate_read::AnimateRead::read(owner,&mut tx,&authority,snapshot,fence,
                     pending.as_ref().map_or(fence,|attempt|attempt.fence),active,content,rune,pending.is_none())).await{
@@ -3642,10 +3826,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     return if pending.is_none(){retry_read()}else{Err(DurabilityError::Unavailable)};
                 }
                 *guards=Some((runtime,states,objects));
-                Some(read)
-            } else {None};
+                animate_read=Some(read);
+            }
             // S (§1.1): the guarded span, through the staged installation and the verdict.
-            let (verdict, charge_writes)={
+            break {
                 let (runtime,states,objects)=match guards.as_mut(){
                     Some((runtime,states,objects))=>(&mut **runtime,&mut **states,&**objects),
                     None=>return Err(DurabilityError::Unavailable),
@@ -3663,11 +3847,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     || super::super::pvp_live::skull_permits_spell(spell,held_target.is_some())
                     || match detached_skull_clear {
                         Some(clear)=>clear,
-                        // Only a held target that was lost during the reads leaves this unread.
+                        // The caster kept losing its target while the skull was read.
                         None=>super::super::pvp_live::black_skull_is_clear(&mut tx,&authority).await,
                     };
                 if pending.is_none(){
                     if !skull_allows {
+                        *guards=None;
                         Box::pin(refusal_on_live_transaction(&mut tx)).await?;
                         return Ok(if legacy.is_some() {
                             NativeCastDispatch::RuneRefused(oteryn_protocol_oteryn::world_object::UseDisposition::Rejected)
@@ -3708,9 +3893,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             None=>rune_item_cast::reserve(&mut tx,&authority,runtime,room,content,spell,r).await.map_err(|_|()),
                         } {
                             Ok(reserved)=>Some(reserved),
-                            Err(_)=>{Box::pin(refusal_on_live_transaction(&mut tx)).await?;return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{
-                                refusal_detail: None,
-                                disposition:SpellCastDisposition::Rejected,vitals:super::observe_vitals(runtime,states,actor,session)}))},
+                            Err(_)=>{
+                                let vitals=super::observe_vitals(runtime,states,actor,session);
+                                *guards=None;
+                                Box::pin(refusal_on_live_transaction(&mut tx)).await?;
+                                return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{
+                                    refusal_detail: None,disposition:SpellCastDisposition::Rejected,vitals}))
+                            },
                         },
                         None=>None,
                     }};
@@ -3743,11 +3932,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     }
                     let mut pvp_protection=Default::default();
                     let mut refusal_detail=None;
+                    // These families keep their own reads of the target in place.
+                    if !animate && rereads<SPAN_REREADS && !native_companion_item_cast::direct_applicable(spell)
+                        && !native_world_item_cast::applicable(spell) {
+                        authority.note_missing_reads();
+                    }
                     let prepared_result=if native_companion_item_cast::direct_applicable(spell) {
                         native_companion_item_cast::prepare_direct(&mut tx,owner.root,&authority,runtime,states,room,objects,content,&owned,
                             owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),legacy.as_ref(),parameter.as_ref(),attack_target,&mut draw).await
                     } else if let Some(parameter)=parameter.as_ref(){
-                        match super::parameter_cast::resolve_named_player_in_transaction(&mut tx,owner.root,&authority,runtime,states,parameter).await {
+                        match named_read.as_ref().ok_or(DurabilityError::Unavailable)?.as_ref().map_err(|disposition|*disposition)
+                            .and_then(|read|super::parameter_cast::qualify_named_player(read,&authority,runtime,states)) {
                             Ok(super::parameter_cast::NamedPlayerResolution::Found(target))=>ordinary_combat::prepare_named(&mut tx,owner,&authority,runtime,states,room,objects,content,owner.imported_charms,&owned,
                                 owner.spells,spell,&intent,command,occurrence,training_occurrence,now,parameter,&target,&mut pvp_protection,&mut draw).await,
                             Ok(super::parameter_cast::NamedPlayerResolution::Absent(reason))=>prepare_named_failure(&mut tx,&authority,runtime,states,room,objects,content,&owned,spell,parameter,command,occurrence,training_occurrence,now,reason).await,
@@ -3774,19 +3969,40 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         prepare_from_owners(&mut tx,owner.root,&authority,runtime,states,room,objects,content,owner.imported_charms,&owned,
                             owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),attack_target,&mut refusal_detail,&mut draw).await
                     };
+                    if let Some(missing)=authority.take_missing_reads() {
+                        // Whatever the preparation answered, it answered without this read.
+                        rereads+=1;
+                        let named_at=named_read.as_ref().and_then(|read|read.as_ref().ok()).and_then(|read|read.position(runtime));
+                        let planned_for=named_at.map_or(intent,|at|SpellCastIntent{
+                            target:SpellTarget::Position(oteryn_protocol_oteryn::actor_spell::SpellTargetPosition{
+                                x:at.x,y:at.y,floor:at.floor}),..intent});
+                        let mut planned=plan_reads(runtime,states,spell,&planned_for,parameter.is_some()&&named_at.is_none(),
+                            actor,attack_target,now,None);
+                        planned.tiles.extend(missing.tiles.into_iter().map(tile));
+                        span_reads=Some(span.plan(runtime,states,objects,planned,None));
+                        authority.stop_serving_tiles();
+                        *guards=None;
+                        continue 'span;
+                    }
                     let mut prepared=match prepared_result{
                         Ok(p)=>p,Err(disposition)=>{
-                        if animate_read.as_ref().is_none_or(|read| read.tiles.is_none()){
-                            Box::pin(refusal_on_live_transaction(&mut tx)).await?;
-                        }
                         #[cfg(test)]
                         eprintln!("SEAM_EVIDENCE native_combat_prepare result={disposition:?} ordinary={}",ordinary_combat::applicable(spell));
                         if let (Some(rune),Some(legacy))=(rune.as_ref(),legacy.as_ref()) {
                             let refused=rune_item_cast::use_refusal(&mut tx,&authority,runtime,states,room,objects,spell,actor,rune,legacy,disposition,now,
                                 animate_read.as_ref().and_then(|read| read.tiles.as_ref())).await;
+                            *guards=None;
+                            if animate_read.as_ref().is_none_or(|read| read.tiles.is_none()){
+                                Box::pin(refusal_on_live_transaction(&mut tx)).await?;
+                            }
                             return Ok(NativeCastDispatch::RuneRefused(refused));
                         }
-                        return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{refusal_detail,disposition,vitals:super::observe_vitals(runtime,states,actor,session)}))
+                        let vitals=super::observe_vitals(runtime,states,actor,session);
+                        *guards=None;
+                        if animate_read.as_ref().is_none_or(|read| read.tiles.is_none()){
+                            Box::pin(refusal_on_live_transaction(&mut tx)).await?;
+                        }
+                        return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{refusal_detail,disposition,vitals}))
                     }
                     };
                     if invalid_draw{return Err(DurabilityError::Unavailable);}
@@ -3802,7 +4018,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         (states,prepared.magnitude.as_deref_mut())).ok_or(DurabilityError::Unavailable)?;
                     if let Some(reserved)=rune_reservation.as_ref(){
                         if !animate {
-                            item_tx::validate_rune_reservation_in_transaction(&mut tx,&authority,reserved).await
+                            item_tx::check_rune_reservation(&authority,reserved)
                                 .map_err(|_|DurabilityError::Unavailable)?;
                         }
                         if !runtime.is_tibiadrome(actor) {
@@ -3851,13 +4067,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         Err(_)=>false,
                     }
                 }else{true};
-                let field_policy_current=if let Some(expected)=attempt.prepared.field_policy_revision.as_ref(){
-                    match crate::durability::spell_field_policy::read_world_field_policy_in_transaction(&mut tx,owner.root,authority.runtime_scope(),authority.scope_generation()).await {
-                        Ok(Some(current))=>current.bind(&tx).revision()==expected,
-                        _=>false,
-                    }
-                }else{true};
-                let carried_target_current=native_world_item_cast::carried_target_is_current(&mut tx,&authority,content,attempt.prepared.carried_target.as_ref()).await;
                 let companion_current=if let (Some(companion),Some(read))=(attempt.prepared.corpse_companion.as_ref(),&animate_read){
                     let before=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
                     read.group==companion.group
@@ -3884,24 +4093,38 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         matches!(operation,crate::durability::spell_items_abi::SpellItemOperation::ConsumeInventory(source)
                             if source==reservation.consumption())))
                 }else{true};
-                let charge_writes=super::super::pvp_live::record_spell_harm(
+                let harm=super::super::pvp_live::plan_spell_harm(
                     &mut tx,owner,&authority,runtime,states,room,objects,
                     &attempt.prepared.batch,&mut attempt.prepared.installation.as_mut().ok_or(DurabilityError::Unavailable)?.player,
                     super::super::pvp_live::SpellPvp{modes:pvp_modes,reads:&pvp_reads},attempt.request.operations.iter().any(|operation|matches!(operation,
                         crate::durability::spell_items_abi::SpellItemOperation::MintGround{definition,..}
-                        if definition.field_class!=crate::durability::spell_items_abi::SpellFieldClass::NotField)), &attempt.pvp_protection).await;
+                        if definition.field_class!=crate::durability::spell_items_abi::SpellFieldClass::NotField))).await;
                 let drome_items_current=attempt.request.operations.is_empty()
                     || owner.drome_item_changes_allowed(runtime,actor,attempt.prepared.tile_facts.keys().copied());
-                let verdict=(if skull_allows && drome_items_current && charge_writes.is_ok() && original_tiles_current && original_party_current && carried_target_current && field_policy_current && companion_current && direct_current && rune_current {
+                let verdict=(if skull_allows && drome_items_current && harm.is_ok() && original_tiles_current && original_party_current && companion_current && direct_current && rune_current {
                     attempt.prepared.validate_new_write(runtime,states,&owned,&attempt.owned,spell,
                         owner.owner_now().get(),reconnect.as_ref())
-                } else { Err(Error::SnapshotChanged) }).map_err(|_|item_tx::SpellItemError::Rejected(NATIVE_NEW_WRITE_REFUSED));
-                (verdict, charge_writes)
+                } else { Err(Error::SnapshotChanged) }).is_ok();
+                (verdict, harm)
+            };
             };
             // Release after S: the COMMIT and the post-commit transaction hold only the lane.
             authority.stop_serving_tiles();
             *guards=None;
             let attempt=pending.as_ref().ok_or(DurabilityError::Unavailable)?;
+            // The last checks ask only the database, and the harm writes nothing but rows of this
+            // transaction. The verdict covers them, and the writer below rolls all of it back.
+            let mut charge_writes=None;
+            if verdict
+                && field_policy_is_current(&mut tx,owner.root,&authority,attempt.prepared.field_policy_revision.as_deref()).await
+                && native_world_item_cast::carried_target_is_current(&mut tx,&authority,content,attempt.prepared.carried_target.as_ref()).await
+                && let Ok(harm)=harm {
+                charge_writes=super::super::pvp_live::write_spell_harm(
+                    &mut tx,owner,&authority,command,&harm,&attempt.pvp_protection).await.ok();
+            }
+            let verdict=if charge_writes.is_some() {Ok(())} else {
+                Err(item_tx::SpellItemError::Rejected(NATIVE_NEW_WRITE_REFUSED))
+            };
             let items=match item_tx::apply_spell_items_in_transaction_guarded(&mut tx,&authority,&attempt.request,verdict,&crate::gameplay_transport::world_required_field_guard::player_origin(&owner.required_capabilities)).await {
                 Ok(items)=>items,
                 Err(item_tx::SpellItemError::Rejected(NATIVE_NEW_WRITE_REFUSED) | item_tx::SpellItemError::FieldCapabilityRefused)=>{
@@ -3966,7 +4189,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 SpellItemTransactionOutcome::Applied(items)=>{
                     let staged=async{
                         let mut expired_spell_equipment=Vec::new();
-                        for write in charge_writes.map_err(|_|DurabilityError::InvalidStoredState)? {
+                        for write in charge_writes.ok_or(DurabilityError::InvalidStoredState)? {
                             if let Some(session)=write.apply(&mut tx,content.source_digest()).await? {
                                 expired_spell_equipment.push(session);
                             }

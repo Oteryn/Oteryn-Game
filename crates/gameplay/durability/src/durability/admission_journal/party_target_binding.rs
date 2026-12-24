@@ -127,9 +127,6 @@ pub async fn current_colocated_party_character_in_transaction(
     actor: ExactActorRef,
     session: GameSessionId,
 ) -> Result<Option<[u8; 16]>, DurabilityError> {
-    check_transaction(tx, authority)
-        .await
-        .map_err(|_| DurabilityError::Unavailable)?;
     let binding = runtime.binding();
     if runtime.owner_fence().is_err()
         || authority.runtime_scope() != binding.runtime_scope()
@@ -140,6 +137,12 @@ pub async fn current_colocated_party_character_in_transaction(
     {
         return Ok(None);
     }
+    if let Some(character) = authority.kept_party_character(actor, session) {
+        return Ok(Some(character));
+    }
+    check_transaction(tx, authority)
+        .await
+        .map_err(|_| DurabilityError::Unavailable)?;
     let Some(row) = load_session_for_update(tx, session.as_bytes()).await? else {
         return Ok(None);
     };
@@ -173,6 +176,10 @@ impl CurrentPartyPresence {
         runtime.owner_fence().ok()?;
         let control = runtime.player_control_facts(actor, session).ok()?;
         control.control_loss.is_none().then_some(Self { binding: runtime.binding(), actor, session, control })
+    }
+
+    pub(in crate::durability) fn actor_session(&self) -> (ExactActorRef, GameSessionId) {
+        (self.actor, self.session)
     }
 
     pub(in crate::durability) fn binding(&self) -> oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding {

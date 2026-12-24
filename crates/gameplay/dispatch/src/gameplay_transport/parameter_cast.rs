@@ -71,17 +71,12 @@ impl QualifiedNamedPlayer {
     pub(in crate::gameplay_transport) fn actor(&self) -> ExactActorRef {
         self.actor
     }
-    pub(in crate::gameplay_transport) async fn validate_in_transaction(
+    pub(in crate::gameplay_transport) fn validate(
         &self,
-        tx: &mut Transaction<'_, Postgres>,
         runtime: &ChannelRuntimeV1,
         authority: &items::SpellItemAuthority,
     ) -> Result<(), items::SpellItemError> {
-        items::check_transaction(tx, authority).await?;
-        let xid: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
-            .fetch_one(&mut **tx)
-            .await?;
-        if xid != self.transaction
+        if !authority.owns_transaction(&self.transaction)
             || self.command != authority.command()
             || self.content != authority.compatible_content_digest()
             || self.content != runtime.content_pin().server_artifact_digest()
@@ -99,16 +94,38 @@ impl QualifiedNamedPlayer {
     }
 }
 
-/// A source name is a query only. Current admission, access and physical owners
-/// independently qualify the actor inside the same caster transaction.
-pub(super) async fn resolve_named_player_in_transaction(
+/// What the caster's transaction reads about the named player, before the owner holds a Channel
+/// guard. [`qualify_named_player`] joins it with the physical owner.
+pub(super) enum NamedPlayerRead {
+    Online {
+        session: GameSessionId,
+        transaction: String,
+    },
+    Absent(&'static str),
+}
+
+impl NamedPlayerRead {
+    /// Where the player stands now.
+    pub(super) fn position(
+        &self,
+        runtime: &ChannelRuntimeV1,
+    ) -> Option<crate::foundation::MovementLocalPosition> {
+        let Self::Online { session, .. } = self else {
+            return None;
+        };
+        let (_, position) = runtime.positioned_player_for_session(*session).ok()??;
+        Some(position.position())
+    }
+}
+
+/// A source name is a query only. Current admission and access independently qualify the
+/// session inside the same caster transaction.
+pub(super) async fn read_named_player_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &crate::durability::DurabilityRoot,
     authority: &items::SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
     intent: &ParameterSpellCastIntent,
-) -> Result<NamedPlayerResolution, SpellCastDisposition> {
+) -> Result<NamedPlayerRead, SpellCastDisposition> {
     let admissions =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone());
     let targets = root
@@ -120,15 +137,15 @@ pub(super) async fn resolve_named_player_in_transaction(
         .await
         .map_err(|_| SpellCastDisposition::NotAvailable)?;
     if targets.len() > 1 {
-        return Ok(NamedPlayerResolution::Absent("name_is_ambiguous"));
+        return Ok(NamedPlayerRead::Absent("name_is_ambiguous"));
     }
     let Some(target) = targets.first() else {
-        return Ok(NamedPlayerResolution::Absent(
+        return Ok(NamedPlayerRead::Absent(
             "player_with_this_name_is_not_online",
         ));
     };
     let Some(session) = target.session_candidate() else {
-        return Ok(NamedPlayerResolution::Absent(
+        return Ok(NamedPlayerRead::Absent(
             "player_with_this_name_is_not_online",
         ));
     };
@@ -142,14 +159,12 @@ pub(super) async fn resolve_named_player_in_transaction(
         || current.current_character_lease().character_id().as_bytes()
             != target.character_id().as_bytes()
     {
-        return Ok(NamedPlayerResolution::Absent(
+        return Ok(NamedPlayerRead::Absent(
             "player_with_this_name_is_not_online",
         ));
     }
     if current.current_runtime_scope() != authority.runtime_scope()
         || current.current_scope_generation().get() != authority.scope_generation()
-        || authority.runtime_scope() != runtime.binding().runtime_scope()
-        || authority.compatible_content_digest() != runtime.content_pin().server_artifact_digest()
     {
         return Err(SpellCastDisposition::NotAvailable);
     }
@@ -170,7 +185,37 @@ pub(super) async fn resolve_named_player_in_transaction(
     .await
     .map_err(|_| SpellCastDisposition::NotAvailable)?;
     if target_group.access() && !caster_group.access() {
-        return Ok(NamedPlayerResolution::Absent("source_no_error"));
+        return Ok(NamedPlayerRead::Absent("source_no_error"));
+    }
+    let transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| SpellCastDisposition::NotAvailable)?;
+    Ok(NamedPlayerRead::Online {
+        session,
+        transaction,
+    })
+}
+
+/// The physical owner qualifies the actor of the session the read names, under the Channel
+/// guards. Only a read of the caster's own transaction reaches it.
+pub(super) fn qualify_named_player(
+    read: &NamedPlayerRead,
+    authority: &items::SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+) -> Result<NamedPlayerResolution, SpellCastDisposition> {
+    let (session, transaction) = match read {
+        NamedPlayerRead::Online {
+            session,
+            transaction,
+        } => (*session, transaction.clone()),
+        NamedPlayerRead::Absent(reason) => return Ok(NamedPlayerResolution::Absent(reason)),
+    };
+    if authority.runtime_scope() != runtime.binding().runtime_scope()
+        || authority.compatible_content_digest() != runtime.content_pin().server_artifact_digest()
+    {
+        return Err(SpellCastDisposition::NotAvailable);
     }
     let Some((actor, position)) = runtime
         .positioned_player_for_session(session)
@@ -187,10 +232,6 @@ pub(super) async fn resolve_named_player_in_transaction(
     if state.vitals().health == 0 {
         return Ok(NamedPlayerResolution::Absent("source_no_error"));
     }
-    let transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
     Ok(NamedPlayerResolution::Found(QualifiedNamedPlayer {
         actor,
         session,

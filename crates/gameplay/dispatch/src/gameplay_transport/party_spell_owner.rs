@@ -256,7 +256,17 @@ async fn read_source_party_world(
             continue;
         }
         if let Some(member_session) = actor_session {
-            if source.party_id.is_none() {
+            // The runtime names the Character of its player; only a member is looked up.
+            if source.party_id.is_none()
+                || runtime
+                    .bound_attacker_lease(actor, member_session)
+                    .is_ok_and(|lease| {
+                        !source
+                            .members
+                            .iter()
+                            .any(|m| m.character == *lease.character_id().as_bytes())
+                    })
+            {
                 continue;
             }
             let character = match authority {

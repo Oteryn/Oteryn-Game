@@ -423,8 +423,7 @@ pub(super) async fn prepare_named(
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     proposal
-        .validate_in_transaction(tx, runtime, authority)
-        .await
+        .validate(runtime, authority)
         .map_err(|_| SpellCastDisposition::TargetIllegal)?;
     let named_target = proposal.actor();
     if parameter.intent != *intent

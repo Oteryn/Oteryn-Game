@@ -69,6 +69,9 @@ pub async fn read_world_party_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
 ) -> Result<PartySnapshot> {
+    if let Some(party) = authority.kept_party() {
+        return Ok(party);
+    }
     let (world, _) = owner(tx, authority).await?;
     let character = authority.character_id_bytes();
     observe_world_party(tx, world, character).await
