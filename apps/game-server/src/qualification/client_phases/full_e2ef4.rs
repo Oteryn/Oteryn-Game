@@ -3053,14 +3053,21 @@ fn adjacent_creature(client: &DevClientSession) -> Option<EntityRef> {
 }
 
 async fn return_to_pz(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
-    })
-    .ok_or("no reachable authored logout-capable PZ")?;
-    walk(client, world, &path).await
+    let from = tile(client.world_spatial().actor_position)?;
+    // A rat hunt ends in the sewer, one ladder below the town.
+    let path = town_actions::town_action_route(
+        world,
+        from,
+        |at| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
+        },
+        true,
+    )
+    .ok_or_else(|| format!("no reachable authored logout-capable PZ from {from:?}"))?;
+    walk_town_actions(client, world, &path).await
 }
 
 async fn speech(
