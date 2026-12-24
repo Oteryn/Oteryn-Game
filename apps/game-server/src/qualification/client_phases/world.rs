@@ -4162,6 +4162,42 @@ async fn served_expert_modes(
     }
 }
 
+/// Turns secure mode off, as a player must before harming an unmarked player.
+async fn attack_unmarked_players(attacker: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::{attack, pvp_expert as wire};
+    let modes = wire::ExpertFightModes {
+        modes: attack::FightModes {
+            fight_mode: attack::FightMode::Offensive,
+            secure: false,
+            ..attack::FightModes::DEFAULT
+        },
+        expert: wire::ExpertMode::RedFist,
+    };
+    let reply = attacker
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_PVP_EXPERT_V1,
+            wire::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+            &wire::encode_expert_fight_modes(&modes),
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted
+        || attack::decode_attack_intent_result(&reply.payload)
+            .map_err(|error| format!("expert mode reply: {error:?}"))?
+            != attack::AttackIntentDisposition::Ok
+    {
+        return Err(format!("PvP expert controls unavailable/refused: {reply:?}").into());
+    }
+    let actual = served_expert_modes(attacker, reply.server_sequence).await?;
+    if actual != modes {
+        return Err(format!(
+            "PvP world prerequisite blocked: RedFist/secure-off not served: {actual:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// Stage the released core fixture at the starting position for its next journey.
 async fn reset_core_fixture_position(
     clients: &SeamClients<'_>,

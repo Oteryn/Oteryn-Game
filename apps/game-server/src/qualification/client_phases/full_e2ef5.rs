@@ -1847,6 +1847,25 @@ async fn rune_use(
     Ok((disposition, reply.server_sequence))
 }
 
+/// Whether anything was taken from `before`. Natural regeneration may add health, mana or soul
+/// points while a refusal is watched; a spent cast or a hit only lowers them.
+fn paid_vitals(
+    client: &DevClientSession,
+    before: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+) -> bool {
+    client.actor_vitals().is_none_or(|now| {
+        now.health < before.health
+            || now.mana < before.mana
+            || now.soul < before.soul
+            || oteryn_protocol_oteryn::actor_spell::ActorVitals {
+                health: before.health,
+                mana: before.mana,
+                soul: before.soul,
+                ..*now
+            } != before
+    })
+}
+
 async fn illegal_floor(
     client: &mut DevClientSession,
     reference: std::num::NonZeroU32,
@@ -1872,7 +1891,7 @@ async fn illegal_floor(
     // A later native read is an ordering barrier; the final re-admission also
     // checks that neither refusal nor successful use resurrects consumed runes.
     level(client).await?;
-    if client.inventory() != Some(&before) || client.actor_vitals().copied() != Some(vitals) {
+    if client.inventory() != Some(&before) || paid_vitals(client, vitals) {
         return Err("cross-floor refusal changed carried items or vitals".into());
     }
     Ok(sequence)
@@ -2083,6 +2102,13 @@ async fn paralyze(
             return Err("C16b independent target generation is not visible to caster".into());
         }
         let vitals = client.actor_vitals().copied().ok_or("C16b caster vitals absent")?;
+        with_idle_observer(&mut peer, async {
+            // The target is unmarked: secure mode would refuse the rune.
+            super::attack_unmarked_players(client).await?;
+            // Leaving the protection zone pauses aggression for a moment.
+            client.service_liveness(Duration::from_micros(crate::spell::STAIRHOP_MICROS)).await?;
+            Ok(())
+        }).await?;
         let started = tokio::time::Instant::now();
         let (_, remaining) = cast_rune(client, spell, reference, Some(target), None).await?;
         // This is the server's automatic walking path. Both intermediate own
@@ -2256,6 +2282,10 @@ async fn barriers(
             .actor_vitals()
             .copied()
             .ok_or("C16a caster vitals absent")?;
+        // Leaving the protection zone pauses aggression for a moment.
+        client
+            .service_liveness(Duration::from_micros(crate::spell::STAIRHOP_MICROS))
+            .await?;
         let started = tokio::time::Instant::now();
         let (sequence, remaining) = cast_rune(client, spell, reference, None, Some(target)).await?;
         let (placed, definition) = barrier_frame(
@@ -3797,7 +3827,7 @@ async fn companion_speech_refusal(client: &mut DevClientSession, words: &str) ->
         return Err(format!("{words}: expected native cast refusal, got {reply:?}").into());
     }
     level(client).await?;
-    if census(client)? != before || client.actor_vitals().copied() != Some(vitals) {
+    if census(client)? != before || paid_vitals(client, vitals) {
         return Err("refused companion speech changed creature roster or resources".into());
     }
     Ok(reply.result_server_sequence)
@@ -4281,7 +4311,7 @@ async fn familiar_cooldown(
         .into());
     }
     level(client).await?;
-    if client.actor_vitals().copied() != Some(vitals) || census(client)? != before {
+    if paid_vitals(client, vitals) || census(client)? != before {
         return Err("familiar cooldown refusal changed resources/roster".into());
     }
     Ok(reply.result_server_sequence)
@@ -4984,7 +5014,10 @@ async fn tile_item_row(clients: &SeamClients<'_>, world: &BundleWorld) {
     let watch = row.0.watch();
     let result: TestResult = async {
         let _row = watch.enter();
-        let mut client = admit_with_runes(clients, 0xe0, "C16d").await?;
+        let mut seeded = admit_with_runes(clients, 0xe0, "C16d").await?;
+        player_logout(&mut seeded).await?;
+        drop(seeded);
+        let mut client = admit_in_town(clients, world, 0xe7, 1).await?;
         let mut completed = false;
         let result = watch
             .bound(
@@ -5127,7 +5160,7 @@ async fn tile_item_refusal(
     }
     level(client).await?;
     if client.inventory() != Some(&inventory)
-        || client.actor_vitals().copied() != Some(vitals)
+        || paid_vitals(client, vitals)
         || own_look(client)? != appearance
     {
         return Err("C16d creature-target refusal changed inventory/vitals/appearance".into());

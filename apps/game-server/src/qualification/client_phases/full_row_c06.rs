@@ -121,6 +121,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     check(2, refused.result_server_sequence);
 
+    // Both runes come from the town before the hunt: a second trip through the cave to the shop
+    // proves nothing more and spends the row's time.
+    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2)
+        .await
+        .map_err(|error| format!("step=4 item={HEAL_RUNE_ID} {error}"))?;
     require_rune_eligibility(&mut client, DAMAGE_RUNE_ID, 3)?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat")
         .await
@@ -173,9 +178,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step=4 healing rune absent from pinned spell catalogue")?;
     let cooldown = spell.groups.iter().map(|group| group.cooldown_micros)
         .fold(spell.cooldown_micros, u64::max);
-    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2)
-        .await
-        .map_err(|error| format!("step=4 item={HEAL_RUNE_ID} {error}"))?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let entities = client
         .world_entities()
