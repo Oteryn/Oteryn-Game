@@ -1,0 +1,492 @@
+//! One background save of a Channel or an Instance: the play of many Characters in one
+//! PostgreSQL transaction (DUR-02 section 6.1, channel memory save design 2.3, 3 and 8.2).
+//!
+//! The runtime owner keeps one ordered list of what happened. A [`ChannelBatch`] is a prefix of
+//! that list, folded: repeated values of one Character are one value, all kill rewards of one
+//! Character are one XP receipt. It is written completely or not at all, so a crash takes the
+//! whole scope back to one moment, never one Character alone.
+//!
+//! Three things keep a save from writing twice or too late:
+//!
+//! - its number. The save first locks the row of its scope in `game_channel_batches`. Its own
+//!   id there means that an earlier, unanswered send of it was committed; anything but the number
+//!   before it means that another owner saves this scope now;
+//! - the session, lease and scope generation of each Character. The connection generation is left
+//!   out on purpose: a short reconnect keeps the same play;
+//! - the stored values. XP and skills are written only over the values they started from, a
+//!   position only over an older one, conditions only over a snapshot taken before them. So a
+//!   save never covers a newer value that was committed at once.
+mod pass;
+mod store;
+#[cfg(test)]
+mod tests;
+mod write;
+
+pub use store::{ChannelStore, DurableChannelStore, SaveOutcome};
+
+use super::character_build::{
+    BuildFormula, BuildOccurrence, DurableBuildState, MAX_BUILD_LEVEL, MIN_SKILL_LEVEL,
+};
+use super::character_condition_snapshot::CharacterConditionSnapshot;
+use super::character_last_position::LastPositionRecord;
+use super::character_progression::{
+    CharacterProgressionError, ExperienceRewardOccurrence, policy_digest,
+};
+use super::hunting_xp::HuntingXpModifiers;
+use super::party_kill_xp::decoded_death_scope;
+use crate::domain::progression::{
+    CurrentProgressionSnapshot, FiniteProgressionPolicy, ProgressionOperation,
+    ProgressionRevisionContext, calculate_progression,
+};
+use crate::domain::{CharacterId, CharacterRevision};
+use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+use oteryn_simulation_determinism::ExactI64;
+use std::collections::BTreeSet;
+use std::time::Instant;
+
+type Result<T> = std::result::Result<T, CharacterProgressionError>;
+
+const INVALID: CharacterProgressionError = CharacterProgressionError::InvalidInput;
+/// The most Characters and kills of one save. A longer list is saved in several.
+pub const MAX_BATCH_CHARACTERS: usize = 1_024;
+pub const MAX_BATCH_KILLS: usize = 2_048;
+/// A full rest: 42 hours.
+const FULL_STAMINA_MINUTES: u16 = 2_520;
+
+/// The identity of one save (UUIDv7). A resend of the same save keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ChannelBatchId([u8; 16]);
+
+impl ChannelBatchId {
+    pub fn from_bytes(bytes: [u8; 16]) -> Result<Self> {
+        if bytes[6] >> 4 != 7 || bytes[8] & 0xc0 != 0x80 {
+            return Err(INVALID);
+        }
+        Ok(Self(bytes))
+    }
+
+    #[must_use]
+    pub const fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+}
+
+/// The session under which the play of a Character happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveSession {
+    pub character: CharacterId,
+    pub game_session: GameSessionId,
+    pub lease_generation: u64,
+}
+
+/// A level with the total experience it belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExperiencePoint {
+    pub level: u32,
+    pub total: i64,
+}
+
+/// The experience policy of the running content, without its table size.
+pub trait ExperienceRules: Send + Sync {
+    /// The level and total after `amount` more experience.
+    fn award(&self, from: ExperiencePoint, amount: i64) -> Result<ExperiencePoint>;
+    fn digest(&self) -> Result<[u8; 32]>;
+    fn context(&self) -> &ProgressionRevisionContext<String>;
+    fn policy_revision(&self) -> &str;
+    fn reward_revision(&self) -> &str;
+}
+
+impl<const N: usize> ExperienceRules for FiniteProgressionPolicy<String, N> {
+    fn award(&self, from: ExperiencePoint, amount: i64) -> Result<ExperiencePoint> {
+        let staged = calculate_progression(
+            &CurrentProgressionSnapshot {
+                level: from.level,
+                total_experience: ExactI64::new(from.total),
+                skill_progression: (),
+                magic_progression: (),
+            },
+            &self.context,
+            &self.policy_revision,
+            &ProgressionOperation::AwardExperience {
+                source_occurrence: (),
+                reward_revision: self.reward_revision.clone(),
+                amount: ExactI64::new(amount),
+            },
+            self,
+        )
+        .map_err(CharacterProgressionError::Calculation)?;
+        Ok(ExperiencePoint {
+            level: staged.level_after,
+            total: staged.experience_after.get(),
+        })
+    }
+
+    fn digest(&self) -> Result<[u8; 32]> {
+        policy_digest(self)
+    }
+
+    fn context(&self) -> &ProgressionRevisionContext<String> {
+        &self.context
+    }
+
+    fn policy_revision(&self) -> &str {
+        &self.policy_revision
+    }
+
+    fn reward_revision(&self) -> &str {
+        &self.reward_revision
+    }
+}
+
+/// All kill rewards of one Character in one save, as one receipt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExperienceGroup {
+    pub occurrence: ExperienceRewardOccurrence,
+    pub before: ExperiencePoint,
+    pub after: ExperiencePoint,
+    pub rewards: Vec<(ExperienceRewardOccurrence, i64)>,
+}
+
+/// Skill and magic tries and the stamina of the hunt, from the last saved values to the new ones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrainingChange {
+    occurrence: BuildOccurrence,
+    before: DurableBuildState,
+    after: DurableBuildState,
+    stamina: (u16, u16),
+    formula_digest: [u8; 32],
+    content_revision: String,
+}
+
+impl TrainingChange {
+    /// `stamina` is the value before and after. Tries never fall and hunting never gains stamina.
+    pub fn new(
+        occurrence: BuildOccurrence,
+        before: DurableBuildState,
+        after: DurableBuildState,
+        stamina: (u16, u16),
+        formula: &dyn BuildFormula,
+    ) -> Result<Self> {
+        if stamina.0 > FULL_STAMINA_MINUTES
+            || stamina.1 > stamina.0
+            || (before == after && stamina.0 == stamina.1)
+            || !trains(&before, &after)
+            || !normalized(formula, &after)
+        {
+            return Err(INVALID);
+        }
+        Ok(Self {
+            occurrence,
+            before,
+            after,
+            stamina,
+            formula_digest: formula.digest(),
+            content_revision: formula.content_revision().to_owned(),
+        })
+    }
+
+    #[must_use]
+    pub const fn before(&self) -> &DurableBuildState {
+        &self.before
+    }
+
+    #[must_use]
+    pub const fn after(&self) -> &DurableBuildState {
+        &self.after
+    }
+
+    #[must_use]
+    pub const fn occurrence(&self) -> BuildOccurrence {
+        self.occurrence
+    }
+
+    /// This change and the `next` one as one. `None` when `next` does not start where this ends.
+    /// The next occurrence stays: the owner waits for the receipt of its newest checkpoint.
+    #[must_use]
+    pub fn then(&self, next: &Self) -> Option<Self> {
+        (self.after == next.before
+            && self.stamina.1 == next.stamina.0
+            && self.formula_digest == next.formula_digest
+            && self.content_revision == next.content_revision)
+            .then(|| Self {
+                before: self.before.clone(),
+                stamina: (self.stamina.0, next.stamina.1),
+                ..next.clone()
+            })
+    }
+}
+
+/// The rule of `BuildCause::Training`, which the database trigger repeats. The encoding of old
+/// mana progress may only be replaced, together with a change of the magic level.
+fn trains(before: &DurableBuildState, after: &DurableBuildState) -> bool {
+    before.vocation() == after.vocation()
+        && after.magic() >= before.magic()
+        && after
+            .skills()
+            .iter()
+            .zip(before.skills())
+            .all(|(after, before)| *after >= before)
+        && (before.legacy_mana() == after.legacy_mana()
+            || (before.legacy_mana() && before.magic() != after.magic()))
+}
+
+/// No family may hold progress that already pays for its next level.
+fn normalized(formula: &dyn BuildFormula, state: &DurableBuildState) -> bool {
+    std::iter::once(state.magic())
+        .chain(state.skills())
+        .enumerate()
+        .all(|(family, (level, progress))| {
+            let floor = if family == 0 { 0 } else { MIN_SKILL_LEVEL };
+            let required = |level| {
+                formula.stored_required(state.legacy_mana(), state.vocation(), family, level)
+            };
+            (floor.saturating_add(1)..=level).all(|level| required(level).is_some())
+                && (level >= MAX_BUILD_LEVEL
+                    || required(level + 1).is_none_or(|required| progress < required))
+        })
+}
+
+/// The last position, with HP, mana and rest in the same record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PositionValue {
+    pub write_sequence: u64,
+    pub record: LastPositionRecord,
+}
+
+/// The conditions and cooldowns, and when they were read from the running game.
+#[derive(Debug, Clone)]
+pub struct ConditionValue {
+    pub taken_at: Instant,
+    pub snapshot: CharacterConditionSnapshot,
+}
+
+/// Everything one save writes for one Character.
+#[derive(Debug, Clone)]
+pub struct CharacterSave {
+    pub session: SaveSession,
+    pub experience: Option<ExperienceGroup>,
+    pub training: Option<TrainingChange>,
+    pub position: Option<PositionValue>,
+    pub conditions: Option<ConditionValue>,
+}
+
+impl CharacterSave {
+    #[must_use]
+    pub const fn new(session: SaveSession) -> Self {
+        Self {
+            session,
+            experience: None,
+            training: None,
+            position: None,
+            conditions: None,
+        }
+    }
+}
+
+/// The part of one Character in a kill.
+#[derive(Debug, Clone)]
+pub struct KillMember {
+    pub session: SaveSession,
+    /// The share before prey, boost and stamina.
+    pub raw_share: i64,
+    pub shared: bool,
+    pub party: Option<([u8; 16], u64)>,
+    pub modifiers: HuntingXpModifiers,
+    /// The reward and its amount. `None` when stamina took all of it.
+    pub reward: Option<(ExperienceRewardOccurrence, i64)>,
+}
+
+/// The death that a group of Characters is rewarded for.
+#[derive(Debug, Clone)]
+pub struct KillFacts {
+    pub death_key: Vec<u8>,
+    pub principal: CharacterId,
+    pub creature: String,
+    pub base_xp: i64,
+    pub death_at_us: u64,
+    pub shared: bool,
+    pub party: Option<([u8; 16], u64)>,
+    /// In Character order, each Character once.
+    pub members: Vec<KillMember>,
+}
+
+impl KillFacts {
+    /// The checks of the direct writer that need no database.
+    pub fn valid(&self, scope: RuntimeScopeRefV1, generation: ScopeOwnershipGeneration) -> bool {
+        decoded_death_scope(&self.death_key) == Some((scope, generation.get()))
+            && (1..=50).contains(&self.members.len())
+            && self
+                .members
+                .is_sorted_by(|a, b| a.session.character < b.session.character)
+            && self
+                .members
+                .iter()
+                .any(|member| member.session.character == self.principal)
+            && !self.creature.is_empty()
+            && self.creature.len() <= 256
+            && self.base_xp >= 0
+            && i64::try_from(self.death_at_us / 1_000).is_ok()
+            && (!self.shared || self.party.is_some())
+            && self.members.iter().all(|member| {
+                member.session.lease_generation > 0
+                    && member.raw_share >= 0
+                    && (!member.shared || member.party.is_some())
+                    && member.reward.is_none_or(|(_, amount)| amount > 0)
+            })
+    }
+}
+
+/// One save, ready to be written. A resend passes the same value again.
+pub struct ChannelBatch {
+    pub scope: RuntimeScopeRefV1,
+    pub generation: ScopeOwnershipGeneration,
+    /// One more than the last saved number of this scope.
+    pub number: u64,
+    pub id: ChannelBatchId,
+    /// Needed when a Character has experience in this save.
+    pub rules: Option<std::sync::Arc<dyn ExperienceRules>>,
+    /// In Character order, each Character once.
+    pub characters: Vec<CharacterSave>,
+    pub kills: Vec<KillFacts>,
+}
+
+impl ChannelBatch {
+    /// The rules that hold for every save whatever the database contains.
+    #[must_use]
+    pub fn valid(&self) -> bool {
+        let mut rewards = BTreeSet::new();
+        self.number > 0
+            && i64::try_from(self.number).is_ok()
+            && (1..=MAX_BATCH_CHARACTERS).contains(&self.characters.len())
+            && self.kills.len() <= MAX_BATCH_KILLS
+            && self
+                .characters
+                .is_sorted_by(|a, b| a.session.character < b.session.character)
+            && self.characters.iter().all(|character| {
+                character.session.lease_generation > 0
+                    && character.experience.as_ref().is_none_or(|group| {
+                        self.rules
+                            .as_ref()
+                            .is_some_and(|rules| group_valid(group, &**rules))
+                            && rewards.insert(group.occurrence)
+                            && group
+                                .rewards
+                                .iter()
+                                .all(|(occurrence, _)| rewards.insert(*occurrence))
+                    })
+                    // An Instance saves neither: entry and return own the placement.
+                    && (matches!(self.scope, RuntimeScopeRefV1::Channel { .. })
+                        || (character.position.is_none() && character.conditions.is_none()))
+                    && character.position.as_ref().is_none_or(|position| {
+                        position.write_sequence > 0
+                            && position.record.world_id == self.scope.world_id()
+                    })
+                    && character.conditions.as_ref().is_none_or(|conditions| {
+                        conditions.snapshot.lease_generation == character.session.lease_generation
+                    })
+            })
+            && self.kills_match_groups()
+    }
+
+    /// Each reward of a kill is in the group of its Character with the same amount, and each
+    /// group is made of rewards of these kills only.
+    fn kills_match_groups(&self) -> bool {
+        let grouped: BTreeSet<_> = self
+            .characters
+            .iter()
+            .flat_map(|character| {
+                character.experience.iter().flat_map(|group| {
+                    group.rewards.iter().map(|(occurrence, amount)| {
+                        (character.session.character, *occurrence, *amount)
+                    })
+                })
+            })
+            .collect();
+        let mut killed = BTreeSet::new();
+        self.kills.iter().all(|kill| {
+            kill.valid(self.scope, self.generation)
+                && kill.members.iter().all(|member| {
+                    self.session(member.session.character) == Some(member.session)
+                        && member.reward.is_none_or(|(occurrence, amount)| {
+                            killed.insert((member.session.character, occurrence, amount))
+                        })
+                })
+        }) && killed == grouped
+    }
+
+    fn session(&self, character: CharacterId) -> Option<SaveSession> {
+        self.characters
+            .binary_search_by_key(&character, |save| save.session.character)
+            .ok()
+            .and_then(|index| self.characters.get(index))
+            .map(|save| save.session)
+    }
+}
+
+fn group_valid(group: &ExperienceGroup, rules: &dyn ExperienceRules) -> bool {
+    let sum = group
+        .rewards
+        .iter()
+        .try_fold(0_i64, |sum, (_, amount)| sum.checked_add(*amount));
+    !group.rewards.is_empty()
+        && sum.is_some_and(|sum| {
+            sum > 0
+                && rules
+                    .award(group.before, sum)
+                    .is_ok_and(|after| after == group.after)
+        })
+}
+
+/// The revisions that a saved training change took. The owner closes its checkpoint with them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedTraining {
+    pub character: CharacterId,
+    pub occurrence: BuildOccurrence,
+    pub original_revision: CharacterRevision,
+    pub committed_revision: CharacterRevision,
+}
+
+/// What a committed save tells its owner.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SavedBatch {
+    pub training: Vec<SavedTraining>,
+}
+
+/// Why a save was refused. Repeating it unchanged is refused again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveRefusal {
+    /// The Characters whose play cannot be saved. Empty when the database refused the save
+    /// without naming one; the owner then looks for the entry by halves.
+    pub characters: Vec<CharacterId>,
+    pub reason: SaveRefusalReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveRefusalReason {
+    /// The save breaks a rule of [`ChannelBatch::valid`].
+    Malformed,
+    /// The session or the lease of these Characters is over, or another one holds them.
+    SessionEnded,
+    /// The stored Character belongs to another ruleset or content revision.
+    ContextChanged,
+    /// The stored values are not the ones this play started from.
+    ValuesChanged,
+    /// These Characters wait for their respawn.
+    RespawnPending,
+    /// A constraint or a trigger refused the save.
+    Database,
+}
+
+impl SaveRefusalReason {
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Malformed => "malformed",
+            Self::SessionEnded => "session_ended",
+            Self::ContextChanged => "context_changed",
+            Self::ValuesChanged => "values_changed",
+            Self::RespawnPending => "respawn_pending",
+            Self::Database => "database",
+        }
+    }
+}
