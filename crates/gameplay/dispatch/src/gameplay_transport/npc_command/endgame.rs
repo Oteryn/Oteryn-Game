@@ -399,10 +399,12 @@ pub(super) async fn apply(
         )
     };
     let _owned_permit = if permit.is_none() {
-        let Some(permit) = admission.optional_spell_lane_permit().await else {
-            return unknown();
-        };
-        Some(permit)
+        match admission.queued_spell_lane().await {
+            Ok(permit) => Some(permit),
+            Err(error) => {
+                return refused(super::NpcReadRefusal::Durability(error), "endgame_lane");
+            }
+        }
     } else {
         None
     };
