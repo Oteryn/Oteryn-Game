@@ -120,7 +120,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
     rune_rows(clients, world).await;
     character_prep::declare_seeded(
         "E2EF5",
-        "level-100-sorcerer-magic-level-4,level-100-knight,bank-gold",
+        "level-100-sorcerer-magic-level-5,level-100-knight,bank-gold",
         "level, vocation, magic level and opening gold are fixtures; every rune is bought and cast by the player",
     );
     let prepared = async {
@@ -128,7 +128,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
             clients,
             "NODE_BOOT_E2EF5_CASTER_ACCOUNT",
             1,
-            "c16c-sorcerer",
+            "rune-sorcerer",
         )
         .await?;
         let scoped = SeamClients {

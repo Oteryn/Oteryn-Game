@@ -118,6 +118,7 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "w09-aid-audit" => Some(("sorcerer", 300, true)),
         "w10-primal" => Some(("knight", 1000, false)),
         "rune-druid" => Some(("druid", 100, false)),
+        "rune-sorcerer" => Some(("sorcerer", 100, false)),
         "w20b-sorcerer" => Some(("sorcerer", 26, true)),
         #[cfg(feature = "qualification-spawn")]
         "q_w13" => Some(("knight", crate::qualification_w13::W13_HUNTER_LEVEL, true)),
@@ -1224,6 +1225,8 @@ pub(crate) fn fixture_build_spec<'a>(
             "c16c-sorcerer" => Some(4),
             // Paralyze needs a druid with magic level 18, the highest of the field runes cast.
             "rune-druid" => Some(18),
+            // Convince Creature needs magic level 5, the highest of the companion and item runes.
+            "rune-sorcerer" => Some(5),
             _ => None,
         }
         .map(|level| (level, fixture_occurrence(character, profile, b"magic"))),
