@@ -11,7 +11,7 @@ mod live;
 
 const CHARACTER: usize = 0;
 
-pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
     let setup: TestResult<_> = async {
         let accounts = [required("NODE_BOOT_W11_ACCOUNT")?];
         let characters = [full_row_g01::fixture_character(clients, &accounts[CHARACTER]).await?];
@@ -22,7 +22,7 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> 
         Ok(ready) => ready,
         Err(error) => {
             verdict::indexed(row, async { Err(error) }).await;
-            return Ok(());
+            return;
         }
     };
     let dedicated = SeamClients {
@@ -33,10 +33,10 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) -> 
     character_prep::indexed_with_position_restore(row, &dedicated, CHARACTER, async |fixture| {
         report(&dedicated, fixture).await
     })
-    .await
+    .await;
 }
 
-pub(super) use live::enter_and_defeat;
+pub(super) use live::{enter_and_defeat, lever};
 
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
@@ -133,7 +133,7 @@ async fn journey(
     let rewards = live::complete(clients, fixture, &mut client).await?;
     let completed = taints(&mut client).await?;
     let old_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    full_row_p05::logout_after_combat(&mut client).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xb2, CHARACTER).await?;
     let retained = taints(&mut fresh).await?;

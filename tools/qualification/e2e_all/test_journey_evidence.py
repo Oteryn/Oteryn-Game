@@ -8,17 +8,22 @@ ROOT = Path(__file__).resolve().parents[3]
 PHASES = ROOT / 'apps/game-server/src/qualification/client_phases'
 
 class JourneyEvidenceTests(unittest.TestCase):
-    def test_g16_claim_decodes_shared_result_and_binds_inbox_mint(self):
+    def test_g16_claim_decodes_shared_result_and_binds_delivered_lines(self):
         source = (PHASES / 'full_row_g16.rs').read_text()
         self.assertNotIn('reply.first()', source)
         self.assertIn('decode_reply(DailyRewardCommand::Claim', source)
-        self.assertIn('game_daily_reward_picks', source)
-        self.assertIn('game_item_character_inbox_locations', source)
-        self.assertIn('minted_transaction_id', source)
+        # A claim delivers effect lines; the item picker is a separate command.
         self.assertIn('game_character_daily_reward_claims', source)
+        self.assertIn('JOIN game_character_daily_reward_lines l ON l.claim_id=c.transaction_id', source)
+        self.assertIn("l.status='DELIVERED' AND l.delivering_transaction_id=c.transaction_id", source)
         self.assertNotIn('game_item_container_entries', source)
-        self.assertIn('claim_count(clients, offer.epoch)', source)
-        self.assertIn('delivery(clients, &data)', source)
+        self.assertIn('claim_count(clients, table.epoch).await? != 0', source)
+        verify = source.split('async fn verify(', 1)[1].split('\n}\n', 1)[0]
+        self.assertIn('delivery(clients, data).await?', verify)
+        self.assertIn('claim_count(clients, data.epoch).await? != 1', verify)
+        self.assertIn('lines != data.lines', verify)
+        body = source.split('async fn body(', 1)[1].split('\n}\n', 1)[0]
+        self.assertEqual(body.count('verify(client, clients, &data).await?'), 2)
 
     def test_m10_bounded_drowning_does_not_qualify_whole_matrix_row(self):
         source = (PHASES / 'full_row_m10.rs').read_text()

@@ -257,7 +257,7 @@ async fn defeat_primal(
     Ok(())
 }
 
-async fn reset_kept_hazard_fixture(clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn reset_kept_hazard_fixture(clients: &SeamClients<'_>) -> TestResult {
     wait_character_released(clients, W10_CHARACTER).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let mut transaction = db.begin().await?;
@@ -282,19 +282,13 @@ async fn reset_kept_hazard_fixture(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR");
-    let root = root.as_deref().map(Path::new);
-    let bundle = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bundle,
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
-    reset_kept_hazard_fixture(clients).await?;
-    let mut client = connect_character(clients, 0x05, W10_CHARACTER).await?;
+/// A level-1000 knight with a trained, equipped Royal Axe for boss rooms that a level-1
+/// fixture character cannot enter or win.
+pub(super) async fn provision_boss_knight(
+    clients: &SeamClients<'_>,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    let mut client = connect_character(clients, 0x05, index).await?;
     let staged = client.join_snapshot().game_session_id;
     request_fixture_control(
         uuid_text(staged.as_bytes()),
@@ -303,12 +297,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     if fixture_logout_retrying_busy(&mut client).await?.0 != Some(LogoutResult::Accepted) {
-        return Err("W10 fixture logout refused".into());
+        return Err("boss knight fixture logout refused".into());
     }
     drop(client);
-    let mut client = connect_character(clients, 0x06, W10_CHARACTER).await?;
+    let mut client = connect_character(clients, 0x06, index).await?;
     if client.join_snapshot().game_session_id == staged {
-        return Err("W10 fixture readmission reused its staging session".into());
+        return Err("boss knight fixture readmission reused its staging session".into());
     }
     let (health, mana, _) = oteryn_gameplay_characters::vitals::maxima(
         "knight",
@@ -316,12 +310,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
         oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
     )
-    .ok_or("W10 fixture maxima unavailable")?;
+    .ok_or("boss knight fixture maxima unavailable")?;
     if !client
         .actor_vitals()
         .is_some_and(|vitals| vitals.max_health == health && vitals.max_mana == mana)
     {
-        return Err("W10 fixture readmission did not load level-1000 knight vitals".into());
+        return Err("boss knight fixture readmission did not load level-1000 knight vitals".into());
     }
     let weapon = provisioning::item_reference(&provisioning::item_index()?, 7434)?;
     let axe_equipped = |client: &DevClientSession| {
@@ -334,21 +328,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     };
     // The equip hotkey toggles an already-worn axe off.
     if !axe_equipped(&client) {
-        let equip = client.session_mut().equip_item_definition(weapon).await?;
+        let equip = provisioning::equip_prepared(&mut client, weapon).await?;
         if equip.status != CommandStatus::Accepted
             || equip.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
         {
-            return Err(format!("W10 fixture royal axe equip refused: {equip:?}").into());
+            return Err(format!("boss knight fixture royal axe equip refused: {equip:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while !axe_equipped(&client) {
             if tokio::time::Instant::now() >= deadline {
-                return Err("W10 fixture royal axe equipment delta missing".into());
+                return Err("boss knight fixture royal axe equipment delta missing".into());
             }
             client.service_liveness(Duration::from_millis(100)).await?;
             client.take_events();
         }
     }
+    Ok(client)
+}
+
+async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR");
+    let root = root.as_deref().map(Path::new);
+    let bundle = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bundle,
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    reset_kept_hazard_fixture(clients).await?;
+    let mut client = provision_boss_knight(clients, W10_CHARACTER).await?;
     let session = client.join_snapshot().game_session_id;
     use CommandStatus::{Accepted, Rejected};
     probe(&mut client, root, "initial", &[], Accepted, &[1, 1]).await?;

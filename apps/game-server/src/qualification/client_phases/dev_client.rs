@@ -369,13 +369,7 @@ pub(super) async fn release_session(url: &str, session: [u8; 16], label: &str) -
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
-    while !matches!(session_loss_row(url, session).await?, Some((3, _, _))) {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("{label} session was not released after grace").into());
-        }
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    await_grace_expiry(url, &[(label, session)]).await?;
     evidence(&format!("{label} released=terminal"));
     if let Some(error) = loss_error {
         Err(error.into())

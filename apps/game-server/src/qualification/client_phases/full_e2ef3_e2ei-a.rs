@@ -380,7 +380,7 @@ async fn ground_round_trip(client: &mut DevClientSession, rope: NonZeroU32) -> T
 async fn inventory_journey(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     step: &mut &'static str,
 ) -> TestResult<()> {
     let index = provisioning::item_index()?;
@@ -544,6 +544,7 @@ async fn inventory_journey(
 async fn inspect_instance(
     client: &mut DevClientSession,
     item: ItemEntry,
+    which: &str,
 ) -> TestResult<inspect::InspectedItem> {
     let payload = inspect::encode_request(inspect::Request::Item(item.handle))
         .map_err(|error| format!("inspection request: {error:?}"))?;
@@ -558,17 +559,24 @@ async fn inspect_instance(
     let reply = inspect::decode_reply(&response.payload)
         .map_err(|error| format!("inspection reply: {error:?}"))?;
     if response.status != CommandStatus::Accepted || reply.status != 1 || reply.items.len() != 1 {
-        return Err(format!("instance inspection observed={reply:?}").into());
+        return Err(format!(
+            "{which} instance inspection status={:?} reply-status={} observed={reply:?}",
+            response.status, reply.status
+        )
+        .into());
     }
     let observed = reply
         .items
         .into_iter()
         .next()
-        .ok_or("missing inspection item")?;
+        .ok_or_else(|| format!("{which} instance inspection item missing"))?;
     if observed.definition_ref != item.item_definition_ref.get()
         || observed.count != item.count.get()
     {
-        return Err(format!("expected inspected identity={item:?}; observed={observed:?}").into());
+        return Err(format!(
+            "{which} instance inspection expected identity={item:?}; observed={observed:?}"
+        )
+        .into());
     }
     Ok(observed)
 }
@@ -576,7 +584,7 @@ async fn inspect_instance(
 async fn imbuement_journey(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     step: &mut &'static str,
 ) -> TestResult<()> {
     let index = provisioning::item_index()?;
@@ -585,7 +593,7 @@ async fn imbuement_journey(
     *step = "seed-basic-strike-materials";
     character_prep::declare_seeded(
         "I16",
-        "protective-charms-and-sword",
+        "protective-charms-sword-and-crystal-coin",
         "Basic Strike conversion and persistence",
     );
     let recipe = oteryn_gameplay_items::imbuement::imbuement_recipe(1, 1)
@@ -602,17 +610,35 @@ async fn imbuement_journey(
     {
         required.push((3264, 1));
     }
+    // The fee is far above what rats drop within the hunt budget.
+    required.push((3043, u32::try_from(recipe.apply_gold.div_ceil(10_000))?));
     character_prep::grant_items(client, &required).await?;
     relogin_starter(client, clients).await?;
-    *step = "earn-imbuement-fee";
+    *step = "seed-shrine-knowledge";
+    character_prep::declare_seeded(
+        "I16",
+        "forgotten-knowledge-tomes",
+        "every shrine imbuement needs the quest tomes",
+    );
+    harness_support::asserted_logout(client, clients.url).await?;
+    character_prep::seed_quest_track(
+        clients,
+        1,
+        "oteryn:quest.forgotten_knowledge_quest",
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/tomes",
+        1,
+    )
+    .await?;
+    *client = connect_world(clients, 0x79).await?;
+    *step = "check-imbuement-fee";
     full_e2ef7::earn_gold(client, world, recipe.apply_gold).await?;
     *step = "inspect-applied-imbuement";
     full_e2ef7::shrine(client, world).await?;
     assert_counts(entries(client)?, sword, &[1])?;
     let target = matching(entries(client)?, sword)?;
-    let before = inspect_instance(client, target).await?;
+    let before = inspect_instance(client, target, "before").await?;
     full_e2ef7::apply_imbue(client, sword, 1, 1).await?;
-    let applied = inspect_instance(client, target).await?;
+    let applied = inspect_instance(client, target, "applied").await?;
 
     *step = "assert-family-tier-time-and-weight";
     let weight = ("Weight".to_owned(), "35.00 oz".to_owned());
@@ -628,7 +654,7 @@ async fn imbuement_journey(
     relogin_starter(client, clients).await?;
     assert_counts(entries(client)?, sword, &[1])?;
     let target = matching(entries(client)?, sword)?;
-    let reloaded = inspect_instance(client, target).await?;
+    let reloaded = inspect_instance(client, target, "reloaded").await?;
     if reloaded != applied {
         return Err(
             format!("imbuement inspection expected={applied:?}; observed={reloaded:?}").into(),

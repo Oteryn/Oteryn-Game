@@ -99,9 +99,11 @@ fn hotkey_equip_refusal_detail_does_not_poison_the_session() -> Result<(), BoxEr
                             ],
                         )
                         .await?;
-                        for (sequence, outcome) in [
-                            (41, ItemMoveOutcome::NoRoom),
-                            (42, ItemMoveOutcome::Rejected),
+                        for (sequence, outcome, status) in [
+                            (41, ItemMoveOutcome::NoRoom, CommandStatus::Accepted),
+                            (42, ItemMoveOutcome::Rejected, CommandStatus::Accepted),
+                            // Refused before dispatch, for example behind a busy durable owner.
+                            (43, ItemMoveOutcome::Rejected, CommandStatus::Rejected),
                         ] {
                             let frame = read_frame(&mut server).await?;
                             let envelope = decode_wire_envelope(&frame)?;
@@ -125,7 +127,7 @@ fn hotkey_equip_refusal_detail_does_not_poison_the_session() -> Result<(), BoxEr
                                     1,
                                     sequence,
                                     command.command_id,
-                                    CommandStatus::Accepted,
+                                    status,
                                     &payload,
                                 )?,
                             )
@@ -146,6 +148,12 @@ fn hotkey_equip_refusal_detail_does_not_poison_the_session() -> Result<(), BoxEr
                         .equip_item_definition(std::num::NonZeroU32::MIN)
                         .await?;
                     assert_eq!(second.outcome, ItemMoveOutcome::Rejected);
+                    assert_eq!(session.last_refusal_detail(), None);
+                    let third = session
+                        .equip_item_definition(std::num::NonZeroU32::MIN)
+                        .await?;
+                    assert_eq!(third.status, CommandStatus::Rejected);
+                    assert_eq!(third.outcome, ItemMoveOutcome::Rejected);
                     assert_eq!(session.last_refusal_detail(), None);
                     peer.await??;
                 }

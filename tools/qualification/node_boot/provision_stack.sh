@@ -65,7 +65,7 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT" "${PVP_ACCOUNT_IDS[@]}" "${BOOTSTRAP_ACCOUNTS[@]:4}" <<'PY_MP_SEED'
+  python3 - "$WORK" "$PVP_WORLD_ID" "$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT,$C02_SORCERER_ACCOUNT,$C02_DRUID_ACCOUNT" "${PVP_ACCOUNT_IDS[@]}" "${BOOTSTRAP_ACCOUNTS[@]:4}" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -279,7 +279,8 @@ cleanup() {
     [[ ! -d "${PG_OBS:-}" ]] || cp -R "$PG_OBS" "$NODE_BOOT_FAILURE_LOG_DIR/postgres-world$NODE_BOOT_WORLD-spells$NODE_BOOT_SPELLS"
   fi
   if [[ "${NODE_BOOT_UNPRIVILEGED:-0}" == 1 ]]; then
-    rm -rf -- "$WORK"
+    # A node that has just ended can still be recording its exit code.
+    rm -rf -- "$WORK" || { sleep 1; rm -rf -- "$WORK"; }
   elif [[ ${STACK_KEPT:-0} != 1 ]]; then
     find "$WORK" -type f -delete 2>/dev/null || true
     find "$WORK" -depth -type d -empty -delete 2>/dev/null || true
@@ -383,9 +384,10 @@ echo "CREATE EXTENSION pg_stat_statements" | psql_admin postgres
 ADMIN_URL="postgresql://oteryn_node_boot_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/oteryn_node_boot"
 # The dispatch PostgreSQL tests accept only this admin name on the maintenance database;
 # each creates and drops its own database in this disposable cluster.
-# Slow statements are logged with their text, so a statement with a password logs no duration.
+# Slow and failed statements are logged with their text, so one with a password logs neither.
 psql_admin postgres <<SQL
 SET log_min_duration_statement = -1;
+SET log_min_error_statement = panic;
 CREATE ROLE oteryn_test_admin LOGIN SUPERUSER PASSWORD '$PG_ADMIN_PASSWORD';
 SQL
 TEST_ADMIN_URL="postgresql://oteryn_test_admin:$PG_ADMIN_PASSWORD@127.0.0.1:$PG_PORT/postgres"
@@ -398,11 +400,13 @@ capture_s16a() {
   if [[ -z "$capture_dir" ]]; then
     capture_dir="$(mktemp -d "$WORK/s16a-captures.XXXXXX")" || return 1
   fi
+  # The seam stage reports this result, and client_replay.py fails only S16a.client for it.
+  S16A_CAPTURE_STATUS=FAIL
   if ! E2E_ALL_CAPTURE_DIR="$capture_dir" OTERYN_TEST_POSTGRES_ADMIN_URL="$TEST_ADMIN_URL" \
     bash "$GAME_SOURCE/tools/qualification/node_boot/s16a_capture.sh"; then
-    printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=S16a.client status=FAIL seconds=0 cause=assertion root=S16a.client/capture-or-replay'
-    return 1
+    return 0
   fi
+  S16A_CAPTURE_STATUS=PASS
   # The seam stage replays from its own capture directory; it copies this file in.
   S16A_CAPTURE_FILE="$capture_dir/s16a-wire.bin"
 }
@@ -416,7 +420,7 @@ else
 fi
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
   seed_mp_accounts
-  # I07.full uses the second core account. P19 and W15c use the packet pair.
+  # I07.full uses the second core account. P19 uses the packet pair.
   # Seed these disposable accounts at the Platform snapshot authority before admission.
   platform_db="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")"
   [[ "$platform_db" =~ ^portal_e2e_[0-9a-f]{12}$ ]] || fail "invalid Premium fixture database"
@@ -427,11 +431,28 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "
   docker exec -i "$GP_PG_CONTAINER" psql -Xq -v ON_ERROR_STOP=1 \
     -U game_platform_admin -d "$platform_db" \
     -v core_second="$SECOND_ACCOUNT_ID" -v packet_first="$PACKET_ACCOUNT_ID" \
-    -v packet_second="$SECOND_PACKET_ACCOUNT_ID" -v sweep_premium="$sweep_premium" -v c12_monk="$C12_MONK_ACCOUNT" <<'SQL_PREMIUM_FIXTURE'
+    -v packet_second="$SECOND_PACKET_ACCOUNT_ID" -v sweep_premium="$sweep_premium" -v c12_monk="$C12_MONK_ACCOUNT" \
+    -v light="$LIGHT_ACCOUNT_ID" -v e2ef5_caster="$E2EF5_CASTER_ACCOUNT" -v c17d="$C17D_ACCOUNT" \
+    -v c20a="$C20A_ACCOUNT" -v p10="$P10_ACCOUNT" \
+    -v c02_sorcerer="$C02_SORCERER_ACCOUNT" -v c02_druid="$C02_DRUID_ACCOUNT" -v c08="$C08_ACCOUNT" \
+    -v c10="$C10_ACCOUNT" -v c17b="$C17B_ACCOUNT" \
+    -v w09="$W09_ACCOUNT" -v w15c="$W15C_ACCOUNT" -v p04_400="$P04_400_ACCOUNT_ID" \
+    -v p06="$P06_ACCOUNT" -v p01="$P01_ACCOUNT" -v p07="$P07_ACCOUNT" -v p02="$P02_ACCOUNT" -v p22d="$P22D_ACCOUNT" -v g02="$G02_ACCOUNT" -v g23="$G23_ACCOUNT" -v s13_caster="$S13_CASTER_ACCOUNT" -v s13c="$S13C_ACCOUNT" -v m11a="$M11A_ACCOUNT" -v m11a_client="$M11A_CLIENT_ACCOUNT" -v m11b="$M11B_ACCOUNT" -v m11b_client="$M11B_CLIENT_ACCOUNT" -v i19="$I19_ACCOUNT" -v s04c_client="$S04C_CLIENT_ACCOUNT" \
+    -v c13_owner="$C13_OWNER_ACCOUNT" -v m01_walker="$M01_WALKER_ACCOUNT" -v m01_peer="$M01_PEER_ACCOUNT" -v c03_client="$C03_CLIENT_ACCOUNT" -v c20a_client="$C20A_CLIENT_ACCOUNT" -v e05_seller="$E05_SELLER_ACCOUNT" -v e05_buyer="$E05_BUYER_ACCOUNT" -v e04_first="$E04_FIRST_ACCOUNT" -v e04_second="$E04_SECOND_ACCOUNT" -v p14_client="$P14_CLIENT_ACCOUNT" -v c17a_client="$C17A_CLIENT_ACCOUNT" -v c17b_client="$C17B_CLIENT_ACCOUNT" -v c17d_client="$C17D_CLIENT_ACCOUNT" -v s13_client_caster="$S13_CLIENT_CASTER_ACCOUNT" -v s05_bidder="$S05_BIDDER_ACCOUNT" -v n04_reporter="$N04_REPORTER_ACCOUNT" -v pvp_caster="${PVP_ACCOUNT_IDS[6]}" \
+    -v pvp_adventurer="${PVP_ACCOUNT_IDS[2]}" -v pvp_consumption="${PVP_ACCOUNT_IDS[4]}" -v pvp_services="${PVP_ACCOUNT_IDS[5]}" \
+    -v s04b_first="$S04B_FIRST_ACCOUNT" -v s04b_second="$S04B_SECOND_ACCOUNT" <<'SQL_PREMIUM_FIXTURE'
 WITH accounts AS (
     INSERT INTO premium_authority (account_id)
     SELECT DISTINCT account_id FROM (VALUES
-        (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid), (:'sweep_premium'::uuid), (:'c12_monk'::uuid)
+        (:'core_second'::uuid), (:'packet_first'::uuid), (:'packet_second'::uuid), (:'sweep_premium'::uuid), (:'c12_monk'::uuid),
+        (:'light'::uuid), (:'e2ef5_caster'::uuid), (:'c17d'::uuid),
+        (:'c20a'::uuid), (:'p10'::uuid),
+        (:'c02_sorcerer'::uuid), (:'c02_druid'::uuid), (:'c08'::uuid), (:'c10'::uuid), (:'c17b'::uuid),
+        (:'w09'::uuid), (:'w15c'::uuid), (:'p04_400'::uuid), (:'p06'::uuid), (:'p01'::uuid), (:'p07'::uuid), (:'p02'::uuid), (:'p22d'::uuid), (:'g02'::uuid), (:'g23'::uuid), (:'s13_caster'::uuid), (:'s13c'::uuid), (:'m11a'::uuid), (:'m11a_client'::uuid), (:'m11b'::uuid), (:'m11b_client'::uuid), (:'i19'::uuid), (:'s04c_client'::uuid), (:'pvp_caster'::uuid),
+        (:'pvp_adventurer'::uuid), (:'pvp_consumption'::uuid), (:'pvp_services'::uuid),
+        (:'c13_owner'::uuid), (:'m01_walker'::uuid), (:'m01_peer'::uuid), (:'c03_client'::uuid), (:'c20a_client'::uuid), (:'e05_seller'::uuid), (:'e05_buyer'::uuid), (:'e04_first'::uuid), (:'e04_second'::uuid), (:'p14_client'::uuid),
+        (:'c17a_client'::uuid), (:'c17b_client'::uuid), (:'c17d_client'::uuid), (:'s13_client_caster'::uuid), (:'s05_bidder'::uuid), (:'n04_reporter'::uuid),
+        (:'s04b_first'::uuid), (:'s04b_second'::uuid)
     ) AS selected(account_id)
     RETURNING account_id
 ), grants AS (
@@ -455,6 +476,10 @@ fi
 if [[ -z "$NODE_BOOT_LIBTEST" ]]; then
   cargo +1.100.1 build --locked -p oteryn-game-server --bins "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
   cargo +1.100.1 test --locked -p oteryn-game-server --lib --no-run "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    # G05 and G38 run client library tests inside a row; build them before the row's watchdog.
+    cargo +1.100.1 test --locked -p oteryn-client --lib --no-run || echo "client test prebuild failed; G05.full and G38.full report it" >&2
+  fi
 fi
 
 # Deployment administration: service user, directories, roles, migration.
@@ -559,6 +584,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
 fi
 psql_admin oteryn_node_boot <<SQL
 SET log_min_duration_statement = -1;
+SET log_min_error_statement = panic;
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;
 GRANT CONNECT ON DATABASE oteryn_node_boot TO nb_control, nb_runtime;
@@ -708,16 +734,12 @@ TOML
     game_platform_config "$WORK/node.toml"
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-    local groups="${NODE_BOOT_E2E_ONLY:-}"
-    case ",${groups//[[:space:]]/}," in
-      ,,|*,rows,*)
-        cat >> "$WORK/node.toml" <<'TOML'
+    # A run without a group list always had it; the group shards run the same rows.
+    cat >> "$WORK/node.toml" <<'TOML'
 [premium_activation]
 activation_id = "node-boot-fixture-premium"
 switch_over_us = 1
 TOML
-        ;;
-    esac
   fi
   install_owned root -m 0644 "$WORK/node.toml" "$BASE/node/node.toml"
 }
@@ -738,8 +760,17 @@ export NODE_BOOT_QUALIFICATION_LOG="$node_log"
 start_pg_sampler
 
 ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" "$@"; }
+ops_within() { # seconds arguments: the same tool with a limit on one call
+  local limit=$1; shift
+  "${as_operator[@]}" timeout --kill-after=5s "${limit}s" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" "$@"
+}
 launch_node() { # PID variable, config, log
+  local launched pid_file
+  mkdir -p "$WORK/node-exits"
+  pid_file="$(mktemp "$WORK/node-exits/launch.XXXXXX")"
   # Detached from the stage's output pipe, so the stage ends while it serves.
+  # The outer shell stays the node's parent: a later stage reads the exit code it records.
+  (
   (
     if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
       # Record birth time before exec so later stages can detect PID reuse.
@@ -756,7 +787,29 @@ launch_node() { # PID variable, config, log
     exec "${as_service[@]}" env -u OTERYN_ACTIVITY_INSTANCE_ID "${NODE_GAMEPLAY_ENV[@]}" "${activity_env[@]}" "$BASE/bin/oteryn-game-server" \
       serve --config "$2" "${NODE_NPC_ARGS[@]}"
   ) < /dev/null > /dev/null 2> "$3" &
-  printf -v "$1" '%s' "$!"
+    node=$!
+    rm -f -- "$WORK/node-exits/$node"
+    printf '%s\n' "$node" > "$pid_file"
+    code=0
+    wait "$node" || code=$?
+    printf '%s\n' "$code" > "$pid_file.exit"
+    mv -- "$pid_file.exit" "$WORK/node-exits/$node"
+  ) < /dev/null > /dev/null 2>&1 &
+  for _ in $(seq 1 100); do [[ ! -s "$pid_file" ]] || break; sleep 0.1; done
+  launched="$(<"$pid_file")"
+  [[ -n "$launched" ]] || { fail "the node was not launched"; return 1; }
+  printf -v "$1" '%s' "$launched"
+}
+# A node that has exited leaves its code here; a serving node has no record.
+node_exited() { [[ -s "$WORK/node-exits/$1" ]]; }
+node_running() { # PID, log
+  node_exited "$1" || return 0
+  fail "the node exited with code $(<"$WORK/node-exits/$1"): $(grep -E ' level=(error|fatal) ' "$2" | tail -n 1)"
+}
+node_stopped_cleanly() { # PID: the node ends within 30 seconds with exit code 0
+  for _ in $(seq 1 30); do ! node_exited "$1" || break; sleep 1; done
+  node_exited "$1" || { fail "the node still runs 30 seconds after the signal"; return 1; }
+  [[ "$(<"$WORK/node-exits/$1")" == 0 ]] || fail "the node exited with code $(<"$WORK/node-exits/$1") after the signal"
 }
 soulpit_instance_enabled() {
   [[ "$NODE_BOOT_WORLD" == 1 && ";$WORLD_REGIONS;" == *";126,121;"* ]]
@@ -767,12 +820,20 @@ start_node() {
   launch_node NODE_PID "$BASE/node/node.toml" "$node_log" "$instance"
 }
 await_log() { # pattern seconds
-  for _ in $(seq 1 "$2"); do grep -q "$1" "$node_log" && return 0; sleep 1; done
+  for _ in $(seq 1 "$2"); do
+    grep -q "$1" "$node_log" && return 0
+    # The event can precede the exit, so read the log once more before reporting it.
+    if node_exited "$NODE_PID"; then
+      grep -q "$1" "$node_log" && return 0
+      node_running "$NODE_PID" "$node_log" || return 1
+    fi
+    sleep 1
+  done
   fail "missing node event: $1"
 }
 
 assert_ready_activation() {
-  local log=$1 database=$2 world=$3 channel=$4 deadline=$5 issued remaining
+  local log=$1 database=$2 world=$3 channel=$4 deadline=$5 pid=$6 issued remaining
   local reason="content activation readback failed"
   while (( SECONDS < deadline )); do
     if grep -Fq 'BOOT_CONTENT_ACTIVATION_REFUSED' "$log"; then
@@ -782,6 +843,7 @@ assert_ready_activation() {
       fail "could not read the ready node log"
       return 1
     fi
+    node_running "$pid" "$log" || return 1
     remaining=$((deadline - SECONDS))
     (( remaining > 0 )) || break
     if issued="$(readback_seconds="$remaining" psql_admin "$database" -v world="$world" -v channel="$channel" <<'SQL'
