@@ -1736,9 +1736,16 @@ fn operation_deadline(window: Duration) -> tokio::time::Instant {
 fn with_fresh_command_window<F: std::future::Future>(
     operation: F,
 ) -> impl std::future::Future<Output = F::Output> {
+    with_fresh_window(COMMAND_HOLDER_WINDOW, operation)
+}
+
+fn with_fresh_window<F: std::future::Future>(
+    window: Duration,
+    operation: F,
+) -> impl std::future::Future<Output = F::Output> {
     let operation = Box::pin(operation);
     async move {
-        let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+        let deadline = tokio::time::Instant::now() + window;
         crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
             deadline,
             crate::durability::fresh_pass_issuance_deadline(deadline, operation),
