@@ -62,7 +62,7 @@ other.
 
 ### 3.1 Binding
 
-Recommended: the existing tag `0x03` layout, byte for byte. This is the version 4 layout
+Decided on 2026-12-24: the existing tag `0x03` layout, byte for byte. This is the version 4 layout
 (`binding()`, same file, lines 152-180) with tag `0x03` in place of `0x04` and with the final
 vocation length and bytes left out:
 
@@ -75,10 +75,15 @@ Reason: the startup integrity check expects exactly this when `creation_vocation
 have it. The check then passes unchanged, and an older binary can still start on a database that
 holds such a root. Vectors for both sexes are in the version 5 fixture manifest.
 
-The cost: tag `0x03` no longer tells the retired version 3 from version 5. Both mean the same
-content, sex without vocation. The alternative is a new tag `0x05`. It needs a stored column to tell
-the two kinds apart, a change to the integrity check, and it makes an older binary fail its startup
-check. See question Q1.
+The cost: tag `0x03` alone no longer tells the retired version 3 from version 5. So each side stores
+the contract version with the operation and checks it before the binding:
+
+- a stored version 3 operation is never answered as version 5, and a version 5 operation is never
+  answered as version 3, although the binding bytes are equal. Either case is a conflict;
+- Game adds the nullable column `intent_contract_version` to `game_character_operation_receipts`. New
+  code writes 4 or 5. `NULL` is a receipt from before the column or from an older binary. A version 5
+  intent matches only a receipt that holds 5;
+- version 3 stays refused on the wire.
 
 An operation committed as version 4 and re-issued as version 5, or the reverse, is a conflict.
 
@@ -103,7 +108,11 @@ Game keeps one durable policy per `world_id`, with a strictly increasing `policy
 | `REQUIRED` | create 2, bootstrap 4 |
 | `FORBIDDEN` | create 3, bootstrap 5 |
 
-- No row means `REQUIRED`. This is today's behaviour, so the policy is safe to deploy unset.
+- Every World has an explicit row. The migration inserts `REQUIRED`, revision 1, for each World that
+  has a Channel assignment, and the first Channel assignment of a new World inserts the same row. So a
+  decision always has a row to lock, and it cannot race with the first `FORBIDDEN`.
+- A World without a row is a fault, not a default: Game answers as in section 5, "policy cannot be
+  read". On Platform, which may not have received a policy yet, no policy means `REQUIRED`.
 - There is no "optional" value. Exactly one form is valid per World at any time.
 - Only the Game control role writes it. The runtime role reads it.
 - Game refuses to set `FORBIDDEN` unless that World can finish the choice: the current starter
@@ -239,14 +248,22 @@ untouched. Order:
 
 1. Both sides accept this contract and settle section 9.
 2. Platform deploys the new result code, the policy route and the version 3 and 5 issuers, all off.
-3. Game deploys the version 3 and 5 readers and the policy, and publishes `REQUIRED` for every World.
+3. Game deploys the create 3 and bootstrap 5 readers and the policy, and publishes `REQUIRED` for every World.
 4. Joint qualification on a test World set to `FORBIDDEN`.
 5. The Game control role sets one World to `FORBIDDEN`. Platform hides the vocation field for that
    World once it holds the policy. Production needs the owner's decision.
 
-Rollback: set the World back to `REQUIRED` with a higher revision. Vocationless characters already
-created stay valid and can still choose. A Game binary older than step 3 answers version 3 with
-`CHAR_CMD_UNSUPPORTED`, so Platform must stop issuing it before Game is rolled back.
+Rollback of a World: set it back to `REQUIRED` with a higher revision. Vocationless characters already
+created stay valid and can still choose.
+
+Rollback of the Game binary to one older than step 3, in this order:
+
+1. set every World to `REQUIRED` and wait until Platform holds these policies;
+2. Platform stops issuing create 3 and bootstrap 5, and 300 seconds pass, the longest life of an intent;
+3. stop the policy publisher, then start the older binary.
+
+The older binary answers create 3 with `CHAR_CMD_UNSUPPORTED` and treats bootstrap 5 as an invalid
+intent. Its startup integrity check accepts the characters created through version 5.
 
 Platform text that must change with acceptance: its command contract states that in Newhaven "the
 vocation is chosen at character creation" and that no path may create a character without one
@@ -256,17 +273,17 @@ amendment. This proposal changes neither.
 
 ## 9. Questions and answers
 
-Platform gave its positions on 2026-12-24. They are not acceptance: the character-authority review on
-the Game side is still open.
+Platform gave its positions on 2026-12-24. The coordinator read the character-authority side on the
+same day without a blocking finding. The contract is still proposed: neither side has implemented it.
 
 | # | Question | Platform position | Still open |
 |---|---|---|---|
-| Q1 | Bootstrap 5 binding: reuse the tag `0x03` layout or add `0x05`? Game recommends `0x03`. | no objection, if Platform verifies by the stored contract version and never by the tag alone, and version 3 stays refused on the wire | Game character-authority review |
+| Q1 | Bootstrap 5 binding: reuse the tag `0x03` layout or add `0x05`? Game recommends `0x03`. | no objection, if Platform verifies by the stored contract version and never by the tag alone, and version 3 stays refused on the wire | - (decided: `0x03`, section 3.1) |
 | Q2 | Is the signal pushed by Game (section 4.2) or read by Platform? | pushed, stored per World, no policy means `REQUIRED` | - |
 | Q3 | One new result code for both directions? | yes, `CHAR_CMD_VOCATION_MODE_MISMATCH`; Platform accepts it before Game may emit it | - |
 | Q4 | May operator bootstrap ignore the World policy? | no, one rule per World | - |
 | Q5 | Which Worlds become `FORBIDDEN`, and when? | reads the owner's decision as the target for every World, one test World first | owner, before production |
-| Q6 | What does a client without capability 504 see on such a World? | entry refused with "update the client" | - |
+| Q6 | What does a client without capability 504 see on such a World? | entry refused with "update the client", only for a character without a vocation | - |
 
 ## 10. Examples
 
