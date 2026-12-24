@@ -127,7 +127,7 @@ pub(super) async fn run(
             let mut row = Row::new("E2EF4", $id, $actions).evidence(EVIDENCE, EVIDENCE).gap_lines();
             let watch = row.watch();
             let result = if let Err(error) =
-                recover_primary(client, clients, &mut previous_session, $id).await
+                recover_primary(client, clients, world, &mut previous_session, $id).await
             {
                 Err(error)
             } else if let Some(active) = client.as_mut() {
@@ -181,7 +181,7 @@ pub(super) async fn run(
             let mut row = Row::new("E2EF4", $id, $actions).evidence(EVIDENCE, EVIDENCE).gap_lines();
             let watch = row.watch();
             let result = if let Err(error) =
-                recover_primary(client, clients, &mut previous_session, $id).await
+                recover_primary(client, clients, world, &mut previous_session, $id).await
             {
                 Err(error)
             } else if let Some(active) = client.as_mut() {
@@ -217,7 +217,7 @@ pub(super) async fn run(
     row!(travel locker, "S03", S03, guild, clients, world, npcs, spawns);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
-    recover_primary(client, clients, &mut previous_session, "lifecycle")
+    recover_primary(client, clients, world, &mut previous_session, "lifecycle")
         .await
         .map_err(|error| format!("lifecycle recovery admission: {error}"))?;
     let client = client
@@ -233,6 +233,7 @@ pub(super) async fn run(
 async fn recover_primary(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
+    world: &BundleWorld,
     previous: &mut Option<oteryn_protocol_oteryn::GameSessionId>,
     row: &str,
 ) -> TestResult {
@@ -272,9 +273,42 @@ async fn recover_primary(
         ));
         *client = Some(fresh);
     }
+    restage_lost_primary(client, clients, world, row).await?;
     *previous = client
         .as_ref()
         .map(|active| active.join_snapshot().game_session_id);
+    Ok(())
+}
+
+/// An earlier row's death leaves the character dead or at its home temple, beyond any town
+/// route. That row's verdict is already recorded, so stage the entry tile for this one.
+async fn restage_lost_primary(
+    client: &mut Option<DevClientSession>,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    row: &str,
+) -> TestResult {
+    let Some(active) = client.as_mut() else {
+        return Ok(());
+    };
+    let from = tile(active.world_spatial().actor_position)?;
+    let dead = active
+        .actor_vitals()
+        .is_some_and(|vitals| vitals.health == 0);
+    if !dead && town_return_route(world, from).is_some() {
+        return Ok(());
+    }
+    evidence(&format!(
+        "E2EF4_OBSERVATION {row} restage=entry-tile from={from:?} dead={dead}"
+    ));
+    let entry = spatial_basis::current(active)?.position(TOWN);
+    // The server can refuse a dead character's logout; closing the connection releases it too.
+    if let Err(error) = super::fixture_logout_retrying_busy(active).await {
+        evidence(&format!("E2EF4_OBSERVATION {row} restage-logout: {error}"));
+    }
+    *client = None;
+    reset_core_fixture_position(clients, entry).await?;
+    *client = Some(connect_world(clients, 0x89).await?);
     Ok(())
 }
 
@@ -941,6 +975,7 @@ async fn coins(
                     "E2EF4_OBSERVATION E03 acquisition_target={creature}"
                 ));
                 travel_to_spawn(client, world, spawns, creature).await?;
+                creature_sweep::restore_fixture_health(client).await?;
                 client_hunt::hunt_with_loot(client, Some(refs[0])).await?;
             }
             Ok(())
@@ -1186,6 +1221,7 @@ async fn acquire_leaf(
             return Ok(item);
         }
         travel_to_spawn(client, world, spawns, creature).await?;
+        creature_sweep::restore_fixture_health(client).await?;
         client_hunt::hunt(client).await?;
     }
     trade_leaf(client, exclude).ok_or("acquisition: authored rat and spider hunts yielded no eligible carried leaf; source:apps/game-server/src/qualification/client_phases/hunt.rs:105".into())
@@ -1323,6 +1359,7 @@ async fn fund_market(
             break;
         }
         travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+        creature_sweep::restore_fixture_health(client).await?;
         client_hunt::hunt(client).await?;
     }
     if backpack_coins(client, refs)?[0] < needed {
@@ -1811,6 +1848,7 @@ async fn inbox_retrieval(
         Some(found) => found,
         None => {
             travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+            creature_sweep::restore_fixture_health(client).await?;
             client_hunt::hunt(client).await?;
             locker(client, world).await?;
             sellable_item(client)
