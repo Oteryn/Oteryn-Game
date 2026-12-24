@@ -909,6 +909,12 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                 // The choice exists only on the Newhaven islet, so the World has to start there.
                 let node = node.ok_or(Failure::Usage("FORBIDDEN needs --node-config"))?;
                 let node = node_config(operator.config.operator.service_uid, &node)?;
+                // Without the publication Platform would keep sending the refused form.
+                if !node.platform.world_creation_policy_enabled {
+                    return Err(Failure::Rejected(
+                        "platform.world_creation_policy_enabled is off".into(),
+                    ));
+                }
                 if !starts_on_the_newhaven_islet(node.world_bundle.as_ref()) {
                     return Err(Failure::Rejected(
                         "the World does not start on the Newhaven islet".into(),

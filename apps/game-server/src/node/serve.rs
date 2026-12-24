@@ -586,6 +586,7 @@ pub type CommandTransportMaterial = (
     bool,
     bool,
     bool,
+    bool,
     Option<ServiceProjectionMaterial>,
 );
 
@@ -1123,6 +1124,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 platform.services_v2_enabled,
                 platform.world_transfer_receipts_enabled,
                 platform.world_transfer_recovery_enabled,
+                platform.world_creation_policy_enabled,
                 services,
             ))
         }
@@ -2165,6 +2167,42 @@ impl Decider for CommandDecider<'_, '_, '_> {
     }
 }
 
+/// The World creation policies that Game holds, as the publisher reads them.
+struct CreationPolicies<'a> {
+    root: &'a DurabilityRoot,
+}
+
+impl crate::native_admission_source::creation_policy::Policies for CreationPolicies<'_> {
+    async fn current(
+        &mut self,
+    ) -> Option<Vec<crate::native_admission_source::creation_policy::Policy>> {
+        let held = self.root.world_creation_policies().await.ok()?;
+        Some(
+            held.into_iter()
+                .map(
+                    |policy| crate::native_admission_source::creation_policy::Policy {
+                        world_id: super::uuid_text(policy.world_id.as_bytes()),
+                        vocation_at_creation: policy.vocation_at_creation.token(),
+                        policy_revision: policy.policy_revision,
+                    },
+                )
+                .collect(),
+        )
+    }
+
+    async fn raise(&mut self, world_id: &str, held: u64) -> bool {
+        let Some(world) = super::uuid_bytes(world_id)
+            .and_then(|bytes| crate::domain::WorldId::from_bytes(bytes).ok())
+        else {
+            return false;
+        };
+        self.root
+            .raise_world_creation_policy(world, held)
+            .await
+            .is_ok()
+    }
+}
+
 /// The character-command consumer until `stop`; configured only by an explicit
 /// `[platform.character_commands]` section, so disabled by default.
 #[doc(hidden)]
@@ -2183,6 +2221,7 @@ pub async fn character_commands_loop(
         services_enabled,
         world_transfer_receipts_enabled,
         world_transfer_recovery_enabled,
+        world_creation_policy_enabled,
         services,
     )) = commands
     else {
@@ -2207,6 +2246,19 @@ pub async fn character_commands_loop(
             make_decider(),
             event,
         );
+    let descriptor_for_policies = descriptor.clone();
+    let creation_policy_publisher = async {
+        if world_creation_policy_enabled {
+            crate::native_admission_source::creation_policy::run_publications(
+                SystemClock::default(),
+                MtlsSource::new(descriptor_for_policies),
+                CreationPolicies { root },
+                &source_authority,
+                event,
+            )
+            .await;
+        }
+    };
     let descriptor_for_retained = descriptor.clone();
     let retained_create_publisher = async {
         match RetainedCreatePublisherStore::new(root, authority, proof, &source_authority) {
@@ -2254,7 +2306,10 @@ pub async fn character_commands_loop(
     first(
         both(
             both(consumer.run(), publisher),
-            both(delivery, retained_create_publisher),
+            both(
+                delivery,
+                both(retained_create_publisher, creation_policy_publisher),
+            ),
         ),
         stop.cancelled(),
     )

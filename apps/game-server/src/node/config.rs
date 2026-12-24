@@ -179,6 +179,9 @@ pub struct PlatformConfig {
     /// Publish successor recovery evidence and fence expired lost World moves.
     #[serde(default)]
     pub world_transfer_recovery_enabled: bool,
+    /// Publish each World's vocation-at-creation policy. Off until Platform serves the route.
+    #[serde(default)]
+    pub world_creation_policy_enabled: bool,
     /// Dedicated Bazaar transport credentials. An omitted table is an
     /// unconfigured deployment dependency, not a feature-off decision.
     /// A configured producer defaults enabled; explicit false pauses new work.
@@ -745,6 +748,11 @@ impl NodeConfig {
             && !config.platform.world_transfer_receipts_enabled
         {
             return reject("platform.world_transfer_recovery_enabled");
+        }
+        if config.platform.world_creation_policy_enabled
+            && config.platform.character_commands.is_none()
+        {
+            return reject("platform.world_creation_policy_enabled");
         }
         config.validate()?;
         if let Some(input) = &config.platform.recovery_locator_input {
@@ -2602,6 +2610,24 @@ source_authority = "oteryn:game:primary"
                 .platform
                 .world_transfer_recovery_enabled
         );
+    }
+
+    #[test]
+    fn world_creation_policy_publication_is_off_and_needs_the_command_identity() {
+        let enable = |document: &str| {
+            document.replace(
+                "[platform]",
+                "[platform]\nworld_creation_policy_enabled = true",
+            )
+        };
+        let commands = NODE.replace("\n[launch]", COMMANDS);
+        let parse = |document: &str| {
+            NodeConfig::parse_with_services_flag(document.as_bytes(), None)
+                .map(|config| config.platform.world_creation_policy_enabled)
+        };
+        assert!(!parse(&commands).expect("commands"));
+        assert!(parse(&enable(&commands)).expect("publication enabled"));
+        assert!(parse(&enable(NODE)).is_err());
     }
 
     #[test]

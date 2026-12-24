@@ -190,6 +190,8 @@ async fn exercise(db: &Database) -> TestResult {
         .as_str()
         .ok_or("missing character")?;
     assert_unchosen(&pool, character).await?;
+    let created_id = durability::character_authority::uuid_text(character)?;
+    assert!(root.vocation_choice_pending(created_id, id(WORLD)).await?);
     assert_eq!(code(&decide(63, &create(63, 7, now)).await), MISMATCH);
 
     let intent = bootstrap(72, 2, WithoutVocation)?;
@@ -289,6 +291,8 @@ async fn exercise(db: &Database) -> TestResult {
 
     // Back to REQUIRED; a World whose row is missing is a fault, not a default.
     assert_eq!(set(Required).await?, 9);
+    // The policy alone decides whether an old client may enter with this Character.
+    assert!(!root.vocation_choice_pending(created_id, id(WORLD)).await?);
     let mut fault = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *fault)

@@ -1,10 +1,10 @@
 # Character creation without a vocation, V1 proposal
 
-**Status: Proposed. The Game readers and the World policy are drafted and off.** Every World is
-`REQUIRED` until the Game control role changes it, so create version 2 and bootstrap version 4 stay
-the only forms a World takes. Not written yet: the publication to Platform (section 4.2) and the entry
-refusal of an old client (question Q6). Until both exist, no World may be set to `FORBIDDEN`. The
-draft has not been compiled or tested.
+**Status: Proposed. The Game side is drafted and off.** Every World is `REQUIRED` until the Game
+control role changes it, so create version 2 and bootstrap version 4 stay the only forms a World
+takes. The publication to Platform (section 4.2) has its own switch, off by default, and no World can be
+set to `FORBIDDEN` through the ops command while that switch is off. The draft has not been compiled
+as a whole, and its tests have not run.
 
 Owner decision, as relayed by the Platform line: on Worlds that use the in-game start, the player
 chooses the vocation only in the game. Existing contract versions stay valid.
@@ -165,8 +165,14 @@ transaction and without changing the value, and publishes again. The value that 
 enforces after the restore. If somebody set `FORBIDDEN` after the restored backup was taken, it has to
 be set again.
 
-Game publishes every World's policy at startup and after each change, and retries with a bounded
-backoff until it gets `200`. Until Platform has a policy for a World it treats the World as
+The publication is off by default: `platform.world_creation_policy_enabled` in the node
+configuration, which needs `[platform.character_commands]`. While it is on, Game publishes every
+World's policy at startup and again every 60 seconds, so a change reaches Platform within a minute and
+a restored Platform database is filled again without an operator. The repeats carry the same revision
+and value, which Platform answers with `200`. A failure is retried after 1 second, then with a backoff
+of at most 10 seconds. After a `409` Game reads its row again and raises the revision only if the
+refused policy is still the current one. `oteryn-game-ops character world-policy` refuses `FORBIDDEN`
+while the switch is off. Until Platform has a policy for a World it treats the World as
 `REQUIRED`. The published value drives the form; it is not the authority. Game checks its own row
 again when it decides.
 
@@ -218,7 +224,7 @@ offer a vocation change for such a character.
 ## 7. Does the Newhaven start work without a vocation today?
 
 **The in-game half does, by reading the code. The creation half did not at the commit above; items
-1 to 5 below are drafted since, except the publication.** The tests named here were not run for this
+1 to 5 below are drafted since.** The tests named here were not run for this
 draft.
 
 Already present:
@@ -244,12 +250,16 @@ Missing in Game at that commit:
    request is fixed to version 4;
 3. an optional vocation in both intents, bound as `NULL` in both root inserts
    (`DU/character_command.rs:702`, `DU/character_authority/bootstrap_character.rs:138`);
-4. the World policy: migration, control command, check (drafted, migration 5239), publication (open);
+4. the World policy: migration, control command, check (migration 5239), publication
+   (`crates/gameplay/native-admission-source/src/creation_policy.rs`);
 5. the refusal of a Bazaar listing and a World transfer before the choice (section 5.1);
 6. an end-to-end case that creates through version 3, enters, chooses and logs in again, plus one
    through version 5, plus an older client without capability 504, which today can enter but cannot
    choose. Drafted: the durable half, `apps/game-server/tests/support/authority_cases/character_vocationless_creation.rs`.
-   Open: entry, choice, second login and the old client.
+   Open as tests: entry, choice, second login and the old client. The refusal of the old client is
+   written: a fresh admission without capability 504 ends in `ADMISSION_CAPABILITY_REQUIRED`, before a
+   slot or the grant is used, only for a character without a vocation on a `FORBIDDEN` World
+   (`GT/composed_admission/admission.rs`).
 
 The in-game choice itself needs no change.
 

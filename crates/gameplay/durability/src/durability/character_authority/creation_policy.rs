@@ -118,6 +118,37 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// Whether this Character still has to choose its vocation in the game, on a World where that
+    /// is the only way to get one. Fresh admission asks before it reserves a runtime slot.
+    pub async fn vocation_choice_pending(
+        &self,
+        character: [u8; 16],
+        world: [u8; 16],
+    ) -> std::result::Result<bool, DurabilityError> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    // An advisory read: a contended one yields the holder and admission retries.
+                    crate::durability::db::bound_periodic_lock_wait(&mut tx).await?;
+                    let forbidden: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_world_creation_policies WHERE world_id=encode($1,'hex')::uuid AND vocation_at_creation=$2)")
+                        .bind(world.as_slice())
+                        .bind(VocationAtCreation::Forbidden.token())
+                        .fetch_one(&mut *tx)
+                        .await?;
+                    let pending = forbidden
+                        && crate::durability::character_build::vocation_unchosen(
+                            &mut tx,
+                            &uuid_string(&character),
+                        )
+                        .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(pending)
+                })
+            })
+            .await
+    }
+
     /// Every World's current policy, in World order.
     pub async fn world_creation_policies(&self) -> Result<Vec<WorldCreationPolicy>> {
         self.try_issue_semantic_pass()?

@@ -83,6 +83,8 @@ pub enum Operation {
     PublishPublicProjectionWatermarkV1,
     PublishGameRestoreNoticeV1,
     PublishWorldTransferRecoveryEvidenceV1,
+    /// Whether a World takes a vocation at character creation.
+    PublishWorldCreationPolicyV1,
     ListPendingBazaarCommandsV1,
     ReadBazaarCommandIntentV1,
     ListBazaarCommandStatesV1,
@@ -168,6 +170,7 @@ impl Operation {
             Self::PublishWorldTransferRecoveryEvidenceV1 => {
                 super::transfer_placement::RECOVERY_PATH
             }
+            Self::PublishWorldCreationPolicyV1 => super::creation_policy::PATH,
             Self::ListPendingBazaarCommandsV1 => "/internal/v1/bazaar/commands/pending",
             Self::ReadBazaarCommandIntentV1 => "/internal/v1/bazaar/commands/read",
             Self::ListBazaarCommandStatesV1 => "/internal/v1/bazaar/commands/reconcile",
@@ -242,6 +245,7 @@ impl Operation {
             Self::PublishWorldTransferRecoveryEvidenceV1 => {
                 super::transfer_placement::RECOVERY_BYTES
             }
+            Self::PublishWorldCreationPolicyV1 => super::creation_policy::REQUEST_BYTES,
             Self::ListPendingCharacterCommandsV2 => 512,
             Self::ReadCharacterCommandIntentV2 => 512,
             Self::PublishCharacterCommandReceiptV2 => 1024,

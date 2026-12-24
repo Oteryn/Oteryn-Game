@@ -96,6 +96,7 @@ pub(super) const fn response_bytes(operation: Operation) -> Option<usize> {
         Operation::PublishWorldTransferRecoveryEvidenceV1 => {
             Some(crate::transfer_placement::RECOVERY_ACK_BYTES)
         }
+        Operation::PublishWorldCreationPolicyV1 => Some(crate::creation_policy::RESPONSE_BYTES),
         Operation::PublishCharacterCommandReceiptV1
         | Operation::PublishAccountClosureCommandReceiptV2
         | Operation::PublishAccountClosureV1
@@ -432,22 +433,30 @@ impl MtlsSource {
             capacity: TransientCapacity::new(),
         }
     }
-}
 
-impl CommandSource for MtlsSource {
-    async fn exchange(&mut self, operation: Operation, body: &str) -> Result<Vec<u8>, Failure> {
+    /// Any answered status with its body.
+    pub(crate) async fn exchange_status(
+        &mut self,
+        operation: Operation,
+        body: &str,
+    ) -> Result<(u16, Vec<u8>), Failure> {
         let mut permit = self
             .capacity
             .try_queue()
             .map_err(|_| Failure::Unavailable)?;
         permit.try_activate().map_err(|_| Failure::Unavailable)?;
-        let (status, raw) =
-            http1_mtls::exchange_with_status(&self.descriptor.0, operation, body, &mut permit)
-                .await
-                .map_err(|error| match error {
-                    SourceError::OversizedOk => Failure::Oversized,
-                    _ => Failure::Unavailable,
-                })?;
+        http1_mtls::exchange_with_status(&self.descriptor.0, operation, body, &mut permit)
+            .await
+            .map_err(|error| match error {
+                SourceError::OversizedOk => Failure::Oversized,
+                _ => Failure::Unavailable,
+            })
+    }
+}
+
+impl CommandSource for MtlsSource {
+    async fn exchange(&mut self, operation: Operation, body: &str) -> Result<Vec<u8>, Failure> {
+        let (status, raw) = self.exchange_status(operation, body).await?;
         if status == 200 {
             Ok(raw)
         } else {
