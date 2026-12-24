@@ -24,6 +24,17 @@ impl EntryPhase {
         (self.refuse(cause), None, None)
     }
 
+    /// Names the Channel-owner step that refused this admission.
+    pub(super) fn channel_refused(&self, step: &'static str) -> EntryResult {
+        self.set(step);
+        (FirstEntryOutcome::RefusedByChannel, None, None)
+    }
+
+    #[cfg(test)]
+    pub(super) fn name(&self) -> &'static str {
+        self.0.lock().unwrap_or_else(|error| error.into_inner()).0
+    }
+
     pub(super) fn set_familiar_login_attempts(&self, attempts: u64) {
         self.0.lock().unwrap_or_else(|error| error.into_inner()).1 = Some(attempts);
     }
