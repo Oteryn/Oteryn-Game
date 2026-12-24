@@ -310,11 +310,35 @@ pub(super) async fn use_town_action(
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
             loop {
                 let position = tile(client.world_spatial().actor_position)?;
-                let map_at_landing = client
+                let map_at = client
                     .session_mut()
                     .world_map_snapshot()
-                    .is_some_and(|map| tile(map.header.origin).is_ok_and(|at| at == landing));
+                    .and_then(|map| tile(map.header.origin).ok());
+                let map_at_landing = map_at == Some(landing);
                 if position == landing && map_at_landing {
+                    return Ok(None);
+                }
+                // A ladder puts the character beside its usual exit while a creature stands
+                // there (Position:moveUpstairs); walk the last steps to the planned tile.
+                if map_at == Some(position)
+                    && position.floor == landing.floor
+                    && full_row_w01b::distance(position, landing) <= 2
+                {
+                    evidence(&format!(
+                        "town_route side_landing object={object:?} at={position:?} landing={landing:?}"
+                    ));
+                    let steps = route(world, position, |at| at == landing)
+                        .ok_or("no way from the side landing to the planned tile")?;
+                    walk_with_landing_budget(
+                        client,
+                        &steps,
+                        |at, direction| destination(world, at, direction),
+                        None,
+                        None,
+                        None,
+                        |_| {},
+                    )
+                    .await?;
                     return Ok(None);
                 }
                 if tokio::time::Instant::now() >= deadline {
