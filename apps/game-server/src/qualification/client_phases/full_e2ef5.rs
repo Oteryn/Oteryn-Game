@@ -2085,7 +2085,7 @@ async fn paralyze(
         let vitals = client.actor_vitals().copied().ok_or("C16b caster vitals absent")?;
         with_idle_observer(&mut peer, async {
             // The target is unmarked: secure mode would refuse the rune.
-            super::full_e2ef6::attack_unmarked_players(client).await?;
+            super::attack_unmarked_players(client).await?;
             // Leaving the protection zone pauses aggression for a moment.
             client.service_liveness(Duration::from_micros(crate::spell::STAIRHOP_MICROS)).await?;
             Ok(())
