@@ -728,8 +728,17 @@ impl List {
 
     /// Whether an item action of `game_session` is not saved.
     pub(super) fn has_unsaved_items(&self, game_session: GameSessionId) -> bool {
+        self.has_unsaved(game_session, |change| matches!(change, Change::Item(_)))
+    }
+
+    /// Whether training of `game_session` is not saved.
+    pub(super) fn has_unsaved_training(&self, game_session: GameSessionId) -> bool {
+        self.has_unsaved(game_session, |change| matches!(change, Change::Training(_)))
+    }
+
+    fn has_unsaved(&self, game_session: GameSessionId, kind: fn(&Change) -> bool) -> bool {
         self.entries().any(|entry| {
-            matches!(entry.change, Change::Item(_))
+            kind(&entry.change)
                 && entry
                     .sessions
                     .iter()

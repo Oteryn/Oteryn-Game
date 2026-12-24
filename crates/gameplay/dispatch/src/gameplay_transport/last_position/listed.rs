@@ -26,6 +26,14 @@ impl LastPositions {
         }
     }
 
+    /// The lease under which `session` plays in the list, if it is known.
+    pub(in crate::gameplay_transport) fn listed(
+        &self,
+        session: GameSessionId,
+    ) -> Option<SaveSession> {
+        self.tracked(session)?.listed
+    }
+
     fn listed_as(&self, listed: SaveSession) {
         if let Ok(mut tracks) = self.tracks.lock()
             && let Some(track) = tracks.get_mut(&listed.game_session)

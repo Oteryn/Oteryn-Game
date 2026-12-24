@@ -593,6 +593,21 @@ impl ChannelJournal {
         owes
     }
 
+    /// Whether training of `session` is unsaved. Asks for its save.
+    pub fn owes_training(&self, session: GameSessionId) -> bool {
+        let owes = self.lock().is_some_and(|mut list| {
+            let owes = list.has_unsaved_training(session);
+            if owes {
+                list.save_early();
+            }
+            owes
+        });
+        if owes {
+            self.wake.notify_one();
+        }
+        owes
+    }
+
     /// The server changed carried items and does not know whose.
     pub fn forget_all_carried(&self) {
         if let Some(mut list) = self.lock() {

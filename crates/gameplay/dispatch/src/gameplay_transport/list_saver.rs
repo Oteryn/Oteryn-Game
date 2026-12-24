@@ -15,7 +15,7 @@ use tokio::time::Instant;
 /// connections come after this. In the usual case one save takes some milliseconds.
 pub const LIST_SAVED_AT_STOP: Duration = Duration::from_secs(15);
 
-/// The most time the positions of one round may take. The save of what waits already is not held
+/// The most time the positions and the training of one round may take. The save of what waits already is not held
 /// up by a lock of the running game.
 const POSITIONS_WITHIN: Duration = Duration::from_secs(1);
 
@@ -26,7 +26,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Make the list of this Channel, before the first session enters. Without `on` there is none,
     /// and every action is written at once. `None`: this owner has a list already.
     ///
-    /// Experience and skills are not recorded in it, so it gets no experience rules.
+    /// Experience is not recorded in it, so it gets no experience rules.
     pub(super) async fn open_list(&self, on: bool) -> Option<()> {
         let (scope, generation) = {
             let runtime = self.runtime.lock().await;
@@ -77,8 +77,13 @@ struct ListOwner<'o, 'a, 'f, 's> {
 
 impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
     async fn collect(&self, journal: &ChannelJournal) {
-        let positions = self.owner.record_positions(journal);
-        if tokio::time::timeout(POSITIONS_WITHIN, positions)
+        let present = async {
+            tokio::join!(
+                self.owner.record_positions(journal),
+                self.owner.record_everybody_s_training(journal),
+            );
+        };
+        if tokio::time::timeout(POSITIONS_WITHIN, present)
             .await
             .is_err()
         {

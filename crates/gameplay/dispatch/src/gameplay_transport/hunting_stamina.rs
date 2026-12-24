@@ -266,6 +266,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     ) -> bool {
+        if self.owes_training(session) {
+            return false;
+        }
         if !self
             .states
             .spell_states
@@ -368,7 +371,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return TrainingSave::FencedOut;
         }
-        if states.item_uses.stamina_extension_pending(actor, session) {
+        // What an unsaved entry of the list spent is not in the stored stamina yet.
+        if states.item_uses.stamina_extension_pending(actor, session) || self.owes_training(session)
+        {
             return TrainingSave::Unknown;
         }
         let Some(state) = states
@@ -516,7 +521,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return TrainingSave::FencedOut;
         }
-        if states.item_uses.stamina_extension_pending(actor, session) {
+        // What an unsaved entry of the list spent is not in the stored stamina yet.
+        if states.item_uses.stamina_extension_pending(actor, session) || self.owes_training(session)
+        {
             return TrainingSave::Unknown;
         }
         let Some(state) = states
@@ -653,6 +660,16 @@ async fn pause_stamina_readback() {
 }
 
 impl LiveStamina {
+    /// The banked stamina and what hunting left of it, for the list of the Channel. `None` for
+    /// another player, and while a write of this stamina is not settled.
+    pub(super) fn spent(&self, actor: ExactActorRef, session: GameSessionId) -> Option<(u16, u16)> {
+        (self.activity_matches(actor, session) && !self.activity_pending(actor, session))
+            .then(|| (self.durable, self.minutes.min(self.durable)))
+    }
+    /// The list carries the stamina down to `minutes`.
+    pub(super) fn bank(&mut self, minutes: u16) {
+        self.durable = minutes;
+    }
     pub(super) fn activity_matches(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
         self.actor == actor && self.session == session
     }

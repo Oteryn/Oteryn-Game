@@ -278,6 +278,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             TrainingSave::FencedOut => return Err(TrainingSave::FencedOut),
             TrainingSave::NotApplicable | TrainingSave::Saved => {}
         }
+        let listed = self.list_training(actor, session, force, budget).await;
+        if force && listed == Some(TrainingSave::Unknown) {
+            return Err(TrainingSave::Unknown);
+        }
         // Resting gains use their own retained occurrence and must be acknowledged before
         // hunting debits. If activity continued after an unknown gain outcome, the debit is
         // then committed from the acknowledged gained value rather than entering the gain path.
@@ -293,8 +297,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // A retained receipt may leave spending accumulated after its unknown outcome.
-        // Drain that successor before an actor-end save can report success.
-        for _ in 0..2 {
+        // Drain that successor before an actor-end save can report success. What the list of the
+        // Channel took is spent there.
+        let turns = if force || listed.is_none() { 2 } else { 0 };
+        for _ in 0..turns {
             match self
                 .save_hunting_stamina_with_budget(actor, session, budget)
                 .await
@@ -328,6 +334,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         force: bool,
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<TrainingSave, DurabilityError> {
+        if let Some(listed) = self.list_training(actor, session, force, budget).await {
+            return Ok(listed);
+        }
         let saved = self
             .save_spell_training_once(actor, session, force, budget)
             .await?;
@@ -462,6 +471,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             retained.clone()
         } else {
+            // The stored build is behind memory while the list has training of this session.
+            if self.owes_training(session) {
+                return Ok(TrainingSave::Unknown);
+            }
             let Some(occurrence) = SecureIdentifiers::random::<16>().and_then(|mut bytes| {
                 bytes[6] = (bytes[6] & 15) | 0x70;
                 bytes[8] = (bytes[8] & 63) | 0x80;
