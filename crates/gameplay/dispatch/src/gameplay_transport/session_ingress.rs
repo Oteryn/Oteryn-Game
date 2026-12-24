@@ -247,6 +247,24 @@ impl SessionCommands {
         matches!(reserved, Ok(CommandAction::Execute)).then_some(())
     }
 
+    /// Continue the session at `next`, as after earlier answered commands, for a test that
+    /// needs a later command without the time the earlier ones take.
+    #[cfg(test)]
+    pub(super) fn start_at_for_test(&self, session: GameSessionId, next: u64) -> Option<()> {
+        let mut commands = self.0.lock().ok()?;
+        let mut state = commands.entry(session).or_default().lock().ok()?;
+        for command in state.ingress.next_command_id()?.get()..next {
+            let id = CommandId::new(command).ok()?;
+            if state.ingress.reserve(id, semantic(id)?) != IngressDecision::Reserved(id) {
+                return None;
+            }
+            let outcome = TerminalSemanticOutcome::new("command-result", "answered", 0).ok()?;
+            state.ingress.terminalize(id, outcome, || {}).ok()?;
+            state.retained = Some(Vec::new());
+        }
+        Some(())
+    }
+
     #[cfg(test)]
     pub(super) fn retain_for_test(
         &self,

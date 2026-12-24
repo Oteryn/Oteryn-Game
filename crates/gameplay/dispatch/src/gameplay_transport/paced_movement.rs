@@ -2201,7 +2201,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         }
     }
     assert!(!source_refusal);
-    assert_eq!(parked, 8);
+    assert_eq!(parked, 9);
     assert_eq!(
         terminal,
         BTreeMap::from([

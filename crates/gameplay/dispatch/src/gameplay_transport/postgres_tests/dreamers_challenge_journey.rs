@@ -944,10 +944,19 @@ impl Journey<'_, '_, '_> {
 
     async fn reconnect(&mut self, npc: EntityRef, successor: [u8; 16]) -> TestResult {
         let previous = self.admitted.game_session_id;
-        assert_eq!(
-            self.owner.logout_session(self.admitted).await,
-            LogoutReply::Result(LogoutResult::Accepted)
-        );
+        // The last connection's own work can still hold the holder. A busy logout ends nothing.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let reply = self.owner.logout_session(self.admitted).await;
+            if reply == LogoutReply::Result(LogoutResult::Busy)
+                && tokio::time::Instant::now() < deadline
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            }
+            assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
+            break;
+        }
         let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
         let fence = self
