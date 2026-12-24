@@ -138,7 +138,11 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
     else { return Err("step=mode observed=target-without-health".into()); };
     client.take_events();
     let reply = client.session_mut().set_fight_modes(&modes).await?;
-    if reply.disposition != AttackIntentDisposition::Ok || client.session_mut().combat_state().is_none_or(|state| state.modes != modes) {
+    // The state delta can follow its reply in a later frame.
+    let changed = character_prep::await_state(client, "fight modes", |client, _| {
+        client.session_mut().combat_state().is_some_and(|state| state.modes == modes).then_some(())
+    }).await;
+    if reply.disposition != AttackIntentDisposition::Ok || changed.is_err() {
         return Err(format!("step=mode observed={reply:?}/state={:?} need=accepted-exact-delta", client.session_mut().combat_state()).into());
     }
     let selected = client.session_mut().attack_target(Some(&creature)).await?;

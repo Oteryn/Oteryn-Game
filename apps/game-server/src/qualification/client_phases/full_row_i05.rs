@@ -189,11 +189,12 @@ async fn buy_energy_ring(
                 .map(|name| format!("oteryn:npc.{name}"))
         }).collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let (seller, path) = npcs.npcs.iter().filter(|entry| sellers.contains(&entry.key))
-        .filter_map(|entry| rat_followup_route(world, here, |at| entry.placements.iter().any(|place| {
+    let placed: Vec<_> = npcs.npcs.iter().filter(|entry| sellers.contains(&entry.key)).collect();
+    let (seller, path) = town_actions::nearest_town_goal(world, here, |at| {
+        placed.iter().copied().find(|entry| entry.placements.iter().any(|place| {
             place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3
-        })).map(|path| (entry, path)))
-        .min_by_key(|(_, path)| path.len())
+        }))
+    })
         .ok_or_else(|| format!("energy-ring-seller-unreachable:sellers={sellers:?}"))?;
     walk_town_actions(client, world, &path).await?;
     let actor = npc_lookup::live_npc(client, world, seller).await?;

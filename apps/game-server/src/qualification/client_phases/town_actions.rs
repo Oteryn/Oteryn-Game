@@ -25,6 +25,26 @@ pub(super) fn town_action_route(
     town_action_route_avoiding(world, from, goal, allow_floor_uses, |_| true)
 }
 
+/// The nearest of many goals and the way there, in one search. A search per candidate can
+/// outlast server liveness.
+pub(super) fn nearest_town_goal<T: Copy>(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> Option<T>,
+) -> Option<(T, Vec<TownAction>)> {
+    let found = std::cell::Cell::new(None);
+    let path = town_action_route(
+        world,
+        from,
+        |at| {
+            found.set(goal(at));
+            found.get().is_some()
+        },
+        true,
+    )?;
+    Some((found.get()?, path))
+}
+
 pub(super) fn town_action_route_avoiding(
     world: &BundleWorld,
     from: TilePos,
