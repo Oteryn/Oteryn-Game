@@ -1555,7 +1555,17 @@ async fn blessings(client: &mut DevClientSession) -> TestResult<Vec<String>> {
     blessing_frame(&tab(client, 6).await?)
 }
 
-fn death_frame(payload: &[u8]) -> TestResult<Vec<(i64, String)>> {
+/// The recent deaths of the client's own tab, in the layout its session selected.
+async fn deaths(client: &mut DevClientSession) -> TestResult<Vec<(i64, String)>> {
+    let payload = tab(client, 2).await?;
+    let detailed = client.selected_capabilities().contains(
+        &oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1,
+    );
+    death_frame(&payload, detailed)
+}
+
+/// `detailed` rows also carry `level:u32, killer, most_damage, unjustified:u8`.
+fn death_frame(payload: &[u8], detailed: bool) -> TestResult<Vec<(i64, String)>> {
     if payload.first() != Some(&2) {
         return Err("expected RecentDeaths frame".into());
     }
@@ -1576,6 +1586,15 @@ fn death_frame(payload: &[u8]) -> TestResult<Vec<(i64, String)>> {
         );
         cursor += 8;
         entries.push((at, read_text(payload, &mut cursor)?));
+        if detailed {
+            cursor += 4;
+            read_text(payload, &mut cursor)?;
+            read_text(payload, &mut cursor)?;
+            if payload.get(cursor).is_none_or(|unjustified| *unjustified > 1) {
+                return Err("malformed death details".into());
+            }
+            cursor += 1;
+        }
     }
     if cursor != payload.len() {
         return Err("trailing RecentDeaths bytes".into());
@@ -1860,7 +1879,7 @@ async fn observed_death(
     {
         return Err("death journey requires native production map and lethal encounter".into());
     }
-    let history = death_frame(&tab(client, 2).await?)?;
+    let history = deaths(client).await?;
     let before = progress(client).await?;
     let home = world
         .base()
@@ -1908,7 +1927,7 @@ async fn observed_death(
             return Err(format!("native death deadline: incoming_damage={damaged} encounter={encounter:?} current={:?}", client.world_spatial().actor_position).into());
         }
     }
-    let latest = death_frame(&tab(client, 2).await?)?;
+    let latest = deaths(client).await?;
     if latest.first() == history.first()
         || latest
             .first()
@@ -2646,7 +2665,7 @@ async fn observed_pvp_death(
         .ok_or("PvP own attacker actor absent")?
         .entity;
     let before = progress(victim).await?;
-    let history = death_frame(&tab(victim, 2).await?)?;
+    let history = deaths(victim).await?;
     let home = world
         .base()
         .subareas
@@ -2776,7 +2795,7 @@ async fn observed_pvp_death(
         }
     }
     attacker.session_mut().attack_target(None).await?;
-    let latest = death_frame(&tab(victim, 2).await?)?;
+    let latest = deaths(victim).await?;
     if latest.first() == history.first()
         || latest
             .first()
@@ -3077,7 +3096,9 @@ mod tests {
         reason = "Function-local mount requires the isolated helper unit-test harness."
     )]
     fn native_blessing_and_death_frames_fail_closed() -> TestResult {
-        use oteryn_protocol_oteryn::cyclopedia_character::{StoreSummary, TabView};
+        use oteryn_protocol_oteryn::cyclopedia_character::{
+            DeathDetails, StoreSummary, TabExtension, TabView,
+        };
         let frame = TabView::StoreSummary(StoreSummary {
             blessings: vec!["oteryn:blessing.the_wisdom_of_solitude".into()],
             permanent_prey_slots: 0,
@@ -3099,15 +3120,31 @@ mod tests {
         let frame = TabView::RecentDeaths(deaths.clone())
             .encode()
             .map_err(|error| format!("history encode: {error:?}"))?;
-        assert_eq!(death_frame(&frame)?, deaths);
+        assert_eq!(death_frame(&frame, false)?, deaths);
         for length in 0..frame.len() {
-            assert!(death_frame(&frame[..length]).is_err());
+            assert!(death_frame(&frame[..length], false).is_err());
         }
         let mut trailing = frame;
         trailing.push(0);
-        assert!(death_frame(&trailing).is_err());
-        assert_eq!(death_frame(&[2, 0, 0])?, []);
-        assert!(death_frame(&[2, 51, 0]).is_err());
+        assert!(death_frame(&trailing, false).is_err());
+        assert_eq!(death_frame(&[2, 0, 0], false)?, []);
+        assert!(death_frame(&[2, 51, 0], false).is_err());
+        let detailed = TabView::RecentDeaths(deaths.clone())
+            .encode_extended(&TabExtension {
+                vocation_id: None,
+                deaths: Some(vec![DeathDetails {
+                    level: 20,
+                    killer: "a rat".into(),
+                    most_damage: "a rat".into(),
+                    unjustified: false,
+                }]),
+            })
+            .map_err(|error| format!("detailed history encode: {error:?}"))?;
+        assert_eq!(death_frame(&detailed, true)?, deaths);
+        assert!(death_frame(&detailed, false).is_err());
+        for length in 0..detailed.len() {
+            assert!(death_frame(&detailed[..length], true).is_err());
+        }
         Ok(())
     }
 
