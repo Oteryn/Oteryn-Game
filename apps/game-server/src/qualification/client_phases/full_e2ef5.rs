@@ -2922,7 +2922,13 @@ async fn aim_observation(
             if !expect_hit && damage == 0 {
                 return Ok(client.last_server_sequence());
             }
-            return Err("directional cast has no attributed damage and HP/removal frames".into());
+            return Err(format!(
+                "directional cast has no attributed damage and HP/removal frames: fire={} fist={fist} health={health}->{:?} own={:?} target={expected_position:?}",
+                damage > after_sequence,
+                creature(client, target).and_then(|entry| hp(&entry)).ok(),
+                client.world_spatial().actor_position,
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
