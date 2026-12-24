@@ -25,7 +25,9 @@ fn kill_drain_preserves_busy_from_boss_reconciliation() -> TestResult {
 }
 
 /// A refresh waits one turn for a held holder, and a kill settles although other owners queue
-/// for every returned holder: a single attempt has no place in that order.
+/// for every returned holder: a single attempt has no place in that order. One rival keeps its
+/// ticket over all its passes and one holds the runtime lock during its pass, which outlasts
+/// the short time a returned holder is kept for the settlement's next step.
 #[test]
 fn a_refresh_settles_a_kill_while_other_owners_queue_for_the_holder() -> TestResult {
     use super::kill_reward_e2e_fixtures::scenario_thread;
@@ -119,6 +121,45 @@ async fn contended_refresh(h: &Harness) -> TestResult {
             }
         })
     };
+    let keeper = DurabilityRoot::with_holder_owner(async {
+        while !settled.load(Ordering::Relaxed) {
+            let _ticket = h
+                .root
+                .holder_waiter_by(tokio::time::Instant::now() + Duration::from_secs(1));
+            for _ in 0..4 {
+                if let Ok(pass) = h.root.issue_ready_semantic_pass().await {
+                    let _ = pass
+                        .run(|_, _| {
+                            Box::pin(async {
+                                tokio::time::sleep(Duration::from_millis(20)).await;
+                                Ok(())
+                            })
+                        })
+                        .await;
+                }
+                tokio::task::yield_now().await;
+            }
+        }
+    });
+    let locker = DurabilityRoot::with_holder_owner(async {
+        while !settled.load(Ordering::Relaxed) {
+            {
+                let _runtime = owner.runtime.lock().await;
+                tokio::time::sleep(Duration::from_millis(30)).await;
+                if let Ok(pass) = fixture_checkout(h.root.checkout_semantic_pass()) {
+                    let _ = pass
+                        .run(|_, _| {
+                            Box::pin(async {
+                                tokio::time::sleep(Duration::from_millis(20)).await;
+                                Ok(())
+                            })
+                        })
+                        .await;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
     let refreshes = DurabilityRoot::with_holder_owner(async {
         for _ in 0..8 {
             Box::pin(owner.refresh_kill_rewards(session)).await;
@@ -129,7 +170,7 @@ async fn contended_refresh(h: &Harness) -> TestResult {
         }
         settled.store(true, Ordering::Relaxed);
     });
-    tokio::join!(rival(), rival(), rival(), refreshes);
+    tokio::join!(rival(), rival(), keeper, locker, refreshes);
     assert!(
         !queue.has_session(session),
         "the kill must settle while other owners queue for the holder"
