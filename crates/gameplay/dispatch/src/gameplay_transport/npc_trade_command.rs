@@ -867,7 +867,10 @@ fn step_of(
             super::flag_checkout(error);
             Err(Box::new(NpcTradeStep::Unknown))
         }
-        Err(_) => Err(Box::new(NpcTradeStep::rejected())),
+        Err(error) => {
+            eprintln!("STEPDIAG npc_trade refused: {error:?}");
+            Err(Box::new(NpcTradeStep::rejected()))
+        }
     }
 }
 
