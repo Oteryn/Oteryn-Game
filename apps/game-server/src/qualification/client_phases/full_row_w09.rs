@@ -1185,7 +1185,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
             reply.status,
             reply.payload.len(),
-            super::client_row_i17::hex(&reply.payload)
+            super::client_row_p20::hex(&reply.payload)
         )
         .into());
     }
