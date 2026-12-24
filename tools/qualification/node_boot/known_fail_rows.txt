@@ -18,11 +18,11 @@ C18a.full assertion at C18a/player-spell-access; required-actions-unproven-see-E
 C20a.full blocked-by at S16a/oressa-reachable
 C20b.full assertion at C20b/earned-loss-eligible-level
 C20c.full assertion at C20c/adventurer-earned-prerequisites
-E03.full deadline at E03/gold-up; the row needs goods that only the Store sells
+E03.full assertion at E03/converter-charge; only the Store sells the converter
 E05.full assertion at E05/browse; source:apps/game-server/src/qualification/client_phases/full_e2ef4.rs:1
 E07.full assertion at E07/depot; source:apps/game-server/src/qualification/client_phases/full_e2ef4.rs:1
-I06.full assertion at I06/observe-decay; the protocol carries no server time of a corpse
-I07.full assertion at I07/loot-all; quick loot has no category routing, gold pouch or ammunition route
+I06.full assertion at I06/verify-server-corpse-retirement-timing; the protocol carries no server time of a corpse
+I07.full precondition at I07/gold-pouch; quick loot has no category routing, gold pouch or ammunition route
 P10.full assertion at P10/shrine-open-and-claim
 P16.full no-progress at P16/adventurer-earned-prerequisites
 P19.full no-progress at P19/influenced-selection-combat
