@@ -181,6 +181,15 @@ impl<'a> Type2Transaction<'a> {
         super::db::commit_semantic_transaction(self.transaction, deadline).await
     }
 
+    /// Finish a pass that changed no durable state. The pass counts as a proven read, so a holder
+    /// refused later in the same command can still be repeated.
+    pub async fn commit_read(
+        self,
+        deadline: tokio::time::Instant,
+    ) -> Result<(), super::DurabilityError> {
+        super::db::commit_semantic_read(self.transaction, deadline).await
+    }
+
     /// Roll back this transaction while its audit activation fence is still held.
     pub async fn rollback(self) -> Result<(), sqlx::Error> {
         self.transaction.rollback().await

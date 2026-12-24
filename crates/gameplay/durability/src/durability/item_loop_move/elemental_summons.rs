@@ -141,7 +141,7 @@ impl DurabilityRoot {
                     }).collect()
                 }.await;
                 match attempt {
-                    Ok(intents) => { tx.commit(deadline).await?; Ok(intents) },
+                    Ok(intents) => { tx.commit_read(deadline).await?; Ok(intents) },
                     Err(error) => loop_error(error).map(|_| Vec::new()),
                 }
             })

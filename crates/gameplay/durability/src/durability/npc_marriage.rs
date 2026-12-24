@@ -429,7 +429,7 @@ impl DurabilityRoot {
             let row:Option<(Option<String>,Option<bool>)>=sqlx::query_as("SELECT t.text,sha256(convert_to(t.text,'UTF8'))=r.inscription_sha256 FROM game_item_marriage_records r JOIN game_item_instances i ON i.item_instance_id=r.anchor_item_id LEFT JOIN game_item_texts t ON t.item_instance_id=i.item_instance_id WHERE r.anchor_item_id=encode($1,'hex')::uuid AND r.world_id=encode($2,'hex')::uuid AND i.world_id=r.world_id AND i.lifecycle=1 AND r.inscription_sha256 IS NOT NULL")
                 .bind(item.as_slice()).bind(world.as_slice()).fetch_optional(&mut **tx).await?;
             let text=match row {None=>None,Some((Some(text),Some(true)))=>Some(text),_=>return Err(DurabilityError::InvalidStoredState)};
-            tx.commit(deadline).await?; Ok(text)
+            tx.commit_read(deadline).await?; Ok(text)
         })).await
     }
 }

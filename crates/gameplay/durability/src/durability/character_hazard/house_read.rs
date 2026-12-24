@@ -34,7 +34,7 @@ impl DurabilityRoot {
                 Some(_) => return Err(DurabilityError::InvalidStoredState),
                 None => None,
             };
-            tx.commit(deadline).await?;
+            tx.commit_read(deadline).await?;
             Ok(Ok(selection))
         })).await?
     }

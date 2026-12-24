@@ -16,7 +16,10 @@
 //! in one task. Root tasks spawned on an owner's behalf inherit its key. A future driven outside
 //! any task by its thread's `block_on` is keyed by that thread.
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{
+    Arc, LazyLock, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 use std::time::Duration;
 use tokio::{sync::Notify, time::Instant};
 
@@ -26,6 +29,8 @@ mod metrics;
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(super) enum OwnerKey {
     Background(u64),
+    /// A [`HolderPlace`], kept by a job that takes its turns in separate operations.
+    Place(u64),
     Scoped(u64),
     Task(tokio::task::Id),
     Thread(std::thread::ThreadId),
@@ -346,7 +351,15 @@ impl HolderWaiter {
         returned: &Arc<Notify>,
         deadline: Instant,
     ) -> Option<Self> {
-        let owner = current_owner();
+        Self::enqueue_as(queue, returned, current_owner(), deadline)
+    }
+
+    fn enqueue_as(
+        queue: &Arc<Mutex<HolderQueue>>,
+        returned: &Arc<Notify>,
+        owner: OwnerKey,
+        deadline: Instant,
+    ) -> Option<Self> {
         let mut locked = queue.lock().ok()?;
         locked
             .enqueue(owner, Instant::now(), deadline)
@@ -374,6 +387,57 @@ impl Drop for HolderWaiter {
             queue.wake_oldest(Instant::now());
         }
         self.returned.notify_waiters();
+    }
+}
+
+/// A place that outlives one operation, for a recurring job whose turn may be longer away than
+/// one of its attempts lasts. A ticket dropped at the end of every attempt starts each time
+/// behind all owners that came in between, so on a busy holder the job may never be served.
+/// The place reserves the holder only while it is attended; between two attempts it keeps
+/// nothing but its number.
+#[must_use = "the queue place ends when it is dropped"]
+pub struct HolderPlace(HolderWaiter);
+
+impl HolderPlace {
+    /// `None` when the queue is full.
+    pub(super) fn take(queue: &Arc<Mutex<HolderQueue>>, returned: &Arc<Notify>) -> Option<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let owner = OwnerKey::Place(NEXT.fetch_add(1, Ordering::Relaxed));
+        HolderWaiter::enqueue_as(queue, returned, owner, Instant::now() + IDLE_RESERVATION)
+            .map(Self)
+    }
+
+    pub(super) fn owner(&self) -> OwnerKey {
+        self.0.owner()
+    }
+
+    /// The place waits for the holder, as refused now, until `until` or the guard's drop.
+    pub(super) fn attend(&self, until: Instant) -> AttendedPlace<'_> {
+        if let Ok(mut queue) = self.0.queue.lock()
+            && let Some(waiter) = queue.waiter_mut(self.0.owner)
+        {
+            let now = Instant::now();
+            waiter.deadline = until;
+            waiter.refused_at = Some(now);
+            waiter.last_refused = Some(now);
+        }
+        AttendedPlace(&self.0)
+    }
+}
+
+pub(super) struct AttendedPlace<'a>(&'a HolderWaiter);
+
+impl Drop for AttendedPlace<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut queue) = self.0.queue.lock() {
+            let now = Instant::now();
+            if let Some(waiter) = queue.waiter_mut(self.0.owner) {
+                waiter.deadline = now;
+                waiter.refused_at = None;
+            }
+            queue.wake_oldest(now);
+        }
+        self.0.returned.notify_waiters();
     }
 }
 
@@ -451,6 +515,40 @@ mod tests {
         assert_eq!(queue.turn(overflow, now), Turn::Kept);
         assert_eq!(queue.waiters.capacity(), allocated);
         Ok(())
+    }
+
+    #[test]
+    fn a_place_keeps_its_number_between_its_turns_and_reserves_only_while_attended() -> TestResult {
+        run(async || {
+            let (first, second, _) = owners().await?;
+            let queue = Arc::new(Mutex::new(HolderQueue::default()));
+            let returned = Arc::new(Notify::new());
+            let turn = |owner| -> Result<Turn, Box<dyn std::error::Error>> {
+                let queue = queue.lock().map_err(|_| "queue")?;
+                Ok(queue.turn(owner, Instant::now()))
+            };
+            let until = Instant::now() + OPERATION_WINDOW;
+            let ahead = HolderWaiter::enqueue_as(&queue, &returned, first, until).ok_or("first")?;
+            let place = HolderPlace::take(&queue, &returned).ok_or("place")?;
+            let attended = place.attend(until);
+            let _later =
+                HolderWaiter::enqueue_as(&queue, &returned, second, until).ok_or("second")?;
+            assert_eq!(turn(first)?, Turn::Mine);
+            assert_eq!(turn(place.owner())?, Turn::Kept);
+            // The attempt ends unserved, and the owner ahead of it is served meanwhile.
+            drop(attended);
+            drop(ahead);
+            assert_eq!(
+                turn(second)?,
+                Turn::Mine,
+                "an unattended place holds nobody"
+            );
+            // The next attempt comes before the owner that came after the first one.
+            let _attended = place.attend(until);
+            assert_eq!(turn(place.owner())?, Turn::Mine);
+            assert_eq!(turn(second)?, Turn::Kept);
+            Ok(())
+        })
     }
 
     #[test]

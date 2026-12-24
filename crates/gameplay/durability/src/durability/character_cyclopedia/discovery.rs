@@ -51,7 +51,7 @@ impl DurabilityRoot {
                 return Ok(Err(error));
             }
             let areas = completed_areas(&mut tx, fence.character_id, &membership).await?;
-            tx.commit(deadline).await?;
+            tx.commit_read(deadline).await?;
             Ok(Ok(areas))
         })).await?
     }

@@ -42,7 +42,7 @@ mod write_lanes;
 
 pub use channel_save::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
 use foreground::HolderPriority;
-pub use holder_queue::HolderWaiter;
+pub use holder_queue::{HolderPlace, HolderWaiter};
 use holder_queue::{HolderQueue, Turn};
 use holder_recovery::{HolderRecovery, RecoveryWorker};
 pub use metrics::HolderPoolMetrics;

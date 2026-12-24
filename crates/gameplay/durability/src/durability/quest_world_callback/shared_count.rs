@@ -124,7 +124,7 @@ impl DurabilityRoot {
                         return Ok(None);
                     }
 
-                    tx.commit(deadline).await?;
+                    tx.commit_read(deadline).await?;
                     Ok(Some(result))
                 })
             })

@@ -46,7 +46,7 @@ impl DurabilityRoot {
                     lock_admission_relations(&mut tx).await?;
                     lock_command(&mut tx, fence.character_id, request.cause).await?;
                     let result = state::replay(&mut tx, fence, &request, &binding).await;
-                    tx.commit(deadline).await?;
+                    tx.commit_read(deadline).await?;
                     Ok(result)
                 })
             })

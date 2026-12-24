@@ -1,7 +1,8 @@
 //! Bounded admission for foreground owners between separate semantic passes.
 use super::{
-    DurabilityError, DurabilityRoot, HOLDER_RETURN_POLL, IssuedSemanticPass, ROOT_RECOVERY_WINDOW,
-    Site, holder_deadline, holder_metrics::Tag, holder_queue, holder_wait_forbidden,
+    DurabilityError, DurabilityRoot, HOLDER_RETURN_POLL, HolderPlace, IssuedSemanticPass,
+    ROOT_RECOVERY_WINDOW, Site, holder_deadline, holder_metrics::Tag, holder_queue,
+    holder_wait_forbidden,
 };
 use crate::durability::SqlxFailureClass;
 use std::{cell::Cell, future::Future, panic::Location, time::Duration};
@@ -20,6 +21,25 @@ tokio::task_local! {
 }
 
 impl DurabilityRoot {
+    /// A place in the holder order for a job that waits over several separate operations; each
+    /// of them runs under [`Self::attend_holder_place`]. `None` when the queue is full.
+    pub fn holder_place(&self) -> Option<HolderPlace> {
+        HolderPlace::take(&self.holder_queue, &self.recovery.readiness)
+    }
+
+    /// Runs `work` as the owner of `place`, which waits for the holder until `until`. The place
+    /// stays afterwards, also after a cancelled `work`, and keeps nobody from the holder until
+    /// it is attended again.
+    pub async fn attend_holder_place<F: Future>(
+        &self,
+        place: &HolderPlace,
+        until: Instant,
+        work: F,
+    ) -> F::Output {
+        let _attended = place.attend(until);
+        holder_queue::spawned_for(place.owner(), work).await
+    }
+
     /// Runs work made of many single attempts, such as one kill settlement, so that a step a
     /// busy holder refuses waits for the holder and is tried again by itself until `until`,
     /// instead of failing the whole work back to its first step. The caller holds a

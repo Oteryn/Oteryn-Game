@@ -201,7 +201,7 @@ impl DurabilityRoot {
                 }
                 None => None,
             };
-            tx.commit(deadline).await?;
+            tx.commit_read(deadline).await?;
             Ok(result)
         })).await
     }
@@ -584,7 +584,7 @@ impl DurabilityRoot {
                         .fetch_optional(&mut **tx)
                         .await?;
                     let Some(replay) = replay else {
-                        tx.commit(deadline).await?;
+                        tx.commit_read(deadline).await?;
                         return Ok(None);
                     };
                     if replay.try_get::<Vec<u8>, _>("item")? != converter {
@@ -592,7 +592,7 @@ impl DurabilityRoot {
                     }
                     let on = replay.try_get::<String, _>("definition_after_production_key")?
                         == MAGIC_CONVERTER_ACTIVE;
-                    tx.commit(deadline).await?;
+                    tx.commit_read(deadline).await?;
                     Ok(Some(on))
                 })
             })

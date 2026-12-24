@@ -675,7 +675,7 @@ impl DurabilityRoot {
                     super::db::lock_session_writers(&mut tx, session).await?;
                     match replay(&mut tx, session, command_id, binding).await {
                         Ok(value) => {
-                            tx.commit(deadline).await?;
+                            tx.commit_read(deadline).await?;
                             Ok(Ok(value))
                         }
                         Err(ImbuementWriteError::Unavailable(error)) => Err(error),
@@ -820,7 +820,7 @@ impl DurabilityRoot {
                         .await?;
                     match imbuement_item_replay(&mut tx, session, command_id, binding).await {
                         Ok(value) => {
-                            tx.commit(deadline).await?;
+                            tx.commit_read(deadline).await?;
                             Ok(Ok(value))
                         }
                         Err(ImbuementWriteError::Unavailable(error)) => Err(error),

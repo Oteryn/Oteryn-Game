@@ -180,6 +180,64 @@ async fn contended_refresh(h: &Harness) -> TestResult {
             .fetch_one(&h.pool)
             .await?;
     assert_eq!(receipts, 1, "the kill is rewarded once");
+
+    // One round of the queue is now longer than one refresh: a place that ended with each
+    // refresh would never reach its turn.
+    super::qengine_kill_stories_fixtures::queue_death(
+        &owner,
+        &deps.admitted,
+        "oteryn:creature.rat",
+        13,
+    )
+    .await?;
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let crowd: Vec<_> = (0..100)
+        .map(|_| {
+            let (root, stop) = (h.root.clone(), std::sync::Arc::clone(&stop));
+            tokio::spawn(async move {
+                while !stop.load(Ordering::Relaxed) {
+                    if let Ok(pass) = root.issue_ready_semantic_pass().await {
+                        let _ = pass
+                            .run(|_, _| {
+                                Box::pin(async {
+                                    tokio::time::sleep(Duration::from_millis(20)).await;
+                                    Ok(())
+                                })
+                            })
+                            .await;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+        })
+        .collect();
+    let started = tokio::time::Instant::now();
+    DurabilityRoot::with_holder_owner(async {
+        // The whole crowd waits before the kill asks for the first time.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        while queue.has_session(session) && started.elapsed() < Duration::from_secs(20) {
+            Box::pin(owner.refresh_kill_rewards(session)).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    stop.store(true, Ordering::Relaxed);
+    for rival in crowd {
+        rival.await?;
+    }
+    assert!(
+        !queue.has_session(session),
+        "the kill queue keeps its place until it was served"
+    );
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_character_bestiary_kill_receipts")
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(receipts, 2, "the second kill is rewarded once");
+    assert!(
+        owner.states.kill_reward_turn.lock().await.is_none(),
+        "a served kill queue gives its place back"
+    );
     Ok(())
 }
 

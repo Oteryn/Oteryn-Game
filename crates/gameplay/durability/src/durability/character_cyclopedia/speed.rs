@@ -107,7 +107,7 @@ impl DurabilityRoot {
             let row = sqlx::query("SELECT bundle_digest,catalogue_digest,progress::text,occurrence::text FROM game_character_cyclopedia WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             let Some(row) = row else {
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(Ok(CyclopediaDiscovery::default()));
             };
             if !BasicArea::reads_content_digest(&row.try_get::<Vec<u8>,_>("catalogue_digest")?) {
@@ -120,7 +120,7 @@ impl DurabilityRoot {
                 bundle: row.try_get("bundle_digest")?,
                 progress: storage::CanonicalProgress::decode(&text)?,
             };
-            tx.commit(deadline).await?;
+            tx.commit_read(deadline).await?;
             Ok(Ok(CyclopediaDiscovery { row: Some(row) }))
         })).await?
     }

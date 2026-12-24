@@ -844,7 +844,7 @@
         "corpse_pinned"
       ],
       "codes": [],
-      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage, or at the source line of the settlement step whose holder stayed busy for the whole refresh turn; corpse_pinned says whether the corpse projection is still pinned."
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage, or at the source line of the settlement step whose holder stayed busy for the whole refresh turn; holder_wait, no_holder, turn_over and holder_queue_full name the end of a refresh that keeps the kill queue's holder place; corpse_pinned says whether the corpse projection is still pinned."
     },
     {
       "event": "kooldown_aid_live_effect_deferred",
@@ -1492,6 +1492,16 @@
       "note": "The checked movement owner refused a step for collision or protection-zone entry."
     },
     {
+      "event": "step_parked_pending_spell",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "kind"
+      ],
+      "codes": [],
+      "note": "A step waited its whole command budget for an earlier commit of the same actor and is repeated by the parked command; kind names the pending commit. No player identity."
+    },
+    {
       "event": "step_rejected_cask_collision",
       "level": "warn",
       "span": false,
@@ -1615,7 +1625,7 @@
       "span": false,
       "fields": [],
       "codes": [],
-      "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+      "note": "Node boot step rejection evidence (NBROUTE, #3076). Only a retained familiar logout save still refuses the step; other pending commits log step_parked_pending_spell."
     },
     {
       "event": "step_rejected_pvp_locks",
