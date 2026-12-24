@@ -685,7 +685,7 @@ CAPTURE_SHOP_HELD = {
 
 
 # Items without a native profile (storm arrows, Toffee's two items). One such offer
-# strips the names and limits of its whole trade window, so a new shop leaves them out.
+# strips the names and limits of its whole trade window, so no shop gains one.
 UNPROFILED_ITEMS = frozenset((48179, 48544, 53168, 53169, 53170, 53171, 53172))
 
 
@@ -825,7 +825,7 @@ def apply_trades(declarations, rows, identities, counts, held=None):
         for (identifier, direction), captured in sorted(
             captured_offers.items(), key=lambda item: root(item[0][0]) != item[0][0]
         ):
-            if shop in added and identifier in UNPROFILED_ITEMS:
+            if identifier in UNPROFILED_ITEMS and not by_row[identifier, direction]:
                 counts["trade_new_shop_item_without_profile"] += 1
                 continue
             if identifier in FLUID_CONTAINERS:

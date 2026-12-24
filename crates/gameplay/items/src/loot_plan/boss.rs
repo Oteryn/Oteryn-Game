@@ -4,7 +4,7 @@ use super::*;
 
 /// Crystal `reward_chest.lua:79-108`, `monstertype.lua:95-123`, and
 /// `monster.lua:207-224`. A replay uses the same death, Character, table and factor.
-/// Unlike ordinary corpse loot, the donor factor also applies to a nominal 100% entry.
+/// Unlike ordinary corpse loot, the contribution factor also applies to a nominal 100% entry.
 pub fn plan_boss_loot(
     death: [u8; 16],
     character: [u8; 16],
@@ -141,7 +141,13 @@ fn roll(
 
 fn success(draw: u64, probability: u32, jitter: u32, contribution_factor: f64) -> bool {
     // Lua uses the same draw for quantity; the fractional scaled chance is compared before
-    // rounding. No Gut bonus applies to reward-boss rolls (`monster.lua:214`).
+    // rounding. No Gut bonus applies to reward-boss rolls (`monster.lua:214`). A certain entry
+    // takes no random factor, only the contribution one (Crystal bd77467 `monstertype.lua:91-94`).
+    let jitter = if probability == LOOT_PROBABILITY_PPM_SCALE {
+        100
+    } else {
+        jitter
+    };
     (draw_ppm(draw) as f64)
         < f64::from(probability) * contribution_factor * f64::from(jitter) / 100.0
 }
@@ -327,10 +333,11 @@ mod tests {
     }
 
     #[test]
-    fn contribution_and_jitter_apply_even_to_a_nominal_guaranteed_drop() {
+    fn a_guaranteed_drop_takes_the_contribution_factor_but_no_jitter() {
         assert!(!success(600_000, 1_000_000, 100, 0.5));
         assert!(success(499_999, 1_000_000, 100, 0.5));
-        assert!(!success(950_000, 1_000_000, 95, 1.0));
+        assert!(success(999_999, 1_000_000, 95, 1.0));
+        assert!(!success(475_000, 500_000, 95, 1.0));
         assert!(!success(0, 0, 105, 5.0));
         assert!(!success(0, 1_000_000, 105, 0.0));
     }

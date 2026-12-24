@@ -125,8 +125,8 @@ fn append_with_guaranteed_tail(
         return;
     }
     for entry in &mut table.entries[first + items.len() - guaranteed..] {
-        // The guarantee stays certain whatever chance the callback entry carries.
-        // Reuse the tutorial guarantee's admitted2M rated probability.
+        // The ordinary planner applies a 95..105% factor below a full chance.
+        // Reuse the tutorial guarantee's admitted 2M rated probability.
         entry.details.rated_probability_ppm = Some(2_000_000);
     }
 }
@@ -146,7 +146,7 @@ mod tests {
             item: rag.clone(),
             min_count: 1,
             max_count: 1,
-            // Just below 100%: a nominal 100% entry takes no factor and never misses.
+            // One ppm below certainty: a full chance takes no factor and never misses.
             probability_ppm: Some(999_999),
             details: Default::default(),
         };

@@ -486,12 +486,18 @@ async fn scenario(
             owner.premium_coordinator = premium.as_ref();
             owner.admit_premium(id(40), admitted.game_session_id);
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
-            owner.quest_catalogue = Some(std::sync::Arc::new(
+            let quests =
                 oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                    .map_err(debug)?
-                    .catalogue()
-                    .clone(),
-            ));
+                    .map_err(debug)?;
+            // The defence ends with the live Quest Log, which has no source without its content.
+            owner.quest_log_content = Some(
+                crate::gameplay_transport::quest_log::QuestLogLines::new(
+                    oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&quests)?
+                        .content,
+                )
+                .ok_or("quest log content")?,
+            );
+            owner.quest_catalogue = Some(std::sync::Arc::new(quests.catalogue().clone()));
             admitted.runtime_actor = Some(deps.actor);
             admitted.first_entry = super::FirstEntryOutcome::Positioned;
             defence::initialize_combat(&mut owner, &mut admitted, harness, &deps, fresh.operation())

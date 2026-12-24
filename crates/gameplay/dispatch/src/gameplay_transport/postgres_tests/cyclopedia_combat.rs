@@ -420,6 +420,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 defence.get(Stat::Mitigation).is_some_and(|value| value > 0),
                 "Twin Hooks must contribute to the Cyclopedia Mitigation stat"
             );
+            owed_equipment_effects(&mut owner, &h, &mut admitted, deps.actor, fence).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1068,7 +1069,10 @@ fn expected_creature_damage(
         .and_then(|blocked| resolution::creature_physical_response(&policy, blocked))
         .ok_or("mitigated swing")
     };
-    for level in state.facts.level..state.facts.level + 300 {
+    // The rolls follow the content digest. On a low damage roll the physical part (8 of 52
+    // attack points) passes defence and armour only from about level 1000, so 300 levels are
+    // too few: between the reference bounds every roll separates the orderings within 2000.
+    for level in state.facts.level..state.facts.level + 2_000 {
         let draw = |attack_value| -> Result<i64, Box<dyn std::error::Error>> {
             let (low, high) = crate::combat_attack::player_melee_formula(constants)
                 .bounds(&crate::spell::formula::FormulaInputs {
@@ -1137,6 +1141,167 @@ fn expected_creature_damage(
     Err("no held swing distinguishes the reviewed combat orderings".into())
 }
 
+const WORN_HELMET: u8 = 117;
+const WORN_LEGS: u8 = 118;
+
+/// C03: an unequip that met a busy holder after its commit answers Moved and owes the effects.
+/// The next clock tick and the next requested page each settle that debt in full, so the page
+/// never refuses the armour that the character no longer wears.
+async fn owed_equipment_effects(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    let session = admitted.game_session_id;
+
+    // A requested page asks the busy holder, so that its command parks and repeats.
+    page_refused_by_busy_holder(owner, h, actor, session, fence).await?;
+    assert_eq!(defence_page_armor(owner, admitted, 3).await?, Some(13));
+
+    let helmet = (103, WORN_HELMET, EquipmentSlot::Head);
+    busy_unequip(owner, h, session, actor, fence, helmet).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    owner.tick_timed_items().await;
+    assert!(
+        !owed_refresh(owner, session).await,
+        "the cadence settles the owed refresh"
+    );
+    assert_eq!(
+        defence_page_armor(owner, admitted, 4).await?,
+        Some(7),
+        "the clock installs the armour of the worn set"
+    );
+
+    let legs = (104, WORN_LEGS, EquipmentSlot::Legs);
+    busy_unequip(owner, h, session, actor, fence, legs).await?;
+    page_refused_by_busy_holder(owner, h, actor, session, fence).await?;
+    assert!(
+        owed_refresh(owner, session).await,
+        "a page that met a busy holder keeps the debt for its repeat"
+    );
+    assert_eq!(
+        defence_page_armor(owner, admitted, 5).await?,
+        Some(0),
+        "the page settles the owed refresh itself"
+    );
+    assert!(!owed_refresh(owner, session).await);
+    eprintln!("C03_OWED_EQUIPMENT_EFFECTS_POSTGRES_COMPLETED");
+    Ok(())
+}
+
+async fn page_refused_by_busy_holder(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+    let busy = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        crate::durability::track_holder_use(async {
+            let page = owner
+                .refresh_cyclopedia_combat(actor, session, Some(fence))
+                .await;
+            (
+                page.is_err(),
+                crate::durability::checkout_refusal_ended_attempt(true).is_some(),
+            )
+        }),
+    )
+    .await?;
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert_eq!(busy, (true, true), "the refusal must name the busy holder");
+    Ok(())
+}
+
+async fn owed_refresh(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> bool {
+    owner
+        .states
+        .timed_items
+        .sessions
+        .lock()
+        .await
+        .get(&session)
+        .is_some_and(|clock| clock.equipment_move_refresh_pending)
+}
+
+async fn defence_page_armor(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    command: u64,
+) -> TestResult<Option<i64>> {
+    let (status, bytes) = super::cyclopedia_fixtures::support::exchange(
+        owner,
+        admitted,
+        command,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+        &[9, 0, 0, 20],
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted, "Defence page {command}");
+    Ok(CombatStats::decode(&bytes).map_err(debug)?.get(Stat::Armor))
+}
+
+/// Unequip one item while another owner holds the holder from the committed move until the
+/// refresh gives up.
+async fn busy_unequip(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    session: crate::foundation::GameSessionId,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    (command_id, item, from): (u64, u8, oteryn_protocol_oteryn::item_view::EquipmentSlot),
+) -> TestResult {
+    use crate::gameplay_transport::equipment_move::{BEFORE_POST_EQUIP_REFRESH, move_equipment};
+    use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
+    let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+    let proceed = std::sync::Arc::new(tokio::sync::Notify::new());
+    let moving = BEFORE_POST_EQUIP_REFRESH.scope(
+        std::cell::RefCell::new(Some((entered.clone(), proceed.clone()))),
+        move_equipment(
+            owner,
+            actor,
+            crate::gameplay_transport::connection::UseCommand {
+                game_session_id: session,
+                command_id,
+                item_fence: Some(fence),
+            },
+            EquipmentMove::Unequip {
+                item: crate::gameplay_transport::item_view::ItemKey::Instance(id(item)),
+                from,
+            },
+        ),
+    );
+    let contend = async {
+        entered.notified().await;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass());
+        proceed.notify_one();
+        held
+    };
+    let (outcome, held) = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        super::fixture::join_two(
+            crate::gameplay_transport::detect_parked_command(moving),
+            contend,
+        ),
+    )
+    .await?;
+    held?.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert_eq!(outcome, Ok(EquipmentMoveResult::Committed));
+    assert!(
+        owed_refresh(owner, session).await,
+        "the failed post-move refresh is owed"
+    );
+    Ok(())
+}
+
 async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalMeleeCase>) -> TestResult {
     // Only custody/effect provisioning is fixture SQL. Every observed value passes through the
     // native content, equipment and combat owners before the new writer persists it.
@@ -1175,6 +1340,24 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         if tier != 0 {
             sqlx::query("INSERT INTO game_item_tiers(item_instance_id,tier) VALUES(encode($1,'hex')::uuid,$2)")
                 .bind(id(seed).as_slice()).bind(tier).execute(&mut *tx).await?;
+        }
+    }
+    if hand_defence_only {
+        // Two worn armour pieces and the main backpack that receives them.
+        for (seed, key, slot) in [
+            (WORN_HELMET, "oteryn:item.tibia.i3351", Some(1_i16)),
+            (WORN_LEGS, "oteryn:item.tibia.i3557", Some(3)),
+            (119, "oteryn:item.tibia.i2854", None),
+        ] {
+            sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
+                .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(key).execute(&mut *tx).await?;
+            if let Some(slot) = slot {
+                sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
+                    .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(slot).bind(id(seed).as_slice()).execute(&mut *tx).await?;
+            } else {
+                sqlx::query("INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($2,'hex')::uuid)")
+                    .bind(id(41).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
+            }
         }
     }
     if let Some(case) = elemental {

@@ -720,6 +720,8 @@ pub(super) async fn observe_join_inventory(
     if fence.game_session_id != session
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
+        #[cfg(test)]
+        eprintln!("JOIN_INVENTORY refused: stale fence session or connection");
         return None;
     }
     if !matches!(
@@ -741,6 +743,8 @@ pub(super) async fn observe_join_inventory(
             || runtime.binding().runtime_scope() != fence.runtime_scope
             || runtime.binding().scope_generation() != fence.scope_ownership_generation
         {
+            #[cfg(test)]
+            eprintln!("JOIN_INVENTORY refused: runtime control or scope");
             return None;
         }
         pinned_index(&runtime, admission.active_generation)?;
@@ -752,6 +756,8 @@ pub(super) async fn observe_join_inventory(
                 .source_digest()
                 != digest
         {
+            #[cfg(test)]
+            eprintln!("JOIN_INVENTORY refused: equip-drop source digest");
             return None;
         }
         digest
@@ -775,6 +781,8 @@ pub(super) async fn observe_join_inventory(
                     crate::durability::item_use::ItemUseError::Unavailable(error),
                 ) if error.is_holder_unavailable() => Err(Unavailable),
                 CheckoutOutcome::Failed(error) => {
+                    #[cfg(test)]
+                    eprintln!("JOIN_INVENTORY refused: checkout {error:?}");
                     if let crate::durability::item_use::ItemUseError::Unavailable(error) = &error {
                         super::report_checkout_failure(error);
                     }
@@ -784,6 +792,8 @@ pub(super) async fn observe_join_inventory(
         })
         .await
         .ok()?;
+    #[cfg(test)]
+    eprintln!("JOIN_INVENTORY checkout acquired");
     let index = {
         let runtime = admission.runtime.lock().await;
         pinned_index(&runtime, admission.active_generation)?
@@ -792,8 +802,12 @@ pub(super) async fn observe_join_inventory(
     let mut inventory = inventory_from_backpack(backpack.as_ref(), |definition| {
         definition_ref(index, definition)
     })?;
+    #[cfg(test)]
+    eprintln!("JOIN_INVENTORY backpack projected");
     if let Some(equipment) = equipment {
         inventory.equipment = super::equipment_move::equipment_view(admission, equipment).await?;
+        #[cfg(test)]
+        eprintln!("JOIN_INVENTORY equipment projected");
         if inventory.equipment.iter().any(|(_, worn)| {
             inventory
                 .main_backpack

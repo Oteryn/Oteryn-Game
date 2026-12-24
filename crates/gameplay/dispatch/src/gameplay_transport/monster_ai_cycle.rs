@@ -44,12 +44,15 @@ impl Drop for NativeAiLastPhase<'_> {
     }
 }
 
-#[track_caller]
 fn spite_step_allows_cycle(result: Result<bool, KillDrainError>) -> bool {
     match result {
         Ok(drained) => drained,
         Err(error) => {
-            error.report();
+            let error = error.into_durability();
+            // The driver already named the reason of an occurrence it ended.
+            if !matches!(error, crate::durability::DurabilityError::CommitRejected) {
+                super::report_source_callback_retained("spite_global", &error);
+            }
             true
         }
     }
@@ -432,6 +435,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
         {
             super::primal_menace::tick(self, &mut runtime, room, content, now.get() / 1_000);
+        } else if !retained_work {
+            // Deaths in the Primal room itself draw the same Hazard drops.
+            super::primal_menace::hazard_drops(self, &mut runtime, now.get() / 1_000);
+            super::primal_pods::tick(self, &mut runtime, now.get() / 1_000);
         }
         if !retained_work && let Ok(Some(actor)) = runtime.tick_activity_boss_form(now.get()) {
             let ai = &mut states.monster_melee.creature_ai;

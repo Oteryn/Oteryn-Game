@@ -107,7 +107,10 @@ pub(super) async fn exercise(
     .service_model_for_project()
     .map_err(debug)?;
     owner.states.chat.install_npc_talk(Arc::new(
-        crate::gameplay_transport::npc_talk::NpcTalkBook::from_model(&model),
+        crate::gameplay_transport::npc_talk::NpcTalkBook::from_model_with_native_quests(
+            &model,
+            &["oteryn:npc.sinclair", "oteryn:npc.spectulus"],
+        ),
     ));
     owner
         .states

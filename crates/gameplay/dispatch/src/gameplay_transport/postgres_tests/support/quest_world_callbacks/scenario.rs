@@ -2459,7 +2459,9 @@ fn scenario_case(
             _ if rookie_pile => Some(5),
             // Senja’s trapped corridor damages the walker before the lever.
             _ if alawars_vault => Some(150),
-            _ if koshei => Some(150),
+            // Koshei has 3000 health (Fandom); the starter staff must wear it down through his
+            // defence and armor within the fixture's bounded rounds.
+            _ if koshei => Some(300),
             // The trapped Senja corridor damages the walker before the lever.
             _ if alawars_vault => Some(150),
             _ if magnolia || full_shards => Some(550),
@@ -2785,7 +2787,8 @@ fn scenario_case(
                 12
             } else if name == "authored-secret-library" {
                 // The completed-objective case captures two additional damage contributors.
-                5 + 2 * usize::from(past_oberon_objective)
+                // Player, four NPCs and Oberon; the completed objective adds two peers.
+                6 + 2 * usize::from(past_oberon_objective)
             } else if matches!(name, "authored-anniversary" | "authored-venore") {
                 12
             } else if super::super::qh_authored_cases_fixtures::is_city(name) {

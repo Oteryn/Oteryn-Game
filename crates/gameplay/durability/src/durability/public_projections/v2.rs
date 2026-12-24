@@ -24,7 +24,9 @@ impl DurabilityRoot {
             if family == Family::CharacterOnlineSessions {
                 sqlx::query("SELECT game_public_online_maintain(32)").execute(&mut *tx).await?;
             }
-            let row=sqlx::query("WITH head AS (SELECT o.world_id,o.subject,min(o.created_ms) AS oldest FROM game_public_v2_outbox o JOIN game_public_v2_heads h ON h.family=o.family AND h.world_id=o.world_id AND h.subject=o.subject WHERE o.family=$1 AND game_public_v2_ready(h.family,h.world_id,h.subject) AND NOT (o.world_id || ':' || o.subject = ANY($2::text[])) GROUP BY o.world_id,o.subject ORDER BY oldest,o.world_id,o.subject LIMIT 1) SELECT h.subject,h.world_id,h.revision,h.observed_ms,h.payload::text AS payload,e.projection_epoch FROM head q JOIN game_public_v2_heads h ON h.family=$1 AND h.world_id=q.world_id AND h.subject=q.subject CROSS JOIN game_public_projection_epoch e WHERE e.epoch_scope=1")
+            // Readiness is costly, so it is checked oldest first and only until one subject is
+            // ready. OFFSET 0 keeps the planner from checking the whole queue first.
+            let row=sqlx::query("WITH queue AS (SELECT o.world_id,o.subject,min(o.created_ms) AS oldest FROM game_public_v2_outbox o JOIN game_public_v2_heads h ON h.family=o.family AND h.world_id=o.world_id AND h.subject=o.subject WHERE o.family=$1 AND NOT (o.world_id || ':' || o.subject = ANY($2::text[])) GROUP BY o.world_id,o.subject ORDER BY oldest,o.world_id,o.subject OFFSET 0), head AS (SELECT q.world_id,q.subject FROM queue q WHERE game_public_v2_ready($1,q.world_id,q.subject) ORDER BY q.oldest,q.world_id,q.subject LIMIT 1) SELECT h.subject,h.world_id,h.revision,h.observed_ms,h.payload::text AS payload,e.projection_epoch FROM head q JOIN game_public_v2_heads h ON h.family=$1 AND h.world_id=q.world_id AND h.subject=q.subject CROSS JOIN game_public_projection_epoch e WHERE e.epoch_scope=1")
                 .bind(family.wire()).bind(held).fetch_optional(&mut *tx).await?;
             let snapshot=match row {
                 None=>None,

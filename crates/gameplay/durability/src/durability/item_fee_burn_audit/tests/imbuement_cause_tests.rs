@@ -1,7 +1,7 @@
 use super::*;
 use imbuement_cause::{
     IMBUEMENT_ACTION_APPLY, IMBUEMENT_ACTION_CLEAR, IMBUEMENT_FEE_INPUTS_MAX,
-    IMBUEMENT_MATERIALS_MAX,
+    IMBUEMENT_MATERIAL_LINES_MAX, IMBUEMENT_MATERIALS_MAX,
 };
 
 fn item(id: u8, key: &str, quantity: u32) -> OneItemStateV1 {
@@ -39,6 +39,7 @@ fn apply() -> OneItemImbuementV1 {
                 before: Some(item(91 + n, "oteryn:item.tibia.i11444", 100)),
                 after: Some(item(91 + n, "oteryn:item.tibia.i11444", u32::from(n) * 40)),
                 placement_ordinal: u64::MAX - 1 - u64::from(n),
+                source_parent_item_instance_id: None,
             })
             .collect(),
     }
@@ -254,4 +255,134 @@ fn t174_imbuement_audit_accepts_each_explicit_scroll_category() {
             Ok(())
         );
     }
+}
+
+/// `lines` whole stacks of one bag.
+fn from_a_bag(lines: u8) -> OneItemImbuementV1 {
+    let material = |n: u8, quantity: u32| {
+        let mut state = item(150 + n, "oteryn:item.tibia.i11444", quantity);
+        state.definition.as_mut().unwrap().revision_ref = "definition-r1".into();
+        state
+    };
+    OneItemImbuementV1 {
+        tier: 1,
+        materials: (0..lines)
+            .map(|n| OneItemImbuementMaterialV1 {
+                before: Some(material(n, 1)),
+                after: Some(material(n, 0)),
+                placement_ordinal: u64::from(n) + 1,
+                source_parent_item_instance_id: Some(uuid(140)),
+            })
+            .collect(),
+        ..apply()
+    }
+}
+
+#[test]
+fn imbuement_audit_takes_eighteen_stacks_and_three_coin_lines() {
+    let lines = u8::try_from(IMBUEMENT_MATERIAL_LINES_MAX).unwrap();
+    let mut value = burn(
+        vec![
+            coin_line(Coin::Platinum, 100, 100, 50, 0),
+            coin_line(Coin::Crystal, 101, 99, 1, 0),
+        ],
+        7_500,
+    );
+    value.burned_gold_units = 15_000;
+    value.change_gold_units = 7_500;
+    value.change = vec![minted(Coin::Platinum, 120, 75, 200)];
+    value.cause = Some(OneItemFeeBurnCauseV1 {
+        cause: Some(FeeBurnCauseV1::Imbuement(Box::new(from_a_bag(lines)))),
+    });
+    assert_eq!(check_fee_burn(&value), Ok(()));
+    assert_eq!(
+        fee_burn_usage(&value).touched_item_instances,
+        FEE_RL01_TOUCHED_ITEM_INSTANCES_MAX
+    );
+    let envelope =
+        encode_fee_burn_event_with(identity(), value.clone(), Type2EventTuple::V1).unwrap();
+    assert_eq!(decode_fee_burn_envelope(&envelope).unwrap().1, value);
+    assert_eq!(
+        imbuement_cause::check(&from_a_bag(lines + 1)),
+        Err(AuditError::InvalidInput)
+    );
+    // A fourth coin line has no room beside eighteen stacks.
+    value
+        .lines
+        .insert(0, coin_line(Coin::Gold, 102, 98, 100, 0));
+    value.burned_gold_units += 100;
+    value.change_gold_units += 100;
+    value.change[0] = minted(Coin::Platinum, 120, 76, 200);
+    assert_eq!(check_fee_burn(&value), Err(AuditError::CapacityExceeded));
+}
+
+#[test]
+fn imbuement_audit_names_the_bag_of_a_material_and_keeps_direct_bytes() {
+    // Ordinals belong to one container: a bag may repeat one of the backpack or of another bag.
+    let mut value = apply();
+    value.materials[1].source_parent_item_instance_id = Some(uuid(140));
+    value.materials[1].placement_ordinal = value.placement_ordinal;
+    value.materials[2].source_parent_item_instance_id = Some(uuid(141));
+    value.materials[2].placement_ordinal = value.placement_ordinal;
+    assert_eq!(imbuement_cause::check(&value), Ok(()));
+    let broken: [fn(&mut OneItemImbuementV1); 5] = [
+        // Two stacks of one bag at one ordinal.
+        |v| v.materials[2].source_parent_item_instance_id = Some(uuid(140)),
+        // The bag is the imbued item, or a consumed stack.
+        |v| v.materials[1].source_parent_item_instance_id = Some(uuid(90)),
+        |v| v.materials[1].source_parent_item_instance_id = Some(uuid(91)),
+        |v| v.materials[1].source_parent_item_instance_id = Some(vec![0; 16]),
+        |v| v.materials[1].placement_ordinal = 0,
+    ];
+    for (index, breaks) in broken.iter().enumerate() {
+        let mut broken = value.clone();
+        breaks(&mut broken);
+        assert_eq!(
+            imbuement_cause::check(&broken),
+            Err(AuditError::InvalidInput),
+            "case {index}"
+        );
+    }
+
+    let kinds = |count: u8| {
+        let mut value = from_a_bag(4);
+        for (n, material) in (0_u8..).zip(&mut value.materials) {
+            for state in [&mut material.before, &mut material.after] {
+                state
+                    .as_mut()
+                    .unwrap()
+                    .definition
+                    .as_mut()
+                    .unwrap()
+                    .production_key = format!("oteryn:item.tibia.i{}", n.min(count - 1));
+            }
+        }
+        value
+    };
+    assert_eq!(imbuement_cause::check(&kinds(3)), Ok(()));
+    assert_eq!(
+        imbuement_cause::check(&kinds(4)),
+        Err(AuditError::InvalidInput)
+    );
+
+    /// The material as it was before migration 5227.
+    #[derive(Clone, PartialEq, Eq, Message)]
+    struct MaterialWithoutBag {
+        #[prost(message, optional, tag = "1")]
+        before: Option<OneItemStateV1>,
+        #[prost(message, optional, tag = "2")]
+        after: Option<OneItemStateV1>,
+        #[prost(uint64, tag = "3")]
+        placement_ordinal: u64,
+    }
+    let direct = apply().materials.remove(0);
+    assert_eq!(
+        direct.encode_to_vec(),
+        MaterialWithoutBag {
+            before: direct.before.clone(),
+            after: direct.after.clone(),
+            placement_ordinal: direct.placement_ordinal,
+        }
+        .encode_to_vec()
+    );
 }

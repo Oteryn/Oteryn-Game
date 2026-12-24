@@ -71,10 +71,12 @@ pub(in crate::durability) async fn drained_channels(
     lock_admission_relations(tx).await?;
     // Admission relations -> reset record -> assignments/guards is also the
     // retirement/activation order. No caller supplies the Channel cohort.
+    // Those relation locks also hold off publication and activation, which take
+    // them before they change the job, so the runtime role needs no row lock here.
     let current: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_world_reset_jobs j JOIN game_world_reset_active a USING(world_id,reset_epoch) WHERE world_id=encode($1,'hex')::uuid \
          AND reset_epoch=$2::text::numeric AND target_digest=$3 AND retirement_binding=$4 \
-         AND phase='RETIRING' FOR UPDATE OF j)",
+         AND phase='RETIRING')",
     )
     .bind(reset.world.as_bytes().as_slice())
     .bind(reset.epoch.to_string())

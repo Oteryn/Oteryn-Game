@@ -2415,6 +2415,15 @@
       ],
       "effects": [
         {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9041",
+          "count": 1
+        },
+        {
+          "kind": "achievement",
+          "name": "Yalahari of Wisdom"
+        },
+        {
           "kind": "set",
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",
           "value": 55
@@ -2621,6 +2630,15 @@
         "Great! Here, take this yalaharian addon in a return."
       ],
       "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9041",
+          "count": 1
+        },
+        {
+          "kind": "achievement",
+          "name": "Yalahari of Power"
+        },
         {
           "kind": "set",
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",

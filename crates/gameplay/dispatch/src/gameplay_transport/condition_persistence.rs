@@ -50,17 +50,13 @@ pub(super) fn prepare(
     }
     // Native source spells advance in whole milliseconds. Keep the fresh store
     // on that same clock so durable food projections can be restored afterwards.
-    let next =
+    let mut next =
         ConditionStore::from_persistent_snapshot(&saved.conditions, now / 1000 * 1000).ok()?;
     // Primitive condition values are durable data, not a new content activation.
-    // Asset-bearing appearances still require their exact compatible content pin.
-    if saved.content_digest != content_digest
-        && next.instances().iter().any(|i| {
-            i.definition().condition_type()
-                == oteryn_gameplay_domain::domain::condition::ConditionType::Outfit
-        })
-    {
-        return None;
+    // An asset-bearing appearance needs its exact content pin: another release ends the
+    // look, never the login. The next save writes the rest under the current pin.
+    if saved.content_digest != content_digest {
+        next.remove_type(oteryn_gameplay_domain::domain::condition::ConditionType::Outfit);
     }
     Some(PreparedConditions {
         conditions: Some(next),
@@ -334,7 +330,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 mod tests {
     use super::*;
     #[test]
-    fn condition_persistence_refuses_future_lease_corrupt_data_and_foreign_appearance()
+    fn condition_persistence_refuses_future_lease_and_corrupt_data_and_drops_a_foreign_appearance()
     -> Result<(), &'static str> {
         let mut saved = CharacterConditionSnapshot {
             lease_generation: 2,
@@ -352,47 +348,67 @@ mod tests {
             prepare(Some(&saved), 3, [8; 32], 1).is_some(),
             "unrelated content changes cannot block an empty checkpoint"
         );
+        use oteryn_gameplay_domain::domain::condition::ConditionValues;
         use oteryn_gameplay_foundation::foundation::condition::{
             ApplicationFacts, ConditionDefinition, ConditionSourceKind,
         };
         let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes([1; 32]);
         let mut store = ConditionStore::<String>::new();
-        let definition = ConditionDefinition::new(
-            "test.c08.outfit",
-            1,
-            oteryn_gameplay_domain::domain::condition::ConditionValues::Outfit {
-                duration_ms: 1000,
-                look_type: 128,
-            },
-        )
-        .ok_or("outfit")?;
-        store
-            .apply(
-                &definition,
-                None,
-                ConditionSourceKind::SelfUse,
-                &[],
-                &ApplicationFacts {
-                    now: 0,
-                    base_speed: 220,
-                    mana_shield_capacity: 0,
-                    target_reentry_protected: false,
-                    source_reentry_protected: false,
-                    target_is_player: true,
-                    decision_root: &root,
-                    occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(
-                        [1; 16],
-                    ),
+        for (key, values) in [
+            (
+                "test.c08.outfit",
+                ConditionValues::Outfit {
+                    duration_ms: 1000,
+                    look_type: 128,
                 },
-            )
-            .map_err(|_| "outfit application")?;
+            ),
+            (
+                "test.c08.regeneration",
+                ConditionValues::SpellRegeneration {
+                    duration_ms: 60_000,
+                    sub_id: 0,
+                    health_gain: 3,
+                    health_interval_ms: 2_000,
+                    mana_gain: 2,
+                    mana_interval_ms: 3_000,
+                },
+            ),
+        ] {
+            let definition = ConditionDefinition::new(key, 1, values).ok_or("definition")?;
+            store
+                .apply(
+                    &definition,
+                    None,
+                    ConditionSourceKind::SelfUse,
+                    &[],
+                    &ApplicationFacts {
+                        now: 0,
+                        base_speed: 220,
+                        mana_shield_capacity: 0,
+                        target_reentry_protected: false,
+                        source_reentry_protected: false,
+                        target_is_player: true,
+                        decision_root: &root,
+                        occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(
+                            [1; 16],
+                        ),
+                    },
+                )
+                .map_err(|_| "condition application")?;
+        }
         saved.conditions = store
             .persistent_snapshot(0)
             .map_err(|_| "outfit snapshot")?;
-        assert!(prepare(Some(&saved), 3, [7; 32], 1).is_some());
+        for (digest, look) in [([7; 32], true), ([8; 32], false)] {
+            let restored = prepare(Some(&saved), 3, digest, 1)
+                .and_then(|prepared| prepared.conditions)
+                .ok_or("a foreign appearance cannot block the login")?;
+            assert_eq!(restored.get(ConflictKey::Outfit).is_some(), look);
+            assert!(restored.get(ConflictKey::Recovery).is_some());
+        }
         assert!(
-            prepare(Some(&saved), 3, [8; 32], 1).is_none(),
-            "an incompatible appearance must remain closed"
+            prepare(Some(&saved), 2, [8; 32], 1).is_none(),
+            "the lease fence holds under other content too"
         );
         saved.conditions = serde_json::json!({"schema":2,"conditions":[]});
         assert!(prepare(Some(&saved), 3, [7; 32], 1).is_none());

@@ -327,7 +327,11 @@ pub(super) async fn return_in_transaction(
     }
     let digest: Option<Vec<u8>> = sqlx::query_scalar("SELECT server_artifact_digest FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid ORDER BY activation_sequence DESC LIMIT 1")
         .bind(destination_scope.world_id().as_bytes().as_slice()).bind(origin.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    if digest.as_deref() != Some(exit.server_artifact_digest.as_slice()) {
+    // A release after the entry never activates the exit's content again. The
+    // return of a departed owner is the only end of its session, so it keeps the
+    // original exit as evidence and the next login places that row on the active
+    // content like any other saved position. A live owner still has to match.
+    if !recovering && digest.as_deref() != Some(exit.server_artifact_digest.as_slice()) {
         return Ok(ActivityReturnOutcome::Refused(
             ActivityRefusal::ContentChanged,
         ));

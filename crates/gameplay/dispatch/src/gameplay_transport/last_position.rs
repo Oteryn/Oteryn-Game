@@ -8,11 +8,12 @@
 //!   the Character's last position. It replaces `entry_start` as that step's input: the actor
 //!   is placed in the same owner step that initializes its position, before the lock is
 //!   released, so party presence and the familiar's login placement, which run after it, read
-//!   the placed cell. A pending respawn's cell, or a valid last position (same World, same
-//!   coordinate frame, a Walkable cell of the pinned movement cells that no closed door blocks,
-//!   and not a house tile), places the actor there or by the NPC-0 §6.1 fallback (nearest free
-//!   admissible cell within 3, else `entry_start`). Anything else (a house tile, another World
-//!   or frame, no row) leaves the actor at `entry_start`. A read that fails (a storage or fence
+//!   the placed cell. A pending respawn's cell, or a valid last position (same World, a tile
+//!   the pinned movement cells hold, and not a house tile), places the actor there or by the
+//!   NPC-0 §6.1 fallback (nearest free admissible cell within 3, else `entry_start`). The
+//!   row's frame, map and content digests are diagnostics, so a World cutover keeps every
+//!   position its new map still holds. Anything else (a house tile, a missing tile, another
+//!   World, no row) leaves the actor at `entry_start`. A read that fails (a storage or fence
 //!   error) or a placement that cannot complete leaves the admission not playable, as a pending
 //!   respawn that cannot be placed does: the actor never becomes input-eligible at a location
 //!   its durable row did not decide. Resume reads nothing.

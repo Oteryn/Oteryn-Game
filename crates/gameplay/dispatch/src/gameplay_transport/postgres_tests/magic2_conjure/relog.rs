@@ -23,7 +23,7 @@ impl ConnectionIdentifiers for RelogIds {
 
 pub(super) async fn expire_saved_cooldowns(h: &Harness) -> TestResult {
     let entries: serde_json::Value = sqlx::query_scalar(
-        "SELECT snapshot->'spell_cooldowns_unix_us'
+        "SELECT snapshot->'spell_cooldowns_remaining_us'
          FROM game_character_condition_snapshots WHERE character_id=encode($1,'hex')::uuid",
     )
     .bind(id(41).as_slice())
@@ -33,13 +33,14 @@ pub(super) async fn expire_saved_cooldowns(h: &Harness) -> TestResult {
         .as_array()
         .ok_or("saved spell and group deadlines")?;
     assert_eq!(entries.len(), 2);
+    // Each entry holds the time that was left at `saved_at`: one microsecond is over by now.
     let expired: Vec<_> = entries
         .iter()
         .map(|row| serde_json::json!([row[0], 1]))
         .collect();
     let updated = sqlx::query(
         "UPDATE game_character_condition_snapshots
-         SET snapshot=jsonb_set(snapshot, '{spell_cooldowns_unix_us}', $1)
+         SET snapshot=jsonb_set(snapshot, '{spell_cooldowns_remaining_us}', $1)
          WHERE character_id=encode($2,'hex')::uuid",
     )
     .bind(serde_json::Value::Array(expired))

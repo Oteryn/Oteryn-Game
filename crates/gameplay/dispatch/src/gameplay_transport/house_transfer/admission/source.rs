@@ -12,11 +12,12 @@ pub(super) struct HouseSourceViews {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn prepare_house_source(
+    /// The exact saved House row, once every source participant of its login ran.
+    pub(super) async fn select_house_source(
         &self,
         source: AdmittedSession,
         request: &FreshAdmissionCommitRequestV1,
-    ) -> Result<Option<(ScopedLastPosition, HouseSourceViews)>, AdmissionRefusal> {
+    ) -> Result<Option<ScopedLastPosition>, AdmissionRefusal> {
         use AdmissionRefusal::Unavailable;
         let budget = AdmissionRetryBudget::for_root(&source.game_session_id, self.root);
         let item = source.item_fence.ok_or(Unavailable)?;
@@ -84,7 +85,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Use the existing source owner and its exact priority: pending respawn,
         // committed NPC arrival, tutorial placement, then stored position. A
         // remembered House never suppresses an earlier placement obligation.
-        let candidate = budget
+        budget
             .retry_unavailable(async || {
                 current_source(self, &source).await?;
                 let fence = self
@@ -113,11 +114,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| Unavailable)?;
                 Ok(saved.filter(|saved| saved.house.is_some() && saved.position == selected))
             })
-            .await?;
-        let Some(saved) = candidate else {
-            return Ok(None);
-        };
+            .await
+    }
 
+    /// The source participants of a saved House that takes the Character back.
+    pub(super) async fn prepare_house_source(
+        &self,
+        source: AdmittedSession,
+    ) -> Result<HouseSourceViews, AdmissionRefusal> {
+        use AdmissionRefusal::Unavailable;
+        let budget = AdmissionRetryBudget::for_root(&source.game_session_id, self.root);
+        let item = source.item_fence.ok_or(Unavailable)?;
         // Match the ordinary admission ordering. These session/account hooks
         // use the real source identity, before the later House handoff retires it.
         let account = source.controller.ok_or(Unavailable)?.account_id;
@@ -159,7 +166,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await?;
         self.finish_house_source_quests(&source, &budget).await?;
         current_source(self, &source).await?;
-        Ok(Some((saved, HouseSourceViews { source })))
+        Ok(HouseSourceViews { source })
     }
 
     /// Publish only data after the native handoff and current House proof. The

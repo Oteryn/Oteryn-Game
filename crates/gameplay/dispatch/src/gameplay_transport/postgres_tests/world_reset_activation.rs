@@ -81,11 +81,14 @@ fn world_reset_atomic_activation_calendar_house_refusal_and_dispatch_remint() ->
         let months: Vec<String> = sqlx::query_scalar("SELECT to_char(game_server_save_day(instant),'YYYY-MM') FROM (VALUES (1,'2026-04-01 07:59:59+00'::timestamptz),(2,'2026-04-01 08:00:00+00'),(3,'2026-11-01 08:59:59+00'),(4,'2026-11-01 09:00:00+00')) v(n,instant) ORDER BY n LIMIT 4")
             .fetch_all(&harness.pool).await?;
         assert_eq!(months, ["2026-03", "2026-04", "2026-10", "2026-11"]);
-        // No global role counts: this slice installs no reset capability grants.
-        for role in ["oteryn_game_runtime", "oteryn_game_control"] {
+        // No role starts a reset. The node finishes one that the schema owner published (5234).
+        for (role, finishes) in [
+            ("oteryn_game_runtime", true),
+            ("oteryn_game_control", false),
+        ] {
             let privileges: (bool,bool,bool) = sqlx::query_as("SELECT has_function_privilege($1,'game_world_reset_initialize(uuid,bytea,text,bytea,bytea,bytea,text,numeric)','EXECUTE'),has_function_privilege($1,'game_world_reset_publish(uuid,numeric,bytea,text,bytea,bytea,bytea,jsonb,numeric)','EXECUTE'),has_function_privilege($1,'game_world_reset_activate(uuid,numeric,bytea,bytea,text,bytea,bytea,bytea,uuid,numeric)','EXECUTE')")
                 .bind(role).fetch_one(&harness.pool).await?;
-            assert_eq!(privileges, (false, false, false));
+            assert_eq!(privileges, (false, false, finishes));
         }
         assert!(
             publish(&harness, world, room, "[{\"house\":\"unqualified\"}]")

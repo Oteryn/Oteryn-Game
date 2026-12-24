@@ -3,7 +3,6 @@
 //! recreate a started namespace; terminal release precedes a fresh signed entry.
 
 use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 use super::{Harness, TestResult, debug};
 
 use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
@@ -12,8 +11,8 @@ use crate::foundation::{ExactActorRef, GameSessionState};
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 
-use crate::gameplay_transport::connection::{AdmittedSession, ConnectionEnd, ConnectionIdentifiers,
-    ControlLossResult, FirstEntryOutcome, GraceExpiryResult, IDLE_LIVENESS, serve_admitted};
+use crate::gameplay_transport::connection::{AdmittedSession, ConnectionIdentifiers,
+    ControlLossResult, FirstEntryOutcome, GraceExpiryResult};
 
 use oteryn_protocol_oteryn::CommandStatus;
 
@@ -335,20 +334,30 @@ pub(super) async fn revoked_access(h: &Harness,
     let checkpoint = h.root.read_gourmet_conditions(owner.character, character)
         .await.map_err(debug)?;
     assert!(checkpoint.attributes.is_some(), "revocation does not strand a living actor's final condition save");
-    assert_fresh_refused_and_released(h, owner, admitted, 22, 16).await?;
-    assert_eq!(snapshot(h, admitted).await?, saved);
-    // Grant current guest access and genuinely authenticate again. This proves
-    // the refused fresh COMMIT released its claims and original reserved slot.
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
-        .bind(admitted.world_id.as_bytes().as_slice()).bind(super::HOUSE)
-        .bind(character.as_bytes().as_slice()).execute(&mut *tx).await?;
-    sqlx::query("UPDATE game_house_properties SET revision=revision+1,acl_revision=acl_revision+1 WHERE world_id=encode($1,'hex')::uuid AND house_key=$2")
-        .bind(admitted.world_id.as_bytes().as_slice()).bind(super::HOUSE).execute(&mut *tx).await?;
-    tx.commit().await?;
-    let fresh = fresh(owner, admitted, 23, 17).await?;
-    assert_restored(owner, fresh, &saved).await?;
+    // HOUSE-RUNTIME-0 6.3: a House that no longer admits the Character sends it to its
+    // entrance. The refusal used to repeat at every login, since nobody rewrites an offline row.
+    let fresh = fresh(owner, admitted, 22, 16).await?;
+    assert!(matches!(fresh.first_entry, FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled));
+    let fence = fresh.item_fence.ok_or("fresh Channel fence")?;
+    assert!(matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }));
+    assert!(h.root.house_transfer_recovery(fresh.game_session_id).await.map_err(debug)?.is_none(),
+        "no House handoff may commit without access");
+    let entered = fresh.runtime_actor.ok_or("fresh Channel actor")?;
+    {
+        let runtime = owner.runtime.lock().await;
+        assert!(runtime.house_actor_state(entered, fresh.game_session_id).is_err());
+        let entrance = crate::gameplay_transport::house_query::entrance(super::HOUSE).ok_or("House entrance")?;
+        let placed = runtime.read_actor_position(entered).map_err(debug)?.position();
+        assert_eq!((placed.x, placed.y, placed.floor), (entrance.x, entrance.y, entrance.floor));
+    }
+    // The next ordinary save drops the House place, so later access cannot return the
+    // Character to the stale tile.
+    assert_eq!(owner.write_due_last_positions(true).await, 0);
+    let left = snapshot(h, fresh).await?;
+    assert_ne!(left.cell, saved.cell);
+    assert!(left.lease > saved.lease);
+    assert!(sqlx::query_scalar::<_, bool>("SELECT house_key IS NULL FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid")
+        .bind(character.as_bytes().as_slice()).fetch_one(&h.pool).await?);
     Ok(())
 }
 
@@ -367,45 +376,20 @@ pub(super) async fn occupied_saved_cell(h: &Harness,
     wound(owner, admitted, actor, 1).await?;
     logout(h, owner, &mut admitted, actor).await?;
     let saved = snapshot(h, admitted).await?;
-    assert_fresh_refused_and_released(h, owner, admitted, 24, 18).await?;
-    assert_eq!(snapshot(h, admitted).await?, saved,
-        "a blocked new placement cannot overwrite the saved native cell or fall back to another tile");
+    // The Hireling stands there until its owner moves it, so a refusal would repeat at every
+    // login. The donor (map.cpp Map::placeCreature) takes a free tile next to the saved one.
+    let fresh = fresh(owner, admitted, 24, 18).await?;
+    let beside = Snapshot { cell: (32311, 32804, 7), ..saved };
+    assert_restored(owner, fresh, &beside).await?;
+    let receipt = h.root.house_transfer_recovery(fresh.game_session_id).await.map_err(debug)?
+        .ok_or("restored House receipt")?;
+    assert!(receipt.admission_restore);
+    let placed = receipt.placement.record.cell;
+    assert_eq!((placed.x, placed.y, placed.floor), beside.cell,
+        "the committed receipt names the tile the Character stands on");
     assert!(super::active(h, hireling).await?);
     assert_eq!(super::uses(h).await?, 1);
     assert_eq!(super::inbox_count(h).await?, 0);
-    Ok(())
-}
-
-async fn assert_fresh_refused_and_released(h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>, prior: AdmittedSession,
-    nonce: u8, transport: u8) -> TestResult {
-    let refused = fresh(owner, prior, nonce, transport).await?;
-    let source = crate::foundation::GameSessionId::decode(&super::id(nonce)).map_err(debug)?;
-    assert_eq!(refused.game_session_id, source);
-    assert_eq!(refused.first_entry, FirstEntryOutcome::RefusedUnavailable);
-    let actor = refused.runtime_actor.ok_or("real refused source slot")?;
-    assert!(matches!(refused.item_fence.ok_or("real source fence")?.runtime_scope,
-        crate::foundation::RuntimeScopeRefV1::Channel { .. }));
-    assert!(owner.runtime.lock().await.house_actor_state(actor, source).is_err());
-    assert!(owner.runtime.lock().await.read_actor_position(actor).is_err(),
-        "known House refusal cannot publish a fallback Channel position");
-    // Exercise the ordinary refused-first-entry socket end and listener loss.
-    // Keep the native sixty-second grace and durable clock; no test SQL edits
-    // a deadline, session state, interpretation or claim.
-    let (mut server, mut client) = tokio::io::duplex(4096);
-    client.shutdown().await?;
-    assert!(matches!(serve_admitted(&mut server, refused, owner, IDLE_LIVENESS).await,
-        ConnectionEnd::AdmittedThenDisconnected(ended) if ended.game_session_id == source));
-    assert_eq!(owner.lose_control_for_cause(refused, std::time::Duration::ZERO, None).await,
-        ControlLossResult::Recorded);
-    assert_eq!(tokio::time::timeout(std::time::Duration::from_secs(70),
-        owner.expire_session_control_loss(refused)).await?, GraceExpiryResult::Released);
-    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-        .current_session_at(source).await.map_err(debug)?;
-    assert_eq!(current.session_state(), GameSessionState::Terminal,
-        "known House restoration refusal must retire the genuinely committed fresh source");
-    assert!(owner.runtime.lock().await.house_player_for_session(source)
-        .map_err(debug)?.is_none());
     Ok(())
 }
 

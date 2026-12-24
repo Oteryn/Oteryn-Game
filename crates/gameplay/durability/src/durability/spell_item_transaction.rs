@@ -1913,6 +1913,10 @@ WHERE g.world_id=encode($1,'hex')::uuid AND g.scope_kind=$7
        OR (g.spatial_position=$3 OR g.spatial_position=$9)
           AND g.map_revision<>$4
           AND NOT ($9 IS NOT NULL AND (g.map_revision=$10 OR $4=map.native_map)))
+  -- WORLD-INTERACTION-0 section 9: fields are volatile across a channel restart. A Spite
+  -- fire (cause 4) has no stored deadline, so the restart retirement misses it once its
+  -- registration's in-memory timer is gone. It occupies no tile of a later generation.
+  AND NOT COALESCE(r.cause_kind=4 AND g.runtime_scope_ownership_generation<$11::text::numeric,false)
 ORDER BY g.stack_ordinal DESC NULLS FIRST LIMIT 501 FOR UPDATE OF i";
 
 async fn locked_tile_rows(

@@ -829,9 +829,40 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         if case == Case::Replay {
             assert_eq!(runtime.live_creature_health(hit), None);
         } else {
-            // The draw is keyed by the content source digest and the fixed cast occurrence. For
-            // this content it is the lower bound, 2; the Rat's 0.12 % mitigation truncates it to 1.
-            assert_eq!(runtime.live_creature_health(hit), Some(HEALTH - 1));
+            // The draw is keyed by the content source digest and the fixed cast occurrence, so
+            // every content change moves it: replay the same draw instead of one fixed result.
+            // The Rat's mitigation then truncates it; the 10 % intrinsic critical truncates back
+            // to the same whole number for every value of this interval.
+            let occurrence = oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(
+                crate::gameplay_transport::actor_spell::native_combat_cast::cast_occurrence_bytes(
+                    actor, session, command_id,
+                ),
+            );
+            let ticket = oteryn_simulation_determinism::deterministic_decision_u64(
+                &oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+                    native.source_digest(),
+                ),
+                occurrence,
+                "spell.cast.draw",
+                0,
+            )
+            .map_err(debug)?;
+            let mitigation = runtime
+                .companion_snapshot(hit)
+                .map_err(debug)?
+                .state
+                .policy
+                .mitigation
+                .ok_or("Rat mitigation")?;
+            let damage = (crate::spell::uniform_draw(ticket, 2, 4) as f64
+                * (1.0 - mitigation.numerator as f64 / mitigation.denominator as f64 / 100.0))
+                .trunc() as u64;
+            assert!((1..=3).contains(&damage), "Scorch damage {damage}");
+            assert_eq!(
+                runtime.live_creature_health(hit),
+                Some(HEALTH - damage),
+                "the held-target cast deals exactly its own draw"
+            );
         }
         assert_eq!(runtime.live_creature_health(untouched), Some(HEALTH));
         assert_eq!(

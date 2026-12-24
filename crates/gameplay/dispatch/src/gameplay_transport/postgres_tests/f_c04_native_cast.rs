@@ -979,9 +979,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 .await?;
             assert!(matches!(owed, NativeCastDispatch::Pending), "{owed:?}");
             lane.release().await?;
-            let replay = owner
-                .cast_native_combat(actor, session, 2, &intent, &NonPremiumAccess)
-                .await;
+            // A command has its own holder owner. The connection polled by this task may hold the
+            // spell lane now, and under its owner the fence read could not wait for its turn.
+            let replay = crate::durability::DurabilityRoot::with_holder_owner(
+                owner.cast_native_combat(actor, session, 2, &intent, &NonPremiumAccess),
+            )
+            .await;
             assert!(
                 matches!(replay, NativeCastDispatch::Outcome(outcome)
                     if outcome.disposition == Cast::Cast),

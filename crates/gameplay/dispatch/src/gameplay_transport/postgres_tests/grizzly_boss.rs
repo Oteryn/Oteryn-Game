@@ -24,6 +24,8 @@ use std::sync::Arc;
 
 #[path = "grizzly_boss/combat.rs"]
 mod combat;
+#[path = "grizzly_boss/cutover.rs"]
+mod cutover;
 #[path = "grizzly_boss/vacancy.rs"]
 mod vacancy;
 
@@ -42,14 +44,27 @@ fn grizzly_boss_committed_expiry_without_reply_retries_online_return() -> TestRe
     postgres_case(1, true)
 }
 
+/// A visit is open when its World changes to a release without the tile it began on. The visit
+/// ends once, its player stands at the new entry start and keeps the quest state.
+#[test]
+fn grizzly_boss_visit_ends_at_the_entry_start_of_a_release_without_its_exit() -> TestResult {
+    run_scenario(1, false, true)
+}
+
 fn postgres_case(boss: u8, unknown_expiry: bool) -> TestResult {
+    run_scenario(boss, unknown_expiry, false)
+}
+
+fn run_scenario(boss: u8, unknown_expiry: bool, released: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         eprintln!("GRIZZLY_BOSS_POSTGRES_CASE_SKIPPED no_admin_url");
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(boss, unknown_expiry, None).map_err(|error| error.to_string()))?
+        .spawn(move || {
+            scenario(boss, unknown_expiry, None, released).map_err(|error| error.to_string())
+        })?
         .join()
         .map_err(|_| "Grizzly boss portal PostgreSQL thread panicked")??;
     Ok(())
@@ -63,7 +78,23 @@ fn local(position: quest::GrizzlyPosition) -> MovementLocalPosition {
     }
 }
 
-fn scenario(boss_id: u8, unknown_expiry: bool, vacancy: Option<vacancy::Case>) -> TestResult {
+fn scenario(
+    boss_id: u8,
+    unknown_expiry: bool,
+    vacancy: Option<vacancy::Case>,
+    released: bool,
+) -> TestResult {
+    scenario_with(boss_id, unknown_expiry, vacancy, released, false)
+}
+
+/// `cutover`: the visit stays open while its World is cut over to the next release.
+fn scenario_with(
+    boss_id: u8,
+    unknown_expiry: bool,
+    vacancy: Option<vacancy::Case>,
+    released: bool,
+    cutover: bool,
+) -> TestResult {
     let boss = quest::boss(boss_id).ok_or("boss")?;
     let origin = MovementLocalPosition {
         x: i32::from(boss.portal.x) - 1,
@@ -77,7 +108,8 @@ fn scenario(boss_id: u8, unknown_expiry: bool, vacancy: Option<vacancy::Case>) -
     run(async |admin| {
         reset();
         let h =
-            Harness::create_with_admission_seed(admin, "grizzly_boss_wire", false, false).await?;
+            Harness::create_with_admission_seed(admin.clone(), "grizzly_boss_wire", false, false)
+                .await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -235,12 +267,20 @@ fn scenario(boss_id: u8, unknown_expiry: bool, vacancy: Option<vacancy::Case>) -
                 &deps,
                 boss,
                 origin,
-                vacancy.is_none(),
+                vacancy.is_none() && !cutover,
             )
             .await?;
             super::channel_switch_fixtures::assert_encounter_switch_lock(
                 &owner, admitted, true,
             ).await?;
+            if cutover {
+                let published =
+                    cutover::publish(&owner, admitted, &h, deps.actor, boss, origin).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return Box::pin(cutover::next_release(h, &admin, published, boss, origin)).await;
+            }
             if let Some(case) = vacancy {
                 vacancy::qualify(&owner, &mut admitted, &h, &deps, boss, origin, case).await?;
                 drop(owner);
@@ -310,6 +350,60 @@ fn scenario(boss_id: u8, unknown_expiry: bool, vacancy: Option<vacancy::Case>) -
             // Rebuild the runtime actor and every local session projection. Admission
             // reads the saved room cell; reconciliation returns it before new input.
             drop(owner);
+            let (cells, returned) = if released {
+                let next = world::next_release(boss)?;
+                assert_ne!(next.map_revision_digest(), world.map_revision_digest());
+                let frame = next.frame_binding_digest(deps.admitted.world_id);
+                let returned = MovementLocalPosition {
+                    x: origin.x - 1,
+                    ..origin
+                };
+                let cells = next
+                    .movement_cells(activated.qualified_room().movement_cells())
+                    .map_err(debug)?;
+                deps.combat_room = Some(
+                    activated
+                        .qualified_room()
+                        .bundle_view(
+                            cells.clone(),
+                            frame,
+                            next.map_revision_digest(),
+                            crate::content::NativeEntryStart {
+                                x: returned.x,
+                                y: returned.y,
+                                floor: returned.floor,
+                            },
+                        )
+                        .ok_or("next Grizzly bundle room")?,
+                );
+                let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+                    deps.admitted.world_id,
+                    deps.admitted.channel_id,
+                    crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
+                    1,
+                    1,
+                    1,
+                    "runtime-scope-assignment:1",
+                    8,
+                    ChannelContentPin::from_activation(
+                        deps.admitted.world_id,
+                        1,
+                        generation.identity().server_artifact_digest(),
+                        generation.identity().client_artifact_digest(),
+                        frame,
+                        next.map_revision_digest(),
+                        (returned.x, returned.y, returned.floor),
+                    ),
+                )
+                .map_err(debug)?;
+                native
+                    .install_companion_policies(&mut runtime)
+                    .map_err(debug)?;
+                deps.runtime = tokio::sync::Mutex::new(runtime);
+                (cells, returned)
+            } else {
+                (cells, origin)
+            };
             let reservation = deps
                 .runtime
                 .lock()
@@ -371,7 +465,7 @@ fn scenario(boss_id: u8, unknown_expiry: bool, vacancy: Option<vacancy::Case>) -
             assert!(owner.track_restored(admitted.game_session_id, deps.actor, &decided, current));
             assert_position(&owner, deps.actor, local(boss.player_position)).await?;
             assert!(owner.reconcile_grizzly_boss(admitted.game_session_id).await);
-            assert_position(&owner, deps.actor, origin).await?;
+            assert_position(&owner, deps.actor, returned).await?;
             assert!(
                 h.root
                     .pending_grizzly_boss_entry(&authority, current.character_id)
@@ -391,7 +485,7 @@ fn scenario(boss_id: u8, unknown_expiry: bool, vacancy: Option<vacancy::Case>) -
                     stored.record.cell.y,
                     stored.record.cell.floor
                 ),
-                (origin.x, origin.y, origin.floor)
+                (returned.x, returned.y, returned.floor)
             );
             assert_eq!(value(&owner, boss.storage).await?, 2);
             let deadline: i64 =

@@ -1081,6 +1081,9 @@ async fn scenario(
     // Two hits at the upper bound still leave it alive. Forge needs a recent hit
     // from the outside contributor and the party member before the leader kills.
     let foreign_hit = 4..=9;
+    // The PZ leader earns XP from five damage and leaves the ally at least as much:
+    // the rat has 20 health and no defence to soften the leader's swing.
+    let pz_hit = 5..=9;
     let finishing_health = if matches!(case, Case::ForgeForeign) {
         // Keep the leader the top damager even though the other two swing first.
         foreign_hit.end() + 1
@@ -1102,7 +1105,8 @@ async fn scenario(
                     }
                 ));
             }
-            let command = if foreign_case {
+            let command = if foreign_case || matches!(case, Case::Pz) {
+                let staged_hit = if foreign_case { &foreign_hit } else { &pz_hit };
                 let states = owner.states.spell_states.lock().await;
                 let state = states
                     .get(&runtime, actor, session)
@@ -1117,7 +1121,7 @@ async fn scenario(
                 (1..1000)
                     .find(|&command| {
                         damage(command).is_some_and(|(blocked, unblocked)| {
-                            foreign_hit.contains(&blocked) && foreign_hit.contains(&unblocked)
+                            staged_hit.contains(&blocked) && staged_hit.contains(&unblocked)
                         })
                     })
                     .ok_or("bounded contributor swing")?

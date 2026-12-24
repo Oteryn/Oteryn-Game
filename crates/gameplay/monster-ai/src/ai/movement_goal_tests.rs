@@ -104,3 +104,37 @@ fn keep_distance_four_flee_corner_and_wander_radius_are_local_goal_rules() {
         assert!(chebyshev(at, origin) <= 1);
     }
 }
+
+#[test]
+fn ranged_dance_keeps_the_distance_the_side_and_the_sight() {
+    let actor = crate::ai_think::think_tests::movement_fixtures::actor();
+    let target = MovementLocalPosition {
+        x: 0,
+        y: 0,
+        floor: 7,
+    };
+    let at = MovementLocalPosition {
+        x: 3,
+        y: 2,
+        ..target
+    };
+    let goal = MovementGoal::KeepDistance {
+        actor,
+        at: target,
+        distance: 3,
+    };
+    // South keeps the distance too, but moves further to the far side.
+    for draw in [0, 1_000_000, 2_000_000, 3_000_000] {
+        assert_eq!(
+            goal.dance_step(at, 0, draw, |_| true, |_| true),
+            Some(CardinalStep::North)
+        );
+    }
+    assert_eq!(
+        goal.dance_step(at, 1_000_000, 999_999, |_| true, |_| true),
+        None
+    );
+    assert_eq!(goal.dance_step(at, 0, 0, |from| from == at, |_| true), None);
+    assert_eq!(goal.dance_step(at, 0, 0, |_| true, |_| false), None);
+    assert_eq!(goal.dance_step(target, 0, 0, |_| true, |_| true), None);
+}
