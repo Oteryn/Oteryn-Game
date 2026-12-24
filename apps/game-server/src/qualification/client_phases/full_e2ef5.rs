@@ -719,7 +719,10 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
     let first = *intervals.first().ok_or("C17a too few movement frames")?;
     let last = *intervals.last().ok_or("C17a too few movement frames")?;
     if first < Duration::from_millis(50) || last.saturating_sub(first) > Duration::from_millis(25) {
-        return Err("C17a network jitter/batched frames prevent a speed assertion".into());
+        return Err(format!(
+            "C17a network jitter/batched frames prevent a speed assertion: sorted intervals={intervals:?}"
+        )
+        .into());
     }
     Ok(intervals[intervals.len() / 2])
 }
@@ -1215,13 +1218,27 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
     }
 }
 
+/// Brings the character back to the protection zone around the town start and logs it out. A
+/// journey can end below the town, so the way back also uses ladders. Any protection-zone tile
+/// beside the start will do: an NPC can stand on the start tile itself.
 pub(super) async fn rune_cleanup(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let travel: TestResult = async {
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            at == TOWN
-        })
-        .ok_or("rune journey return route unavailable")?;
-        walk(client, world, &path).await
+        let from = tile(client.world_spatial().actor_position)?;
+        let path = town_action_route(
+            world,
+            from,
+            |at| {
+                at.floor == TOWN.floor
+                    && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= 3
+                    && world
+                        .base()
+                        .tile(at.x, at.y, at.floor)
+                        .is_some_and(|tile| tile.protection_zone())
+            },
+            true,
+        )
+        .ok_or_else(|| format!("rune journey return route unavailable from {from:?}"))?;
+        walk_town_actions(client, world, &path).await
     }
     .await;
     let close = player_logout(client).await;
@@ -2732,6 +2749,7 @@ async fn monster_hit(
     monster: oteryn_dev_client::EntityRef,
     seconds: u64,
 ) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::presentation::PresentationEventKind;
     let own = own_entity(victim)?;
     let health = victim
         .actor_vitals()
@@ -2740,18 +2758,38 @@ async fn monster_hit(
     victim.take_events();
     let until = tokio::time::Instant::now() + Duration::from_secs(seconds);
     let mut hit = 0;
+    let mut effects = std::collections::BTreeMap::<u32, usize>::new();
     loop {
         victim.service_liveness(Duration::from_millis(20)).await?;
         observer.service_liveness(Duration::from_millis(20)).await?;
-        hit = hit.max(damage_frames(victim, monster, own));
+        let here = victim.world_spatial().actor_position;
+        for event in victim.take_events() {
+            let SessionEvent::Presentation(delta) = event else {
+                continue;
+            };
+            for event in &delta.value {
+                if attributed_damage(&event.kind, monster, own) {
+                    hit = hit.max(delta.server_sequence);
+                }
+                if let PresentationEventKind::MagicEffect { position, effect_id, .. } = event.kind
+                    && position == here
+                {
+                    *effects.entry(effect_id).or_default() += 1;
+                }
+            }
+        }
         if hit > 0 && victim.actor_vitals().is_some_and(|v| v.health < health) {
             return Ok(hit);
         }
         if tokio::time::Instant::now() >= until {
-            return Err(
-                "no exact monster->victim damage presentation plus health frame within deadline"
-                    .into(),
-            );
+            // Effects on the victim's tile tell a blocked swing from a monster that never swung.
+            return Err(format!(
+                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit} victim_effects={effects:?} victim_at={:?} monster={:?} health={health}->{:?}",
+                victim.world_spatial().actor_position,
+                creature(victim, monster).map(|entry| entry.position).ok(),
+                victim.actor_vitals().map(|vitals| vitals.health),
+            )
+            .into());
         }
     }
 }
@@ -2785,6 +2823,9 @@ async fn challenge(
     let duration = challenge_duration(spell)?;
     let mut peer = admit_row(clients, 0xc5, 1).await?;
     let result = tokio::time::timeout(Duration::from_secs(130), async {
+        // A shield or weapon blocks most swings of a rat; the row needs hits that land.
+        with_observer_liveness(&mut peer, unequip_hands(client)).await?;
+        with_observer_liveness(client, unequip_hands(&mut peer)).await?;
         let monster = with_observer_liveness(client, rat(&mut peer, world))
             .await?
             .entity;
