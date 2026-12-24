@@ -2585,7 +2585,9 @@ fn require_no_use_holder_wait(path: &Path, offset: u64, purpose_prefix: &str) ->
     log.read_to_string(&mut text)?;
     // A writer missing from USE_WRITERS shows here.
     for (line, _) in holder_waits(&text).filter(|(_, of_this_use)| !of_this_use) {
-        evidence(&format!("C12_HOLDER_WAIT_NOT_COUNTED use={purpose_prefix} {line}"));
+        evidence(&format!(
+            "C12_HOLDER_WAIT_NOT_COUNTED use={purpose_prefix} {line}"
+        ));
     }
     if use_holder_wait(&text) {
         return Err(format!("C12 {purpose_prefix} USE encountered Busy holder checkout").into());
