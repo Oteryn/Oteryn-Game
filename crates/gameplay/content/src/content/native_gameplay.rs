@@ -1826,6 +1826,8 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
             "../../../../../tools/content-schema/native-gameplay/item-detail-weight-facts.json"
         ))
         .map_err(|_| invalid("native Item Details weight facts"))?;
+        let accepted_wares =
+            market_catalogue::MarketCatalogue::load(market_catalogue::SOURCE_SHA256)?;
         for record in &items.records {
             let binding = &record.production_binding;
             if cradle_profiles
@@ -1856,6 +1858,8 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
                 .iter()
                 .find(|expected| expected.production_binding.external_id == binding.external_id)
             {
+                let compared = accepted_wares.without_ware_fact(record, expected);
+                let record = compared.as_ref();
                 if record != expected
                     && galthen_global.get(&binding.external_id) != Some(record)
                     && !legacy_galthen_robes.contains(record)
