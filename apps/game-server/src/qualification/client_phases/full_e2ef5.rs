@@ -1932,12 +1932,26 @@ pub(super) async fn cast_rune(
     Ok((sequence, remaining))
 }
 
-/// Whether `cost` was taken from `before`. Natural regeneration may have returned some points
-/// before the vitals were read, but a cast with a cost must still show a loss.
+/// The most points natural regeneration returns in the few seconds between a cast and its
+/// vitals: the observed gain was 4.
+const PAYMENT_REGENERATION: u32 = 20;
+
+/// Whether exactly `cost` was taken from `before`, apart from natural regeneration that came
+/// before the vitals were read.
 fn debited(before: u32, after: u32, cost: u32) -> bool {
     before
         .checked_sub(cost)
-        .is_some_and(|floor| after >= floor && (cost == 0 || after < before))
+        .and_then(|floor| after.checked_sub(floor))
+        .is_some_and(|regained| regained <= PAYMENT_REGENERATION && (cost == 0 || regained < cost))
+}
+
+#[test]
+fn a_rune_payment_allows_only_regeneration() {
+    assert!(debited(1492, 1496, 0));
+    assert!(debited(1000, 604, 400));
+    assert!(!debited(1000, 599, 400));
+    assert!(!debited(1000, 800, 400));
+    assert!(!debited(5, 5, 3));
 }
 
 async fn paid_rune(
