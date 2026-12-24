@@ -2656,26 +2656,36 @@ async fn aim_observation(
     }
 }
 
-/// Handles of the items in both hands.
-fn held_items(client: &DevClientSession) -> TestResult<Vec<oteryn_protocol_oteryn::item_view::ItemHandle>> {
-    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+/// Handles of the items worn in `slots`.
+fn held_items(
+    client: &DevClientSession,
+    slots: &[oteryn_protocol_oteryn::item_view::EquipmentSlot],
+) -> TestResult<Vec<oteryn_protocol_oteryn::item_view::ItemHandle>> {
     Ok(client
         .inventory()
-        .ok_or("inventory absent while emptying the hands")?
+        .ok_or("inventory absent while taking items off")?
         .equipment
         .iter()
-        .filter(|entry| matches!(entry.slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand))
+        .filter(|entry| slots.contains(&entry.slot))
         .map(|entry| entry.item.handle)
         .collect())
 }
 
-/// Moves the hand items of the starter kit into the main backpack. The move result can arrive
+/// Moves the worn items of the starter kit into the main backpack. The move result can arrive
 /// before the inventory delta, and a move can give the other hand item a new handle. So each
 /// move waits until fewer items are held and then reads the handles again.
 async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    unequip(client, &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand]).await
+}
+
+async fn unequip(
+    client: &mut DevClientSession,
+    slots: &[oteryn_protocol_oteryn::item_view::EquipmentSlot],
+) -> TestResult {
     use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
     loop {
-        let held = held_items(client)?;
+        let held = held_items(client, slots)?;
         let Some(&source) = held.first() else {
             return Ok(());
         };
@@ -2683,12 +2693,12 @@ async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
             .move_item(&ItemMoveIntent { source, destination: ItemMoveDestination::MainBackpack })
             .await?;
         if moved.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("hand item could not be put into the backpack: {moved:?}").into());
+            return Err(format!("worn item could not be put into the backpack: {moved:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while held_items(client)?.len() >= held.len() {
+        while held_items(client, slots)?.len() >= held.len() {
             if tokio::time::Instant::now() >= deadline {
-                return Err(format!("moved hand item is still held: {source:?}").into());
+                return Err(format!("moved item is still worn: {source:?}").into());
             }
             client.service_liveness(Duration::from_millis(20)).await?;
         }
@@ -2965,6 +2975,15 @@ async fn challenge(
     world: &BundleWorld,
     peer_cancelled: &mut bool,
 ) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    const BLOCKING: [EquipmentSlot; 6] = [
+        EquipmentSlot::RightHand,
+        EquipmentSlot::LeftHand,
+        EquipmentSlot::Head,
+        EquipmentSlot::Armor,
+        EquipmentSlot::Legs,
+        EquipmentSlot::Feet,
+    ];
     let basis = spatial_basis::current(client)?;
     use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
     let book = native_spell_book()?;
@@ -2987,9 +3006,9 @@ async fn challenge(
     let duration = challenge_duration(spell)?;
     let mut peer = admit_row(clients, 0xc5, 1).await?;
     let result = tokio::time::timeout(Duration::from_secs(130), async {
-        // A shield or weapon blocks most swings of a rat; the row needs hits that land.
-        with_observer_liveness(&mut peer, unequip_hands(client)).await?;
-        with_observer_liveness(client, unequip_hands(&mut peer)).await?;
+        // A shield, a weapon or armor blocks most swings of a rat; the row needs hits that land.
+        with_observer_liveness(&mut peer, unequip(client, &BLOCKING)).await?;
+        with_observer_liveness(client, unequip(&mut peer, &BLOCKING)).await?;
         let monster = with_observer_liveness(client, rat(&mut peer, world))
             .await?
             .entity;
