@@ -61,9 +61,9 @@ async fn restart(pool: &sqlx::PgPool) -> Result<(), WireError> {
         "BEGIN;
          SET LOCAL session_replication_role=replica;
          INSERT INTO game_node_bootstrap_authorizations(authorization_digest,launch_binding,issued_at)
-         VALUES (decode(repeat('01',32),'hex'),'adm-test',2);
+         VALUES (decode(repeat('01',32),'hex'),'adm-test-next',2);
          INSERT INTO game_node_registrations(node_id,registration_revision,authorization_digest,launch_binding,state,registered_at)
-         VALUES ('{NEXT}',2,decode(repeat('01',32),'hex'),'adm-test',1,2);
+         VALUES ('{NEXT}',2,decode(repeat('01',32),'hex'),'adm-test-next',1,2);
          UPDATE game_node_registrations SET state=3,ended_at=2,superseded_by='{NEXT}' WHERE node_id='{NODE}';
          UPDATE game_runtime_scope_assignments SET ownership_generation=2,holder_node_id='{NEXT}',
              holder_registration_revision=2,source_revision=2,decision_identity='adm-assign-2'
@@ -80,9 +80,9 @@ async fn other_world_node(pool: &sqlx::PgPool) -> Result<(), WireError> {
         "BEGIN;
          SET LOCAL session_replication_role=replica;
          INSERT INTO game_node_bootstrap_authorizations(authorization_digest,launch_binding,issued_at)
-         VALUES (decode(repeat('02',32),'hex'),'adm-test',3);
+         VALUES (decode(repeat('02',32),'hex'),'adm-test-other',3);
          INSERT INTO game_node_registrations(node_id,registration_revision,authorization_digest,launch_binding,state,registered_at)
-         VALUES ('{OTHER_NODE}',3,decode(repeat('02',32),'hex'),'adm-test',1,3);
+         VALUES ('{OTHER_NODE}',3,decode(repeat('02',32),'hex'),'adm-test-other',1,3);
          INSERT INTO game_runtime_scope_assignments (
              scope_key,world_id,channel_id,ownership_generation,state,holder_node_id,holder_registration_revision,
              source_revision,decision_identity,operation_key,decided_at
