@@ -154,7 +154,14 @@ async fn seed_items(h: &Harness, case: Case) -> TestResult {
         .await?;
     let items: &[(u8, &str, u32)] = match case {
         Case::Melee => &[(90, SWORD, 1)],
-        Case::Quiver | Case::Crowded => &[(70, BOW, 1), (72, QUIVER, 1), (74, ARROW, 100)],
+        // Two stacks of the same arrow: a shot is paid from the higher ordinal, which is 74.
+        Case::Quiver => &[
+            (70, BOW, 1),
+            (72, QUIVER, 1),
+            (74, ARROW, 100),
+            (75, ARROW, 7),
+        ],
+        Case::Crowded => &[(70, BOW, 1), (72, QUIVER, 1), (74, ARROW, 100)],
         Case::Wand => &[(70, WAND, 1)],
     };
     for &(seed, key, quantity) in items {
@@ -173,9 +180,9 @@ async fn seed_items(h: &Harness, case: Case) -> TestResult {
                 sqlx::query("INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,item_instance_id,placement_ordinal,placed_transaction_id) SELECT character_id,world_id,item_instance_id,encode($2,'hex')::uuid,20,encode($2,'hex')::uuid FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid")
                     .bind(id(41).as_slice()).bind(id(seed).as_slice()).execute(&mut *tx).await?
             }
-            (74, _) => {
-                sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,encode($1,'hex')::uuid)")
-                    .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?
+            (74 | 75, _) => {
+                sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,encode($1,'hex')::uuid)")
+                    .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).bind(if seed == 74 { 2_i64 } else { 1_i64 }).execute(&mut *tx).await?
             }
             (_, case) => {
                 let slot = if seed == 70 && matches!(case, Case::Quiver | Case::Crowded) { 5_i16 } else { 6 };
@@ -454,11 +461,24 @@ async fn stored_arrows(h: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-/// The arrows of the quiver copy, absent while no usable copy is held.
+/// The stored count and revision of the second stack of the same arrow.
+async fn second_stack(h: &Harness) -> TestResult<(i64, String)> {
+    Ok(sqlx::query_as(
+        "SELECT quantity,state_revision::text FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(75).as_slice())
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+/// The arrows of the first stack in the quiver copy, absent while no usable copy is held.
 fn copied_arrows(owner: &Owner<'_, '_, '_>, session: GameSessionId) -> Option<i64> {
     let copy = owner.states.owner_copies.swing(session)?;
     let quiver: &[EquippedItem] = &copy.quiver;
-    Some(quiver.iter().map(|item| i64::from(item.quantity)).sum())
+    quiver
+        .iter()
+        .find(|item| item.item_instance_id == id(74))
+        .map(|item| i64::from(item.quantity))
 }
 
 async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
@@ -503,6 +523,31 @@ async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Tes
     assert!(swing(owner, fight).await?.0 > 0);
     assert_eq!(stored_arrows(h).await?, 82);
     assert_eq!(copied_arrows(owner, session), Some(82));
+
+    // Every shot, the refused and the unknown one too, named one item: the second stack of the
+    // same arrow was never written.
+    assert_eq!(second_stack(h).await?, (7, "1".to_owned()));
+
+    // The last arrow ends its stack. The next shot takes one arrow from the other item.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE game_item_instances SET quantity=1,state_revision=state_revision+1 WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(id(74).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    prove(owner).await?;
+    swing(owner, fight).await?;
+    assert_eq!(stored_arrows(h).await?, 0);
+    assert_eq!(second_stack(h).await?, (7, "1".to_owned()));
+    swing(owner, fight).await?;
+    assert_eq!(stored_arrows(h).await?, 0, "an ended stack pays nothing");
+    assert_eq!(second_stack(h).await?, (6, "2".to_owned()));
+
+    // A session that comes back starts without copies and pays from the stored item.
+    owner.states.owner_copies.forget(session);
+    swing(owner, fight).await?;
+    assert_eq!(second_stack(h).await?, (5, "3".to_owned()));
     Ok(())
 }
 
