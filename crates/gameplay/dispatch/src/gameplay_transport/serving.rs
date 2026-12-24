@@ -1,3 +1,4 @@
+use super::channel_journal::RunEnd;
 use super::*;
 use crate::durability::DurabilityError;
 
@@ -366,6 +367,10 @@ pub async fn serve_gameplay(
         .register_current_runtime()
         .await
         .map_err(|_| GameplayServeError::OwnerUnavailable)?;
+    authority
+        .open_list(owners.background_save)
+        .await
+        .ok_or(GameplayServeError::OwnerUnavailable)?;
     if let Some(map) = authority.bundle_map() {
         Box::pin(authority.restore_paid_quest_scene(map))
             .await
@@ -460,14 +465,21 @@ pub async fn serve_gameplay(
         ),
         DurabilityRoot::with_background_holder(owner_retries),
     );
-    let mut serving = pin!(serving);
+    let mut serving = Box::pin(serving);
     let cycles_stop = CancellationToken::new();
-    let mut cycles = pin!(DurabilityRoot::with_background_holder(
-        authority.run_scope_owner_cycles(&cycles_stop)
+    let mut cycles = Box::pin(DurabilityRoot::with_background_holder(
+        authority.run_scope_owner_cycles(&cycles_stop),
     ));
-    let mut activities = pin!(DurabilityRoot::with_background_holder(
-        authority.run_activity_owner_cycles(&cycles_stop)
+    let mut activities = Box::pin(DurabilityRoot::with_background_holder(
+        authority.run_activity_owner_cycles(&cycles_stop),
     ));
+    // The list of the Channel is saved until nothing can be added to it any more. The owner ends
+    // after its last save, so no COMMIT of it is ever left without an answer.
+    let (list_stop, list_saved) = (CancellationToken::new(), CancellationToken::new());
+    let mut saver = Box::pin(DurabilityRoot::with_holder_owner(
+        authority.run_list_saver(&list_stop),
+    ));
+    let mut saver_done = false;
     // The settlements that a dead player's connection does not wait for. They end with the cycles.
     let mut deaths = Box::pin(authority.run_handed_deaths());
     let mut activities_done = false;
@@ -486,13 +498,21 @@ pub async fn serve_gameplay(
     let mut quiesced = false;
     // CHAR-POSITION-0 §3.2 (`CHARPOS0-RL-01`): the periodic last-position writes run on their own
     // deadlines, so no other cadence work delays them.
-    let mut positions = pin!(DurabilityRoot::with_background_holder(
-        authority.run_last_position_writes(shutdown)
+    let mut positions = Box::pin(DurabilityRoot::with_background_holder(
+        authority.run_last_position_writes(shutdown),
     ));
     // CHAR-POSITION-0 §3.2: the shutdown write is polled with the seam and never holds its end.
     let mut flush = pin!(async {
         match owners.last_position_flush {
-            Some(flush) => flush.serve(&authority).await,
+            Some(flush) => {
+                // Unsaved items go first: no command adds one any more, and the sessions are still
+                // fenced in.
+                flush.requested().await;
+                authority.states.input_gate.quiesce().await;
+                list_stop.cancel();
+                list_saved.cancelled().await;
+                flush.serve(&authority).await;
+            }
             None => std::future::pending().await,
         }
     });
@@ -540,6 +560,19 @@ pub async fn serve_gameplay(
         if !countdown_done && countdown.as_mut().poll(context).is_ready() {
             countdown_done = true;
         }
+        if !saver_done && let Poll::Ready(end) = saver.as_mut().poll(context) {
+            saver_done = true;
+            match end {
+                RunEnd::Off | RunEnd::Saved => list_saved.cancel(),
+                // What is not saved is lost now, or belongs to another owner. Nothing more may be
+                // answered from memory.
+                RunEnd::Unsaved(_) | RunEnd::LostRight => {
+                    log_owner_unavailable("channel_list", scope);
+                    owner_failed = true;
+                    return Poll::Ready(());
+                }
+            }
+        }
         if !quiesced && quiesce.as_mut().poll(context).is_ready() {
             quiesced = true;
         }
@@ -567,10 +600,13 @@ pub async fn serve_gameplay(
             activities_done = true;
         }
         if serving_done && cycles_done && activities_done {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
+            // Nothing adds to the list any more.
+            list_stop.cancel();
+            if saver_done {
+                return Poll::Ready(());
+            }
         }
+        Poll::Pending
     })
     .await;
     // The listener does not finish until all connections and control-loss
@@ -579,6 +615,21 @@ pub async fn serve_gameplay(
     // its local child owners can be polled while the terminal SQL awaits.
     drop(respawns);
     drop(deaths);
+    if !saver_done {
+        // Another part of the owner failed. What the players were shown is saved all the same, if
+        // this owner still has the right to it. Nobody may hold a lock or a lane meanwhile.
+        drop(serving);
+        drop(cycles);
+        drop(activities);
+        drop(positions);
+        list_stop.cancel();
+        if tokio::time::timeout(LIST_SAVED_AT_STOP + Duration::from_secs(1), saver)
+            .await
+            .is_err()
+        {
+            operator_event("event=channel_save_incomplete unsaved=unknown");
+        }
+    }
     if !owner_failed && serving_done && cycles_done && activities_done {
         authority.states.input_gate.quiesce().await;
         let quiesced = QuiescedKillOwners(());

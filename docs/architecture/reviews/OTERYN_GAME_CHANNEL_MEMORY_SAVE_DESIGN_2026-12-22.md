@@ -474,8 +474,8 @@ Since 2026-12-24 the texts stand in the owning documents, marked pending review.
 > (k) a background write never overwrites a newer committed state. Experience and training compare the values they started from, position and conditions
 > compare lease and age in the statement itself. A session that has ended, or whose lease was replaced, writes nothing.
 > Tests: `a_save_never_covers_newer_values`, `an_ended_session_writes_nothing`;
-> (l) the writer is **on by default** (owner decision of 2026-12-24). The switch `OTERYN_CHANNEL_SAVE_ENABLED` turns it off with any value other
-> than `1`. While it is off every mutation is written at once as in section 6. Because no setting means on, a node may construct the writer only in the
+> (l) the writer is **on by default** (owner decision of 2026-12-24). `background_save = false` in the `[database]` section of the node turns it off.
+> While it is off every mutation is written at once as in section 6. Because no setting means on, a node may construct the writer only in the
 > change that also gives **every** commit-first action its call of (j). Tests: `the_background_save_is_on_unless_it_is_turned_off`,
 > `while_it_is_off_everything_is_written_at_once`.
 >
@@ -695,12 +695,23 @@ and builds what C2 and C3 stand on. The counter and loot transactions stay. Befo
 
 #### 8.2.1 What is built, and where play has to call it
 
-Built on 2026-12-24, **not compiled and not tested yet**: `DU/channel_batch` (one transaction per save), migrations 5280 and 5281, and
-`GT/channel_journal` (list, saver, freeze, hold). It is **on by default** (owner, 2026-12-24): `ChannelJournal::new` gets `switched_on(env)` of
-`OTERYN_CHANNEL_SAVE_ENABLED`, which is on when the variable is missing or `1` and off for every other value. No node constructs a journal yet. While it is off, `record_*` answers `Off` and the caller writes as today, `commit_first` and
-`leave` are ready at once, and `play` is `Normal`.
+Built on 2026-12-24: `DU/channel_batch` (one transaction per save), `DU/db/channel_save.rs` (the run of a save), migrations 5280 to 5282,
+`GT/channel_journal` (list, saver, freeze, hold), `GT/list_saver.rs` (its construction, the saver of the node and its log) and `GT/list_end.rs`
+(the end of a session). It is **on by default** (owner, 2026-12-24); `background_save = false` in `[database]` of the node's configuration turns it
+off. Then the node makes no list: every caller writes at once as before.
 
-Because no setting means on, the node constructs the journal only in the one change that brings **every** row below, and `deploy/admin-host-lifecycle/oteryn-game-server.service` then names the switch. A missing `commit_first` is the dangerous kind: the action would commit before the play it builds on.
+**What the running node records:** item actions (8.3.1) and position with HP, mana and rest. Experience, skills, stamina and conditions stay with
+the background routes that wrote them before, so `record_kill`, `record_training` and `record_conditions` have no caller yet, and the rows about
+them below are open. Without experience in the list no action can build on unsaved experience, so its `commit_first` is not missing either.
+A House resident and the first refill of a vocation stay with the periodic position writer, because a batch row cannot carry them. Conditions
+are left out because their snapshot has no order against the snapshot that a death writes.
+
+**A planned stop** closes the input, saves the list for at most 15 seconds (`LIST_SAVED_AT_STOP`), and only then writes the last positions and
+withdraws. It is shorter than the 60 seconds of 3.5, because the host kills the node 30 seconds after it asked for the stop. If the list is not
+saved in this time, the owner ends with an error and says how many entries are lost.
+
+A missing `commit_first` is the dangerous kind: the action would commit before the play it builds on. `item_writer_contract_tests.rs` names every
+writer of items and every end of a session.
 
 | Where | Call |
 |---|---|
@@ -779,7 +790,7 @@ C4 (quest state and rewards) stays an outline. Its rewards are items, so it wait
 
 #### 8.3.1 Item actions behind the game, as they are written
 
-Ordered by the owner on 2026-12-24. This is the smaller next step above. **The code is written on top of C1. It was not compiled, no test of it was run, and no node constructs the list yet.** The amendments
+Ordered by the owner on 2026-12-24. This is the smaller next step above. **The code is written on top of C1, and the node constructs the list (8.2.1).** The amendments
 of section 6 that allow it are pending review.
 
 **An entry.** The player acts, memory decides with a copy of what he carries, and one entry goes into the list. It holds its transaction id, event id, the id of every item it makes, and each value it expects.

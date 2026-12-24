@@ -296,7 +296,7 @@ impl ShorterSaves for Prefixes {
 pub(super) struct List {
     scope: RuntimeScopeRefV1,
     generation: ScopeOwnershipGeneration,
-    rules: Arc<dyn ExperienceRules>,
+    rules: Option<Arc<dyn ExperienceRules>>,
     timing: Timing,
     /// The number of the next entry.
     next: u64,
@@ -351,7 +351,7 @@ impl List {
     pub(super) fn new(
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
-        rules: Arc<dyn ExperienceRules>,
+        rules: Option<Arc<dyn ExperienceRules>>,
         timing: Timing,
     ) -> Self {
         Self {
@@ -534,6 +534,8 @@ impl List {
         amount: i64,
     ) -> Result<ExperiencePoint, NotRecorded> {
         self.rules
+            .as_ref()
+            .ok_or(NotRecorded::Differs)?
             .award(from, amount)
             .map_err(|_| NotRecorded::Differs)
     }
@@ -1209,7 +1211,7 @@ impl List {
                 generation: self.generation,
                 number: self.saved_batch.checked_add(1)?,
                 id: id.with_items(folded.items.len()).ok()?,
-                rules: Some(Arc::clone(&self.rules)),
+                rules: self.rules.clone(),
                 characters: folded.characters,
                 kills: folded.kills,
             }))

@@ -265,7 +265,7 @@ fn journal_of(channel: u8, save: Duration) -> TestResult<ChannelJournal> {
         true,
         scope_of(channel)?,
         ScopeOwnershipGeneration::new(1).map_err(debug)?,
-        Arc::new(rules()?),
+        Some(Arc::new(rules()?)),
         Timing {
             save,
             ..Timing::default()

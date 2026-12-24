@@ -20,8 +20,9 @@
 //! is saved before it, and nothing of them changes until it has ended. The caller must not hold
 //! a `RevisionSlot` while it waits there, because the save takes the slots itself.
 //!
-//! It is on by default (owner decision 2026-12-24). [`SWITCH`] turns it off. While it is off every
-//! `record` function answers [`NotRecorded::Off`], and the caller writes at once as it always did.
+//! It is on by default (owner decision 2026-12-24). `background_save = false` in the `[database]`
+//! section of the node turns it off. Then the node makes no list, and the caller writes at once as
+//! it always did; a list that is off answers [`NotRecorded::Off`].
 mod list;
 mod saver;
 
@@ -44,16 +45,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
-
-/// The background save is on when this variable is missing or exactly `1`. Every other value turns
-/// it off, because writing at once is always correct.
-pub const SWITCH: &str = "OTERYN_CHANNEL_SAVE_ENABLED";
-
-/// Whether the value of [`SWITCH`] turns the background save on.
-#[must_use]
-pub fn switched_on(value: Option<&std::ffi::OsStr>) -> bool {
-    value.is_none_or(|value| value == "1")
-}
 
 /// The clock of the list (design 3.1 and 3.2).
 #[derive(Debug, Clone, Copy)]
@@ -194,13 +185,14 @@ pub struct ChannelJournal {
 }
 
 impl ChannelJournal {
-    /// The list of `scope`, empty. `on` is [`switched_on`] of [`SWITCH`], read once at start.
+    /// The list of `scope`, empty. `on` is `background_save` of the node's configuration. Without
+    /// `rules` the list takes no kill, and its experience is written at once.
     #[must_use]
     pub fn new(
         on: bool,
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
-        rules: Arc<dyn ExperienceRules>,
+        rules: Option<Arc<dyn ExperienceRules>>,
         timing: Timing,
     ) -> Self {
         Self {

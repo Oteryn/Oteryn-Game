@@ -1,0 +1,219 @@
+//! The background save of the running Channel: its list, the task that saves it, and what the log
+//! says about it.
+use super::channel_journal::{ChannelJournal, ChannelOwner, RunEnd, SaveReport, Timing};
+use super::{ComposedFreshAdmission, operator_event};
+use crate::durability::channel_batch::DurableChannelStore;
+use crate::foundation::RuntimeScopeRefV1;
+use oteryn_error_codes::{FieldValue, Level, Line};
+use oteryn_foundation::CancellationToken;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// How long a planned stop of the node waits for the list. The host kills the node 30 seconds
+/// after it asked for the stop, and the last positions, the withdrawal and the drain of the
+/// connections come after this. In the usual case one save takes some milliseconds.
+pub const LIST_SAVED_AT_STOP: Duration = Duration::from_secs(15);
+
+/// The most time the positions of one round may take. The save of what waits already is not held
+/// up by a lock of the running game.
+const POSITIONS_WITHIN: Duration = Duration::from_secs(1);
+
+/// From one line about ordinary saves to the next.
+const LINE_EVERY: Duration = Duration::from_secs(60);
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Make the list of this Channel, before the first session enters. Without `on` there is none,
+    /// and every action is written at once. `None`: this owner has a list already.
+    ///
+    /// Experience and skills are not recorded in it, so it gets no experience rules.
+    pub(super) async fn open_list(&self, on: bool) -> Option<()> {
+        let (scope, generation) = {
+            let runtime = self.runtime.lock().await;
+            let binding = runtime.binding();
+            (binding.runtime_scope(), binding.scope_generation())
+        };
+        let on = on && matches!(scope, RuntimeScopeRefV1::Channel { .. });
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &Line::new(Level::Info, "gameplay_transport", "channel_background_save")
+                .field("state", FieldValue::Token(if on { "on" } else { "off" })),
+        );
+        let timing = Timing {
+            stop: LIST_SAVED_AT_STOP,
+            ..Timing::default()
+        };
+        let journal = ChannelJournal::new(on, scope, generation, None, timing);
+        if !journal.is_on() {
+            return Some(());
+        }
+        self.states.journal.set(Arc::new(journal)).ok()
+    }
+
+    /// Save the list until `stop`, and then what is left of it. Only then the owner may end.
+    pub(super) async fn run_list_saver(&self, stop: &CancellationToken) -> RunEnd {
+        let Some(journal) = self.states.journal.get() else {
+            return RunEnd::Off;
+        };
+        let store = DurableChannelStore::new(self.root, self.character, self.holder);
+        let owner = ListOwner {
+            owner: self,
+            log: Mutex::new(Log::new(Instant::now())),
+        };
+        let end = journal
+            .run(&store, &owner, &self.revision_sequencer, stop)
+            .await;
+        if let RunEnd::Unsaved(entries) = end {
+            operator_event(&format!("event=channel_save_incomplete unsaved={entries}"));
+        }
+        end
+    }
+}
+
+struct ListOwner<'o, 'a, 'f, 's> {
+    owner: &'o ComposedFreshAdmission<'a, 'f, 's>,
+    log: Mutex<Log>,
+}
+
+impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
+    async fn collect(&self, journal: &ChannelJournal) {
+        let positions = self.owner.record_positions(journal);
+        if tokio::time::timeout(POSITIONS_WITHIN, positions)
+            .await
+            .is_err()
+        {
+            operator_event("event=channel_save_positions_late");
+        }
+    }
+
+    fn report(&self, report: SaveReport) {
+        let Ok(mut log) = self.log.lock() else { return };
+        let (alarm, summary) = log.note(&report, Instant::now());
+        drop(log);
+        if let Some(alarm) = alarm {
+            operator_event(&alarm);
+        }
+        if let Some(summary) = summary {
+            oteryn_error_codes::emit(
+                "oteryn-game-server",
+                &Line::new(Level::Info, "gameplay_transport", "channel_saves")
+                    .field("saves", FieldValue::U64(summary.saves))
+                    .field("entries", FieldValue::U64(summary.entries))
+                    .field("slowest_ms", FieldValue::U64(summary.slowest_ms)),
+            );
+        }
+    }
+}
+
+/// The ordinary saves since the last line.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Summary {
+    saves: u64,
+    entries: u64,
+    slowest_ms: u64,
+}
+
+/// What was said already. A failed save is sent again ten times in a second, and that is one line.
+struct Log {
+    since: Instant,
+    summary: Summary,
+    failing: bool,
+}
+
+impl Log {
+    fn new(now: Instant) -> Self {
+        Self {
+            since: now,
+            summary: Summary::default(),
+            failing: false,
+        }
+    }
+
+    /// The line that an operator has to see now, and the summary when it is due.
+    fn note(&mut self, report: &SaveReport, now: Instant) -> (Option<String>, Option<Summary>) {
+        let alarm = match report {
+            SaveReport::Saved { entries, took, .. } => {
+                let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+                self.summary.saves += 1;
+                self.summary.entries += u64::try_from(*entries).unwrap_or(u64::MAX);
+                self.summary.slowest_ms = self.summary.slowest_ms.max(took);
+                std::mem::take(&mut self.failing).then(|| "event=channel_save_resumed".into())
+            }
+            SaveReport::Again { unsaved } => (!std::mem::replace(&mut self.failing, true))
+                .then(|| format!("event=channel_save_failing unsaved={unsaved}")),
+            SaveReport::Blocked { unsaved, .. } => {
+                Some(format!("event=channel_save_blocked unsaved={unsaved}"))
+            }
+            SaveReport::Halved { unsaved } => {
+                Some(format!("event=channel_save_refused unsaved={unsaved}"))
+            }
+            SaveReport::Dropped {
+                characters,
+                entries,
+                reason,
+            } => Some(format!(
+                "event=channel_play_dropped characters={} entries={entries} reason={}",
+                characters.len(),
+                reason.key()
+            )),
+            SaveReport::LostRight => Some("event=channel_save_right_lost".into()),
+        };
+        let due = self.summary.saves > 0 && now.saturating_duration_since(self.since) >= LINE_EVERY;
+        let summary = due.then(|| {
+            self.since = now;
+            std::mem::take(&mut self.summary)
+        });
+        (alarm, summary)
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    use super::*;
+    use crate::durability::channel_batch::SaveRefusalReason;
+
+    fn saved(took: u64) -> SaveReport {
+        SaveReport::Saved {
+            entries: 3,
+            characters: 2,
+            took: Duration::from_millis(took),
+        }
+    }
+
+    /// An outage is two lines however often the save is sent, dropped play is never silent, and
+    /// ordinary saves are one line in a minute.
+    #[tokio::test(start_paused = true)]
+    async fn the_log_says_each_thing_once() {
+        let start = Instant::now();
+        let mut log = Log::new(start);
+        let again = SaveReport::Again { unsaved: 7 };
+        assert_eq!(
+            log.note(&again, start).0.as_deref(),
+            Some("event=channel_save_failing unsaved=7")
+        );
+        for _ in 0..50 {
+            assert_eq!(log.note(&again, start), (None, None));
+        }
+        assert_eq!(
+            log.note(&saved(40), start),
+            (Some("event=channel_save_resumed".into()), None)
+        );
+        assert_eq!(log.note(&saved(90), start), (None, None));
+        let dropped = SaveReport::Dropped {
+            characters: Vec::new(),
+            entries: 1,
+            reason: SaveRefusalReason::ItemChanged,
+        };
+        assert!(log.note(&dropped, start).0.is_some());
+        let summary = Summary {
+            saves: 3,
+            entries: 9,
+            slowest_ms: 90,
+        };
+        assert_eq!(
+            log.note(&saved(1), start + LINE_EVERY),
+            (None, Some(summary))
+        );
+        assert_eq!(log.note(&saved(1), start + LINE_EVERY), (None, None));
+    }
+}

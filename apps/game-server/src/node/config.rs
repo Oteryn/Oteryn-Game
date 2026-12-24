@@ -80,6 +80,14 @@ pub struct DatabaseConfig {
     /// Whether a background save waits until its commit is on disk.
     #[serde(default = "default_background_synchronous_commit")]
     pub background_synchronous_commit: bool,
+    /// Whether item actions and positions are answered from memory and saved in the background,
+    /// some seconds later at most. `false` writes every action before its answer, as it always was.
+    #[serde(default = "default_background_save")]
+    pub background_save: bool,
+}
+
+const fn default_background_save() -> bool {
+    true
 }
 
 const fn default_read_connections() -> u32 {
@@ -1645,6 +1653,21 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
             })
         );
         assert!(parse("read_connections = -1").is_err());
+    }
+
+    /// No setting means on, and only a boolean turns it off.
+    #[test]
+    fn the_background_save_is_on_unless_it_is_turned_off() {
+        let parse = |line: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.background_save)
+        };
+        assert_eq!(parse(""), Ok(true));
+        assert_eq!(parse("background_save = true"), Ok(true));
+        assert_eq!(parse("background_save = false"), Ok(false));
+        for value in ["0", "\"off\"", "\"\""] {
+            assert!(parse(&format!("background_save = {value}")).is_err());
+        }
     }
 
     #[test]

@@ -197,8 +197,8 @@ all of them, both sides of a trade included. Tests: `a_trade_saves_the_pending_p
 (k) a background write never overwrites a newer committed state. Experience and training compare the values they started from, position and conditions
 compare lease and age in the statement itself. A session that has ended, or whose lease was replaced, writes nothing.
 Tests: `a_save_never_covers_newer_values`, `an_ended_session_writes_nothing`;
-(l) the writer is **on by default** (owner decision of 2026-12-24). The switch `OTERYN_CHANNEL_SAVE_ENABLED` turns it off with any value other
-than `1`. While it is off every mutation is written at once as in section 6. Because no setting means on, a node may construct the writer only in the
+(l) the writer is **on by default** (owner decision of 2026-12-24). `background_save = false` in the `[database]` section of the node turns it off.
+While it is off every mutation is written at once as in section 6. Because no setting means on, a node may construct the writer only in the
 change that also gives **every** commit-first action its call of (j). Tests: `the_background_save_is_on_unless_it_is_turned_off`,
 `while_it_is_off_everything_is_written_at_once`.
 
@@ -218,6 +218,9 @@ Their proof is that nothing is proven anew: each is one entry of the order and i
 values that were fixed before it entered the order. Several share a physical transaction only while no two change the same item, the worn items of
 the same Character or the order of a container, and the deferred constraints are checked after each. A drop and a loot are committed alone under
 the spell lane of the Channel. Equip, pickup, quick loot, craft, timed state and quest rewards are not declared.
+
+The node records less than what is declared: these item classes, and position with HP, mana and rest. Experience, skills, stamina and conditions are
+still written by their own background routes.
 
 ## 7. Accepted rule 5 — PITR and restore safety envelope
 

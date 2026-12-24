@@ -185,7 +185,8 @@ fn missing(batch: &ChannelBatch, found: impl Fn(CharacterId) -> bool) -> Vec<Cha
         .collect()
 }
 
-/// Every root in Character order, live, of this account and World and of the current content.
+/// Every root in Character order, live and of this account and World. A Character with experience
+/// or training in this save has to be of the current content too.
 async fn lock_roots(
     tx: &mut Transaction<'_, Postgres>,
     batch: &ChannelBatch,
@@ -243,7 +244,13 @@ async fn lock_roots(
                 known
             }
         };
-        if !same || !known {
+        // A place, HP and conditions mean the same under every content revision. To refuse them
+        // would end a session that nothing is wrong with.
+        let counted = batch.characters.iter().any(|save| {
+            save.session.character == character
+                && (save.experience.is_some() || save.training.is_some())
+        });
+        if counted && (!same || !known) {
             stale.push(character);
         }
         roots.insert(
