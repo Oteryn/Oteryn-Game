@@ -948,7 +948,8 @@ fn check_route_deadline(deadline: Option<tokio::time::Instant>) -> TestResult {
 /// How often a walk waits half a second for one occupied tile before it fails.
 const BLOCKED_STEP_WAITS: u32 = 6;
 
-/// How many creatures one walk may fight out of its way before it fails.
+/// How many creatures one walk may fight out of its way between two steps before it fails. A
+/// crowded cave has more of them than that, but each step taken shows the walk still advances.
 const BLOCKING_CREATURE_FIGHTS: u32 = 4;
 
 /// The creature this client sees on `at`, if any.
@@ -1138,6 +1139,7 @@ async fn walk_with_landing_budget(
             .into());
         }
         waits = 0;
+        fights = 0;
         verdict::Harness::global().progress("walk");
         let after = client.world_spatial().actor_position;
         if Some(tile(after)?) != expected {
