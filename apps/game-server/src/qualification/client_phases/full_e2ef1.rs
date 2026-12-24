@@ -1729,7 +1729,7 @@ mod e2ef1 {
         evidence(&format!(
             "E2EF1_RETURN_RESET from={from:?} to={origin:?} cause=no-town-route"
         ));
-        let basis = spatial_basis::current(&client)?;
+        let basis = spatial_basis::current(&mut client)?;
         logout(&mut client).await?;
         drop(client);
         reset_core_fixture_position(clients, position(origin, basis)).await?;
