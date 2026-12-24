@@ -172,9 +172,7 @@ fn a_save_after_a_lost_commit_waits_on_the_other_connection_too() -> TestResult 
         .await?;
         admin.close().await?;
         let root = lane_root(&url, 2).await?;
-        let scope = RuntimeScopeRefV1::channel(world(12)?, channel(13)?);
-        let item = crate::domain::ItemInstanceId::from_bytes(uuid_v7(70)).map_err(|_| "item id")?;
-        let keys = ChannelSaveKeys::new(scope, vec![character(11)?], vec![item])?;
+        let keys = save_keys(&[70])?;
         let lost = root
             .run_channel_save(
                 &keys,
@@ -311,8 +309,13 @@ fn save_keys(items: &[u64]) -> Result<ChannelSaveKeys, Box<dyn Error>> {
         .map(|raw| crate::domain::ItemInstanceId::from_bytes(uuid_v7(*raw)))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| "item id")?;
-    let scope = RuntimeScopeRefV1::channel(world(12)?, channel(13)?);
-    Ok(ChannelSaveKeys::new(scope, vec![character(11)?], items)?)
+    let scope = RuntimeScopeRefV1::channel(
+        world(12).map_err(|_| "world id")?,
+        channel(13).map_err(|_| "channel id")?,
+    );
+    let character =
+        crate::domain::CharacterId::from_bytes(uuid_v7(11)).map_err(|_| "character id")?;
+    Ok(ChannelSaveKeys::new(scope, vec![character], items)?)
 }
 
 /// Save one row into `lane_probe` and return the rows that were there before it.
@@ -376,7 +379,8 @@ fn a_save_from_background_work_keeps_its_place_before_a_later_action() -> TestRe
         // The holder is free now. A caller whose lock forbids the wait is still refused, though
         // the save has an owner of its own.
         let forbidden = super::NoHolderWait::enter();
-        let refused = counted_save(&root, &save_keys(&[70])?, 4, Duration::from_secs(4)).await;
+        let keys = save_keys(&[70])?;
+        let refused = counted_save(&root, &keys, 4, Duration::from_secs(4)).await;
         assert!(
             matches!(
                 refused,

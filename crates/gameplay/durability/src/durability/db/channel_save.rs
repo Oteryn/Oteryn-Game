@@ -216,12 +216,12 @@ impl<T, F> SaveRun<T, F> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use crate::domain::{ChannelId, WorldId};
+    use crate::foundation::{ChannelId, WorldId};
 
     fn scope() -> RuntimeScopeRefV1 {
         RuntimeScopeRefV1::Channel {
-            world_id: WorldId::from_bytes(id(1)).unwrap(),
-            channel_id: ChannelId::from_bytes(id(2)).unwrap(),
+            world_id: WorldId::decode(&id(1)).unwrap(),
+            channel_id: ChannelId::decode(&id(2)).unwrap(),
         }
     }
 

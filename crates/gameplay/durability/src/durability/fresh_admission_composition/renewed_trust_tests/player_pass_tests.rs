@@ -252,7 +252,10 @@ fn an_old_session_writes_before_its_successor_or_not_at_all() -> TestResult {
             .map_err(debug)?;
         let fence = |generation: u64| -> TestResult<CurrentCharacterItemFence> {
             Ok(CurrentCharacterItemFence {
-                character_id: session.character_id(),
+                character_id: crate::domain::CharacterId::from_bytes(
+                    *session.character_id().as_bytes(),
+                )
+                .map_err(debug)?,
                 game_session_id: session.game_session_id(),
                 connection_generation: ConnectionGeneration::new(generation).map_err(debug)?,
                 character_lease_generation: session.character_lease_generation(),

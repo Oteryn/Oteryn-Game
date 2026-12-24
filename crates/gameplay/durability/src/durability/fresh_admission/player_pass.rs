@@ -73,9 +73,9 @@ mod tests {
             id
         };
         let account = "00112233-4455-6677-8899-aabbccddeeff";
-        let character = CharacterId::from_bytes(id(1)).map_err(|error| format!("{error:?}"))?;
-        let world = WorldId::from_bytes(id(2)).map_err(|error| format!("{error:?}"))?;
-        let channel = ChannelId::from_bytes(id(3)).map_err(|error| format!("{error:?}"))?;
+        let character = CharacterId::decode(&id(1)).map_err(|error| format!("{error:?}"))?;
+        let world = WorldId::decode(&id(2)).map_err(|error| format!("{error:?}"))?;
+        let channel = ChannelId::decode(&id(3)).map_err(|error| format!("{error:?}"))?;
         let channel = RuntimeScopeRefV1::channel(world, channel);
         let keys = player_keys(account, character, channel).ok_or("no owners")?;
         for owner in [
