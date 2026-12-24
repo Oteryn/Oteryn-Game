@@ -36,7 +36,13 @@ GATEWAY_REFUSALS = frozenset({
 
 
 class GrantRequestFailed(RuntimeError):
-    pass
+    retry_after = None
+
+
+def retry_after(headers):
+    """Seconds the Platform asks to wait; its login windows are at most one minute."""
+    value = (headers.get("Retry-After") or "").strip()
+    return int(value) if value.isdecimal() and len(value) <= 2 and 1 <= int(value) <= 60 else None
 
 
 def gateway_refusal(body):
@@ -60,9 +66,12 @@ def request(opener, url, *, stage, data=None, headers=None, statuses=(200,)):
             elapsed = (time.monotonic_ns() - started) // 1_000_000
             if response.code not in statuses:
                 code = gateway_refusal(body) if stage == "gateway_login" else "missing"
-                raise GrantRequestFailed(
+                failure = GrantRequestFailed(
                     f"stage={stage} http_status={response.code} refusal={code} elapsed_ms={elapsed}"
                 )
+                if response.code == 429:
+                    failure.retry_after = retry_after(response.headers)
+                raise failure
             if len(body) > 65536:
                 raise GrantRequestFailed(f"stage={stage} refusal=response_too_large elapsed_ms={elapsed}")
             return body, response.headers
@@ -71,6 +80,17 @@ def request(opener, url, *, stage, data=None, headers=None, statuses=(200,)):
         raise GrantRequestFailed(
             f"stage={stage} transport_error={type(error).__name__} elapsed_ms={elapsed}"
         ) from None
+
+
+def request_after_limit(*args, **kwargs):
+    """Every row logs in from one address, so a login over the source limit waits once as told."""
+    try:
+        return request(*args, **kwargs)
+    except GrantRequestFailed as failure:
+        if failure.retry_after is None:
+            raise
+        time.sleep(failure.retry_after)
+        return request(*args, **kwargs)
 
 
 def csrf(body):
@@ -102,7 +122,7 @@ def main():
     credentials = accounts[account]
     login, headers = request(opener, public + "/en/login", stage="login_page")
     cookie = headers.get("Set-Cookie", "").split(";", 1)[0]
-    _, headers = request(
+    _, headers = request_after_limit(
         opener, public + "/en/login", stage="login_submit",
         data=form({**credentials, "_csrf": csrf(login)}),
         headers={"Origin": public, "Cookie": cookie}, statuses=(302, 303),
