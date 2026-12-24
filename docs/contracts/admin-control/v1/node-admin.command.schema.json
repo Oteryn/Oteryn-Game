@@ -381,6 +381,23 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "world.event.control"
+        },
+        "params": {
+          "$ref": "#/$defs/EventControlParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "world.maintenance.control"
         },
         "params": {
@@ -918,6 +935,87 @@
     "EnforcementId": {
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "EventAction": {
+      "type": "string",
+      "enum": [
+        "START",
+        "STOP",
+        "CANCEL"
+      ]
+    },
+    "EventControlParams": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        },
+        "channel_id": {
+          "description": "Reserved for a transition on one Channel. CANCEL covers the whole World and refuses it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "definition_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "event_definition_id": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "event_instance_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "expected_state_revision": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "schedule_window": {
+          "$ref": "#/$defs/EventScheduleWindow"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "event_instance_id",
+        "event_definition_id",
+        "definition_revision",
+        "expected_state_revision",
+        "schedule_window"
+      ]
+    },
+    "EventScheduleWindow": {
+      "description": "Unix milliseconds as canonical decimal strings.",
+      "type": "object",
+      "properties": {
+        "ends_at_ms": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "starts_at_ms": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "starts_at_ms",
+        "ends_at_ms"
+      ]
     },
     "EvidenceReference": {
       "type": "string",

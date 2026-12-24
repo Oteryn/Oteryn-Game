@@ -81,40 +81,54 @@ The pinned request and response fixtures are
 Fixtures are pinned at Game fixture tree `c23e466f2eb839d2b94fe12968117399978f1f05`.
 The active example uses the admitted Ab'Dendriel bears-and-wasps raid definition.
 
-## 10.2 Pending ADM v1 command
+## 10.2 ADM v1 operations
 
-`world.event.control` v1 is pending. It requires a scoped senior GM with
-`game.world.event.control`. The remaining contract and executor must cover
-`START`, `STOP`, and `CANCEL`, with `target.world_id` and `reason.ticket_ref`. Close the parameter object around `channel_id` (optional),
-`event_definition_id`, `definition_revision`, `event_instance_id`,
-`expected_state_revision`, `action` and the schedule window. The Game scheduler
-classifies the resolved transition and its reward and cleanup impact. Only
-allowlisted, non-destructive transitions on one Channel that is a strict
-subset of the World qualify for R3. Whole-World changes, including changes
-covering the only Channel, and destructive effects require R4. R3 requires
-step-up within five minutes and a Game dry run. R4 additionally requires
-independent scoped approval less than 30 minutes old. Unapproved definitions
-and unclassified impacts require refusal. The command contract must pin the
-mappings for `EVENT_DEFINITION_UNAPPROVED`,
-`EVENT_TRANSITION_INVALID`, `EVENT_SCHEDULE_CONFLICT`,
-`EVENT_CLEANUP_UNSAFE`, and `WORLD_NOT_READY` from Platform §10.
+Both operations need `target.world_id` and refuse any other target member. The
+agent offers them only when its policy has a rule for them, and there is no such
+rule by default. `world.event.control` also needs environment trust and a published
+Game authority snapshot. Add the rules only after Platform confirms that its
+pin with these schemas is deployed. The signed vector for the whole operator flow
+is `fixtures/gpo-11/world-event-control.v1.json`.
 
-Game needs the GPO-0 effect authorization fence and current scoped grants,
-R4 approval evidence bound to the exact preview and revisions, and the
-shared logical-operation ledger and delivery-attempt reconciliation. The typed
-preview must show resolved scope, the definition and instance revisions, the
-proposed transition, and reward and cleanup impact. A committed result needs
-the old and new state, definition and instance references, resulting state
-revision and transition time. A deferred result needs a distinct job-admission
-variant.
+### `world.event.instance.list` v1
 
-The scheduler must recheck the actor's current permission and scope at the
-commit boundary and, for R4, the independent approver's as well. It must
-commit the receipt atomically with the effect inside the authorized window.
-Deferred stages require stable effect keys and separate, current authorization. Destructive cleanup
-also needs a bounded authoritative asset manifest and a fenced cleanup owner.
-The command must keep unissued attempts, failed reads, unknown issued
-outcomes, and committed effects distinct.
+A query at R1 with `game.world.event.read`. The operator picks the instance to
+cancel here. The Runtime Status observation of §10.1 lists running firings only, so
+a reservation never appears there. Parameters are `limit` (1 to 100) and `cursor`,
+the last `event_instance_id` of the previous page. The result has the World, the
+database time `observed_at_ms`, and the instances in the order of their ID.
+
+An instance is `SCHEDULED` before its start and `RUNNING` until its deadline.
+Cancelled and ended instances are not listed. Each has every value a CANCEL has to
+name, the frozen Channel IDs, and `cancellable`: whether the Game would have accepted
+a CANCEL at `observed_at_ms`. It is `false` once an advance announcement
+or another stage was issued. The list takes no lock. The command checks the
+same conditions again under the scheduler fences.
+
+### `world.event.control` v1
+
+A command at R4 with `game.world.event.control`. This release has one transition,
+`CANCEL` of a reservation before its start (§10.3). It covers the whole World.
+`START` is refused with `EVENT_TRANSITION_INVALID` and `STOP` with
+`EVENT_CLEANUP_UNSAFE`: a start has no admitted owner, and a stop needs a bounded
+asset manifest and a fenced cleanup owner. `channel_id` is reserved for a transition
+on one Channel and is refused with `ADM_INVALID_PARAMS`.
+
+The parameters repeat the chosen instance: `action`, `event_instance_id`,
+`event_definition_id`, `definition_revision`, `expected_state_revision` and
+`schedule_window`. `reason.ticket_ref` is mandatory (`ADM_CONTROL_MISSING`).
+
+1. The dry run returns the frozen plan, one effect per instance and Channel, and
+   the preview digest. Values that differ from the schedule are refused with
+   `EVENT_SCHEDULE_CONFLICT`.
+2. The execution carries that digest in `preview_digest` and one independent
+   approval. Any change since the preview is refused with `ADM_PREVIEW_STALE`.
+
+Requester and approver each need a current grant for the World target and for that
+target with each frozen `channel_id`. The Game checks both in the transaction of the
+effect. A committed result has `kind: transitioned`, the old and new state, the
+resulting `state_revision` and `transitioned_at_ms`. The admin ledger returns the
+stored receipt for a repeated delivery of the same operation.
 
 ### Event refusal codes
 
@@ -158,14 +172,13 @@ the intent digest, World, instance and exact approved plan. The live raid
 runner checks the receipt after locking a cancelled firing, so a queued
 poll cannot issue an announcement, wave or LOST cleanup for the reservation.
 
-The ADM caller and the runtime and control database roles lack execute
-privilege on the two database owner functions. The runtime role can read only the
-firing IDs in the withdrawal view. The future GPO-0 owner must establish the
-actor's and approver's current scoped grants, signature and approval
-bindings in the same transaction before invoking the write. Its delivery
-ledger must authorize disclosure of retained receipts. These functions are
-an internal database interface. The Game ADM agent and socket registration,
-command fixtures, `START`, and `STOP` are pending.
+The runtime and control database roles lack execute privilege on these two owner
+functions. The runtime role can read only the firing IDs in the withdrawal view.
+Migration 5244 adds the two functions the node socket calls,
+`game_event_control_plan_v1` and `game_event_control_cancel_v1`. The second takes
+the approved plan from the stored preview, proves both grants with the shared effect
+authority, and passes the issuer and intent digest of the registered attempt to
+the owner. All of it commits with the socket receipt.
 
 [proposal]: https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#10-game-event-controls
 [matrix]: https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/architecture/PANELS_CAPABILITY_MATRIX.md

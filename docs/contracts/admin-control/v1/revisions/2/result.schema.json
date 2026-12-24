@@ -1731,6 +1731,283 @@
       ],
       "type": "object"
     },
+    "EventAction": {
+      "enum": [
+        "START",
+        "STOP",
+        "CANCEL"
+      ],
+      "type": "string"
+    },
+    "EventChannelTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "owner_generation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "owner_generation"
+      ],
+      "type": "object"
+    },
+    "EventControlResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "preview",
+              "type": "string"
+            },
+            "plan": {
+              "$ref": "#/$defs/EventPlan"
+            }
+          },
+          "required": [
+            "kind",
+            "plan"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "definition_revision": {
+              "type": "string"
+            },
+            "event_definition_id": {
+              "type": "string"
+            },
+            "event_instance_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "kind": {
+              "const": "transitioned",
+              "type": "string"
+            },
+            "new_state": {
+              "$ref": "#/$defs/EventState"
+            },
+            "old_state": {
+              "$ref": "#/$defs/EventState"
+            },
+            "state_revision": {
+              "type": "string"
+            },
+            "transitioned_at_ms": {
+              "type": "string"
+            },
+            "world_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "required": [
+            "kind",
+            "world_id",
+            "event_instance_id",
+            "event_definition_id",
+            "definition_revision",
+            "old_state",
+            "new_state",
+            "state_revision",
+            "transitioned_at_ms"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EventImpact": {
+      "description": "What a transition does to rewards or to spawned assets.",
+      "enum": [
+        "NONE"
+      ],
+      "type": "string"
+    },
+    "EventInstance": {
+      "additionalProperties": false,
+      "properties": {
+        "cancellable": {
+          "description": "Whether a CANCEL would have been accepted at `observed_at_ms`.",
+          "type": "boolean"
+        },
+        "channel_ids": {
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "type": "array"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "event_definition_id": {
+          "type": "string"
+        },
+        "event_instance_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "reset_epoch": {
+          "type": "string"
+        },
+        "schedule_window": {
+          "$ref": "#/$defs/EventScheduleWindow"
+        },
+        "state": {
+          "$ref": "#/$defs/EventState",
+          "description": "SCHEDULED or RUNNING. An ended or cancelled instance is not listed."
+        },
+        "state_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_instance_id",
+        "event_definition_id",
+        "definition_revision",
+        "state",
+        "schedule_window",
+        "state_revision",
+        "reset_epoch",
+        "channel_ids",
+        "cancellable"
+      ],
+      "type": "object"
+    },
+    "EventInstancePage": {
+      "additionalProperties": false,
+      "properties": {
+        "instances": {
+          "items": {
+            "$ref": "#/$defs/EventInstance"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at_ms": {
+          "type": "string"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "observed_at_ms",
+        "instances"
+      ],
+      "type": "object"
+    },
+    "EventPlan": {
+      "additionalProperties": false,
+      "description": "The Game's frozen transition. It is the plan of the database owner, member for member.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/EventAction"
+        },
+        "cleanup_impact": {
+          "$ref": "#/$defs/EventImpact"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "event_definition_id": {
+          "type": "string"
+        },
+        "event_instance_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "new_state": {
+          "$ref": "#/$defs/EventState"
+        },
+        "old_state": {
+          "$ref": "#/$defs/EventState"
+        },
+        "reset_epoch": {
+          "type": "string"
+        },
+        "reward_impact": {
+          "$ref": "#/$defs/EventImpact"
+        },
+        "risk_class": {
+          "$ref": "#/$defs/RiskClass"
+        },
+        "schedule_window": {
+          "$ref": "#/$defs/EventScheduleWindow"
+        },
+        "state_revision": {
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/EventChannelTarget"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": "array"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "action",
+        "risk_class",
+        "world_id",
+        "event_instance_id",
+        "event_definition_id",
+        "definition_revision",
+        "state_revision",
+        "reset_epoch",
+        "schedule_window",
+        "targets",
+        "old_state",
+        "new_state",
+        "reward_impact",
+        "cleanup_impact"
+      ],
+      "type": "object"
+    },
+    "EventScheduleWindow": {
+      "additionalProperties": false,
+      "description": "Unix milliseconds as canonical decimal strings.",
+      "properties": {
+        "ends_at_ms": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "type": "string"
+        },
+        "starts_at_ms": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "starts_at_ms",
+        "ends_at_ms"
+      ],
+      "type": "object"
+    },
+    "EventState": {
+      "enum": [
+        "SCHEDULED",
+        "RUNNING",
+        "CANCELLED"
+      ],
+      "type": "string"
+    },
     "GmGrantResult": {
       "additionalProperties": false,
       "properties": {
@@ -3846,6 +4123,12 @@
         },
         {
           "$ref": "#/$defs/DrainResult"
+        },
+        {
+          "$ref": "#/$defs/EventControlResult"
+        },
+        {
+          "$ref": "#/$defs/EventInstancePage"
         },
         {
           "$ref": "#/$defs/GmGrantResult"

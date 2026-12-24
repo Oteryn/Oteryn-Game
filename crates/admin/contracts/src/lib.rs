@@ -37,8 +37,10 @@ mod signed_job;
 #[cfg(test)]
 mod signed_job_tests;
 mod staff;
+mod world_event;
 mod world_maintenance;
 pub use activity::*;
+pub use world_event::*;
 pub use world_maintenance::*;
 mod sql_read;
 mod staff_rename;

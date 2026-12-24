@@ -286,6 +286,8 @@ operations! {
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
     WorldBroadcastPublish => ("world.broadcast.publish", 3, Command, R3, "game.world.broadcast", BroadcastPublishParams, BroadcastPublishResult),
+    WorldEventControl => ("world.event.control", 3, Command, R4, "game.world.event.control", crate::EventControlParams, crate::EventControlResult),
+    WorldEventInstanceList => ("world.event.instance.list", 1, Query, R1, "game.world.event.read", Page, crate::EventInstancePage),
     WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
     WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
     WorldMaintenanceControl => ("world.maintenance.control", 3, Command, R4, "game.world.maintenance.set", crate::MaintenanceParams, crate::MaintenanceResult),
@@ -368,7 +370,9 @@ impl Operation {
         }
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
-            Self::WorldBroadcastPublish => target
+            Self::WorldBroadcastPublish
+            | Self::WorldEventControl
+            | Self::WorldEventInstanceList => target
                 .world_id
                 .as_ref()
                 .is_some_and(|world| CanonicalId::try_from(world.clone()).is_ok()),
@@ -463,7 +467,9 @@ impl Operation {
         let incompatible = match self {
             Self::PlayerGmGrant | Self::PlayerStatsSet => target.node_id.is_some(),
             op if op.is_sanction_write() || op.is_item_correction() => target.node_id.is_some(),
-            Self::WorldBroadcastPublish => {
+            Self::WorldBroadcastPublish
+            | Self::WorldEventControl
+            | Self::WorldEventInstanceList => {
                 target.node_id.is_some()
                     || target.character_id.is_some()
                     || target.account_ref.is_some()

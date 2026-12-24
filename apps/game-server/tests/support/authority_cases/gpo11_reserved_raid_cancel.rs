@@ -6,10 +6,10 @@ use sqlx::{PgConnection, postgres::PgPool};
 
 const WORLD: u8 = fixture::WORLD;
 const CHANNEL: u8 = fixture::CHANNEL;
-const FIRING: u8 = 53;
+pub(super) const FIRING: u8 = 53;
 const OPERATION: u8 = 54;
 // The Game content key also used by the GPO-11 observation fixture.
-const DEFINITION: &str = "raid:abdendriel.bearsandwasps";
+pub(super) const DEFINITION: &str = "raid:abdendriel.bearsandwasps";
 const PLAN: &str =
     "SELECT game_event_reserved_raid_cancel_plan(encode($1,'hex')::uuid, encode($2,'hex')::uuid)";
 const CANCEL: &str = "SELECT game_event_cancel_reserved_raid($1, encode($2,'hex')::uuid, $3, encode($4,'hex')::uuid, encode($5,'hex')::uuid, $6, $7)";
@@ -30,7 +30,7 @@ fn gpo11_reserved_raid_cancel_is_not_running_on_player_schedule() -> fixture::Te
     run(player_schedule)
 }
 
-fn run(
+pub(super) fn run(
     scenario: impl AsyncFnOnce(&fixture::Harness, i64) -> fixture::TestResult + Send + 'static,
 ) -> fixture::TestResult {
     let Some(admin) = fixture::configured_admin() else {

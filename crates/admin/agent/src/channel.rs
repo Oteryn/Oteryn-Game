@@ -264,7 +264,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .format(&Rfc3339)
             .map_err(|_| E::AdmInternal)
     }
-    fn operations(&self) -> BTreeSet<String> {
+    pub(crate) fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
         operations.retain(|name| {
             !staff::needs_revision_two(name)
@@ -276,6 +276,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         for op in [
             Operation::AdminAgentList,
             Operation::CharacterDeletionStatusGet,
+            Operation::WorldEventInstanceList,
         ] {
             if self.policy.operations.get(op.name()).is_some_and(|rule| {
                 self.config
@@ -344,6 +345,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                                 | Operation::MarketOfferCancel
                                 | Operation::PlayerMessage
                                 | Operation::WorldBroadcast
+                                | Operation::WorldEventControl
                                 | Operation::WorldMaintenanceControl
                                 | Operation::PlayerGmGrant
                                 | Operation::PlayerStatsSet
@@ -943,8 +945,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .map(|(event, revision)| (event.to_owned(), revision.to_owned()));
         let result = (!request.dry_run
             || op.is_item_correction()
-            || op == Operation::WorldMaintenanceControl)
-            .then(|| receipt.result.into());
+            || matches!(
+                op,
+                Operation::WorldEventControl | Operation::WorldMaintenanceControl
+            ))
+        .then(|| receipt.result.into());
         let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);

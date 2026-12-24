@@ -14,6 +14,7 @@ pub(crate) mod ops;
 mod players;
 pub(crate) mod sql_read;
 mod topology;
+mod world_event;
 
 use crate::{config::Config, policy::Policy};
 use oteryn_admin_contracts::{ErrorCode as E, *};
@@ -291,6 +292,15 @@ pub(crate) async fn execute(
         Operation::WorldList => {
             R::WorldList(topology::world_page(conn, &worlds, parse(params)?).await?)
         }
+        Operation::WorldEventInstanceList => R::WorldEventInstanceList(
+            world_event::instances(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                target,
+                &worlds,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::WorldGet => {
             let page = topology::world_page(conn, &worlds, first_page()).await?;
             R::WorldGet(page.worlds.into_iter().next().ok_or(E::AdmTargetNotFound)?)

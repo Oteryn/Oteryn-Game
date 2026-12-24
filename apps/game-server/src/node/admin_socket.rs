@@ -48,6 +48,7 @@ mod character_rescue;
 #[cfg(test)]
 pub(crate) mod conformance_socket;
 mod drain;
+mod event;
 pub(super) mod gpo_3;
 mod guild_disband;
 mod guild_moderation;
@@ -557,6 +558,7 @@ async fn execute_with_receipt(
         | NodeCommand::PlayerTeleport(_)
         | NodeCommand::WorldBroadcast(_)
         | NodeCommand::WorldBroadcastPublish(_)
+        | NodeCommand::WorldEventControl(_)
         | NodeCommand::WorldMaintenanceControl(_)
         | NodeCommand::WorldMotdSet(_)
         | NodeCommand::WorldRaidSchedule(_)
@@ -837,6 +839,7 @@ async fn prepare_in(
                         | Operation::MarketOfferCancel
                         | Operation::PlayerMessage
                         | Operation::WorldBroadcast
+                        | Operation::WorldEventControl
                         | Operation::WorldMaintenanceControl
                         | Operation::WorldRaidSchedule
                         | Operation::WorldRaidTrigger
@@ -1017,6 +1020,17 @@ async fn prepare_in(
                 .await?;
                 notice = Some(planned);
                 (result, None)
+            }
+            NodeCommand::WorldEventControl(params) => {
+                event::control(
+                    admission.connection(),
+                    scope,
+                    request,
+                    &request_json,
+                    &params,
+                    attempt,
+                )
+                .await?
             }
             NodeCommand::WorldMaintenanceControl(params) => {
                 world_maintenance::prepare(

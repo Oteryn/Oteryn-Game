@@ -8,6 +8,8 @@ mod adm_g4r;
 mod character_deletion_status;
 mod character_rescue;
 mod gpo_3;
+#[path = "world_event.rs"]
+mod world_event;
 
 use super::*;
 use crate::{
