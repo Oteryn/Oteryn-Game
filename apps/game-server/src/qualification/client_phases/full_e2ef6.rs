@@ -503,9 +503,14 @@ async fn resting_walk(
     to: TilePos,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| at == to)
-        .ok_or_else(|| format!("P10 player walking route blocked: {from:?}->{to:?}"))?;
-    walk(client, world, &path).await?;
+    if let Some(path) = route(world, from, |at| at == to) {
+        walk(client, world, &path).await?;
+    } else {
+        // Only a ladder leaves the rat sewer.
+        let path = rat_followup_route(world, from, |at| at == to)
+            .ok_or_else(|| format!("P10 player walking route blocked: {from:?}->{to:?}"))?;
+        walk_town_actions(client, world, &path).await?;
+    }
     if tile(client.world_spatial().actor_position)? != to {
         return Err(format!("P10 server STEP did not reach {to:?}").into());
     }
