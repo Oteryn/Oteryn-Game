@@ -1,5 +1,6 @@
 //! Compose immutable loader-qualified Item DATA with a freshly locked, audited
 //! materialized corpse. Neither history nor this projection grants mutation authority.
+use super::super::item_mint::player_death::{PLAYER_DEATH_MINT_CAUSE, PLAYER_DEATH_MINT_FAMILY};
 use super::*;
 
 fn reference(
@@ -210,6 +211,17 @@ pub(super) fn project_current_corpse_flags(
             .as_ref()
             .ok_or(SpellItemError::Rejected("corpse MINT cause Item absent"))?,
     );
+    // A player's body names its death, not an Item, as the cause. It keeps the death's own
+    // Content revision and context, and the 'map:' form of the map digest.
+    let body = cause_item.family == PLAYER_DEATH_MINT_FAMILY
+        && provenance.typed_cause == PLAYER_DEATH_MINT_CAUSE;
+    let placement_matches = if body {
+        ground.map_revision == target.map_revision.replacen("sha256:", "map:", 1)
+    } else {
+        ground.content_revision == target.content_revision
+            && ground.map_revision == target.map_revision
+            && ground.native_room_placement_context == target.placement_context
+    };
     let id = uuid(&row.try_get::<String, _>("item_instance_id")?)?;
     let current_scope = row.try_get::<Vec<Option<String>>, _>("corpse_current_scope")?;
     let [world, channel, instance, kind] = current_scope.as_slice() else {
@@ -244,7 +256,7 @@ pub(super) fn project_current_corpse_flags(
     };
     if provenance.loot_purpose_key != "CORPSE_MATERIALIZATION"
         || provenance.draw_ordinal != 0
-        || original != cause_item
+        || (!body && original != cause_item)
         || after.item_instance_id.as_slice() != id.as_slice()
         || after.world_id != ground.world_id
         || after.world_id.as_slice() != current_world.as_slice()
@@ -257,9 +269,7 @@ pub(super) fn project_current_corpse_flags(
         || death.scope_ownership_generation != ground.runtime_scope_ownership_generation
         || (!loop_receipt
             && (!scope_matches
-                || ground.content_revision != target.content_revision
-                || ground.map_revision != target.map_revision
-                || ground.native_room_placement_context != target.placement_context
+                || !placement_matches
                 || ground.runtime_scope_ownership_generation > ownership_generation))
     {
         return Err(SpellItemError::Rejected(
