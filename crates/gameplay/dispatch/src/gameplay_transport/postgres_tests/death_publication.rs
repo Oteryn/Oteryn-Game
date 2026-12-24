@@ -273,6 +273,14 @@ fn scenario_with_client(
                         assert_eq!(vitals.health, vitals.max_health);
                         assert_eq!(vitals.death_occurrence_id, None);
                         if let Some(occurrence) = event_id {
+                            // The settlement committed the occurrence the delta announced.
+                            let stored: Vec<u8> = sqlx::query_scalar(
+                                "SELECT uuid_send(death_occurrence_id) FROM game_character_death_receipts WHERE character_id = encode($1, 'hex')::uuid",
+                            )
+                            .bind(fence.character_id.as_bytes().as_slice())
+                            .fetch_one(pool)
+                            .await?;
+                            assert_eq!(occurrence.as_slice(), stored);
                             check_receipt_queries(&mut client, admitted, occurrence).await?;
                         }
                         assert_eq!(position(observing_owner, actor).await?, temple);
@@ -296,13 +304,6 @@ fn scenario_with_client(
                         let occurrence = vitals
                             .death_occurrence_id
                             .ok_or("negotiated death occurrence")?;
-                        let stored: Vec<u8> = sqlx::query_scalar(
-                            "SELECT uuid_send(death_occurrence_id) FROM game_character_death_receipts WHERE character_id = encode($1, 'hex')::uuid",
-                        )
-                        .bind(fence.character_id.as_bytes().as_slice())
-                        .fetch_one(pool)
-                        .await?;
-                        assert_eq!(occurrence.as_slice(), stored);
                         event_id = Some(occurrence);
                     } else {
                         assert_eq!(vitals.death_occurrence_id, None);
