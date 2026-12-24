@@ -1357,6 +1357,23 @@ fn a_pooled_read_counts_as_one_completed_read_of_the_attempt() -> TestResult {
             ))
         })
         .await?;
+        let fields = super::track_holder_use(async {
+            pooled_number(&root, "SELECT 1::bigint").await?;
+            let read = super::holder_use_fields();
+            root.try_issue_semantic_pass()?
+                .run(|_, _| Box::pin(async { Ok(()) }))
+                .await?;
+            Ok::<_, crate::durability::DurabilityError>((read, super::holder_use_fields()))
+        })
+        .await?;
+        let read = fields.0.ok_or("a tracked attempt has no fields")?;
+        assert!(read.ends_with("unproven=none"), "{read}");
+        let unproven = fields.1.ok_or("a tracked attempt has no fields")?;
+        assert!(
+            unproven.starts_with("passes=2 commits=1 read_commits=1 "),
+            "{unproven}"
+        );
+        assert!(!unproven.ends_with("unproven=none"), "{unproven}");
         assert!(
             unproven_pass_then_read.is_none(),
             "the read must not hide the unproven holder pass"
@@ -1514,6 +1531,7 @@ fn a_refused_attempt_repeats_only_after_completed_reads() {
         commits,
         read_commits,
         refused_last: true,
+        ..Default::default()
     };
     assert!(used(0, 0, 0).only_read());
     assert!(used(2, 2, 2).only_read());
