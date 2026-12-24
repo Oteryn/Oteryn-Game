@@ -950,12 +950,15 @@ async fn exchange_must_close_paced(
     let mut accepted_session = None;
     let outcome = async {
         let tcp = TcpStream::connect(address).await?;
-        let mut stream = tokio::time::timeout(
+        let handshake = tokio::time::timeout(
             Duration::from_secs(30),
             connector.connect(ServerName::try_from("localhost")?, tcp),
         )
         .await
-        .map_err(|_| "TLS connect did not complete")??;
+        .map_err(|_| "TLS connect did not complete")?;
+        let Ok(mut stream) = handshake else {
+            return Ok(Reply::TlsRefused);
+        };
         let mut output = Vec::new();
         for (after, segment) in segments {
             if *after > 0 {
@@ -996,20 +999,23 @@ async fn exchange_must_close_paced(
                 }
                 tokio::time::sleep(STEP_PACE).await;
             }
-            stream.write_all(segment).await?;
-            stream.flush().await?;
+            let sent = async {
+                stream.write_all(segment).await?;
+                stream.flush().await
+            }
+            .await;
+            match sent {
+                Ok(()) => {}
+                // The server already closed; the read below returns what it sent first.
+                Err(error) if peer_closed(&error) => break,
+                Err(error) => return Err(error.into()),
+            }
         }
         let close = tokio::time::timeout(close_deadline, stream.read_to_end(&mut output)).await;
         accepted_session = accepted_session.or_else(|| accepted_session_bytes(&output));
         match close {
             Ok(Ok(_)) => {}
-            Ok(Err(error))
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::UnexpectedEof
-                        | io::ErrorKind::ConnectionReset
-                        | io::ErrorKind::BrokenPipe
-                ) => {}
+            Ok(Err(error)) if peer_closed(&error) => {}
             Ok(Err(error)) => return Err(error.into()),
             Err(_) => return Err(server_close_timeout(&output)),
         }
@@ -1029,6 +1035,14 @@ async fn exchange_must_close_paced(
         accepted_session,
         outcome,
     }
+}
+
+/// The peer ended the connection, with or without a TLS close.
+fn peer_closed(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+    )
 }
 
 fn server_close_timeout(output: &[u8]) -> Box<dyn std::error::Error> {
@@ -1573,6 +1587,16 @@ pub(crate) fn node_boot_spell_client_case(
 #[test]
 #[ignore = "requires a running node in the disposable WP5 node-boot topology"]
 fn node_boot_seam_against_running_node() -> TestResult {
+    // The rows run on this thread, and one row's future can outgrow the test thread's stack.
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| node_boot_seam().map_err(|error| format!("{error:?}")))?
+        .join()
+        .map_err(|_| "the node boot seam panicked")??;
+    Ok(())
+}
+
+fn node_boot_seam() -> TestResult {
     let key_id = required("WP5_S3B_FRESH_KEY_ID")?;
     let signing = SigningKey::from_bytes(&hex32(&required("WP5_S3B_FRESH_KEY_SEED")?)?);
     let accounts = [
@@ -3252,23 +3276,113 @@ async fn dev_client_door_events(
         .map_err(|error| format!("dev client door delta never arrived: {error}").into())
 }
 
+/// Bounds the harness's own database work. Some of it runs in a row's cleanup or between rows,
+/// where no watchdog ends a stalled database.
+async fn within_fixture_database<T>(what: &str, work: impl Future<Output = T>) -> TestResult<T> {
+    tokio::time::timeout(Duration::from_secs(10), work)
+        .await
+        .map_err(|_| format!("{what}: the database did not answer within 10 s").into())
+}
+
 /// Durable session state, current loss epoch and grace seconds counted from that loss's decision.
 async fn session_loss_row(url: &str, session: [u8; 16]) -> TestResult<Option<(i16, String, i64)>> {
-    let mut connection = sqlx::PgConnection::connect(url).await?;
-    let row: Option<(i16, Option<String>, Option<i64>)> = sqlx::query_as(
-        "SELECT s.session_state, s.control_loss_epoch::text, \
+    let read = async {
+        let mut connection = sqlx::PgConnection::connect(url).await?;
+        let row: Option<(i16, Option<String>, Option<i64>)> = sqlx::query_as(
+            "SELECT s.session_state, s.control_loss_epoch::text, \
          s.original_grace_deadline - r.decided_at \
          FROM game_durability_reconnect_sessions s \
          LEFT JOIN game_durability_admission_lifecycle_receipts r \
            ON r.operation_key = 'owning-loss-v1'::bytea || uuid_send(s.game_session_id) \
               || int8send(s.control_loss_epoch::bigint) \
          WHERE s.game_session_id = encode($1, 'hex')::uuid",
-    )
-    .bind(session.as_slice())
-    .fetch_optional(&mut connection)
-    .await?;
-    connection.close().await?;
+        )
+        .bind(session.as_slice())
+        .fetch_optional(&mut connection)
+        .await?;
+        connection.close().await?;
+        Ok::<_, sqlx::Error>(row)
+    };
+    let row = within_fixture_database("session loss read", read).await??;
     Ok(row.map(|(state, epoch, grace)| (state, epoch.unwrap_or_default(), grace.unwrap_or(-1))))
+}
+
+/// Waits until `session` is durably `RECONNECTABLE` under loss epoch `expected`, with its 60 s
+/// grace. A resume sent earlier is refused for the missing loss, not for its own credential.
+async fn await_loss(url: &str, session: [u8; 16], expected: u64, label: &str) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Some((1, epoch, grace)) = session_loss_row(url, session).await? {
+            if epoch != expected.to_string() || !(58..=62).contains(&grace) {
+                return Err(format!("{label} loss epoch={epoch} grace={grace}").into());
+            }
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{label} session never became reconnectable").into());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// Waits until every session is terminal, and fails if one is terminal before the grace deadline
+/// its loss recorded. All sessions are read on every poll, so none can end early unseen.
+async fn await_grace_expiry(url: &str, sessions: &[(&str, [u8; 16])]) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
+    let mut connection =
+        within_fixture_database("grace expiry connect", sqlx::PgConnection::connect(url)).await??;
+    let mut waiting = sessions.to_vec();
+    loop {
+        let mut index = 0;
+        while let Some(&(label, session)) = waiting.get(index) {
+            let read = sqlx::query_as::<_, (i16, Option<i64>)>(
+                "SELECT session_state, \
+                 original_grace_deadline - floor(extract(epoch FROM clock_timestamp()))::bigint \
+                 FROM game_durability_reconnect_sessions \
+                 WHERE game_session_id = encode($1, 'hex')::uuid",
+            )
+            .bind(session.as_slice())
+            .fetch_one(&mut connection);
+            let (state, early) = within_fixture_database("grace expiry read", read).await??;
+            if grace_expired(label, state, early)? {
+                waiting.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+        let Some((label, _)) = waiting.first() else {
+            break;
+        };
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{label} session was not released after grace").into());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    connection.close().await?;
+    Ok(())
+}
+
+/// `early` is the grace still left on the database clock when `state` was read.
+fn grace_expired(label: &str, state: i16, early: Option<i64>) -> TestResult<bool> {
+    match (state, early) {
+        (3, Some(early)) if early <= 0 => Ok(true),
+        (3, early) => Err(format!(
+            "{label} session was released before its grace deadline: seconds_left={early:?}"
+        )
+        .into()),
+        _ => Ok(false),
+    }
+}
+
+#[test]
+fn a_release_before_the_recorded_grace_deadline_fails() -> TestResult {
+    assert!(!grace_expired("closed", 1, Some(12))?);
+    assert!(!grace_expired("closed", 1, Some(-1))?);
+    assert!(grace_expired("closed", 3, Some(0))?);
+    assert!(grace_expired("closed", 3, Some(-2))?);
+    assert!(grace_expired("closed", 3, Some(1)).is_err());
+    assert!(grace_expired("closed", 3, None).is_err());
+    Ok(())
 }
 
 /// Owned account for a grant built inside a closure.

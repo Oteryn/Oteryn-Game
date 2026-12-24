@@ -233,7 +233,7 @@ async fn say_with_speaker(
             wire::COMMAND_TYPE_NPC_TALK_INTENT,
             reply.status,
             reply.payload.len(),
-            super::client_row_i17::hex(&reply.payload)
+            super::client_row_p20::hex(&reply.payload)
         )
         .into());
     }
