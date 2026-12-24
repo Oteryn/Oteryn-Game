@@ -565,6 +565,25 @@ async fn step_confirmed(
     world: &BundleWorld,
     direction: StepDirection,
 ) -> TestResult {
+    if step_unless_blocked(bots, index, world, direction).await? {
+        return Ok(());
+    }
+    let origin = tile(bots[index].client()?.world_spatial().actor_position)?;
+    Err(format!(
+        "MP movement blocked;bot={index}:{};origin={origin:?};direction={direction:?};landing={:?}",
+        bots[index].name,
+        destination(world, origin, direction)
+    )
+    .into())
+}
+
+/// One confirmed step, or `false` when something stands on the landing tile.
+pub(super) async fn step_unless_blocked(
+    bots: &mut [Bot<'_, '_>],
+    index: usize,
+    world: &BundleWorld,
+    direction: StepDirection,
+) -> TestResult<bool> {
     let deadline = tokio::time::Instant::now() + STEP_BUDGET;
     let origin = tile(bots[index].client()?.world_spatial().actor_position)?;
     let landing = destination(world, origin, direction);
@@ -573,12 +592,15 @@ async fn step_confirmed(
         bots[index].name,
     );
     let expected = landing.ok_or_else(|| format!("MP step has no world destination;{context}"))?;
-    tokio::time::timeout_at(deadline, async {
+    let moved = tokio::time::timeout_at(deadline, async {
         loop {
             let outcome = bots[index].client()?.step(direction).await?;
             let after = tile(bots[index].client()?.world_spatial().actor_position)?;
             if outcome.disposition == StepDisposition::Moved && after == expected {
-                return TestResult::Ok(());
+                return TestResult::Ok(true);
+            }
+            if outcome.disposition == StepDisposition::Blocked && after == origin {
+                return Ok(false);
             }
             if outcome.disposition != StepDisposition::Rejected || after != origin {
                 return Err(format!("MP movement refused;reply={outcome:?}").into());
@@ -590,8 +612,10 @@ async fn step_confirmed(
     .map_err(|_| format!("MP movement deadline;{context}"))?
     .map_err(|error| format!("{error};{context}"))?;
     // A server-confirmed tile change is real progress of the running row.
-    verdict::Harness::global().progress("walk");
-    Ok(())
+    if moved {
+        verdict::Harness::global().progress("walk");
+    }
+    Ok(moved)
 }
 
 pub(super) async fn approach(

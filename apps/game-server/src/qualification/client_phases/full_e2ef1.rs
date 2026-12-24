@@ -893,6 +893,12 @@ mod e2ef1 {
         // A completed push-player logs the peer out. A peer still online stands idle through
         // the walk to the rats; keep only that one connected.
         let peer_online = player.is_err();
+        // Earlier rows can leave this Character hurt; the rats would then kill it.
+        evidence(&format!(
+            "E2EF1_HEALTH row=M04 before=push-creature vitals={:?}",
+            client.actor_vitals()
+        ));
+        creature_sweep::restore_fixture_health(client).await?;
         let creature = if peer_online {
             with_peer_liveness(peer, creature_push(client, world, bytes, checks)).await
         } else {
@@ -912,6 +918,10 @@ mod e2ef1 {
         } else {
             back.await
         };
+        evidence(&format!(
+            "E2EF1_HEALTH row=M04 after=return vitals={:?}",
+            client.actor_vitals()
+        ));
         // `and` keeps only the first error, and a failed return leaves the logout in-fight.
         if let Err(error) = &left {
             evidence(&format!("E2EF1_GAP row=M04 case=return error={error}"));
@@ -1689,12 +1699,12 @@ mod e2ef1 {
                 checks.pass("relogin", saved);
             }
             if *row == "M07" {
-                return_to_movement_origin(&mut client, world, origin).await?;
+                client = return_to_movement_origin(client, clients, world, origin).await?;
                 checks.pass("return-to-thais", client.world_spatial().actor_position);
             }
             failed |= !record_row(verdicts, row, required, started, &checks, &result, durable);
             if *row != "M07" {
-                return_to_movement_origin(&mut client, world, origin).await?;
+                client = return_to_movement_origin(client, clients, world, origin).await?;
             }
         }
         if failed {
@@ -1703,16 +1713,27 @@ mod e2ef1 {
         Ok(client)
     }
 
+    /// Walk back for the next row. A row that ended in a death respawned at the home temple,
+    /// beyond any town route: its verdict is already recorded, so stage the next row's start.
     async fn return_to_movement_origin(
-        client: &mut DevClientSession,
+        mut client: DevClientSession,
+        clients: &SeamClients<'_>,
         world: &BundleWorld,
         origin: TilePos,
-    ) -> TestResult<()> {
+    ) -> TestResult<DevClientSession> {
         let from = tile(client.world_spatial().actor_position)?;
-        let back = route(world, from, |at| at == origin).ok_or_else(|| {
-            format!("movement full row has no return route from {from:?} to {origin:?}")
-        })?;
-        walk(client, world, &back).await
+        if let Some(back) = route(world, from, |at| at == origin) {
+            walk(&mut client, world, &back).await?;
+            return Ok(client);
+        }
+        evidence(&format!(
+            "E2EF1_RETURN_RESET from={from:?} to={origin:?} cause=no-town-route"
+        ));
+        let basis = spatial_basis::current(&client)?;
+        logout(&mut client).await?;
+        drop(client);
+        reset_core_fixture_position(clients, position(origin, basis)).await?;
+        connect_world(clients, 0xbf).await
     }
 
     fn record_row(

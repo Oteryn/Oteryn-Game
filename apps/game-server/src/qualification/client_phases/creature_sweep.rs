@@ -552,7 +552,7 @@ async fn ready(
     leave_protection_zone(client, world).await
 }
 
-async fn restore_fixture_health(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn restore_fixture_health(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
     let profile = std::env::var("NODE_BOOT_PROFILE").unwrap_or_else(|_| "sorcerer".into());
     let words = match profile.as_str() {

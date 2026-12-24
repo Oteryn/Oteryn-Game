@@ -518,8 +518,12 @@ async fn set_expert_modes(
                 )
                 .await?;
             if reply.status == CommandStatus::Rejected
-                && decode_attack_intent_result(&reply.payload)
-                    == Ok(AttackIntentDisposition::Rejected)
+                && oteryn_protocol_oteryn::refusal_detail::split_command_refusal_detail(
+                    &reply.payload,
+                )
+                .is_ok_and(|(payload, _)| {
+                    decode_attack_intent_result(payload) == Ok(AttackIntentDisposition::Rejected)
+                })
             {
                 client.service_liveness(Duration::from_millis(50)).await?;
                 continue;

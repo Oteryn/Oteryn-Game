@@ -7,7 +7,8 @@ use super::observations::{committed_swing, prepare_mp09_profiles};
 use super::*;
 use bots::{Bot, attack_target, party};
 use oteryn_dev_client::{
-    EntityDetail, EntityKind, EntityRef, SessionEvent, client_ui::cyclopedia_character as panel,
+    DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent,
+    client_ui::cyclopedia_character as panel,
 };
 use oteryn_protocol_oteryn::{
     attack::{ChaseMode, FightMode, FightModes},
@@ -485,6 +486,28 @@ fn distance_route(
     .ok_or_else(|| "no walkable tile outside Crystal 30-tile range".into())
 }
 
+/// The next step of the distance walk, or none at the last landing within sharing range.
+fn staging_step(
+    walker: &DevClientSession,
+    world: &BundleWorld,
+    leader: TilePos,
+) -> TestResult<Option<StepDirection>> {
+    let range = |at: TilePos| at.x.abs_diff(leader.x).max(at.y.abs_diff(leader.y));
+    let from = tile(walker.world_spatial().actor_position)?;
+    let occupied = full_e2ef3::occupied_tiles(walker);
+    let direction = route_avoiding(
+        world,
+        from,
+        |at| at.floor == leader.floor && range(at) > 35,
+        |next| !occupied.contains(&next),
+    )
+    .and_then(|path| path.first().copied());
+    Ok(direction.filter(|&direction| {
+        destination(world, from, direction)
+            .is_some_and(|next| next.floor == leader.floor && range(next) <= 30)
+    }))
+}
+
 /// `route` limits its planning box to 160 tiles and two floors around the start; the authored dragon
 /// spawns can lie beyond it, so this plans over the same production collision facts (`destination`)
 /// across the whole map. Err carries every tile the search reached, for the failure message.
@@ -619,16 +642,7 @@ async fn encounter(bots: &mut [Bot<'_, '_>], world: &BundleWorld) -> TestResult<
     // Start the distance walk during the leader's fight. Every staged landing
     // stays within sharing range so the first kill still awards all three members.
     let leader = tile(bots[0].client()?.world_spatial().actor_position)?;
-    let mut at = tile(bots[2].client()?.world_spatial().actor_position)?;
-    let mut staging = distance_route(bots, world, leader)?
-        .into_iter()
-        .take_while(|&direction| {
-            let Some(next) = destination(world, at, direction) else {
-                return false;
-            };
-            at = next;
-            at.floor == leader.floor && at.x.abs_diff(leader.x).max(at.y.abs_diff(leader.y)) <= 30
-        });
+    distance_route(bots, world, leader)?;
     let (hunters, walker) = bots.split_at_mut(2);
     super::observations::while_servicing_liveness(
         async {
@@ -648,11 +662,12 @@ async fn encounter(bots: &mut [Bot<'_, '_>], world: &BundleWorld) -> TestResult<
             .await
         },
         async || {
-            if let Some(direction) = staging.next() {
-                bots::walk_bot(walker, 0, world, &[direction]).await?;
-            } else {
-                bots::pump(walker).await?;
+            // The target and its attackers move while the walk runs: plan each step around
+            // what the walker sees now, and plan again when one stepped onto the landing first.
+            if let Some(direction) = staging_step(walker[0].client()?, world, leader)? {
+                bots::step_unless_blocked(walker, 0, world, direction).await?;
             }
+            bots::pump(walker).await?;
             Ok(())
         },
     )
