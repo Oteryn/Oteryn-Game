@@ -38,6 +38,9 @@ const REFRESH_EVERY: std::time::Duration = std::time::Duration::from_millis(100)
 /// is not older than this; otherwise the turn reads its own copy first.
 const REFRESH_ALIVE: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// The shortest time between two log lines about casts that found the queue full.
+const DROPPED_CASTS_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
 fn switch(value: Option<&std::ffi::OsStr>) -> bool {
     value.is_none_or(|value| value != "0")
 }
@@ -399,8 +402,32 @@ pub(super) struct MemoryTurnState {
     refused_at: Option<std::time::Instant>,
     failed_at: Option<std::time::Instant>,
     casts: std::collections::VecDeque<Arc<CapturedCreatureCast>>,
+    /// Casts that found the queue full and are in no log line yet.
+    dropped_casts: u64,
+    dropped_casts_logged_at: Option<std::time::Instant>,
     #[cfg(test)]
     enabled: Option<bool>,
+}
+
+impl MemoryTurnState {
+    /// Count casts that found the queue full. Returns the count for a log line, at most
+    /// once per [`DROPPED_CASTS_LOG_EVERY`]; the casts between two lines are in the next.
+    fn note_dropped_casts(&mut self, dropped: usize, now: std::time::Instant) -> Option<u64> {
+        if dropped == 0 {
+            return None;
+        }
+        self.dropped_casts = self
+            .dropped_casts
+            .saturating_add(u64::try_from(dropped).unwrap_or(u64::MAX));
+        if self
+            .dropped_casts_logged_at
+            .is_some_and(|at| now.saturating_duration_since(at) < DROPPED_CASTS_LOG_EVERY)
+        {
+            return None;
+        }
+        self.dropped_casts_logged_at = Some(now);
+        Some(std::mem::take(&mut self.dropped_casts))
+    }
 }
 
 impl retained::ProfilePassOwner {
@@ -495,6 +522,25 @@ impl retained::ProfilePassOwner {
         casts: Vec<CapturedCreatureCast>,
     ) {
         let free = SOURCE_CASTS.saturating_sub(self.memory.casts.len());
+        let dropped = casts.len().saturating_sub(free);
+        if let Some(count) = self
+            .memory
+            .note_dropped_casts(dropped, std::time::Instant::now())
+        {
+            oteryn_error_codes::emit(
+                "oteryn-game-server",
+                &oteryn_error_codes::Line::new(
+                    oteryn_error_codes::Level::Warn,
+                    "gameplay_transport",
+                    "monster_field_casts_dropped",
+                )
+                .field("count", oteryn_error_codes::FieldValue::U64(count))
+                .field(
+                    "limit",
+                    oteryn_error_codes::FieldValue::U64(SOURCE_CASTS as u64),
+                ),
+            );
+        }
         self.memory
             .casts
             .extend(casts.into_iter().take(free).map(Arc::new));
@@ -533,6 +579,20 @@ mod tests {
         assert!(on("false"));
         assert!(!on("0"));
         assert_eq!(MONSTER_TURN_MEMORY_ENV, "OTERYN_MONSTER_TURN_MEMORY");
+    }
+
+    #[test]
+    fn dropped_casts_are_counted_and_logged_at_most_once_a_minute() {
+        let start = std::time::Instant::now();
+        let mut state = MemoryTurnState::default();
+        assert_eq!(state.note_dropped_casts(0, start), None);
+        assert_eq!(state.note_dropped_casts(3, start), Some(3));
+        let within = start + DROPPED_CASTS_LOG_EVERY / 2;
+        assert_eq!(state.note_dropped_casts(4, within), None);
+        assert_eq!(state.note_dropped_casts(5, within), None);
+        let next = start + DROPPED_CASTS_LOG_EVERY;
+        assert_eq!(state.note_dropped_casts(0, next), None);
+        assert_eq!(state.note_dropped_casts(1, next), Some(10));
     }
 
     #[test]

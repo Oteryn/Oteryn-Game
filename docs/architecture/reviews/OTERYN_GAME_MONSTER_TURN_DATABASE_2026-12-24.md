@@ -148,3 +148,24 @@ nothing: the poll runs. `OTERYN_WORLD_POLLS_READ_FIRST` is on by default; exactl
 
 A staff command has no path of its own to these rows; an edit by hand is a row change like any other.
 Without read connections (`read_connections = 0`) the look itself runs on the write connection.
+
+## 10. To measure on a full World: the Ground scan of the facts copy
+
+`read_ground_cells` (`D/monster_turn_facts.rs`) groups every Ground row of the scope. While monsters or
+players are due it runs once a second, and after each Ground change at most every 100 ms. It reads up to
+65,536 rows, so a busy Channel can ask for ten full scans a second. It holds no guard and only its own
+read connection; the cost is database CPU, and an older copy for the turns when it is slow.
+
+Not measured yet. On a World with all Channels up, one Channel near 65,536 Ground rows and players
+who kill and drop there, measure:
+
+| What | Where |
+|---|---|
+| Time and calls per second of the scan, mean and p95 | PostgreSQL: `log_min_duration_statement` or `pg_stat_statements` for the query on `game_item_ground_locations` |
+| Whether its connections run short | the log event `db_tx` with `slow=true`: `ms` there is only the BEGIN of a transaction, not the scan |
+| Whether the game feels it | the metric `channel_source_tick_ms` (primary Channel only; the monster turns run in that tick), compared with `OTERYN_MONSTER_TURN_MEMORY=0` |
+| Casts and copies lost to it | the log event `monster_field_casts_dropped`, field `count` |
+
+No existing log field times the scan itself, so the first row needs the database's own log. The scan
+needs a change (per-area reads, or a version per Ground tile) when its mean time is above 50 ms, half
+of the shortest interval, or when all Channels together keep more than one database core busy.
