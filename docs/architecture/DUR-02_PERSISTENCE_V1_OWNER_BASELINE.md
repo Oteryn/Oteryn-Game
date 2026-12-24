@@ -154,6 +154,44 @@ Separately:
 
 Exact runtime checkpoint cadence, WAL/archive cadence, RPO and RTO remain downstream OPS/PERF/product policy.
 
+### 6.1 Amendment: channel-batched play mutations
+
+**Status: PENDING.** This clause has no effect until an independent review accepts it. Basis: section 14, an explicit
+owner decision. On 2026-12-22 the owner answered "Tak, 5 s i limit 10 s" ("Yes, 5 s and a limit of 10 s") to a save
+of play about every 5 s with at most about 10 s of rollback after a server failure; on 2026-12-24 the owner ordered it
+to be built. Rationale and failure rules: `reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md`.
+
+What it changes: for the mutations it names, the reply no longer implies a commit. What it does not change: everything
+above for every other mutation, and the rule that a committed result survives a restart.
+
+A mutation class may be declared *channel-batched*. For such a class the reply reports a result applied by the current
+runtime owner. It is not a durable acknowledgement in the sense of section 6, and the implication "success acknowledged =>
+owning PostgreSQL transaction committed" does not apply to it until the commit of the batch that contains it.
+
+All of the following are required:
+
+(a) every mutation of the class is recorded in one total order per runtime scope, and the durable state of the scope is always
+a prefix of that order. The order may be committed in several consecutive PostgreSQL transactions. Only a mutation that the durable owner refuses permanently may be left out,
+together with every later mutation of each Character it touched and every later mutation that depends on one left out; every session touched is then ended and reloaded;
+(b) the age of the oldest applied mutation without a known commit never exceeds 10 seconds while simulation advances. At this
+limit the scope stops simulation until the commit is known;
+(c) an unplanned loss of the owning process or its authority may lose only a suffix of that order, for the scope as a whole;
+after it no session of the scope resumes without a reload from durable state;
+(d) a mutation that is not channel-batched and depends on, or touches, state of the scope commits in the same transaction as
+the outstanding prefix or after it. An exemption is named by the owning contract and limited to outstanding values that cannot leave their Character;
+(e) logout, scope change and planned shutdown commit the outstanding order completely before authority is released;
+(f) each logical transaction keeps its own identity, receipt, audit and outbox evidence, evidence is published only after the commit, and
+no proof of one logical transaction may satisfy a guard for another in the same physical transaction;
+(g) all effects of one command, including progression paid for by an item, are committed together or not at all.
+
+Never channel-batched: player trade, market, mail, Store, bank, NPC purchase and sale, houses, depot and stash, bazaar, forge,
+imbuing, NPC dice and any other operation in which value is paid for a random result. A class that no accepted contract
+declares channel-batched is not. Section 6 applies to all of these without change. Disaster RPO remains separate.
+
+Declared with this amendment, and nothing else (stage C1, design section 8.2): XP of an ordinary kill, skill and magic
+tries, the stamina debit that belongs to them, HP and mana, conditions and cooldowns, and position. An item class is
+declared only by a later amendment that shows its table by table proof.
+
 ## 7. Accepted rule 5 — PITR and restore safety envelope
 
 Production Persistence v1 must be PITR-capable and restore-tested before production-readiness claims.

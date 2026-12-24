@@ -624,6 +624,19 @@ Existing authoritative gameplay continues; new admission/placement is rejected/r
 
 Named capabilities/dependencies are unavailable or constrained. Degradation cannot silently weaken fencing, authentication, item/currency safety or required audit. Risky operations whose required dependency is unavailable fail closed; unaffected local simulation may continue only when its owning contract permits it.
 
+#### 16.8.1 `Held`
+
+**Amendment (pending independent review; owner decision 2026-12-22 "Tak, 5 s i limit 10 s", build ordered 2026-12-24;
+`reviews/OTERYN_GAME_CHANNEL_MEMORY_SAVE_DESIGN_2026-12-22.md` §6.4).** Neither
+`Degraded` (local simulation continues) nor `Checkpointing` (a planned cut) describes a scope that keeps its authority
+but must not simulate.
+
+The scope keeps its current ownership generation, but an owning contract forbids simulation until a durable commit is
+known. No simulation input is executed and no timer advances; commands that were already reserved get one terminal
+result (§15.2), new ones are rejected with backpressure (§15.1). Control, fencing, chat without durable effect and the
+pending commit are served. New admissions are refused. It ends with the known commit, with `Fenced`, or with planned
+shutdown. §12.4 is unchanged: no database work in the mutation lane.
+
 ### 16.9 `Draining`
 
 No new ordinary admissions/transfers enter the scope. Existing work progresses toward one bounded documented safe boundary; control/fencing remains serviceable.
