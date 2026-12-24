@@ -28,7 +28,7 @@ pub(in crate::qualification) async fn provision_profile(
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let socket = client_world::pvp_fixture::control_socket(clients.world)?;
     let vocation = match profile {
-        "explorer" | "gem-use" | "knight-level8" => "knight",
+        "explorer" | "gem-use" | "knight-level8" | "p04-task-board" => "knight",
         "c10-soul" | "c16c-sorcerer" | "death-sorcerer" | "g23" | "levitate" | "w09-aid-audit" => {
             "sorcerer"
         }
