@@ -218,6 +218,46 @@ pub(super) async fn seed_released_containers(
     Ok(())
 }
 
+/// Give the named backpack Items of a logged-out character a forge tier. No control command
+/// grants one, and the ordinary forge route costs more than any row budget.
+pub(super) async fn seed_released_tier(
+    clients: &SeamClients<'_>,
+    index: usize,
+    ids: &[u32],
+    tier: i16,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let keys: Vec<_> = ids
+        .iter()
+        .map(|id| format!("oteryn:item.tibia.i{id}"))
+        .collect();
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let seeded = sqlx::query(
+        "INSERT INTO game_item_tiers(item_instance_id,tier)
+         SELECT i.item_instance_id,$4 FROM game_item_container_slots s
+         JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND i.definition_production_key=ANY($3)",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(&keys)
+    .bind(tier)
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() != u64::try_from(ids.len())? {
+        return Err(format!("forge tier seeded on {} of {ids:?}", seeded.rows_affected()).into());
+    }
+    tx.commit().await?;
+    database.close().await?;
+    Ok(())
+}
+
 /// Grant declared Items to the row character, then re-admit it so that the served snapshot
 /// carries them.
 pub(super) async fn connect_world_with_items(

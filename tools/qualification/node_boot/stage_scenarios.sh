@@ -272,6 +272,8 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     [[ "$account" != "$C13_OWNER_ACCOUNT" && "$account" != "$C20A_CLIENT_ACCOUNT" && "$account" != "$C17A_CLIENT_ACCOUNT" && "$account" != "$C17B_CLIENT_ACCOUNT" && "$account" != "$S13_CLIENT_CASTER_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$P07_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$P02_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$C03_KNIGHT_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$C03_SORCERER_ACCOUNT" ]] || requested_vocation=Sorcerer
     [[ "$account" != "$S16B_CLIENT_ACCOUNT" && "$account" != "$S04B_FIRST_ACCOUNT" && "$account" != "$S04B_SECOND_ACCOUNT" ]] || requested_vocation=Knight
     if ! timeout --kill-after=5s 60s python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
@@ -424,7 +426,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_C13_OWNER_ACCOUNT=$C13_OWNER_ACCOUNT"
       "NODE_BOOT_M01_WALKER_ACCOUNT=$M01_WALKER_ACCOUNT"
       "NODE_BOOT_M01_PEER_ACCOUNT=$M01_PEER_ACCOUNT"
-      "NODE_BOOT_C03_CLIENT_ACCOUNT=$C03_CLIENT_ACCOUNT"
+      "NODE_BOOT_C03_CLIENT_ACCOUNT=$C03_CLIENT_ACCOUNT" "NODE_BOOT_C03_KNIGHT_ACCOUNT=$C03_KNIGHT_ACCOUNT" "NODE_BOOT_C03_SORCERER_ACCOUNT=$C03_SORCERER_ACCOUNT"
       "NODE_BOOT_C20A_CLIENT_ACCOUNT=$C20A_CLIENT_ACCOUNT"
       "NODE_BOOT_E05_SELLER_ACCOUNT=$E05_SELLER_ACCOUNT"
       "NODE_BOOT_E05_BUYER_ACCOUNT=$E05_BUYER_ACCOUNT"
