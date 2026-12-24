@@ -4242,7 +4242,21 @@ async fn place_released_in_town(clients: &SeamClients<'_>, index: usize) -> Test
     .execute(&mut db)
     .await?
     .rows_affected();
+    let saved: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_character_last_positions
+          WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid)",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut db)
+    .await?;
     db.close().await?;
+    if !saved {
+        // A journey refused at its first admission left no position: ordinary first entry places
+        // the character in town.
+        evidence("FIXTURE_PLACEMENT role=core cause=never-entered position=first-entry");
+        return Ok(());
+    }
     if changed != 1 {
         return Err(format!("core fixture placement changed {changed} saved positions").into());
     }

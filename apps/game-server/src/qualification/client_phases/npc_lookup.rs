@@ -115,6 +115,39 @@ pub(super) async fn live_npc(
     }
 }
 
+/// Says goodbye after a purchase and waits for the closed conversation. A greeting inside an open
+/// conversation publishes no conversation update, so a second purchase from the same seller would
+/// otherwise wait for one that never comes.
+pub(super) async fn say_goodbye(
+    client: &mut oteryn_dev_client::DevClientSession,
+    npc_actor: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::npc_service as npc;
+    let intent = npc::NpcTalkIntent {
+        npc_actor,
+        text: "bye".into(),
+    };
+    let said =
+        oteryn_dev_client::client_runtime::npc_shop::talk(client.session_mut(), &intent).await?;
+    if said != npc::NpcIntentDisposition::Ok {
+        return Err(format!("goodbye refused: {said:?}").into());
+    }
+    let delta = tokio::time::timeout(
+        Duration::from_secs(5),
+        client
+            .session_mut()
+            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1),
+    )
+    .await
+    .map_err(|_| "goodbye has no conversation update")??;
+    let conversation = npc::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("goodbye conversation: {error:?}"))?;
+    if let Some(open) = conversation.open {
+        return Err(format!("goodbye left the conversation open: {open:?}").into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,37 +186,4 @@ mod tests {
         assert!(!in_wander_area(at(105, 100, -7), &[placement]));
         assert!(!in_wander_area(at(100, 100, -6), &[placement]));
     }
-}
-
-/// Says goodbye after a purchase and waits for the closed conversation. A greeting inside an open
-/// conversation publishes no conversation update, so a second purchase from the same seller would
-/// otherwise wait for one that never comes.
-pub(super) async fn say_goodbye(
-    client: &mut oteryn_dev_client::DevClientSession,
-    npc_actor: oteryn_dev_client::EntityRef,
-) -> TestResult {
-    use oteryn_protocol_oteryn::npc_service as npc;
-    let intent = npc::NpcTalkIntent {
-        npc_actor,
-        text: "bye".into(),
-    };
-    let said =
-        oteryn_dev_client::client_runtime::npc_shop::talk(client.session_mut(), &intent).await?;
-    if said != npc::NpcIntentDisposition::Ok {
-        return Err(format!("goodbye refused: {said:?}").into());
-    }
-    let delta = tokio::time::timeout(
-        Duration::from_secs(5),
-        client
-            .session_mut()
-            .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1),
-    )
-    .await
-    .map_err(|_| "goodbye has no conversation update")??;
-    let conversation = npc::decode_npc_conversation(&delta.payload)
-        .map_err(|error| format!("goodbye conversation: {error:?}"))?;
-    if let Some(open) = conversation.open {
-        return Err(format!("goodbye left the conversation open: {open:?}").into());
-    }
-    Ok(())
 }
