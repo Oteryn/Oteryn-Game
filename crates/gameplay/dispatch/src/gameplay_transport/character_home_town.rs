@@ -99,7 +99,7 @@ const PREMIUM_TILE_EXPIRED_TEXT: &str =
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Crystal 201189f8, `data/XML/specialtiles.xml`: one tile and an inclusive rectangle.
-    /// Interpret them only in the saved row's admitted World and coordinate frame.
+    /// Interpret them only in the saved row's admitted World.
     pub(super) async fn saved_premium_tile(
         &self,
         decided: &last_position::AdmissionPosition,
@@ -127,14 +127,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if map.facts.house_tile(tile) {
             return false;
         }
-        let pinned_digest = {
-            let runtime = self.runtime.lock().await;
-            let pin = runtime.content_pin();
-            if stored.record.coordinate_frame_digest != pin.frame_binding_digest() {
-                return false;
-            }
-            pin.server_artifact_digest()
-        };
+        let pinned_digest = self
+            .runtime
+            .lock()
+            .await
+            .content_pin()
+            .server_artifact_digest();
         let door = self.door.lock().await;
         respawn_cell_admissible(
             self.movement_cells().index(),

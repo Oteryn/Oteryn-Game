@@ -1,5 +1,8 @@
 # Set agent_id, platform_endpoint (HTTPS origin), owner_epoch, worlds,
 # nodes and build_revision from the staging Platform binding and release.
+# A GameNode registers under a new node_id at every start. With nodes = [] the
+# agent looks up the Nodes that hold its worlds in the Game database for each
+# request. That needs read_db_url_env_name.
 db_url_env_name = "OTERYN_ADMIN_DATABASE_URL"
 # read_db_url_env_name = "OTERYN_ADMIN_READ_DATABASE_URL"
 
@@ -14,7 +17,8 @@ environment = "staging"
 # Set public_key and the integer not_before and not_after UTC Unix seconds
 # from the staging binding for result.seed.
 
-# To opt in to the local node route, uncomment this table and add node_id,
-# world_id and node_uid from this node's registration and service account.
+# To opt in to the local node route, uncomment this table and add world_id and
+# node_uid from this node's World and service account. Add node_id only when
+# nodes lists it. With nodes = [] a node_id here is refused.
 # [node_admin]
 # socket_path = "/run/oteryn-admin/node.sock"

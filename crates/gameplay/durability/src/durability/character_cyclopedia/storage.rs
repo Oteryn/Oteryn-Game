@@ -141,19 +141,20 @@ pub(super) async fn pool(
 ) -> Result<u64, DurabilityError> {
     let row = sqlx::query("SELECT bundle_digest,catalogue_digest,pool FROM game_world_cyclopedia WHERE world_id=encode($1,'hex')::uuid AND area_id=$2 FOR UPDATE")
         .bind(world.as_bytes().as_slice()).bind(i64::from(area)).fetch_one(&mut ***tx).await?;
-    read_pool(&row, bundle)
+    read_pool(&row, bundle).map_err(DurabilityError::from)
 }
 
 pub(super) fn read_pool(
     row: &sqlx::postgres::PgRow,
     bundle: [u8; 32],
-) -> Result<u64, DurabilityError> {
+) -> Result<u64, CyclopediaEpochError> {
     if row.try_get::<Vec<u8>, _>("bundle_digest")? != bundle
         || row.try_get::<Vec<u8>, _>("catalogue_digest")? != BasicArea::content_digest()
     {
-        return Err(DurabilityError::InvalidStoredState);
+        return Err(CyclopediaEpochError::AreaPinMismatch);
     }
-    u64::try_from(row.try_get::<i64, _>("pool")?).map_err(|_| DurabilityError::InvalidStoredState)
+    u64::try_from(row.try_get::<i64, _>("pool")?)
+        .map_err(|_| DurabilityError::InvalidStoredState.into())
 }
 
 #[allow(clippy::too_many_arguments)]

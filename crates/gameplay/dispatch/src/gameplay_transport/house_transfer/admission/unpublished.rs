@@ -499,7 +499,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         allow_entry_threshold: false,
                     }
                     .validates(
-                        crate::durability::house_transfer::HouseAdmissionRead {
+                        &crate::durability::house_transfer::HouseAdmissionRead {
                             interior: read.interior,
                             hirelings: read.hirelings,
                             door_access: read.door_access,

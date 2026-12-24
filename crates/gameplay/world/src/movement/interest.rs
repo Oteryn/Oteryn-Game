@@ -116,6 +116,12 @@ impl VisibilitySettings {
         self.height
     }
 
+    /// Tiles on either axis beyond which no observer sees an entity, whatever their floors: the
+    /// view itself plus the perspective shift of one tile per floor between them.
+    pub const fn reach(self) -> u32 {
+        (self.ring_max() + FLOOR_GROUND as i64) as u32
+    }
+
     const fn west(self) -> i64 {
         ((self.width as i64) - 1) / 2
     }
@@ -485,6 +491,30 @@ mod tests {
             position: pos(x, y, floor)?,
             revision: 0,
         })
+    }
+
+    #[test]
+    fn nothing_beyond_the_reach_is_seen_on_any_floor() -> TestResult {
+        for settings in [
+            VisibilitySettings::REFERENCE,
+            VisibilitySettings::new(23, 23)?,
+        ] {
+            let reach = i32::try_from(settings.reach())?;
+            for (from, to) in (0..=15).flat_map(|from| (0..=15).map(move |to| (from, to))) {
+                let observer = pos(0, 0, from)?;
+                for near in -reach - 1..=reach + 1 {
+                    for far in [-reach - 1, reach + 1] {
+                        assert!(!settings.can_see(observer, pos(far, near, to)?));
+                        assert!(!settings.can_see(observer, pos(near, far, to)?));
+                    }
+                }
+            }
+        }
+        // The far corner of the reference view, seven floors down, lies at the reach.
+        assert_eq!(VisibilitySettings::REFERENCE.reach(), 16);
+        let top = pos(0, 0, 7)?;
+        assert!(VisibilitySettings::REFERENCE.can_see(top, pos(16, 14, 0)?));
+        Ok(())
     }
 
     /// (x_min, x_max, y_min, y_max) relative to the observer over which `target_floor` is visible.

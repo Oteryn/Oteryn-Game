@@ -31,6 +31,10 @@ pub enum SourceBossLever {
     FearFeaster,
     PaleWorm,
     Unwelcome,
+    DukeKrule,
+    EarlOsam,
+    LordAzaram,
+    ScarlettEtzel,
 }
 
 #[derive(Clone)]
@@ -59,6 +63,10 @@ impl SourceBossLever {
             Self::FearFeaster => "oteryn:boss.the_fear_feaster",
             Self::PaleWorm => "oteryn:boss.the_pale_worm",
             Self::Unwelcome => "oteryn:boss.the_unwelcome",
+            Self::DukeKrule => "oteryn:boss.duke_krule",
+            Self::EarlOsam => "oteryn:boss.earl_osam",
+            Self::LordAzaram => "oteryn:boss.lord_azaram",
+            Self::ScarlettEtzel => "oteryn:boss.scarlett_etzel",
         }
     }
 
@@ -78,6 +86,10 @@ impl SourceBossLever {
             Self::FearFeaster => "oteryn:creature.the_fear_feaster",
             Self::PaleWorm => "oteryn:creature.the_pale_worm",
             Self::Unwelcome => "oteryn:creature.the_unwelcome",
+            Self::DukeKrule => "oteryn:creature.duke_krule",
+            Self::EarlOsam => "oteryn:creature.earl_osam",
+            Self::LordAzaram => "oteryn:creature.lord_azaram",
+            Self::ScarlettEtzel => "oteryn:creature.scarlett_etzel",
         }
     }
 
@@ -93,6 +105,8 @@ impl SourceBossLever {
             // The qualified source levers use Crystal's 20-hour default or the
             // explicit 20-hour cooldown in the encounter definition.
             Self::DreadMaiden | Self::FearFeaster | Self::PaleWorm | Self::Unwelcome => 72_000,
+            // Crystal actions_*_lever.lua use the BossLever 20-hour default.
+            Self::DukeKrule | Self::EarlOsam | Self::LordAzaram | Self::ScarlettEtzel => 72_000,
         }
     }
 
@@ -266,7 +280,11 @@ impl DurabilityRoot {
                     | SourceBossLever::FearFeaster
                     | SourceBossLever::PaleWorm
                     | SourceBossLever::Cradle
-                    | SourceBossLever::Unwelcome => None,
+                    | SourceBossLever::Unwelcome
+                    | SourceBossLever::DukeKrule
+                    | SourceBossLever::EarlOsam
+                    | SourceBossLever::LordAzaram
+                    | SourceBossLever::ScarlettEtzel => None,
                 };
                 if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(

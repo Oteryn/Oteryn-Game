@@ -1,6 +1,7 @@
 use super::super::capabilities::SelectedCapabilities;
 use super::*;
 use crate::durability::fresh_admission_composition::ObservedFreshAdmission;
+use crate::gameplay_transport::connection::{refuse_permanently, settle_admission_step};
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::channel_switch::{SwitchLock, SwitchStatus};
 
@@ -58,7 +59,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let record = loop {
             match read {
                 Ok(record) => break record,
-                Err(CharacterAuthorityError::Unavailable(_)) => {
+                Err(CharacterAuthorityError::Unavailable(error)) => {
+                    if let Some(reason) = error.permanent_reason() {
+                        return Err(refuse_permanently("character_read", reason));
+                    }
                     if !budget.retries_unavailable(Unavailable).await {
                         return Err(Unavailable);
                     }
@@ -83,17 +87,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // commit refuses it again.
         if budget
             .retry_unavailable(async || {
-                self.root.await_ready().await.map_err(|_| Unavailable)?;
-                self.root
-                    .staff_admission_banned_beyond_namelock(
-                        self.character,
-                        record.account_id,
-                        character_id,
-                    )
-                    .await
-                    .map_err(|_| Unavailable)
+                if let Err(error) = self.root.await_ready().await {
+                    return settle_admission_step(Err(error));
+                }
+                settle_admission_step(
+                    self.root
+                        .staff_admission_banned_beyond_namelock(
+                            self.character,
+                            record.account_id,
+                            character_id,
+                        )
+                        .await,
+                )
             })
             .await?
+            .map_err(|reason| refuse_permanently("staff_ban", reason))?
         {
             return Err(Rejected);
         }
@@ -156,12 +164,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(fresh_grant_refusal)?;
             if budget
                 .retry_unavailable(async || {
-                    self.root
-                        .character_namelocked(self.character, character_id)
-                        .await
-                        .map_err(|_| Unavailable)
+                    settle_admission_step(
+                        self.root
+                            .character_namelocked(self.character, character_id)
+                            .await,
+                    )
                 })
                 .await?
+                .map_err(|reason| refuse_permanently("namelock", reason))?
             {
                 return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
             }
@@ -209,14 +219,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     _ => Unavailable,
                 })?;
             // LOOP-MAP-1: initialize selection and home-spawn factors before a player is admitted.
-            // Its epoch pass takes the shared holder too, so a busy holder is retried (DEFLAKE-3).
-            budget
-                .retry_unavailable(async || {
-                    self.initialize_cyclopedia_respawn()
-                        .await
-                        .map_err(|()| Unavailable)
-                })
-                .await?;
+            // Its epoch pass takes the shared holder too, so a busy holder is retried (DEFLAKE-3);
+            // stored World pins that this node can never match are refused at once.
+            self.admit_cyclopedia_respawn(&budget).await?;
             let mut flow = FreshAdmissionDurabilityFlowV1::begin(authorization, transition)
                 .map_err(|_| Rejected)?;
             let mut prepared = PreparedRequest(None);
@@ -237,16 +242,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if budget
                 .retry_unavailable(async || {
-                    self.root
-                        .read_channel_full(
-                            *attempt.character_id.as_bytes(),
-                            *self.world_id.as_bytes(),
-                            *self.channel_id.as_bytes(),
-                        )
-                        .await
-                        .map_err(|_| Unavailable)
+                    settle_admission_step(
+                        self.root
+                            .read_channel_full(
+                                *attempt.character_id.as_bytes(),
+                                *self.world_id.as_bytes(),
+                                *self.channel_id.as_bytes(),
+                            )
+                            .await,
+                    )
                 })
                 .await?
+                .map_err(|reason| refuse_permanently("channel_capacity", reason))?
             {
                 return Err(AdmissionRefusal::ChannelSwitch(SwitchStatus {
                     lock: SwitchLock::ChannelFull,

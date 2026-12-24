@@ -26,6 +26,7 @@ enum Case {
     Control,
     BusyResume,
     BusyResumeOccupied,
+    TimedSwap,
 }
 
 #[test]
@@ -41,6 +42,12 @@ fn train5_stateless_step_portal_busy_drain_resume_leaves_no_actor_on_the_source(
 #[test]
 fn train5_stateless_step_portal_busy_resume_returns_onto_an_occupied_splash() -> TestResult {
     scenario(Case::BusyResumeOccupied)
+}
+
+/// The real STEP path publishes a callback's timed swap, and its timer reverts it.
+#[test]
+fn train5_stateless_step_portal_opens_and_reverts_a_timed_swap() -> TestResult {
+    scenario(Case::TimedSwap)
 }
 
 #[test]
@@ -193,6 +200,8 @@ fn scenario(case: Case) -> TestResult {
             } else if matches!(case, Case::BusyResume | Case::BusyResumeOccupied) {
                 let occupied = matches!(case, Case::BusyResumeOccupied);
                 busy_resume(&mut owner, &mut admitted, deps.actor, occupied).await?;
+            } else if matches!(case, Case::TimedSwap) {
+                timed_swap(&mut owner, &mut admitted, origin).await?;
             } else {
                 reject_changed(&mut owner, &mut admitted, origin, case).await?;
             }
@@ -587,7 +596,9 @@ async fn reject_changed(
             )
             .await;
         }
-        Case::Route | Case::BusyResume | Case::BusyResumeOccupied => return Err("expected a changed-source case".into()),
+        Case::Route | Case::BusyResume | Case::BusyResumeOccupied | Case::TimedSwap => {
+            return Err("expected a changed-source case".into());
+        }
     };
     assert!(owner.states.quest_callbacks.fixture.set(overrides).is_ok());
     // Crystal binds the action to the cliff item. Without it only walkable grass is left, so the
@@ -604,4 +615,66 @@ async fn reject_changed(
         destination,
     )
     .await
+}
+
+async fn timed_swap(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    origin: Position,
+) -> TestResult {
+    let mut entry = callback("waterfall-cliff")?;
+    let cliff = entry.selector.position.ok_or("cliff source")?;
+    let landing = entry.teleport.ok_or("cliff landing")?;
+    let map = owner.bundle_map().ok_or("Waterfall map")?;
+    let at = |pos: Position| TilePos {
+        x: pos.x,
+        y: pos.y,
+        floor: pos.floor,
+    };
+    let source = at(cliff);
+    let (ordinal, id) = map
+        .overlay
+        .base()
+        .tile(source.x, source.y, source.floor)
+        .and_then(|tile| tile.ground())
+        .ok_or("cliff ground")?;
+    let ground = map
+        .facts
+        .base_entry(source, ordinal, id)
+        .ok_or("cliff ground facts")?
+        .appearance_id;
+    // A blocked neighbour of the source, held closed by the swap.
+    let beside = point(origin.x, origin.y - 1, origin.floor);
+    entry.effects.timed_swap = Some(oteryn_gameplay_quests::quest::world_callbacks::TimedSwap {
+        swap: "t15/step".into(),
+        duration_ms: 60_000,
+        refuse_while_open: false,
+        tiles: vec![oteryn_gameplay_quests::quest::world_callbacks::SwapTile {
+            position: beside,
+            items: vec![ground],
+            blocked: true,
+        }],
+    });
+    assert!(
+        owner
+            .states
+            .quest_callbacks
+            .fixture
+            .set(vec![entry])
+            .is_ok()
+    );
+    assert!(!map.facts.timed_swap_open("t15/step"));
+    step(
+        owner,
+        admitted,
+        StepDirection::West,
+        StepDisposition::Moved,
+        landing,
+    )
+    .await?;
+    let map = owner.bundle_map().ok_or("Waterfall map")?;
+    assert!(map.facts.timed_swap_open("t15/step"));
+    assert!(map.facts.expire_movement_items(u64::MAX) >= 1);
+    assert!(!map.facts.timed_swap_open("t15/step"));
+    Ok(())
 }

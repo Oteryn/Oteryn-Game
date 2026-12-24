@@ -714,10 +714,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .map(|name| crate::domain::character_name::CharacterName::parse(name))
             .collect::<Result<Vec<_>, _>>()
             .ok()?;
-        self.root
+        match self
+            .root
             .read_console_levels(self.character, *self.world_id.as_bytes(), names)
             .await
-            .ok()
+        {
+            Ok(levels) => Some(levels),
+            Err(error) => {
+                if let CharacterAuthorityError::Unavailable(error) = &error
+                    && let Some(busy) = checkout_outcome(error)
+                {
+                    // The client asks on its own: waiting here would hold the player's next frames.
+                    park_command(busy);
+                } else {
+                    operator_event(&format!(
+                        "event=chat_console_levels_refused error={error:?}"
+                    ));
+                }
+                None
+            }
+        }
     }
 
     async fn chat_intent(

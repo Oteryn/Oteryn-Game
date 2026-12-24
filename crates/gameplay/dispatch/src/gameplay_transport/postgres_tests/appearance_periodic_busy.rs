@@ -248,6 +248,7 @@ impl FreshAdmissionAuthority for ProjectionOwner<'_, '_, '_, '_> {
             }
             Err(
                 ObservationError::Unavailable
+                | ObservationError::SlowReads
                 | ObservationError::Changed { .. }
                 | ObservationError::RespawnPending,
             ) => self.unavailable.set(self.unavailable.get() + 1),

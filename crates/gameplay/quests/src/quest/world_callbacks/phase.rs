@@ -128,9 +128,14 @@ pub fn exclusive(left: &Callback, right: &Callback) -> bool {
         .as_ref()
         .zip(right.effects.base_vocation.as_ref())
         .is_some_and(|(left, right)| left != right);
+    let storage_branch = left.trigger == Trigger::Use
+        && left.effects.storage_branch
+        && right.effects.storage_branch
+        && left.item_on_target == right.item_on_target;
     left.actor_kind == ActorKind::Player
         && right.actor_kind == ActorKind::Player
         && (paired
+            || storage_branch
             || distinct_vocation
             || source_trial
             || matches!(left.trigger, Trigger::StepIn | Trigger::StepOut))
@@ -139,9 +144,9 @@ pub fn exclusive(left: &Callback, right: &Callback) -> bool {
         && left.quest == right.quest
         && (distinct_vocation
             || left.storage.iter().any(|a| {
-                (a.preserve || a.read_only || source_trial || paired)
+                (a.preserve || a.read_only || source_trial || paired || storage_branch)
                     && right.storage.iter().any(|b| {
-                        (b.preserve || b.read_only || source_trial || paired)
+                        (b.preserve || b.read_only || source_trial || paired || storage_branch)
                             && a.track == b.track
                             && (a.maximum < b.minimum || b.maximum < a.minimum)
                     })

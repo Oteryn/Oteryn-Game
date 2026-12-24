@@ -798,6 +798,7 @@ where
             Ok(()) => {}
             Err(
                 ObservationError::HolderBusy
+                | ObservationError::SlowReads
                 | ObservationError::Changed { .. }
                 | ObservationError::RespawnPending,
             ) => return Ok(()),
@@ -1159,7 +1160,7 @@ where
             *step = "cyclopedia_tracker_write";
             cyclopedia_tracker::emit(stream, session).await?;
         }
-        Err(ObservationError::HolderBusy) => {
+        Err(ObservationError::HolderBusy | ObservationError::SlowReads) => {
             // The last published interest set still identifies the client's visible peers.
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;

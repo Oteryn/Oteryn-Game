@@ -79,7 +79,7 @@ pub(super) async fn apply(
                 definition: request.definition.clone(),
                 target: request.target.clone(),
                 occurred_at_unix_ms: request.occurred_at_unix_ms,
-                server_build_id: "oteryn-game-server".into(),
+                server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
             };
             timed::validate_expiry(&expiry)?;
             let tuple = tx.tuple();

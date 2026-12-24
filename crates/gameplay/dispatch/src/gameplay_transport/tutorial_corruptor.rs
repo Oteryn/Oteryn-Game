@@ -77,7 +77,7 @@ fn guaranteed_entry(item: LootDefinitionRef) -> LootTableEntry {
         min_count: 1,
         max_count: 1,
         probability_ppm: Some(1_000_000),
-        // Ordinary rolls apply a 95..=105% dynamic factor even at 100% chance.
+        // Ordinary rolls below 100% apply a 95..=105% dynamic factor.
         // Existing rated chances allow 2M: 2M * 95% exceeds every 0..1M draw.
         details: LootEntryDetails {
             rated_probability_ppm: Some(2_000_000),
@@ -102,6 +102,8 @@ mod tests {
         );
         let mut ordinary = guaranteed_entry(item.clone());
         ordinary.details.rated_probability_ppm = None;
+        // One ppm below certainty: a full chance takes no factor and never misses.
+        ordinary.probability_ppm = Some(999_999);
         let fixed = LootTableDefinition {
             algorithm: crate::combat::LootSelectionAlgorithm::IndependentBernoulliPpm,
             entries: vec![ordinary.clone(), guaranteed_entry(item)],
@@ -136,7 +138,7 @@ mod tests {
         }
         assert!(
             low_factor_witness.is_some(),
-            "exercise a nominal100% entry rejected by low factor/high draw"
+            "exercise a near-certain entry rejected by low factor/high draw"
         );
         assert!(ordinary_witness);
         Ok(())

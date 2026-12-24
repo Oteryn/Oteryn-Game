@@ -16,7 +16,7 @@ sql-read-28 C1-STATIC crates/gameplay/durability/src/durability/house_scope_hand
 sql-read-08 C1-STATIC crates/gameplay/durability/src/durability/hunting_xp.rs:120 game_character_store_xp_boosts | Hunting experience reflects the active boost.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/item_craft/crusher.rs:287 game_atelier_decision_root | Atelier decisions use the configured decision root.
 sql-read-13 C1-STATIC crates/gameplay/durability/src/durability/item_forge_live/storage.rs:288 game_forge_decision_root | Forge decisions use the configured decision root.
-sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/item_imbuement.rs:537 game_type2_audit_activation | Audit producers use the configured activation.
+sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/item_imbuement.rs:615 game_type2_audit_activation | Audit producers use the configured activation.
 sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/floor_transform/expiry.rs:124 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
 sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/floor_transform/expiry.rs:34 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
 sql-read-17 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/monster_item_push.rs:97 game_monster_item_push_stack_profiles | Monster movement uses the admitted stack profile.

@@ -76,6 +76,7 @@ fn c20c_first_logout_retries_late_monk_fence_checkout_postgres() -> TestResult {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     Weeping,
+    WeepingOtherContent,
     Condition,
     Environment,
     PveLogout,
@@ -137,10 +138,18 @@ fn weeping_outfit_postgres_relogin_preserves_its_remaining_protection() -> TestR
     on_thread(admin, Case::Weeping)
 }
 
+#[test]
+fn weeping_outfit_postgres_relogin_under_other_content_drops_only_the_look() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    on_thread(admin, Case::WeepingOtherContent)
+}
+
 const WEEPING_OUTFIT: &str = "srx3:soul-war:weeping-outfit";
 
 async fn scenario(h: &Harness, case: Case) -> TestResult {
-    let with_weeping = case == Case::Weeping;
+    let with_weeping = matches!(case, Case::Weeping | Case::WeepingOtherContent);
     let with_environment = case == Case::Environment;
     let recovery = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
@@ -313,6 +322,17 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         .await?;
         assert_eq!(aged.rows_affected(), 1);
     }
+    if case == Case::WeepingOtherContent {
+        let released = sqlx::query(
+            "UPDATE game_character_condition_snapshots SET content_digest = $2 \
+             WHERE character_id = encode($1,'hex')::uuid AND content_digest <> $2",
+        )
+        .bind(old_fence.character_id.as_bytes().as_slice())
+        .bind([0xa5_u8; 32].as_slice())
+        .execute(&h.pool)
+        .await?;
+        assert_eq!(released.rows_affected(), 1);
+    }
 
     let fresh_deps = Dependencies::new()?;
     let mut fresh_owner = fresh_deps.owner(h, &authority);
@@ -441,6 +461,44 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             .owned_conditions()
             .clone()
     };
+    if case == Case::WeepingOtherContent {
+        assert!(
+            restored.get(ConflictKey::Outfit).is_none(),
+            "a look saved under other content ends"
+        );
+        verify_restored_phase(restored, ends_in)?;
+        assert_eq!(
+            fresh_owner.logout_session(fresh).await,
+            LogoutReply::Result(LogoutResult::Accepted)
+        );
+        let healed = h
+            .root
+            .read_character_conditions(&authority, old_fence.character_id)
+            .await
+            .map_err(debug)?
+            .ok_or("snapshot after the healed login")?;
+        assert_eq!(
+            healed.lease_generation,
+            fresh_fence.character_lease_generation
+        );
+        assert_eq!(
+            healed.content_digest,
+            fresh_deps
+                .runtime
+                .lock()
+                .await
+                .content_pin()
+                .server_artifact_digest()
+        );
+        let rows = healed.conditions["conditions"]
+            .as_array()
+            .ok_or("healed conditions")?;
+        let saves = |key: &str| rows.iter().any(|row| row["definition"]["key"] == key);
+        assert!(saves("fixture:c08.native.regeneration"));
+        assert!(!saves(WEEPING_OUTFIT));
+        eprintln!("CONDITION_OTHER_CONTENT POSTGRES_CASE_COMPLETED");
+        return Ok(());
+    }
     if with_weeping {
         let outfit = restored
             .get(ConflictKey::Outfit)

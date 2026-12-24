@@ -26,6 +26,7 @@ enum Case {
     PusherReplaced,
     TargetReplaced,
     StepClock,
+    Diagonal,
 }
 
 fn player_push_case(name: &'static str, case: Case) -> TestResult {
@@ -38,7 +39,7 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
             run(async |admin| {
                 let h = Harness::create_with_admission_seed(admin, name, true, false).await?;
                 let recovery = match case {
-                    Case::StepClock => {
+                    Case::StepClock | Case::Diagonal => {
                         prepare_current_session(&h).await?;
                         None
                     }
@@ -142,6 +143,7 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
 
                 let (pusher, pushed, destination) = match case {
                     Case::PusherReplaced | Case::StepClock => (primary, peer, at(4, 2)),
+                    Case::Diagonal => (primary, peer, at(4, 3)),
                     Case::TargetReplaced => (peer, primary, at(1, 2)),
                 };
                 let pusher_actor = pusher.runtime_actor.ok_or("pusher actor")?;
@@ -169,6 +171,13 @@ fn player_push_case(name: &'static str, case: Case) -> TestResult {
                         tokio::time::advance(due.saturating_duration_since(tokio::time::Instant::now())).await;
                         assert_eq!(owner.begin_actor_step_now(target_actor, &holder).await, None);
                         tokio::time::resume();
+                    }
+                    Case::Diagonal => {
+                        assert_eq!(push.await, CreaturePushDisposition::Moved);
+                        assert_eq!(
+                            owner.runtime.lock().await.read_actor_position(target_actor).map_err(debug)?.position(),
+                            destination,
+                        );
                     }
                     Case::PusherReplaced | Case::TargetReplaced => {
                         let origin = owner.runtime.lock().await.read_actor_position(target_actor).map_err(debug)?;
@@ -258,4 +267,10 @@ fn pusher_reconnect_during_target_step_revokes_old_push() -> TestResult {
 #[test]
 fn target_reconnect_during_forced_step_revokes_old_publication() -> TestResult {
     player_push_case("m04_target_replaced", Case::TargetReplaced)
+}
+
+// Crystal 201189f8 src/game/game.cpp:1667-1770: a player is pushed diagonally like any creature.
+#[test]
+fn player_push_moves_diagonally() -> TestResult {
+    player_push_case("m04_diagonal", Case::Diagonal)
 }

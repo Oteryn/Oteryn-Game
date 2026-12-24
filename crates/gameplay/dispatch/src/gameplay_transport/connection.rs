@@ -902,6 +902,42 @@ pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
+/// Names one step before a session exists that no retry can complete: the stored state or this
+/// node's content must change first. Step and reason only, never a player identity.
+pub(super) fn report_permanent_admission_failure(step: &'static str, reason: &'static str) {
+    let trace = diagnostic_connection_trace().map(super::format_connection_trace);
+    let mut line = oteryn_error_codes::Line::new(
+        oteryn_error_codes::Level::Error,
+        "admission",
+        "admission_permanent_failure",
+    )
+    .field("step", oteryn_error_codes::FieldValue::Token(step))
+    .field("reason", oteryn_error_codes::FieldValue::Token(reason));
+    if let Some(trace) = trace.as_deref() {
+        line = line.trace(trace);
+    }
+    oteryn_error_codes::emit("oteryn-game-server", &line);
+}
+
+/// The refusal of such a step: named for the operator, silent for the client as before.
+pub(super) fn refuse_permanently(step: &'static str, reason: &'static str) -> AdmissionRefusal {
+    report_permanent_admission_failure(step, reason);
+    AdmissionRefusal::Unavailable
+}
+
+/// Splits a durable step for the admission retry loop: a failure that can pass is the error the
+/// budget retries, a permanent one is a value that ends the loop with its fixed log token.
+pub(super) fn settle_admission_step<T>(
+    result: Result<T, crate::durability::DurabilityError>,
+) -> Result<Result<T, &'static str>, AdmissionRefusal> {
+    match result {
+        Ok(value) => Ok(Ok(value)),
+        Err(error) => error
+            .permanent_reason()
+            .map_or(Err(AdmissionRefusal::Unavailable), |reason| Ok(Err(reason))),
+    }
+}
+
 /// The terminal outcome of one `ACCOUNT_ACHIEVEMENTS_QUERY` (display contract §3.3, §4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountAchievementsReply {

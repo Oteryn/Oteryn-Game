@@ -1,6 +1,6 @@
 //! Exercise World selection and migration 3359 through the fenced respawn owner.
 use crate::bestiary_postgres_harness as fixture;
-use crate::durability::character_cyclopedia::CyclopediaWorldBinding;
+use crate::durability::character_cyclopedia::{CyclopediaEpochError, CyclopediaWorldBinding};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
 #[test]
@@ -310,7 +310,7 @@ async fn verify(h: &fixture::Harness) -> fixture::TestResult {
             h.root
                 .prepare_cyclopedia_epoch(&authority, &h.node, &permit, historical)
                 .await,
-            Err(crate::durability::DurabilityError::InvalidStoredState)
+            Err(CyclopediaEpochError::AreaPinMismatch)
         ),
         "even a settled epoch rejects a mismatched area pin"
     );

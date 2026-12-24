@@ -984,7 +984,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 allow_entry_threshold: true,
                             }
                             .validates(
-                                crate::durability::house_transfer::HouseAdmissionRead {
+                                &crate::durability::house_transfer::HouseAdmissionRead {
                                     interior: read.interior,
                                     hirelings: read.hirelings,
                                     door_access: read.door_access,
@@ -1020,7 +1020,7 @@ pub(super) struct PlacementCheck<'a, 'root, 'authority, 'scope> {
 impl PlacementCheck<'_, '_, '_, '_> {
     pub(super) fn validates(
         &self,
-        read: crate::durability::house_transfer::HouseAdmissionRead,
+        read: &crate::durability::house_transfer::HouseAdmissionRead,
     ) -> bool {
         let Some(content) = self
             .owner
@@ -1102,7 +1102,7 @@ impl PlacementCheck<'_, '_, '_, '_> {
         {
             return false;
         }
-        for hireling in read.hirelings {
+        for hireling in &read.hirelings {
             if hireling.house.as_deref() != Some(self.candidate.house.as_str())
                 || hireling.world != *self.owner.world_id.as_bytes()
             {
@@ -1119,6 +1119,34 @@ impl PlacementCheck<'_, '_, '_, '_> {
             }
         }
         true
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// A saved House row names the content that wrote it. While its tile still exists and is
+    /// still this House's, the place is kept under the current pin; `None` means the place is
+    /// gone. The saved row itself stays the exact-row fence of the handoff.
+    pub(super) fn repinned_house_record(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        house: &str,
+        position: LocalPosition,
+        saved: LastPositionRecord,
+    ) -> Option<LastPositionRecord> {
+        let cells = self.movement_cells();
+        let at = cell(movement(position));
+        if cells.index().lookup(cells.scope(), at).is_err()
+            || !is_house_cell(cells, self.bundle_map(), house, at)
+        {
+            return None;
+        }
+        let pin = runtime.content_pin();
+        Some(LastPositionRecord {
+            coordinate_frame_digest: pin.frame_binding_digest(),
+            map_revision_digest: runtime.map_revision_digest(),
+            server_artifact_digest: pin.server_artifact_digest(),
+            ..saved
+        })
     }
 }
 

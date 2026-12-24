@@ -533,7 +533,7 @@ pub(crate) async fn apply(
             transaction_id: payment.transaction_id,
             event_id: payment.event_id,
             occurred_at_unix_ms: payment.occurred_at_unix_ms,
-            server_build_id: "oteryn-game-server".into(),
+            server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
             change: payment.coins.clone(),
         };
         match burn_quest_reward_fee_in_transaction(tx, &fence, &request, tuple).await {

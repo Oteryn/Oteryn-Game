@@ -173,3 +173,55 @@ async fn seed_epoch(h: &Harness, world: crate::foundation::WorldId, epoch: u64, 
     assert!(day.is_some());
     Ok(())
 }
+
+#[test]
+fn a_new_reset_gives_the_drain_one_daily_state() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| drain_scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "drain reset scenario panicked")??;
+    Ok(())
+}
+
+fn drain_scenario() -> TestResult {
+    run(async |admin| {
+        let h =
+            Harness::create_with_admission_seed(admin, "drain_daily_state", true, false).await?;
+        super::reset();
+        prepare_current_session(&h).await?;
+        let world = Dependencies::new()?.admitted.world_id;
+        let drawn = |epoch| {
+            oteryn_gameplay_world_change::recipes::Selected::roll(world.as_bytes(), epoch)
+                .is_ok_and(|day| day.active().any(|(d, _)| d.key == "down_the_drain"))
+        };
+        let rolled = |epoch| {
+            crate::durability::world_event::changes::roll(world, epoch, 0)
+                .ok()
+                .and_then(|day| day.down_the_drain)
+        };
+        // Days on which the two draws disagree, one in each direction.
+        let mut epochs = Vec::new();
+        for want in [true, false] {
+            let epoch = (1..500)
+                .find(|epoch| drawn(*epoch) == want && rolled(*epoch) == Some(!want))
+                .ok_or("disagreeing epoch")?;
+            epochs.push((epoch, want));
+        }
+        epochs.sort_unstable();
+        let map_revision = format!("sha256:{}", "a7".repeat(32));
+        for (epoch, want) in epochs {
+            seed_epoch(&h, world, epoch, &map_revision).await?;
+            let day = h
+                .root
+                .world_changes(world, epoch)
+                .await?
+                .ok_or("stored day")?;
+            assert_eq!(day.down_the_drain, Some(want));
+        }
+        h.cleanup().await
+    })
+}

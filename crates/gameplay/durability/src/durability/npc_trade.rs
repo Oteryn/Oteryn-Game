@@ -10,15 +10,19 @@
 //!   the uncovered remainder from the current eligible Account Bank; V1 remains coins-only. Change is
 //!   minted as platinum then gold, and the bought item is minted as one fresh stack. Every MINT
 //!   takes a new direct entry after the highest ordinal the backpack held.
-//! - SELL (§5.4): one BURN of the first live direct entry in display order holding the offer's
-//!   definition at its current revision with enough units, no contents and its default state,
-//!   then the coin MINT of the price: crystal, platinum, gold, each only when positive, each at
-//!   most 100. Free entries are counted after the burn.
+//! - SELL (§5.4): one BURN of the first live stack in display order holding the offer's
+//!   definition at its current revision with enough units, no contents and its default state, or
+//!   the BURNs of as many such stacks as the units span, then the coin MINT of the price:
+//!   crystal, platinum, gold, each only when positive, each at most 100. Free entries are
+//!   counted after the burn.
 //!
-//! - SELL_ALL (NPC-TRADE-SELLALL-1, `commit_npc_sell_all`): the SELL of every live direct entry
+//! - SELL_ALL (NPC-TRADE-SELLALL-1, `commit_npc_sell_all`): the SELL of the first 20 live stacks
 //!   holding the offer's definition at its current revision with no contents and its default
 //!   state, each burned whole in display order, for `unit_price` per unit, under the coin MINT and
 //!   free-entry rules of SELL. The stored and audited quantity is the units sold.
+//!
+//! Both sales take stacks out of the main backpack and of every bag inside it (migration 5227,
+//! Crystal 201189f8 npc.cpp `onPlayerSellItem`). A quiver and the inboxes are not a source.
 //!
 //! The cause record is keyed by (occurrence, Character) forever: a replay with the same binding
 //! returns the first outcome without reacquiring session authority, a changed binding conflicts.
@@ -768,9 +772,10 @@ fn plan_sell(
     total: u64,
     units: u32,
     capacity: usize,
-    entries: &[Entry],
+    (entries, stock): (&[Entry], &[Entry]),
 ) -> Result<Plan> {
-    Ok(rules::plan_sell_for(&plan_input(request), total, units, capacity, entries)?.into())
+    let input = plan_input(request);
+    Ok(rules::plan_sell_for(&input, total, units, capacity, entries, stock)?.into())
 }
 
 /// A sell-all's plan with its total and the units it sells.
@@ -778,9 +783,10 @@ fn plan_sell_all(
     request: &NpcTradeRequest,
     capacity: usize,
     entries: &[Entry],
+    stock: &[Entry],
 ) -> Result<(Plan, u64, u32)> {
-    let (plan, units) =
-        rules::plan_sell_all(&plan_input(request), request.unit_price, capacity, entries)?;
+    let input = plan_input(request);
+    let (plan, units) = rules::plan_sell_all(&input, request.unit_price, capacity, entries, stock)?;
     let total = plan.minted_gold_units;
     Ok((plan.into(), total, units))
 }
@@ -1278,10 +1284,21 @@ impl DurabilityRoot {
                         && (yeo_position != Some(yeo::POSITION) || !yeo::matches(&request)) {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
+                    // A sale takes stacks out of the bags too. Their rows are locked first, in the
+                    // order of their ids.
+                    let carried = if request.cause.side == NpcTradeSide::Sell {
+                        match super::backpack_tree::lock(&mut tx, fence.character_id, world_id).await? {
+                            Some(carried) => carried,
+                            None => return Ok(Err(NpcTradeError::CapacityExceeded)),
+                        }
+                    } else {
+                        Vec::new()
+                    };
                     let mut entries = lock_entries(&mut tx, &backpack, world_id, request.fluid_subtype.unwrap_or(0), &request.item.definition.production_key).await?;
-                    let shop = shop_options::Materialized::resolve(
+                    let mut shop = shop_options::Materialized::resolve(
                         &mut tx, &fence, &request, priced, &mut entries,
                     ).await?;
+                    let stock = shop.stock(&mut tx, world_id, &request, &carried, &entries).await?;
                     let sinatuki = request.cause.side == NpcTradeSide::Exchange
                         && request.cause.npc_key == sinatuki_exchange::NPC;
                     let mut fish = None;
@@ -1315,9 +1332,9 @@ impl DurabilityRoot {
                         if !fits { return Ok(Err(NpcTradeError::DoesNotFit)); }
                     }
                     let plan = if let Some(currency) = &currency {
-                        item_currency::plan(&request, currency, priced, capacity, &entries)
-                    } else if let Some(plan) = fish_plan { Ok(plan) } else if yeo_position.is_some() {yeo::plan(&request,capacity,&entries,tx.tuple().tuple()).map(|plan|(plan,0,1))} else if hireling_sell {sell_hireling::plan(&request,priced,capacity,&entries)} else {match (priced, request.cause.side) {
-                        (None, _) => plan_sell_all(&request, capacity, &entries),
+                        item_currency::plan(&request, currency, priced, capacity, (&entries, &stock))
+                    } else if let Some(plan) = fish_plan { Ok(plan) } else if yeo_position.is_some() {yeo::plan(&request,capacity,&entries,tx.tuple().tuple()).map(|plan|(plan,0,1))} else if hireling_sell {sell_hireling::plan(&request,priced,capacity,&entries,&stock)} else {match (priced, request.cause.side) {
+                        (None, _) => plan_sell_all(&request, capacity, &entries, &stock),
                         (Some((total, units)), NpcTradeSide::Buy) => {
                             let total = match shop_options::total(shop.bag_ids.len(), total) {
                                 Ok(total) => total,
@@ -1326,7 +1343,7 @@ impl DurabilityRoot {
                             plan_buy(&request, total, units, capacity, &entries, tx.tuple().tuple(), super::bank::fee_payer_is_junior(fence.character_id))
                                 .map(|plan| (plan, total, units))
                         },
-                        (Some((total, units)), NpcTradeSide::Sell) => plan_sell(&request, total, units, capacity, &entries)
+                        (Some((total, units)), NpcTradeSide::Sell) => plan_sell(&request, total, units, capacity, (&entries, &stock))
                             .map(|plan| (plan, total, units)),
                         (Some(_), NpcTradeSide::Exchange) => {
                             if request.cause.npc_key == obsidian_knife::NPC { obsidian_knife::plan(&request, capacity, &entries) }
@@ -1340,7 +1357,7 @@ impl DurabilityRoot {
                         Err(error) => return Ok(Err(error)),
                     };
                     // Direct slots and the carried tree are independent limits.
-                    // Only whole direct burns free a slot in the carried tree.
+                    // Only a whole burn of a carried item frees a place in the carried tree.
                     let direct_delta: i64 = plan.lines.iter().map(|line| {
                         i64::from(line.quantity_before == 0)
                             - i64::from(line.quantity_after == 0 && !shop.equipment.contains_key(&line.item_instance_id))
@@ -1652,6 +1669,10 @@ fn trade_message(
                 source_equipment_slot: shop.equipment.get(&line.item_instance_id)
                     .and_then(|slot| u32::try_from(*slot).ok()),
                 placement_ordinal: line.placement_ordinal,
+                source_parent_item_instance_id: shop
+                    .nested
+                    .get(&line.item_instance_id)
+                    .map(|bag| bag.to_vec()),
             })
             .collect(),
     }
@@ -1766,6 +1787,16 @@ async fn apply_trade(
             }
             if line.quantity_after == 0 && shop.equipment.contains_key(&line.item_instance_id) {
                 shop.remove_equipment(tx, fence, line).await?;
+            } else if line.quantity_after == 0
+                && let Some(bag) = shop.nested.get(&line.item_instance_id)
+            {
+                super::backpack_tree::remove_from_bag(
+                    tx,
+                    &line.item_instance_id,
+                    bag,
+                    line.placement_ordinal,
+                )
+                .await?;
             } else if line.quantity_after == 0 {
                 let removed = sqlx::query(
                     "DELETE FROM game_item_container_entries \
@@ -1827,9 +1858,10 @@ async fn apply_trade(
         }
         sqlx::query(
             "INSERT INTO game_npc_trade_lines(transaction_id, line_ordinal, line_kind, \
-               item_instance_id, placement_ordinal, coin_worth, quantity_before, quantity_after) \
+               item_instance_id, placement_ordinal, coin_worth, quantity_before, quantity_after, \
+               source_parent_item_instance_id) \
              VALUES (encode($1,'hex')::uuid, $2, $3, encode($4,'hex')::uuid, \
-               $5::text::numeric(20,0), $6, $7, $8)",
+               $5::text::numeric(20,0), $6, $7, $8, encode($9,'hex')::uuid)",
         )
         .bind(request.transaction_id.as_slice())
         .bind(ordinal)
@@ -1842,6 +1874,11 @@ async fn apply_trade(
         .bind(line.coin.map(|coin| coin.worth()).map(gold).transpose()?)
         .bind(i64::from(line.quantity_before))
         .bind(i64::from(line.quantity_after))
+        .bind(
+            shop.nested
+                .get(&line.item_instance_id)
+                .map(|bag| bag.as_slice()),
+        )
         .execute(&mut **tx)
         .await?;
         if line.kind == NpcTradeLineKind::ItemMint
