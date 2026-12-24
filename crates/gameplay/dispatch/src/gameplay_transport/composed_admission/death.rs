@@ -1,4 +1,4 @@
-use super::death_handover::{HandedDeath, HandedTurn};
+use super::death_handover::HandedDeath;
 use super::*;
 use crate::durability::character_death::CommittedCharacterDeath;
 use crate::durability::character_last_position::LastVitals;
@@ -65,93 +65,63 @@ struct RespawnProgress {
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// One cadence turn of a dead player: its lethal vitals, or its settlement and respawn.
     ///
-    /// The connection of the dead player awaits this turn and answers nothing meanwhile, so the
-    /// turn is made once. A settlement needs the holder for about ten passes in a row, each a
-    /// single checkout here; a refused one is handed to the Channel's owner, which waits in the
-    /// queue for it ([`Self::run_handed_deaths`]), and the cadence goes on until it has an outcome.
+    /// The lethal vitals leave at once: they wait for no pass. The connection of the dead player
+    /// awaits this turn and answers nothing meanwhile, so the settlement is tried once. It needs
+    /// the holder for about ten passes in a row, each a single checkout here; a refused one is
+    /// handed to the Channel's owner, which waits in the queue for it
+    /// ([`Self::run_handed_deaths`]), and the cadence goes on until it has an outcome.
     pub(super) async fn tick_player_death(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         generation: u64,
         death: actor_spell::PlayerDeath,
-        turn: (Option<(u64, actor_spell::ActorVitals)>, bool),
+        (lethal, occurrence_selected): (Option<(u64, actor_spell::ActorVitals)>, bool),
     ) -> Option<(u64, actor_spell::ActorVitals)> {
+        if let Some((revision, mut vitals)) = lethal {
+            if occurrence_selected {
+                vitals.death_occurrence_id =
+                    self.lethal_vitals_occurrence(actor, session, death).await;
+            }
+            return Some((revision, vitals));
+        }
         let handed = HandedDeath {
             actor,
             session,
             generation,
             death,
-            lethal: turn.0.is_some(),
         };
-        // Lethal vitals without an identity need no pass and wait for nobody.
-        if !matches!(turn, (Some(_), false)) {
-            match self.states.death_handovers.turn(handed) {
-                HandedTurn::Own => {}
-                HandedTurn::Pending => return None,
-                HandedTurn::Identity(identity) => {
-                    return turn.0.map(|(revision, mut vitals)| {
-                        vitals.death_occurrence_id = identity;
-                        (revision, vitals)
-                    });
-                }
-            }
+        if self.states.death_handovers.settling(handed) {
+            return None;
         }
-        let (outcome, refused) = crate::durability::observe_checkout_refusal(Box::pin(
-            self.player_death_turn(actor, session, death, turn),
-        ))
+        let (respawned, refused) = crate::durability::observe_checkout_refusal(Box::pin(async {
+            self.end_death_summons(actor, session, death).await?;
+            self.respawn_after_death(actor, session, death).await
+        }))
         .await;
-        if outcome.is_none() && refused.is_some() {
+        if respawned.is_none() && refused.is_some() {
             self.states.death_handovers.hand(handed);
         }
-        outcome
+        respawned
     }
 
-    async fn player_death_turn(
+    /// The identity of the lethal delta. The runtime minted it with the lethal hit, and the
+    /// settlement that follows commits its receipt under the same occurrence. A session without
+    /// a progression binding cannot commit a death, so its delta has none.
+    async fn lethal_vitals_occurrence(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         death: actor_spell::PlayerDeath,
-        (lethal, occurrence_selected): (Option<(u64, actor_spell::ActorVitals)>, bool),
-    ) -> Option<(u64, actor_spell::ActorVitals)> {
-        if let Some((revision, mut vitals)) = lethal {
-            if occurrence_selected {
-                vitals.death_occurrence_id = self
-                    .lethal_vitals_occurrence(actor, session, death)
-                    .await
-                    .ok()?;
-            }
-            return Some((revision, vitals));
-        }
-        self.end_death_summons(actor, session, death).await?;
-        self.respawn_after_death(actor, session, death).await
-    }
-
-    /// Resolves the lethal delta's identity. An absent ID means a definitive
-    /// non-durable death. An error leaves the revision pending for another tick.
-    pub(super) async fn lethal_vitals_occurrence(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        death: actor_spell::PlayerDeath,
-    ) -> Result<Option<[u8; 16]>, ()> {
+    ) -> Option<[u8; 16]> {
+        let mut occurrence = *death.occurrence.as_bytes();
         if self.runtime.lock().await.is_tibiadrome(actor) {
-            // The runtime already minted a fresh occurrence for this lethal hit.
-            // Changing only its version preserves uniqueness within the Drome,
+            // Changing only the version preserves uniqueness within the Drome,
             // and the receipt type accepts only UUIDv7.
-            let mut occurrence = *death.occurrence.as_bytes();
             occurrence[6] = 0x80 | (occurrence[6] & 0x0f);
-            return Ok(Some(occurrence));
+            return Some(occurrence);
         }
-        self.end_death_summons(actor, session, death)
-            .await
-            .ok_or(())?;
-        let (settled, receipt) = self.settle_death(actor, session, death, false).await;
-        match (settled, receipt) {
-            (_, Some(receipt)) => Ok(Some(*receipt.occurrence.as_bytes())),
-            (SessionDeath::NoDurableDeath, None) => Ok(None),
-            (SessionDeath::Durable | SessionDeath::Retry, None) => Err(()),
-        }
+        self.progression_binding(session).map(|_| occurrence)
     }
 
     pub(super) async fn end_death_summons(

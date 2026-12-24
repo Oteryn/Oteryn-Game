@@ -7,14 +7,13 @@ use super::*;
 use std::sync::{Arc, Mutex as LeafMutex};
 use tokio::sync::Mutex as TurnMutex;
 
-/// One turn of one death: the identity of its lethal delta, or its settlement and respawn.
+/// One death whose settlement and respawn are still to be made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct HandedDeath {
     pub(super) actor: ExactActorRef,
     pub(super) session: GameSessionId,
     pub(super) generation: u64,
     pub(super) death: actor_spell::PlayerDeath,
-    pub(super) lethal: bool,
 }
 
 #[derive(Debug)]
@@ -22,8 +21,6 @@ struct Entry {
     death: HandedDeath,
     /// The Channel's owner has taken the entry.
     taken: bool,
-    /// The resolved identity of the lethal delta, kept for the connection's next cadence.
-    identity: Option<Option<[u8; 16]>>,
     /// Held during each turn, so a release waits for the end of the running one.
     turn: Arc<TurnMutex<()>>,
 }
@@ -33,17 +30,6 @@ struct Book {
     /// Whether the Channel's owner runs. Without it nothing is handed over.
     served: bool,
     entries: Vec<Entry>,
-}
-
-/// What the cadence of a dead player's connection does with its turn.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum HandedTurn {
-    /// Nothing is handed over: the cadence makes its own attempt.
-    Own,
-    /// The Channel's owner still settles this death.
-    Pending,
-    /// The Channel's owner resolved the identity of the lethal delta.
-    Identity(Option<[u8; 16]>),
 }
 
 /// The handed-over deaths of a Channel and of its activity scopes. The book is a leaf lock,
@@ -87,7 +73,6 @@ impl DeathHandovers {
             book.entries.push(Entry {
                 death,
                 taken: false,
-                identity: None,
                 turn: Arc::default(),
             });
         }
@@ -95,23 +80,13 @@ impl DeathHandovers {
         self.handed.notify_one();
     }
 
-    /// What happened to an earlier turn of `death`. An answer is given once.
-    pub(super) fn turn(&self, death: HandedDeath) -> HandedTurn {
-        let mut book = self.book();
-        let Some(index) = book.entries.iter().position(|entry| {
-            entry.death.session == death.session && entry.death.death == death.death
-        }) else {
-            return HandedTurn::Own;
-        };
-        let Some(identity) = book.entries[index].identity else {
-            return HandedTurn::Pending;
-        };
-        book.entries.swap_remove(index);
-        if death.lethal {
-            HandedTurn::Identity(identity)
-        } else {
-            HandedTurn::Own
-        }
+    /// Whether the Channel's owner still settles this death. Otherwise the cadence makes its own
+    /// attempt.
+    pub(super) fn settling(&self, death: HandedDeath) -> bool {
+        self.book()
+            .entries
+            .iter()
+            .any(|entry| entry.death.session == death.session && entry.death.death == death.death)
     }
 
     fn take(&self) -> Option<(HandedDeath, Arc<TurnMutex<()>>)> {
@@ -125,13 +100,8 @@ impl DeathHandovers {
         self.book().entries.iter().any(|entry| entry.death == death)
     }
 
-    fn finish(&self, death: HandedDeath, identity: Option<Option<[u8; 16]>>) {
-        let mut book = self.book();
-        if identity.is_none() {
-            book.entries.retain(|entry| entry.death != death);
-        } else if let Some(entry) = book.entries.iter_mut().find(|entry| entry.death == death) {
-            entry.identity = identity;
-        }
+    fn finish(&self, death: HandedDeath) {
+        self.book().entries.retain(|entry| entry.death != death);
     }
 
     /// Takes the deaths of `session` back and returns what its running turn holds.
@@ -180,46 +150,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn settle_handed_death(&self, death: HandedDeath, turn: Arc<TurnMutex<()>>) {
-        let identity = match death.actor.runtime_scope() {
+        match death.actor.runtime_scope() {
             crate::foundation::RuntimeScopeRefV1::Instance { .. } => {
                 match self.activity_runtimes.connection(death.session) {
                     Some(admitted) if admitted.runtime_actor == Some(death.actor) => {
-                        match self.resolve_runtime_view(admitted).await {
-                            Ok(Some(view)) => view.handed_death_turns(death, &turn).await,
-                            Ok(None) | Err(()) => None,
+                        if let Ok(Some(view)) = self.resolve_runtime_view(admitted).await {
+                            view.handed_death_turns(death, &turn).await;
                         }
                     }
-                    _ => None,
+                    _ => {}
                 }
             }
             _ => self.handed_death_turns(death, &turn).await,
-        };
-        self.states.death_handovers.finish(death, identity);
+        }
+        self.states.death_handovers.finish(death);
     }
 
     /// Repeats the turn until it has an outcome, is refused for another reason than a busy
     /// connection, or the recovery window ends. The wait between two turns holds nothing. A
     /// repeat is what the next cadence would do: it replays the same occurrence, whose receipt
-    /// lets the loss commit only once. Only the identity of a lethal delta has an answer: a
-    /// respawn shows in the vitals the connection observes next.
-    async fn handed_death_turns(
-        &self,
-        handed: HandedDeath,
-        turn: &TurnMutex<()>,
-    ) -> Option<Option<[u8; 16]>> {
+    /// lets the loss commit only once. The respawn shows in the vitals the connection observes
+    /// next.
+    async fn handed_death_turns(&self, handed: HandedDeath, turn: &TurnMutex<()>) {
         let HandedDeath {
             actor,
             session,
             generation,
             death,
-            lethal,
         } = handed;
         crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async move {
             let budget = AdmissionRetryBudget::for_root(&session, self.root);
             loop {
                 let running = turn.lock().await;
                 if !self.states.death_handovers.wanted(handed) {
-                    return None;
+                    return;
                 }
                 // The wait held nothing: the actor can have left, or its connection been replaced.
                 {
@@ -228,40 +192,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &runtime, &states, actor, session, generation,
                     ) || states.player_death(&runtime, actor, session) != Some(death)
                     {
-                        return None;
+                        return;
                     }
                 }
                 let (settled, refused) =
                     crate::durability::observe_checkout_refusal(Box::pin(async {
-                        if lethal {
-                            return self
-                                .lethal_vitals_occurrence(actor, session, death)
-                                .await
-                                .map(Some);
-                        }
-                        self.end_death_summons(actor, session, death)
-                            .await
-                            .ok_or(())?;
-                        self.respawn_after_death(actor, session, death)
-                            .await
-                            .map(|_| None)
-                            .ok_or(())
+                        self.end_death_summons(actor, session, death).await?;
+                        self.respawn_after_death(actor, session, death).await
                     }))
                     .await;
                 drop(running);
-                if let Ok(identity) = settled {
-                    return identity;
-                }
-                if refused.is_none()
+                if settled.is_some()
+                    || refused.is_none()
                     || !budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                 {
-                    return None;
+                    return;
                 }
             }
         }))
-        .await
+        .await;
     }
 }
 
@@ -279,7 +230,7 @@ mod tests {
         bytes
     }
 
-    fn death(lethal: bool) -> HandedDeath {
+    fn death() -> HandedDeath {
         HandedDeath {
             actor: ExactActorRef::transport_fixture(
                 WorldId::decode(&id(1)).expect("world"),
@@ -296,7 +247,6 @@ mod tests {
                     floor: 7,
                 },
             },
-            lethal,
         }
     }
 
@@ -304,36 +254,27 @@ mod tests {
     #[test]
     fn a_death_is_handed_over_only_to_a_running_owner() {
         let handovers = DeathHandovers::default();
-        handovers.hand(death(false));
-        assert_eq!(handovers.turn(death(false)), HandedTurn::Own);
+        handovers.hand(death());
+        assert!(!handovers.settling(death()));
         let served = handovers.serve();
-        handovers.hand(death(false));
-        assert_eq!(handovers.turn(death(false)), HandedTurn::Pending);
+        handovers.hand(death());
+        assert!(handovers.settling(death()));
         drop(served);
-        assert_eq!(handovers.turn(death(false)), HandedTurn::Own);
+        assert!(!handovers.settling(death()));
     }
 
-    /// One owner takes the death, and its answer reaches the lethal delta exactly once.
+    /// One owner takes the death, and its end gives the death back to the cadence.
     #[test]
-    fn the_identity_of_a_lethal_delta_is_answered_once() {
+    fn a_handed_death_is_settled_by_one_owner() {
         let handovers = DeathHandovers::default();
         let _served = handovers.serve();
-        handovers.hand(death(true));
-        handovers.hand(death(true));
+        handovers.hand(death());
+        handovers.hand(death());
         assert!(handovers.take().is_some());
         assert!(handovers.take().is_none(), "the same death is one entry");
-        assert_eq!(handovers.turn(death(true)), HandedTurn::Pending);
-        handovers.finish(death(true), Some(Some(id(4))));
-        assert_eq!(
-            handovers.turn(death(true)),
-            HandedTurn::Identity(Some(id(4)))
-        );
-        assert_eq!(handovers.turn(death(true)), HandedTurn::Own);
-
-        // A settlement that ended without an answer gives the death back.
-        handovers.hand(death(false));
-        handovers.finish(death(false), None);
-        assert_eq!(handovers.turn(death(false)), HandedTurn::Own);
+        assert!(handovers.settling(death()));
+        handovers.finish(death());
+        assert!(!handovers.settling(death()));
     }
 
     /// A release of the player takes its death back and begins after the running turn.
@@ -341,7 +282,7 @@ mod tests {
     async fn a_release_waits_for_the_running_turn() {
         let handovers = DeathHandovers::default();
         let _served = handovers.serve();
-        handovers.hand(death(false));
+        handovers.hand(death());
         let (taken, turn) = handovers.take().expect("the handed death");
         let running = turn.lock().await;
         let mut release = pin!(handovers.release(taken.session));
