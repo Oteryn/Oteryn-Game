@@ -182,7 +182,7 @@ pub mod world_reset;
 pub use admission_journal::AdmissionReconnectJournal;
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, MAX_READ_CONNECTIONS,
-    HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
+    HolderPlace, HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
     HolderCheckoutRefusal, observe_holder_checkout_refusal, set_holder_session_generations,
     with_holder_session, fresh_pass_issuance_deadline, holder_deadline, holder_wait_forbidden, observe_checkout_refusal,
     observe_house_command_commit, observe_refused_checkout, observe_store_command_commit,

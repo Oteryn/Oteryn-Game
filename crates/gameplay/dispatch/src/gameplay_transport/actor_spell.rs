@@ -43,6 +43,9 @@ pub use crate::monster_combat_lane::native_invisibility::{
 pub use crate::monster_combat_lane::native_invisibility::{SelfInvisibleSource, SelfSpeedSource};
 use oteryn_gameplay_combat_rules::elite_bounty;
 
+/// The pending commit that only the training checkpoint's background owner settles.
+pub(super) const PENDING_TRAINING: &str = "training";
+
 #[path = "actor_movement.rs"]
 pub(super) mod actor_movement;
 #[path = "familiar_cast.rs"]
@@ -524,33 +527,64 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        self.rotten_area.pending_for(actor, session)
-            || self.primal_callbacks.has_pending_step(actor, session)
-            || self
-                .rotten_blood_callbacks
-                .pending_for_player(actor, session)
-            || self.pending_item_effects.iter().any(|memo| {
-                memo.actor == actor && memo.request.command.game_session_id() == session
-            })
-            || self
-                .pending_gourmet
+        self.pending_spell_commit_kind(actor, session).is_some()
+    }
+
+    /// Names one pending commit; [`PENDING_TRAINING`] only when no other one is left.
+    pub(in crate::gameplay_transport) fn pending_spell_commit_kind(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<&'static str> {
+        let state = |pending: fn(&PlayerSpellState) -> bool| {
+            self.actors
                 .iter()
-                .any(|pending| pending.actor == actor && pending.session == session)
-            || self
-                .pending_hireling_lamps
-                .iter()
-                .any(|pending| pending.actor == actor && pending.session == session)
-            || self.enchanting_pending.contains(&(actor, session))
-            || self.has_pending_native(actor, session)
-            || self.has_pending_world_items(actor, session)
-            || self.has_pending_parameters(actor, session)
-            || self.has_pending_familiar_cast(actor, session)
-            || self.actors.iter().any(|(a, s, state)| {
-                *a == actor
-                    && *s == session
-                    && (state.pending_stance().is_some()
-                        || state.pending_training_checkpoint().is_some())
-            })
+                .any(|(a, s, state)| *a == actor && *s == session && pending(state))
+        };
+        if self.rotten_area.pending_for(actor, session) {
+            Some("rotten_area")
+        } else if self.primal_callbacks.has_pending_step(actor, session) {
+            Some("primal_step")
+        } else if self
+            .rotten_blood_callbacks
+            .pending_for_player(actor, session)
+        {
+            Some("rotten_blood")
+        } else if self
+            .pending_item_effects
+            .iter()
+            .any(|memo| memo.actor == actor && memo.request.command.game_session_id() == session)
+        {
+            Some("item_effect")
+        } else if self
+            .pending_gourmet
+            .iter()
+            .any(|pending| pending.actor == actor && pending.session == session)
+        {
+            Some("gourmet")
+        } else if self
+            .pending_hireling_lamps
+            .iter()
+            .any(|pending| pending.actor == actor && pending.session == session)
+        {
+            Some("hireling_lamp")
+        } else if self.enchanting_pending.contains(&(actor, session)) {
+            Some("enchanting")
+        } else if self.has_pending_native(actor, session) {
+            Some("native")
+        } else if self.has_pending_world_items(actor, session) {
+            Some("world_items")
+        } else if self.has_pending_parameters(actor, session) {
+            Some("parameters")
+        } else if self.has_pending_familiar_cast(actor, session) {
+            Some("familiar")
+        } else if state(|state| state.pending_stance().is_some()) {
+            Some("stance")
+        } else if state(|state| state.pending_training_checkpoint().is_some()) {
+            Some(PENDING_TRAINING)
+        } else {
+            None
+        }
     }
     /// Account evidence is only data. Resolve the actual present controlled actor
     /// and exact current player revision independently before applying its transition.

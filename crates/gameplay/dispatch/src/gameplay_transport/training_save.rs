@@ -154,6 +154,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    /// Finishes the checkpoint a background save left pending, for a command that must not run
+    /// before it. The retained occurrence makes a repeated save safe, and the Character's
+    /// revision slot orders it with the background save. `false`: it is still pending.
+    pub(in crate::gameplay_transport) async fn settle_pending_training(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> bool {
+        loop {
+            match self
+                .save_training_checkpoint(actor, session, false, budget)
+                .await
+            {
+                Ok(TrainingSave::Saved | TrainingSave::NotApplicable) => return true,
+                Ok(TrainingSave::FencedOut) => return false,
+                Ok(TrainingSave::Unknown) | Err(_) => {}
+            }
+            if !budget
+                .retries_unavailable(crate::gameplay_transport::AdmissionRefusal::Unavailable)
+                .await
+            {
+                return false;
+            }
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn save_periodic_spell_training(
         &self,
         actor: ExactActorRef,

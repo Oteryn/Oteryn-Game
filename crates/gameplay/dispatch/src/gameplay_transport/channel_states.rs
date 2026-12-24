@@ -61,8 +61,9 @@ pub struct ChannelSessionStates {
     /// RAIDS-GLOBAL: copies of the idle owner's facts, removed with the session.
     pub(super) gameplay_idle_presence: super::gameplay_idle_presence::GameplayIdlePresence,
     pub(super) grizzly_boss: super::grizzly_boss::GrizzlyBossSessions,
-    /// Held by the one connection that waits for the holder on behalf of the kill queue.
-    pub(super) kill_reward_turn: Mutex<()>,
+    /// Held by the one connection that waits for the holder on behalf of the kill queue. The
+    /// place belongs to the Channel's queue, not to one refresh, and stays until it was served.
+    pub(super) kill_reward_turn: Mutex<Option<crate::durability::HolderPlace>>,
     /// OPS-SAVE-2: closed by the shutdown flush; admissions and commands run under its permits.
     pub(super) kill_source_owner: super::public_kill_statistics::ActivityKillSourceOwner,
     pub input_gate: std::sync::Arc<input_gate::InputGate>,
