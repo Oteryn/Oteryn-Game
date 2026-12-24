@@ -559,7 +559,8 @@ pub(super) async fn exercise(
     super::qd_world_fixtures::select_talk_capabilities(
         owner,
         admitted,
-        &[3, 4, 11, 12, 13, 15, 16, 17],
+        // 4 (item moves) needs 6, and 11 (World interaction) needs 15 and 18.
+        &[3, 4, 6, 11, 12, 13, 15, 16, 17, 18],
     )?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -724,9 +725,31 @@ pub(super) async fn exercise(
         use_with_position: None,
     })
     .map_err(debug)?;
+    // USE answers every refusal with the same disposition. Name the tool route's inputs,
+    // read before the command, so a refusal tells which of them did not hold.
+    let route = {
+        use crate::gameplay_transport::{mount_taming::quest_objects, quest_callbacks};
+        let map = journey.owner.bundle_map().ok_or("Beregar map")?;
+        let open = journey
+            .owner
+            .callback_content()
+            .iter()
+            .find(|callback| callback.key.ends_with("/beregar/open-pythius-portal"));
+        format!(
+            "authored={} accepted={} matched={} hidden={} revision={} item_fence={} at={:?}",
+            open.is_some(),
+            open.is_some_and(quest_objects::accepts),
+            open.is_some_and(|open| quest_callbacks::matches(map, open, key)),
+            map.facts.base_hidden(key),
+            map.facts.object_revision(key),
+            journey.admitted.item_fence.is_some(),
+            journey.position().await?,
+        )
+    };
     assert_eq!(
         decode_use_result(&journey.send(2, payload).await?).map_err(debug)?,
-        UseDisposition::Committed
+        UseDisposition::Committed,
+        "first Pythius pick use: {route}"
     );
     assert!(
         journey.owner.bundle_map().ok_or("Beregar map")?.facts.base_hidden(key),

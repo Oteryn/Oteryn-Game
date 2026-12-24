@@ -135,6 +135,16 @@ fn registry() -> Result<&'static Registry, String> {
                     .ok_or_else(|| format!("missing Grave Danger operation {key}"))?;
                 add(transition.clone(), false, false)?;
             }
+            // The level-gated reconciliation NPC protects the qualification track that the
+            // two Makeshift item uses advance.
+            for key in [
+                reward_callbacks::MAKESHIFT_BASE_USE,
+                reward_callbacks::MAKESHIFT_FINAL_USE,
+            ] {
+                let transition = reward_callbacks::makeshift_item_transition(key)
+                    .ok_or_else(|| format!("missing Makeshift operation {key}"))?;
+                add(transition, false, false)?;
+            }
             add(super::arena_completion::transition()?, false, true)?;
             for recipe in super::timers::RECIPES {
                 add(recipe.transition(), false, true)?;

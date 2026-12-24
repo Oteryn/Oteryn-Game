@@ -114,6 +114,9 @@ fn omrafir_attachment_case(
                         let maximum=runtime.companion_snapshot(caster).map_err(debug)?.maximum_health;
                         runtime.set_test_creature_health(caster,maximum-20_000).map_err(debug)?;
                     }
+                    // A whole-World turn past the background budget retires the holder. A turn
+                    // started before its recovery is refused and must not use up an attempt.
+                    owner.root.await_ready().await?;
                     owner.drain_monster_melee().await;
                     let states=owner.states.spell_states.lock().await;
                     selected|=states.monster_melee.creature_ai.last_report_for_test(caster)
@@ -205,6 +208,7 @@ fn omrafir_attachment_case(
             } else {
             let mut selected=false;
             for _ in 0..128 {
+                owner.root.await_ready().await?;
                 owner.drain_monster_melee().await;
                 let runtime=owner.runtime.lock().await;
                 let states=owner.states.spell_states.lock().await;
@@ -226,7 +230,13 @@ fn omrafir_attachment_case(
             assert!(selected,"actual restored Omrafir native schedule must select beam");
             let speech_cursor=facts.movement_speech_since(0).last().map_or(0,|entry|entry.0);
             owner.clock_origin-=std::time::Duration::from_secs(4);
-            owner.drain_monster_melee().await;
+            // The scheduler repeats a turn whose pass found the holder retired.
+            let deadline=tokio::time::Instant::now()+crate::durability::ROOT_RECOVERY_WINDOW;
+            while !facts.movement_speech_since(speech_cursor).iter().any(|(_,line)|line.text=="OMRAFIR BREATHES INFERNAL FIRE")
+                && tokio::time::Instant::now()<deadline {
+                owner.root.await_ready().await?;
+                owner.drain_monster_melee().await;
+            }
             assert!(facts.movement_speech_since(speech_cursor).iter().any(|(_,line)|line.text=="OMRAFIR BREATHES INFERNAL FIRE"),"actual retained source beam must fire at4seconds");
             }
             drop(owner);

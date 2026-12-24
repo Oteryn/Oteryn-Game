@@ -65,11 +65,11 @@ fn shield_slam_dispatch_preserves_reflection_on_a_bite_with_conditions() -> Test
     )
 }
 
-/// A fed Sorcerer keeps receiving three-second mana regeneration after Scorch while another
+/// A fed Sorcerer keeps receiving five-second mana regeneration after Scorch while another
 /// spell work item holds the Channel spell lane.
 #[test]
-fn fed_sorcerer_publishes_mana_every_three_seconds_after_scorch_with_a_busy_spell_lane()
--> TestResult {
+fn fed_sorcerer_publishes_mana_every_five_seconds_after_scorch_with_a_busy_spell_lane() -> TestResult
+{
     run_case("mana_regen_cadence", Case::ManaCadence)
 }
 

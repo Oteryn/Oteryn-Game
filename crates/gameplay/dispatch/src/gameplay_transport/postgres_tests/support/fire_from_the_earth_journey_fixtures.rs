@@ -218,6 +218,7 @@ async fn play(h: &Harness) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     super::annihilator_route_fixtures::level(&owner, admitted, 2000, 180).await?;
     super::party_xp_fixtures::initialize_build(&owner, session, "knight", 220).await?;
+    train_knight(h).await?;
     h.root
         .initialize_admission_equipment(
             &authority,
@@ -251,6 +252,7 @@ async fn play(h: &Harness) -> TestResult {
         )
         .await?;
     }
+    wield_magic_sword(h).await?;
     use crate::gameplay_transport::spell_character_facts::{
         CastFactsLoad, load_character_cast_facts,
     };
@@ -430,6 +432,35 @@ async fn play(h: &Harness) -> TestResult {
     );
     award(h, 1).await?;
     eprintln!("POSTGRES_CASE_COMPLETED fire_from_the_earth_full_journey");
+    Ok(())
+}
+
+/// Fifty genuine kills need a hunter's skills. With skill 10 and the starter steel axe each kill
+/// takes twice the owner turns and potions, and every one of them is many short transactions.
+async fn train_knight(h: &Harness) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let trained = sqlx::query("UPDATE game_character_build_state SET sword_level=110,sword_tries=0,shielding_level=110,shielding_tries=0 WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    assert_eq!(trained.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The hunt carries the magic sword in place of the starter kit's steel axe.
+async fn wield_magic_sword(h: &Harness) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let swapped = sqlx::query("UPDATE game_item_instances SET definition_production_key='oteryn:item.tibia.i3288' WHERE definition_production_key='oteryn:item.tibia.i7773' AND lifecycle=1")
+        .execute(&mut *tx).await?;
+    assert_eq!(swapped.rows_affected(), 1);
+    sqlx::query("UPDATE game_character_equipment_state SET revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }
 

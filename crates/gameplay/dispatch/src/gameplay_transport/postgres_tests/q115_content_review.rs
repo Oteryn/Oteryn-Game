@@ -536,6 +536,14 @@ fn dragon(case: DragonCase) -> TestResult {
                     .ok_or("native generation")?
                     .install_companion_policies(&mut *owner.runtime.lock().await)
                     .map_err(debug)?;
+                // Production admission projects the World party; the staged fight freezes
+                // its kill credits from that snapshot (`capture_encounter_admission`).
+                assert!(
+                    owner
+                        .refresh_source_party_presence(deps.actor, session)
+                        .await,
+                    "native party projection"
+                );
                 for (ordinal, callback) in selected[..4].iter().enumerate() {
                     let at = selector(callback)?;
                     relocate(at).await?;
@@ -550,9 +558,10 @@ fn dragon(case: DragonCase) -> TestResult {
                     .states
                     .test_owner_time
                     .store(1_000_000, std::sync::atomic::Ordering::Relaxed);
-                owner
+                let stepped = owner
                     .paced_step(deps.actor, session, StepDirection::East)
                     .await;
+                let pending = owner.states.step_publications.contains(deps.actor, session);
                 assert_eq!(
                     owner
                         .runtime
@@ -569,7 +578,8 @@ fn dragon(case: DragonCase) -> TestResult {
                             .and_then(|encounter| encounter.players.first())
                             .ok_or("portal destination")?
                             .to
-                    )
+                    ),
+                    "paced_step={stepped:?} pending_publication={pending}"
                 );
             }
             DragonCase::Treasure => {
@@ -637,6 +647,7 @@ async fn use_chest(
     command_id: u64,
     at: &NativeSelector,
 ) -> TestResult<UseDisposition> {
+    use crate::map::view::MapFacts;
     let map = owner.bundle_map().ok_or("map")?;
     let key = oteryn_world_bundle::bundle::placement_key(
         at.position.floor,
@@ -664,7 +675,9 @@ async fn use_chest(
             },
             WorldObjectTarget {
                 placement,
-                expected_revision: 0,
+                // A committed reward with its own cycle publishes a new object
+                // revision; a stale one is answered before the callback rules.
+                expected_revision: map.facts.object_revision(key),
             },
         )
         .await;

@@ -584,7 +584,12 @@ pub(super) async fn consume_reward_inputs(
             return Ok(false);
         }
     }
-    if callback.temporary_creature.is_some() && callback.carried_item.is_some() {
+    // A summoning or sampling tool that is not taken stays in custody and proves its presence.
+    let retained_sample = callback.corpse_target.is_some()
+        && callback.corpse_transform().is_none()
+        && callback.take.is_empty();
+    if callback.carried_item.is_some() && (callback.temporary_creature.is_some() || retained_sample)
+    {
         let Some((row, use_)) = selected_source else {
             return Ok(false);
         };
@@ -773,10 +778,16 @@ pub(super) async fn consume(
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
         return Ok(false);
     }
-    if let Some(change) = &callback.world_change
-        && !super::world_event::change_active(tx, world_id, change).await?
-    {
-        return Ok(false);
+    if let Some(change) = &callback.world_change {
+        // A raid occurrence lives with its Channel run, not with the World's daily changes.
+        let active = if change.starts_with("raid:") {
+            super::raid_runner::quest_raid_is_active(tx, &fence, change).await?
+        } else {
+            super::world_event::change_active(tx, world_id, change).await?
+        };
+        if !active {
+            return Ok(false);
+        }
     }
     if !super::world_event::changes::callbacks::require(
         tx,

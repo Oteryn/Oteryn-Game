@@ -75,9 +75,11 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
         );
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
-    let sliver_definition = native
-        .item_index()
-        .and_then(|index| index.definition_ref("Item", SLIVER, index.revision(SLIVER)?))
+    let items: &crate::content::item_ref::ItemDefinitionIndex =
+        native.item_index().ok_or("native item index")?;
+    let sliver_definition = items
+        .revision(SLIVER)
+        .and_then(|revision| items.definition_ref("Item", SLIVER, revision))
         .ok_or("native sliver definition")?;
     let map = crate::map::spell_tiles::tests::movement_arena::world();
     let room = pin.qualified_room();
@@ -217,7 +219,7 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
         );
         owner.refresh_attack_weapon(deps.actor, session).await;
         owner.drain_auto_attacks().await;
-        let (amount, dust) = {
+        let (amount, dust, special_loot) = {
             let attack = owner.states.attack.lock().await;
             let TakeOutcome::Taken(kill) = attack
                 .kills()
@@ -236,6 +238,32 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
                 10
             );
             let facts = pending.facts;
+            // The death's own special corpse draws, which sit beside the sliver stack: the Soul
+            // Core and Soul Prism callbacks (`plan_drop`, drawn from an occurrence that carries the
+            // wall clock) and the Gem Atelier gems
+            // (Crystal 201189f8 data/libs/functions/gematelier.lua, drawn from the content digest).
+            let mut special_loot: Vec<String> = pending
+                .callback_loot
+                .iter()
+                .map(|item| item.production_key.clone())
+                .collect();
+            special_loot.extend(
+                crate::gameplay_transport::gem_atelier_drops::roll(
+                    native.reward_table(),
+                    pin.identity().server_artifact_digest(),
+                    crate::durability::boss_encounter::reward_chest::scoped_death_id(
+                        facts.death.runtime_scope(),
+                        facts.death.scope_ownership_generation().get(),
+                        facts.death.actor_local_id(),
+                        facts.death.actor_local_generation(),
+                    ),
+                    id(41),
+                    ForgeCreature::Fiendish.into(),
+                )
+                .ok_or("fiendish gem draw")?
+                .into_iter()
+                .map(|(item, _)| item.production_key),
+            );
             kill.requeue();
             // Each recipient draws its own dust from the death and its Character.
             let dust = {
@@ -249,6 +277,7 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
             (
                 3 + u32::from(facts.occurrence[14] % 5),
                 15 + i64::from(dust % 31),
+                special_loot,
             )
         };
         assert_eq!(receipt_counts(h).await?, (0, 0, 0));
@@ -269,8 +298,8 @@ async fn scenario(h: &Harness, reconnect: bool) -> TestResult {
                 generation,
                 ordinal + 1,
                 corpse_identity,
-                sliver_definition,
-                amount,
+                (sliver_definition, amount),
+                (h, items, special_loot.as_slice()),
             )
             .await?;
             assert_dust_reply(&mut client, generation, ordinal + 3, h, dust).await?;
@@ -422,8 +451,12 @@ async fn open_and_take(
     generation: u64,
     ordinal: u64,
     identity: [u8; 16],
-    sliver: NonZeroU32,
-    amount: u32,
+    (sliver, amount): (NonZeroU32, u32),
+    (h, items, special_loot): (
+        &Harness,
+        &crate::content::item_ref::ItemDefinitionIndex,
+        &[String],
+    ),
 ) -> TestResult<u64> {
     let (mut corpse, mut experience) = (None, None);
     let (corpse, experience) = loop {
@@ -478,8 +511,39 @@ async fn open_and_take(
     let body = read_delta(client, item_view::STATE_DOMAIN_OPEN_CONTAINER).await?;
     let opened = item_view::decode_open_container(&body).map_err(debug)?;
     assert_eq!(opened.container_handle, Some(corpse));
-    let [entry] = opened.entries.as_slice() else {
-        return Err("one physical sliver stack expected".into());
+    let mut shown = opened
+        .entries
+        .iter()
+        .map(|entry| {
+            let (key, _) = items
+                .definition_at(entry.item_definition_ref)
+                .ok_or("corpse entry definition")?;
+            Ok((key.to_owned(), i64::from(entry.count.get())))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    let mut committed: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, i.quantity
+           FROM game_item_corpse_container_entries e
+           JOIN game_item_instances i USING(item_instance_id) LIMIT 32",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    shown.sort_unstable();
+    committed.sort_unstable();
+    assert_eq!(shown, committed, "the wire shows the committed corpse");
+    for (key, _) in shown.iter().filter(|(key, _)| key != SLIVER) {
+        assert!(
+            special_loot.contains(key),
+            "{key} is no special drop of this death: {special_loot:?}"
+        );
+    }
+    let slivers: Vec<_> = opened
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == sliver)
+        .collect();
+    let [entry] = slivers.as_slice() else {
+        return Err(format!("one physical sliver stack expected: {shown:?}").into());
     };
     assert_eq!(
         (entry.item_definition_ref, entry.count.get()),

@@ -2648,6 +2648,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             scope,
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
         ));
+        h.root.await_ready().await?;
         let healed = h
             .root
             .house_transfer_recovery(admitted.game_session_id)
@@ -2693,7 +2694,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             polled
         })
         .await
-        .map_err(|end| format!("login while the saved House place is blocked: {end:?}"))?;
+        .map_err(|end| format!("login while the saved House place is blocked: {end:?} {lines:?}"))?;
         drop(login);
         assert_eq!(
             lines
@@ -2706,6 +2707,8 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         let actor = admitted.runtime_actor.ok_or("admitted actor")?;
         let scope = admitted.item_fence.ok_or("admitted fence")?.runtime_scope;
+        // The last login read may still be handing its connection back.
+        h.root.await_ready().await?;
         let receipt = h
             .root
             .house_transfer_recovery(admitted.game_session_id)

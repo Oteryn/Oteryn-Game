@@ -383,6 +383,11 @@ async fn seed_last_charge(h: &Harness) -> TestResult {
     sqlx::query("INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision) VALUES($1,1,1)")
         .bind(sqlx::types::Uuid::from_bytes(id(73)))
         .execute(&mut *tx).await?;
+    // The join of the resumed session reads the equipment, which every admission creates.
+    sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES($1,1)")
+        .bind(sqlx::types::Uuid::from_bytes(id(41)))
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(())
 }

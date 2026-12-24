@@ -75,10 +75,25 @@ impl<'a> SpawnBounty<'a> {
             .execute(&mut *tx)
             .await?;
         // A board starts at revision 2 and only a later revision may write it, so the Character
-        // stands at the seeded revision before the first credit.
-        sqlx::query("UPDATE game_character_roots SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision<2")
+        // stands at the seeded revision before the first credit. The root, its progression and
+        // one receipt move together: the progression guard counts a receipt for every revision.
+        sqlx::query("INSERT INTO game_character_hazard(character_id) VALUES(encode($1,'hex')::uuid) ON CONFLICT DO NOTHING")
             .bind(current.character_id.as_bytes().as_slice())
             .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_hazard_receipts(character_id,command_session_id,connection_generation,command_id,selected_requested,result,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision) SELECT character_id,encode($2,'hex')::uuid,1,900,1,decode('0101','hex'),character_revision,character_revision+1,level,level,total_experience,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
+            .bind(current.character_id.as_bytes().as_slice())
+            .bind(current.game_session_id.as_bytes().as_slice())
+            .execute(&mut *tx).await?;
+        for statement in [
+            "UPDATE game_character_roots SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1",
+            "UPDATE game_character_progression_state SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1",
+        ] {
+            let raised = sqlx::query(statement)
+                .bind(current.character_id.as_bytes().as_slice())
+                .execute(&mut *tx)
+                .await?;
+            assert_eq!(raised.rows_affected(), 1);
+        }
         sqlx::query("INSERT INTO game_character_task_boards(character_id,world_id,body,committed_character_revision,cause_id,cause_ordinal) SELECT character_id,encode($2,'hex')::uuid,$3,character_revision,encode($4,'hex')::uuid,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(current.character_id.as_bytes().as_slice())
             .bind(world.as_bytes().as_slice())

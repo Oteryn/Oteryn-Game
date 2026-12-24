@@ -249,8 +249,10 @@ async fn journey(h: &Harness) -> TestResult {
             &StarterTemplate {
                 definition: TypedDefinitionRef {
                     family: "Item".into(),
-                    // A native jewelled backpack fits the 18 wine vials and retained quest items.
-                    production_key: "oteryn:item.tibia.i5801".into(),
+                    // The 20-slot backpack holds the 18 wine vials once `stow_retained` puts the
+                    // retained quest items in a second one. A 22-slot backpack is above the
+                    // accepted 20-entry container bound and the starter grant refuses it.
+                    production_key: "oteryn:item.tibia.i2854".into(),
                     revision_ref: "definition-r1".into(),
                 },
                 ..StarterTemplate::main()
@@ -258,6 +260,12 @@ async fn journey(h: &Harness) -> TestResult {
         )
         .await
         .map_err(debug)?;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
@@ -408,6 +416,9 @@ async fn exercise(
     verify!(6, 119 => 0);
     say!(bozo, "mission");
     verify!(7, 117 => 0);
+    stock!(2854, 1);
+    stow_retained(h, owner, a).await?;
+    verify!(7, 3469 => 1, 3135 => 2);
     for _ in 0..18 {
         stock!(2874, 1);
     }
@@ -660,6 +671,49 @@ async fn fill_wine_stock(h: &Harness) -> TestResult {
         .execute(&mut *tx).await?;
     assert_eq!(rows.rows_affected(), 18);
     tx.commit().await?;
+    Ok(())
+}
+
+/// Moves every retained item (knife, pie leftovers, change) into the carried second backpack.
+async fn stow_retained(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
+    let carried: Vec<(Vec<u8>, String)> = sqlx::query_as(
+        "SELECT uuid_send(i.item_instance_id), i.definition_production_key
+         FROM game_item_container_entries e JOIN game_item_instances i USING (item_instance_id)
+         WHERE i.lifecycle=1 ORDER BY e.placement_ordinal",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    let mut bag = None;
+    let mut retained = Vec::new();
+    for (bytes, key) in carried {
+        let item: [u8; 16] = bytes.try_into().map_err(|_| "retained item identity")?;
+        if key == "oteryn:item.tibia.i2854" {
+            assert!(bag.replace(item).is_none(), "one second backpack");
+        } else {
+            retained.push((item, key));
+        }
+    }
+    let bag = bag.ok_or("second backpack")?;
+    for (command, (item, key)) in (710..).zip(retained) {
+        let result = owner
+            .move_loop_item(
+                a.runtime_actor.ok_or("actor")?,
+                action(a, command)?,
+                LoopMove {
+                    item: ItemKey::Instance(item),
+                    target: LoopTarget::Container(ItemKey::Instance(bag)),
+                    count: None,
+                    slot: None,
+                },
+            )
+            .await;
+        assert_eq!(result, LoopMoveResult::Committed, "stow {key}");
+    }
     Ok(())
 }
 

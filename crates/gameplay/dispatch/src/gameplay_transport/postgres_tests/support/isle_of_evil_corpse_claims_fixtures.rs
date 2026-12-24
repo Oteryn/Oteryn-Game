@@ -48,6 +48,10 @@ pub(super) async fn exercise(
         .bind(fence.character_id.as_bytes().as_slice()).bind(&mission).bind(QUEST)
         .execute(&mut *tx).await?;
     tx.commit().await?;
+    // The seed wrote behind the live session's quest state; read it again.
+    owner
+        .refresh_quest_session(admitted.game_session_id, true)
+        .await;
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let callbacks = reward_callbacks::load()?;
     let claims: Vec<_> = callbacks.iter().filter(|callback| {
@@ -76,9 +80,21 @@ pub(super) async fn exercise(
             .read_ground_action_source(owner.character, item_fence, corpse)
             .await?
             .ok_or("fresh corpse on the Ground")?;
+        // A death corpse stores the runtime floor; `corpse_action_cell` reads that
+        // convention, `position()` reads the loop-custody (map floor) one.
+        let map_digest = owner
+            .runtime
+            .lock()
+            .await
+            .content_pin()
+            .map_revision_digest();
+        let cell = ground
+            .corpse_action_cell(&map_digest)
+            .map_err(super::fixture::debug)?;
+        let tile = super::quest_world_callbacks_fixtures::local(at);
         assert_eq!(
-            ground.position(),
-            super::quest_world_callbacks_fixtures::local(at),
+            (cell.x, cell.y, cell.z),
+            (tile.x, tile.y, i32::from(tile.floor)),
             "fresh corpse on its death tile"
         );
         let intent = UseIntent {

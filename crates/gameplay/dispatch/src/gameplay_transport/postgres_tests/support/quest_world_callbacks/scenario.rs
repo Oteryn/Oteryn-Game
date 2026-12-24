@@ -1239,7 +1239,7 @@ fn scenario_case(
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
     let world = if thieves {
-        super::super::q115_thieves_guild_fixtures::world()?
+        super::super::q115_thieves_guild_fixtures::world(None)?
     } else if rookie_pile {
         let selector = callback.selector.native.as_ref().ok_or("Rookie pile selector")?;
         world_ordinal(&callback, trigger, selector.appearance, selector.ordinal)?
@@ -1686,6 +1686,11 @@ fn scenario_case(
         let generation = controller.active().ok_or("generation")?;
         let world = if cartography {
             cartography_case::world(generation.native_gameplay().ok_or("native Cartography")?)?
+        } else if thieves {
+            // The Cathedral note places Item 7872, which the map takes from the active content.
+            super::super::q115_thieves_guild_fixtures::world(Some(
+                generation.native_gameplay().ok_or("Thieves Guild native policies")?,
+            ))?
         } else if inquisition_reward {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::compiled_region(
@@ -2787,7 +2792,8 @@ fn scenario_case(
                 12
             } else if name == "authored-secret-library" {
                 // The completed-objective case captures two additional damage contributors.
-                5 + 2 * usize::from(past_oberon_objective)
+                // Player, four NPCs and Oberon; the completed objective adds two peers.
+                6 + 2 * usize::from(past_oberon_objective)
             } else if matches!(name, "authored-anniversary" | "authored-venore") {
                 12
             } else if super::super::qh_authored_cases_fixtures::is_city(name) {

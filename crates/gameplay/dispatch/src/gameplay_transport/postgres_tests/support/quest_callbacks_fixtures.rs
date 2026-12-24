@@ -806,12 +806,42 @@ pub(super) fn scenario_with_definition_ready_claim(
             assert_eq!(bag.entries[0].item.quantity, quantity);
             assert_eq!(bag.entries[0].item.definition.production_key, reward);
             if quest {
-                let sessions = owner.states.quest_sessions.lock().map_err(debug)?;
-                let copy = sessions
-                    .get(&admitted.game_session_id)
-                    .and_then(|session| session.copy.as_ref())
-                    .ok_or("refreshed quest copy")?;
-                assert_eq!(copy.tracks().get(track), Some(&1));
+                let quest_copy = || -> TestResult<(Option<i64>, bool)> {
+                    let sessions = owner.states.quest_sessions.lock().map_err(debug)?;
+                    let session = sessions
+                        .get(&admitted.game_session_id)
+                        .ok_or("refreshed quest copy")?;
+                    let copy = session.copy.as_ref().ok_or("refreshed quest copy")?;
+                    Ok((
+                        copy.tracks().get(track).copied(),
+                        session.retry_at.is_some(),
+                    ))
+                };
+                let (mut value, mut retry_pending) = quest_copy()?;
+                if value.is_none() && retry_pending {
+                    // A busy holder deferred the obligation to the owner cadence, which this
+                    // fixture does not run: take its one due retry.
+                    harness.root.await_ready().await?;
+                    owner.recover_quest_session(admitted.game_session_id).await;
+                    (value, retry_pending) = quest_copy()?;
+                }
+                // Name the failed step of the post-mint refresh, only when the assert fails.
+                let mut refresh = String::new();
+                if value != Some(1) {
+                    let observed = owner
+                        .observed_quest_fence(admitted.game_session_id)
+                        .await
+                        .map(|current| current.is_some());
+                    let durable = harness
+                        .root
+                        .read_character_quest_state(&authority, fence.character_id)
+                        .await
+                        .map(|state| state.tracks().get(track).copied());
+                    refresh = format!(
+                        "retry_pending={retry_pending} observed_fence={observed:?} durable={durable:?}"
+                    );
+                }
+                assert_eq!(value, Some(1), "{refresh}");
             }
         }
         if quest {

@@ -7,6 +7,7 @@ use super::house_transfer_fixtures::{
 };
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::foundation::{GameSessionId, MessageType, decode_wire_envelope};
+use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::canonical_uuid;
 use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
 use crate::gameplay_transport::fresh_evidence::FreshEvidenceSource;
@@ -158,9 +159,11 @@ async fn exercise(h: &Harness, entrant: Entrant) -> TestResult {
             read_message(&mut client, MessageType::SnapshotCommit).await?;
         }
         h.root.await_ready().await?;
-        let recovery = h
-            .root
-            .house_transfer_recovery(admitted.game_session_id)
+        // The connection still runs and may take the holder again after the wait.
+        let recovery = AdmissionRetryBudget::for_command(&h.root)
+            .retry_durability("house_entry_recovery", || {
+                h.root.house_transfer_recovery(admitted.game_session_id)
+            })
             .await?;
         if is_owner {
             let recovery = recovery.ok_or("committed house entry")?;
