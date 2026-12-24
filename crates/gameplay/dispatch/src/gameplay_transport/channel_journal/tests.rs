@@ -22,6 +22,7 @@ use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_transfer::{BackpackEntry, InventoryItem};
 use crate::durability::spell_owner_commit::SpellLane;
 use crate::foundation::{ChannelId, GameSessionId, WorldId};
+use crate::gameplay_transport::list_end::{holds, lets_in};
 use oteryn_foundation::CancellationToken;
 use oteryn_simulation_determinism::{ExactI64, RoundingMode};
 use std::collections::{BTreeMap, VecDeque};
@@ -781,6 +782,32 @@ async fn an_outage_brakes_at_seven_seconds_and_holds_at_ten() {
     .await;
 }
 
+/// What the loops and the admission ask. The brake keeps new sessions out while everybody plays,
+/// a hold stops all until its countdown is over, and without a list nothing is ever stopped.
+#[tokio::test(start_paused = true)]
+async fn the_gates_of_the_channel_follow_the_list() {
+    let off = ChannelJournal::new(false, scope(), generation(), rules(), Timing::default());
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.down_until = Some(Instant::now() + Duration::from_secs(12)));
+    let gates = || (holds(Some(&journal)), lets_in(Some(&journal)));
+    assert_eq!(gates(), (false, true));
+    Memory::new().kill(&journal, &[A], 10).expect("kill");
+    beside(&journal, &store, &owner, async {
+        seconds(8).await;
+        assert_eq!(gates(), (false, false), "the brake");
+        seconds(3).await;
+        assert_eq!(gates(), (true, false), "the hold");
+        assert_eq!((holds(Some(&off)), lets_in(Some(&off))), (false, true));
+        assert_eq!((holds(None), lets_in(None)), (false, true));
+        seconds(3).await;
+        assert_eq!(journal.play(), Play::Held, "the countdown");
+        assert_eq!(gates(), (true, false));
+        seconds(4).await;
+        assert_eq!(gates(), (false, true));
+    })
+    .await;
+}
+
 /// Fighting does not notice 200 ms more for each COMMIT, nor an outage of eight seconds.
 #[tokio::test(start_paused = true)]
 async fn play_goes_on_with_a_slow_database_and_a_short_outage() {
@@ -1262,6 +1289,13 @@ async fn a_refused_member_drops_only_what_depends_on_it() {
     assert_eq!(store.with(|durable| durable.items.clone()), [id(1), id(3)]);
     assert_eq!(store.total(A), 5);
     assert_eq!(owner.dropped(), [(vec![session(B).character], 2)]);
+    let kinds = Kinds {
+        items: 2,
+        ..Kinds::default()
+    };
+    assert!(owner.with(|reports| reports.iter().any(
+        |report| matches!(report, SaveReport::Dropped { kinds: found, .. } if *found == kinds)
+    )));
     assert_eq!(journal.ending(session(A)), None);
 }
 

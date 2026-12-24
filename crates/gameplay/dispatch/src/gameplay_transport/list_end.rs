@@ -7,7 +7,7 @@
 //! names all these places.
 //!
 //! The caller holds no lane, no `RevisionSlot` and no guard of the runtime: the save needs them.
-use super::channel_journal::{CommitFirst, Ended, Play};
+use super::channel_journal::{ChannelJournal, CommitFirst, Ended, Play};
 use super::connection::AdmittedSession;
 use super::{ComposedFreshAdmission, GraceExpiryResult, TerminalRelease};
 use crate::durability::channel_batch::SaveSession;
@@ -33,6 +33,16 @@ impl Leaving<'_> {
     }
 }
 
+/// A Channel without a list never holds.
+pub(super) fn holds(journal: Option<&ChannelJournal>) -> bool {
+    journal.is_some_and(|journal| matches!(journal.play(), Play::Held | Play::HeldTooLong))
+}
+
+/// A Channel without a list takes every session.
+pub(super) fn lets_in(journal: Option<&ChannelJournal>) -> bool {
+    journal.is_none_or(ChannelJournal::accepts_sessions)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// `None`: not everything is saved within `wait`, or another action has one of the sessions.
     /// Nothing may be ended then, and all of them play on. A session without a list, such as one
@@ -56,18 +66,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Unsaved play is too old, so nobody moves, hurts or is hurt. Every loop that does any of it
     /// asks this first, and every input of a player.
     pub(super) fn stands_still(&self) -> bool {
-        self.states
-            .journal
-            .get()
-            .is_some_and(|journal| matches!(journal.play(), Play::Held | Play::HeldTooLong))
+        holds(self.states.journal.get().map(|journal| &**journal))
     }
 
     /// Whether a new session may enter this Channel. A resumed one always may.
     pub(super) fn accepts_sessions(&self) -> bool {
-        self.states
-            .journal
-            .get()
-            .is_none_or(|journal| journal.accepts_sessions())
+        lets_in(self.states.journal.get().map(|journal| &**journal))
     }
 
     /// Whether the list wants this connection closed. A session whose unsaved play went back is

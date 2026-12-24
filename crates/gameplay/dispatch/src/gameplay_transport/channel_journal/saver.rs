@@ -1,7 +1,7 @@
 //! The background task that saves the list: one save at a time, the same one again until its
 //! result is known.
 use super::list::{List, Settled};
-use super::{ChannelJournal, new_id};
+use super::{ChannelJournal, Kinds, new_id};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{ChannelSave, ChannelStore, OpenFailure, SaveRefusalReason};
 use crate::durability::character_revision_sequencer::{CharacterRevisionSequencer, RevisionSlot};
@@ -48,6 +48,7 @@ pub enum SaveReport {
     Dropped {
         characters: Vec<CharacterId>,
         entries: usize,
+        kinds: Kinds,
         reason: SaveRefusalReason,
     },
     LostRight,
@@ -219,10 +220,12 @@ impl ChannelJournal {
             Settled::Dropped {
                 characters,
                 entries,
+                kinds,
                 reason,
             } => SaveReport::Dropped {
                 characters: characters.clone(),
                 entries: *entries,
+                kinds: *kinds,
                 reason: *reason,
             },
             Settled::LostRight => SaveReport::LostRight,

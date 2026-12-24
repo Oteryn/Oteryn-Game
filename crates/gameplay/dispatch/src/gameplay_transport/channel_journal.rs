@@ -173,6 +173,48 @@ impl Change {
     }
 }
 
+/// How many entries of each kind, for the line that an operator reads. No names and no values.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Kinds {
+    pub kills: usize,
+    pub training: usize,
+    pub positions: usize,
+    pub conditions: usize,
+    pub items: usize,
+}
+
+impl Kinds {
+    fn count(&mut self, change: &Change) {
+        *match change {
+            Change::Kill { .. } => &mut self.kills,
+            Change::Training(_) => &mut self.training,
+            Change::Position(_) => &mut self.positions,
+            Change::Conditions(_) => &mut self.conditions,
+            Change::Item(_) => &mut self.items,
+        } += 1;
+    }
+}
+
+impl std::fmt::Display for Kinds {
+    /// `kill:2,item:1`, without the kinds that are not there.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut comma = "";
+        for (name, count) in [
+            ("kill", self.kills),
+            ("training", self.training),
+            ("position", self.positions),
+            ("conditions", self.conditions),
+            ("item", self.items),
+        ] {
+            if count > 0 {
+                write!(f, "{comma}{name}:{count}")?;
+                comma = ",";
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The unsaved play of one Channel or Instance.
 pub struct ChannelJournal {
     /// `None` while the switch is off. Held only for short, synchronous work.

@@ -150,9 +150,10 @@ impl Log {
             SaveReport::Dropped {
                 characters,
                 entries,
+                kinds,
                 reason,
             } => Some(format!(
-                "event=channel_play_dropped characters={} entries={entries} reason={}",
+                "event=channel_play_dropped characters={} entries={entries} kinds={kinds} reason={}",
                 characters.len(),
                 reason.key()
             )),
@@ -171,6 +172,7 @@ impl Log {
 mod tests {
     use super::*;
     use crate::durability::channel_batch::SaveRefusalReason;
+    use crate::gameplay_transport::channel_journal::Kinds;
 
     fn saved(took: u64) -> SaveReport {
         SaveReport::Saved {
@@ -201,10 +203,21 @@ mod tests {
         assert_eq!(log.note(&saved(90), start), (None, None));
         let dropped = SaveReport::Dropped {
             characters: Vec::new(),
-            entries: 1,
+            entries: 3,
+            kinds: Kinds {
+                training: 1,
+                items: 2,
+                ..Kinds::default()
+            },
             reason: SaveRefusalReason::ItemChanged,
         };
-        assert!(log.note(&dropped, start).0.is_some());
+        assert_eq!(
+            log.note(&dropped, start).0.as_deref(),
+            Some(
+                "event=channel_play_dropped characters=0 entries=3 kinds=training:1,item:2 \
+                 reason=item_changed"
+            )
+        );
         let summary = Summary {
             saves: 3,
             entries: 9,

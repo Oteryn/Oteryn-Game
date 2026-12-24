@@ -55,6 +55,25 @@ pub(super) async fn verify(
         &AdmissionPosition::FirstLogin,
         played,
     ));
+    // Back from a House: no fence in memory tells the new lease. The next round reads it, and
+    // the place is in the list before the player used anything.
+    let mut elsewhere = owner
+        .respawn_last_position(actor)
+        .await
+        .ok_or("a living player")?
+        .record;
+    elsewhere.cell.x += 1;
+    let game_session = admitted.game_session_id;
+    assert!(
+        owner
+            .states
+            .last_positions
+            .transferred(game_session, game_session, actor, &elsewhere)
+    );
+    assert_eq!(journal.session_of(game_session), None);
+    owner.record_positions(&journal).await;
+    assert_eq!(journal.session_of(game_session), Some(session));
+    assert_eq!(harness.count("game_character_last_positions").await?, 0);
     owner.refresh_potion_bonuses().await;
     let before = findings(harness).await?;
     let mut payloads = Vec::new();
@@ -281,5 +300,14 @@ pub(super) async fn verify(
         .await?;
     assert_eq!(parent, id(70), "the food lies in the main backpack");
     assert_eq!(findings(harness).await?, before);
+
+    // A living session stays connected. One that the list ended is closed, and only once saved.
+    assert!(!owner.closed_by_the_list(retained).await);
+    let left = owner
+        .leave_list(retained.item_fence, Duration::from_secs(2))
+        .await
+        .ok_or("everything is saved")?;
+    left.released();
+    assert!(owner.closed_by_the_list(retained).await);
     Ok(())
 }

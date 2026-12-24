@@ -4,7 +4,7 @@
 //! touch several Characters and is saved for all of them or for none. The one exception is a
 //! refused entry, which goes together with everything after it that could depend on it: every
 //! later entry of a Character, item or container that it touches, and so on.
-use super::{Change, Corpses, Ended, NotRecorded, Play, Timing};
+use super::{Change, Corpses, Ended, Kinds, NotRecorded, Play, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
@@ -162,6 +162,7 @@ pub(super) enum Settled {
     Dropped {
         characters: Vec<CharacterId>,
         entries: usize,
+        kinds: Kinds,
         reason: SaveRefusalReason,
     },
     LostRight,
@@ -1375,11 +1376,12 @@ impl List {
             items: BTreeSet::new(),
         };
         self.put_back(flight.entries);
-        let mut dropped = 0;
+        let (mut dropped, mut kinds) = (0, Kinds::default());
         let (mut kept, mut sessions) = (VecDeque::new(), BTreeMap::new());
         for entry in self.waiting.drain(..) {
             if entry.touches(&touched) {
                 dropped += 1;
+                kinds.count(&entry.change);
                 self.drops_lost += u64::from(entry.dropped().is_some());
                 touched.items.extend(entry.items());
                 for session in entry.sessions {
@@ -1405,6 +1407,7 @@ impl List {
         Settled::Dropped {
             characters: touched.characters.into_iter().collect(),
             entries: dropped,
+            kinds,
             reason: refusal.reason,
         }
     }
