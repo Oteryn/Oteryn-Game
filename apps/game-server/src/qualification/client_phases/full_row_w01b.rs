@@ -181,9 +181,9 @@ fn spawn_visible(observer: TilePos, spawn: TilePos) -> bool {
 async fn logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
     let path = rest_route(client, world)?;
     walk_town_actions(client, world, &path).await?;
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("logout reply={reply:?}").into());
+    let (result, detail, _, _) = fixture_logout_retrying_busy(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("logout reply={detail}").into());
     }
     Ok(())
 }

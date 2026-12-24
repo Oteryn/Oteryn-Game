@@ -380,7 +380,7 @@ async fn logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResul
     walk_town_actions(client, world, &safe).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     loop {
-        let reply = logout_once(client).await?.0;
+        let reply = fixture_logout_retrying_busy(client).await?.0;
         match reply {
             Some(LogoutResult::Accepted) => return Ok(()),
             Some(LogoutResult::InFight { .. }) if tokio::time::Instant::now() < deadline => {

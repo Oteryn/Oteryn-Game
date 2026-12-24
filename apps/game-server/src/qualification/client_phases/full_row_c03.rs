@@ -201,10 +201,21 @@ async fn tab(client: &mut DevClientSession, tab: CharacterTab) -> TestResult<com
         ..Default::default()
     };
     let command = request(&mut panel, Intent::Tab).ok_or("C03 combat page request unavailable")?;
-    let response = client
-        .session_mut()
-        .gated_command(command.capability, command.kind, &command.payload)
-        .await?;
+    // A busy durable holder refuses the read before dispatch; the player opens the tab again.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let response = loop {
+        let response = client
+            .session_mut()
+            .gated_command(command.capability, command.kind, &command.payload)
+            .await?;
+        if response.status != CommandStatus::Rejected
+            || response.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break response;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     require_mechanic_acceptance(response.status, &format!("character-tab-{tab:?}"))?;
     let stats = combat::CombatStats::decode(&response.payload)
         .map_err(|error| format!("tab-{tab:?}-decode:{error:?}"))?;
@@ -459,7 +470,8 @@ async fn press_equip(
     let reply = client
         .session_mut()
         .gated_command(
-            hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1,
+            // The tier is a longer form of this command; the command still belongs to the base one.
+            hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
             hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
             &payload,
         )

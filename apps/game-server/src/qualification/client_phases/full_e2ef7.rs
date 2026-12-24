@@ -4881,7 +4881,7 @@ async fn pvp_journey(
         a.take_events();
         b.take_events();
     }
-    let victim_name = pvp_name(b).await?;
+    let victim_name = pvp_name(clients, 1).await?;
     let old_kills = pvp_history(a).await?;
     if skull(b, pvp_ref(a)?).await? != 0 {
         return Err("PvP needs initially neutral attacker; existing skull would invalidate unjustified oracle".into());
@@ -5508,20 +5508,25 @@ pub(super) async fn shrine(
     let from = tile(client.world_spatial().actor_position)?;
     let path = off_session_task(client, move || {
         let positions = shrine_positions().map_err(|error| error.to_string())?;
-        route(world, from, |at| {
-            positions.iter().any(|p| {
-                p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 1
-            })
-        })
+        // A town shrine can stand behind a door or on another floor.
+        town_actions::town_action_route(
+            world,
+            from,
+            |at| {
+                positions.iter().any(|p| {
+                    p.floor == at.floor && p.x.abs_diff(at.x).max(p.y.abs_diff(at.y)) <= 1
+                })
+            },
+            true,
+        )
         .ok_or_else(|| {
             format!(
-                "shrine-prerequisite-blocked:compiled-shrines={};none reachable within town route budget",
-                positions.len()
+                "shrine-prerequisite-blocked:from={from:?} compiled-shrines={positions:?};none reachable within town route budget"
             )
         })
     })
     .await??;
-    walk(client, world, &path).await
+    walk_town_actions(client, world, &path).await
 }
 async fn use_on(
     client: &mut DevClientSession,
@@ -6406,20 +6411,19 @@ async fn pvp_tab(client: &mut PvpClient, tab: character::CharacterTab) -> TestRe
     }
     Ok(reply.payload)
 }
-async fn pvp_name(client: &mut PvpClient) -> TestResult<String> {
-    let command =
-        highscores::command(request(1, 0, 1, 0)).map_err(|e| format!("PvP name request:{e:?}"))?;
-    let reply = client
-        .gated_command(command.capability, command.command_type, &command.payload)
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err("PvP victim ranking/name refused".into());
-    }
-    wire::decode_highscores_result(&reply.payload)
-        .map_err(|e| format!("PvP name:{e:?}"))?
-        .own_row
-        .map(|r| r.name)
-        .ok_or_else(|| "PvP victim ranking omitted own name".into())
+/// The highscores rank only characters of the last periodic snapshot, so a character born for
+/// this run has no row there yet. Its name comes from the character root.
+async fn pvp_name(clients: &SeamClients<'_>, index: usize) -> TestResult<String> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let name = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(name)
 }
 
 pub(super) async fn player_gold(client: &mut DevClientSession) -> TestResult<u64> {

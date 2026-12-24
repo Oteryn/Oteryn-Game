@@ -401,11 +401,32 @@ async fn furniture_action(
     use oteryn_protocol_oteryn::house_wrap as wrap;
     let handles = client.selected_capabilities().contains(&wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
     let query = wrap::encode_catalogue_query(0).ok_or("step-3 furniture catalogue request")?;
-    let response = super::character_prep::command_unless_busy(client, wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &query)
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let response = loop {
+        let response = super::character_prep::command_unless_busy(
+            client,
+            wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+            wrap::COMMAND_WRAP,
+            &query,
+        )
         .await?;
-    if response.status != CommandStatus::Accepted {
-        return Err(format!("step-3 furniture catalogue status={:?}", response.status).into());
-    }
+        if response.status == CommandStatus::Accepted {
+            break response;
+        }
+        let refusal = wrap::Reply::decode(&response.payload);
+        // STALE asks the player to open the list again. Every other refusal is an answer.
+        if refusal != Some(wrap::Reply::Refused(wrap::Refusal::Stale))
+            || tokio::time::Instant::now() >= deadline
+        {
+            return Err(format!(
+                "step-3 furniture catalogue status={:?} refusal={refusal:?} payload={:?}",
+                response.status, response.payload
+            )
+            .into());
+        }
+        evidence("W18_RETRY step=3 furniture-catalogue refusal=Stale");
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     let (catalogue, item_handles) = if handles {
         wrap::Catalogue::decode_with_handles(&response.payload).ok_or("step-3 furniture catalogue with handles")?
     } else {
