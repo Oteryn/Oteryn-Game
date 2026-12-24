@@ -3399,31 +3399,69 @@ async fn challenge(
             );
         }
         row.pass("cooldown-no-cost", retry.result_server_sequence);
-        let hit = monster_hit(client, &mut peer, monster, 4).await?;
-        if tokio::time::Instant::now() >= started + duration {
-            return Err("C17d caster hit occurred after Challenge expiry".into());
-        }
-        row.pass("forced-caster-attacked", hit);
         let peer_identity = own_entity(&peer)?;
         let own = own_entity(client)?;
-        let mut held = hit;
-        // Repeated, attributed attacks while both players remain present prove
-        // the forced interval; a successful cast alone proves none of this.
-        while tokio::time::Instant::now() < started + duration {
-            client.service_liveness(Duration::from_millis(20)).await?;
-            peer.service_liveness(Duration::from_millis(20)).await?;
-            if damage_frames(&mut peer, monster, peer_identity) != 0 {
-                return Err(
-                    "C17d challenged monster hit the competing player during its forced interval"
-                        .into(),
-                );
+        let mut until = started + duration;
+        let mut casts = 1;
+        let mut forced = false;
+        // Repeated, attributed attacks while both players remain present prove the forced
+        // interval; a successful cast alone proves none of this. A swing that deals nothing shows
+        // no damage, so a caster without two hits in one interval casts again. The two hits always
+        // belong to one cast, and a hit on the competing player in any interval still fails.
+        loop {
+            let mut hits = std::collections::BTreeSet::new();
+            let mut hurt = false;
+            let health = client.actor_vitals().ok_or("challenger vitals absent")?.health;
+            while tokio::time::Instant::now() < until {
+                client.service_liveness(Duration::from_millis(20)).await?;
+                peer.service_liveness(Duration::from_millis(20)).await?;
+                if damage_frames(&mut peer, monster, peer_identity) != 0 {
+                    return Err(
+                        "C17d challenged monster hit the competing player during its forced interval"
+                            .into(),
+                    );
+                }
+                let hit = damage_frames(client, monster, own);
+                if hit != 0 {
+                    hits.insert(hit);
+                }
+                hurt |= client.actor_vitals().is_some_and(|v| v.health < health);
             }
-            held = held.max(damage_frames(client, monster, own));
+            if let Some(first) = hits.first()
+                && hurt
+                && !forced
+            {
+                forced = true;
+                row.pass("forced-caster-attacked", *first);
+            }
+            if hits.len() > 1
+                && hurt
+                && let Some(last) = hits.last()
+            {
+                row.pass("challenge-holds", *last);
+                break;
+            }
+            evidence(&format!(
+                "C17d forced interval cast={casts} hits={hits:?} hurt={hurt} caster={:?} monster={:?} peer={:?}",
+                client.world_spatial().actor_position,
+                creature(client, monster).map(|entry| entry.position).ok(),
+                peer.world_spatial().actor_position,
+            ));
+            if casts == 3 {
+                return Err("C17d no second attributed attack during the forced interval".into());
+            }
+            casts += 1;
+            with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
+            until = tokio::time::Instant::now() + duration;
+            with_observer_liveness(
+                &mut peer,
+                player_spell(client, book, words, SpellTarget::None, false),
+            )
+            .await?;
+            // A free monster may have hit either player until this cast was accepted.
+            client.take_events();
+            peer.take_events();
         }
-        if held <= hit {
-            return Err("C17d no second attributed attack during the forced interval".into());
-        }
-        row.pass("challenge-holds", held);
         // After real-clock expiry the same monster must be free to select B
         // while A is STILL an eligible visible target. Walking out of sight
         // would only prove target invalidation, not expiry of Challenge.
