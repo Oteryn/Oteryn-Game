@@ -50,6 +50,9 @@ const WALL_CONTROLS: [(u16, u16); 4] = [
     (32763, 32289),
     (32761, 32289),
 ];
+// actions_tic_tac_teleport.lua: either lever of action 8033 lifts these pillars. They close the
+// only way from the token hall to the exit, so the lever outside is the one a player pulls.
+const BOARD_GATE: (std::ops::RangeInclusive<i32>, i32) = (32835..=32838, 32285);
 const TOKENS: [(u16, u16, u16); 9] = [
     (32845, 32264, 3548),
     (32843, 32266, 3548),
@@ -432,7 +435,7 @@ impl Journey<'_, '_, '_> {
             self.update(item, -1);
             self.check("tic-tac-toe token placed through MOVE").await?;
         }
-        self.use_item(pos(32834, 32285, 14), 2772, None).await?;
+        self.use_item(pos(32836, 32278, 14), 2772, None).await?;
         self.check("tic-tac-toe switch").await?;
         self.walk(pos(32836, 32288, 14), 0).await?;
         self.arrived(pos(32920, 32296, 13)).await?;
@@ -611,6 +614,7 @@ impl Journey<'_, '_, '_> {
     async fn walk(&mut self, target: Position, reach: u16) -> TestResult {
         let current = self.current().await?;
         let cells = &self.owner.movement_cells;
+        let map = self.owner.bundle_map().ok_or("world")?;
         let destination = local(target);
         if current.floor != destination.floor {
             return Err(format!("cannot approach {destination:?} from {current:?}").into());
@@ -665,11 +669,28 @@ impl Journey<'_, '_, '_> {
                         || (next.1 == 32332 && (32818..=32823).contains(&next.0)));
                 // Crystal's movement_wall_teleport.lua sends an early step out of the wall room.
                 let wall_exit = current.floor == 14 && next == WALL_EXIT;
-                if !matches!(
-                    cells.index().lookup(cells.scope(), cell),
-                    Ok(CollisionClass::Walkable)
-                ) || (next != (destination.x, destination.y)
-                    && (colour_switch || wall_exit || crate::map::floor::is_teleport(cells, cell)))
+                // The static cells keep the pillars; the live World says whether they are lifted.
+                let lifted_gate = current.floor == 14
+                    && next.1 == BOARD_GATE.1
+                    && BOARD_GATE.0.contains(&next.0)
+                    && !map.facts.quest_callback_blocked(
+                        map.overlay.base(),
+                        crate::map::overlay::TilePos {
+                            x: u16::try_from(next.0)?,
+                            y: u16::try_from(next.1)?,
+                            floor: target.floor,
+                        },
+                        false,
+                    );
+                if !(lifted_gate
+                    || matches!(
+                        cells.index().lookup(cells.scope(), cell),
+                        Ok(CollisionClass::Walkable)
+                    ))
+                    || (next != (destination.x, destination.y)
+                        && (colour_switch
+                            || wall_exit
+                            || crate::map::floor::is_teleport(cells, cell)))
                 {
                     continue;
                 }

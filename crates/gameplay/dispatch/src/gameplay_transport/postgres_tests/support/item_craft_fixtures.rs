@@ -170,7 +170,7 @@ pub(super) async fn exchange_for_receipt(
             barrier.wait().await;
             barrier.wait().await;
         }
-        let frame = oteryn_protocol_oteryn::encode_client_command(1, &oteryn_protocol_oteryn::ClientCommandValue { command_id, command_type: 2, payload: &actual })?;
+        let frame = oteryn_protocol_oteryn::encode_client_command(admitted.continuity.connection_generation, &oteryn_protocol_oteryn::ClientCommandValue { command_id, command_type: 2, payload: &actual })?;
         client.write_u32(u32::try_from(frame.len())?).await?;
         client.write_all(&frame).await?;
         loop {
@@ -192,7 +192,7 @@ pub(super) async fn exchange_for_receipt(
                 assert_eq!(error.error_code, crate::foundation::FoundationProtocolError::StateRevisionMismatch.code());
                 let prior = map_revision.ok_or("resync without admitted map")?;
                 let request = oteryn_protocol_oteryn::encode_resync_request(
-                    1, 0, &[(STATE_DOMAIN_WORLD_MAP_VIEW, prior)],
+                    admitted.continuity.connection_generation, 0, &[(STATE_DOMAIN_WORLD_MAP_VIEW, prior)],
                 )?;
                 client.write_u32(u32::try_from(request.len())?).await?;
                 client.write_all(&request).await?;

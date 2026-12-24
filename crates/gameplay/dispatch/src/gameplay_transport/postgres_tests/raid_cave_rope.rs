@@ -79,15 +79,24 @@ async fn exercise(h: &Harness, boss_present: bool) -> TestResult {
         }
         runtime.read_actor_position(actor).map_err(debug)?
     };
-    let (outcome, _) = owner
-        .ordinary_paced_step(
-            actor,
-            admitted.game_session_id,
-            StepDirection::East,
-            Some(before),
-            None,
-        )
-        .await;
+    // The first field step on the full World can outlive the command window: the serve loop parks
+    // and repeats such a step, so the scenario does the same with the unmoved walker.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    let outcome = loop {
+        let ((outcome, _), parked) =
+            crate::gameplay_transport::observe_parking(Box::pin(owner.ordinary_paced_step(
+                actor,
+                admitted.game_session_id,
+                StepDirection::East,
+                Some(before),
+                None,
+            )))
+            .await;
+        if parked.is_none() || tokio::time::Instant::now() >= deadline {
+            break outcome;
+        }
+        h.root.await_ready().await.map_err(debug)?;
+    };
     assert_eq!(outcome.disposition, StepDisposition::Moved);
     let runtime = owner.runtime.lock().await;
     let after = runtime.read_actor_position(actor).map_err(debug)?;

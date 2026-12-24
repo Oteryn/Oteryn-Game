@@ -355,7 +355,8 @@ fn scenario() -> TestResult {
         .await?;
         assert_eq!(progress(o, a, au, &dark("mission08")).await?, 1);
         assert_eq!(progress(o, a, au, &oramond("voting_points")).await?, 50);
-        say(o, a, &mut command, barazbaz, &["abandoned sewers"]).await?;
+        // Marvin holds the conversation now, so Barazbaz needs a new greeting.
+        say(o, a, &mut command, barazbaz, &["hi", "abandoned sewers"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission09")).await?, 1);
 
         // Mission 10: Doubleday's probe report marks the probing task, then the
@@ -368,7 +369,7 @@ fn scenario() -> TestResult {
         assert_eq!(carried(&h, 21124).await?, 1);
 
         // Mission 12: the notebook is handed over.
-        let notebook = say(o, a, &mut command, barazbaz, &["notebook"]).await?;
+        let notebook = say(o, a, &mut command, barazbaz, &["hi", "notebook"]).await?;
         assert_eq!(notebook, reply(&callbacks, "barazbaz-notebook")?);
         assert_eq!(progress(o, a, au, &dark("mission12")).await?, 1);
         assert_eq!(carried(&h, 11450).await?, 0);
@@ -383,7 +384,7 @@ fn scenario() -> TestResult {
         // carry that placement; `dark_trails_world_bindings` proves the real one.
         seed(&h, &[(quest::QUEST, dark("mission14"), 2)]).await?;
         o.refresh_quest_session(a.game_session_id, true).await;
-        say(o, a, &mut command, sholley, &["quandon"]).await?;
+        say(o, a, &mut command, sholley, &["hi", "quandon"]).await?;
         assert_eq!(progress(o, a, au, &dark("mission15")).await?, 1);
 
         // Mission 15: the pollen and the seance.
