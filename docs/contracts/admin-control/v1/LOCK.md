@@ -471,6 +471,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.teleport.result.schema.json` | `253fa30f73c8664b4c6af6ce26c1811885b5ab9fb36bba8061ae14c654925dc3` |
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
 | `proposal-17-event-controls-and-activity-timeline.md` | `ffcfa9d22f95e7387f273b7d3ec38287f8f3addef16995edeb74655ffed59abc` |
+| `proposal-18-account-session-revocation.md` | `3c0861fcc2f5ac186d4c5deb105ba8b4b60db3cc0916aafd982a3d9d66f88869` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
 | `result.schema.json` | `4a96fea8a1bd07b68b6ece775d72a588894d1a352fff326497f285cafe648e03` |
 | `revisions/2/result.schema.json` | `480e867ba94bcbe7a1064b142ed160d0d01c4cc226171dcd6616aa916f80f1ab` |
