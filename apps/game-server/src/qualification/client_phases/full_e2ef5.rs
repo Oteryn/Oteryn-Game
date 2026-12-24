@@ -3307,38 +3307,47 @@ async fn challenge(
         // A shield, a weapon or armor blocks most swings of a rat; the row needs hits that land.
         with_idle_observer(&mut peer, unequip(client, &BLOCKING)).await?;
         with_idle_observer(client, unequip(&mut peer, &BLOCKING)).await?;
-        let monster = with_idle_observer(client, rat(&mut peer, world))
+        let mut monster = with_idle_observer(client, rat(&mut peer, world))
             .await?
             .entity;
         row.pass(
             "competing-player-attacked",
             monster_hit(&mut peer, client, monster, 15).await?,
         );
-        let target_at = creature(&peer, monster)?.position;
-        let victim_at = peer.world_spatial().actor_position;
-        // The peer followed the rat below the town, so the caster can need the same ladder.
-        let from = tile(client.world_spatial().actor_position)?;
-        let path = town_action_route_avoiding(world, from, |at| {
-            let at = actor_position(at, basis);
-            at.floor == target_at.floor
-                && at.x.abs_diff(target_at.x).max(at.y.abs_diff(target_at.y)) == 1
-                && world
-                    .base()
-                    .tile(
-                        u16::try_from(at.x).unwrap_or(0),
-                        u16::try_from(at.y).unwrap_or(0),
-                        -i8::try_from(at.floor).unwrap_or(0),
-                    )
-                    .is_some_and(|tile| !tile.protection_zone())
-        }, true, |at| {
-            let at = actor_position(at, basis);
-            at != victim_at && at != target_at
-        })
-        .ok_or_else(|| format!(
-            "C17d no player route to Challenge range from={from:?} rat={target_at:?} victim={victim_at:?}"
-        ))?;
-        with_idle_observer(&mut peer, walk_town_actions(client, world, &path)).await?;
-        with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
+        let mut attempts = 0;
+        loop {
+            let target_at = creature(&peer, monster)?.position;
+            let victim_at = peer.world_spatial().actor_position;
+            // The peer followed the rat below the town, so the caster can need the same ladder.
+            let from = tile(client.world_spatial().actor_position)?;
+            let path = town_action_route_avoiding(world, from, |at| {
+                let at = actor_position(at, basis);
+                at.floor == target_at.floor
+                    && at.x.abs_diff(target_at.x).max(at.y.abs_diff(target_at.y)) == 1
+                    && world
+                        .base()
+                        .tile(
+                            u16::try_from(at.x).unwrap_or(0),
+                            u16::try_from(at.y).unwrap_or(0),
+                            -i8::try_from(at.floor).unwrap_or(0),
+                        )
+                        .is_some_and(|tile| !tile.protection_zone())
+            }, true, |at| {
+                let at = actor_position(at, basis);
+                at != victim_at && at != target_at
+            })
+            .ok_or_else(|| format!(
+                "C17d no player route to Challenge range from={from:?} rat={target_at:?} victim={victim_at:?}"
+            ))?;
+            with_idle_observer(&mut peer, walk_town_actions(client, world, &path)).await?;
+            with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
+            // Clearing the caster's way can kill the chosen rat; another one takes its place.
+            if !dead_or_gone(&peer, monster) || attempts == 3 {
+                break;
+            }
+            attempts += 1;
+            monster = with_idle_observer(client, rat(&mut peer, world)).await?.entity;
+        }
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
         monster_hit(&mut peer, client, monster, 10).await?;
