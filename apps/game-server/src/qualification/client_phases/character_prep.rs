@@ -110,6 +110,29 @@ pub(super) async fn dedicated_slots(
     Ok((accounts, characters))
 }
 
+/// Read the session until `found` names the awaited state, instead of reading it once.
+/// `found` also gets the events that arrived since its last call.
+pub(super) async fn await_state<T>(
+    client: &mut oteryn_dev_client::DevClientSession,
+    what: &str,
+    mut found: impl FnMut(
+        &mut oteryn_dev_client::DevClientSession,
+        Vec<oteryn_dev_client::SessionEvent>,
+    ) -> Option<T>,
+) -> TestResult<T> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = client.take_events();
+        if let Some(value) = found(client, events) {
+            return Ok(value);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{what} not observed within 5s").into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
 pub(super) async fn grant_item(
     client: &oteryn_dev_client::DevClientSession,
     id: u32,
