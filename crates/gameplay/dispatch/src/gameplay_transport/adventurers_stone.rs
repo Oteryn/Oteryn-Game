@@ -139,7 +139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !matches!(
             fence.runtime_scope,
             crate::foundation::RuntimeScopeRefV1::Channel { .. }
-        ) || !self.refresh_pvp_locks(actor, session).await
+        ) || !self.refresh_pvp_locks_for_use(actor, session).await
         {
             return Err(self.refuse_stone(session));
         }

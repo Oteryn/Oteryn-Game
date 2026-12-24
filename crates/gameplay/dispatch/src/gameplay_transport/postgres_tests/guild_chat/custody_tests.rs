@@ -19,6 +19,7 @@ pub(super) async fn accept_before_exclude(
     let serving = serve(server, admitted, owner);
     let driving = async {
         wire_tests::member_login(&mut client).await?;
+        line_survives_busy_holder(h, owner, admitted, &mut client).await?;
         owner
             .states
             .chat
@@ -70,6 +71,39 @@ pub(super) async fn accept_before_exclude(
         admitted.continuity.next_command_id + 1
     );
     Ok(ended)
+}
+
+/// A busy holder postpones a guild line. It must not drop it.
+async fn line_survives_busy_holder(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    client: &mut tokio::io::DuplexStream,
+) -> TestResult {
+    let text = "sent while the holder is busy";
+    let held = loop {
+        h.root.await_ready().await?;
+        if let crate::durability::CheckoutOutcome::Acquired(held) =
+            h.root.checkout_semantic_pass().checkout_outcome()
+        {
+            break held;
+        }
+        tokio::task::yield_now().await;
+    };
+    owner.states.chat.deliver(&payload(gid(90)?, text)?);
+    let early = owner.chat_next_bound(admitted, &mut 64).await;
+    let queued = owner.states.chat.peek_line(admitted.game_session_id);
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert_eq!(early, None);
+    assert!(matches!(queued, Some(ChatLine::Guild(line)) if line.text == text));
+    let frame = read_frame(client).await?;
+    let env = decode_wire_envelope(&frame).map_err(debug)?;
+    assert_eq!(env.message_type(), MessageType::StateDelta);
+    let delta = decode_state_delta(env.payload()).map_err(debug)?;
+    assert!(
+        matches!(chat::decode_chat_line(delta.payload).map_err(debug)?, ChatLine::Guild(line) if line.text == text)
+    );
+    Ok(())
 }
 
 pub(super) async fn send_not_allowed(client: &mut tokio::io::DuplexStream, id: u64) -> TestResult {

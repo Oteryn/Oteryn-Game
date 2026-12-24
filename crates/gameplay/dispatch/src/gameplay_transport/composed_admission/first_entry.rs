@@ -55,15 +55,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
     ) -> EntryResult {
         let budget = AdmissionRetryBudget::for_root(&game_session_id, self.root);
-        self.initialize_first_entry_traced(
-            request,
-            game_session_id,
-            transport,
-            actor,
-            &EntryPhase::default(),
-            &budget,
-        )
-        .await
+        let phase = EntryPhase::default();
+        let result = self
+            .initialize_first_entry_traced(
+                request,
+                game_session_id,
+                transport,
+                actor,
+                &phase,
+                &budget,
+            )
+            .await;
+        if !matches!(
+            result.0,
+            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+        ) {
+            eprintln!("FIRST_ENTRY outcome={:?} phase={}", result.0, phase.name());
+        }
+        result
     }
 
     /// Immediately before the position write, resolve independently current
@@ -172,7 +181,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
         #[cfg(test)]
         stage("character_facts_loaded");
-        let monk = (monk.harmony(), monk.serene_forced_remaining_micros());
+        let monk = super::super::monk_save::monk_values_of(
+            facts.vocation,
+            (monk.harmony(), monk.serene_forced_remaining_micros()),
+        );
         let native = self
             .active_generation
             .and_then(|active| active.native_gameplay());
@@ -529,7 +541,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .bind_attacker_lease(actor, game_session_id, current.current_character_lease())
             .is_err()
         {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_bind_lease");
         }
         // CHAR-POSITION-0 §3.3: initialized and placed at the durable position in this one
         // owner step, before the lock is released and any owner reads the actor's position.
@@ -553,7 +565,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(FirstEntryPosition::Reconciled(position)) => {
                 (FirstEntryOutcome::Reconciled, position)
             }
-            Err(_) => return (FirstEntryOutcome::RefusedByChannel, None, None),
+            Err(_) => return phase.channel_refused("channel_position"),
         };
         #[cfg(test)]
         stage("position_initialized");
@@ -600,7 +612,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .is_none()
         {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_spell_state");
         }
         if let Some(state) =
             self.states
@@ -614,7 +626,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if gourmet_created {
             let mut states = self.states.spell_states.lock().await;
             let Some(state) = states.get_mut(&runtime, actor, game_session_id) else {
-                return (FirstEntryOutcome::RefusedByChannel, None, None);
+                return phase.channel_refused("channel_condition_owner");
             };
             if super::super::condition_persistence::restore(
                 state,
@@ -625,7 +637,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .is_none()
             {
-                return (FirstEntryOutcome::RefusedByChannel, None, None);
+                return phase.channel_refused("channel_conditions");
             }
             super::super::item_use::gourmet::remember(
                 &mut states,
@@ -640,7 +652,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .is_none()
         {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_equipment");
         }
         if !self.states.spell_states.lock().await.load_owned_stance(
             &runtime,
@@ -649,7 +661,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &stance,
             self.spells,
         ) {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_stance");
         }
         if self
             .states
@@ -660,13 +672,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|state| combat_build.install(state))
             .is_none()
         {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_combat_build");
         }
         if !self
             .restore_pve_logout_block(&runtime, actor, game_session_id, saved_conditions.as_ref())
             .await
         {
-            return (FirstEntryOutcome::RefusedByChannel, None, None);
+            return phase.channel_refused("channel_pve_logout_block");
         }
         self.states.spell_states.lock().await.load_stamina_at(
             &runtime,
@@ -707,7 +719,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let relocation = if temple.is_some() {
             let Ok(position) = runtime.read_actor_position(actor) else {
-                return (FirstEntryOutcome::RefusedByChannel, None, None);
+                return phase.channel_refused("channel_relocation");
             };
             let mut placed = self.placed_record(&runtime, position.position());
             placed.record.vitals = saved_vitals.and_then(|(health, mana)| {

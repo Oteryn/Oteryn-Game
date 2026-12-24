@@ -107,6 +107,17 @@ SQL
   [[ "$count" == 1 ]] || fail "Soulpit Instance not assigned and ready for this booted node"
 }
 
+retire_seasonal_raid() { # database world
+  local retired
+  retired="$({
+    echo 'PREPARE node_boot_seasonal_raid(UUID) AS'
+    cat "$GAME_SOURCE/tools/qualification/node_boot/seasonal_raid.sql"
+    printf "EXECUTE node_boot_seasonal_raid('%s');\n" "$2"
+  } | psql_admin "$1")"
+  [[ "$retired" == true ]] || { fail "seasonal raid fixture"; return 1; }
+  evidence "world=$2 source=qualification_fixture retired_raid=grynch_clan_goblin_invasion"
+}
+
 # Shared continuation: the lane keeps this node alive during ungranted proofs.
 node_complete_assignment() {
   local boot_started=$1
@@ -124,9 +135,9 @@ node_complete_assignment() {
   node_deployment_grants
   ops content activate --request content-1.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --sequence 1 --previous empty
   ops content activate --request content-1.json
-  local w19a
-  w19a="$(w19a_rows)"
-  if [[ -n "$w19a" ]]; then
+  local christmas
+  christmas="$(christmas_rows)"
+  if [[ -n "$christmas" ]]; then
     local christmas_epoch
     christmas_epoch="$({
       echo 'PREPARE node_boot_christmas(UUID, UUID, TEXT, TEXT) AS'
@@ -136,6 +147,7 @@ node_complete_assignment() {
     [[ "$christmas_epoch" == 1 ]] || { fail "Christmas epoch fixture"; return 1; }
     evidence "world_epoch=1 source=qualification_fixture seasonal_event=christmas"
   fi
+  retire_seasonal_raid oteryn_node_boot "$WORLD_ID" || return 1
   local -a report_args=()
   assignment_report_args
   if soulpit_instance_enabled; then assign_soulpit_instance "$SOULPIT_INSTANCE_ID" "$node" "$revision"; fi
@@ -145,9 +157,9 @@ node_complete_assignment() {
   await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   python3 "$GAME_SOURCE/tools/qualification/node_boot/boot_stages.py" \
     "$node_log" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" "$NODE_PID" || return 1
   if soulpit_instance_enabled; then assert_soulpit_instance_ready "$SOULPIT_INSTANCE_ID" "$node" "$revision"; fi
-  if [[ -n "$w19a" ]]; then
+  if [[ -n "$christmas" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
     remember node_seasonal_fixture christmas_epoch_1
   fi
@@ -172,7 +184,7 @@ node_complete_assignment() {
       printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
       printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
     } | psql_admin oteryn_node_boot)"
-    if [[ -n "${w19a:-}" ]]; then
+    if [[ -n "${christmas:-}" ]]; then
       [[ "$epoch_result" == $'f\nf' ]] || fail "Christmas fixture epoch zero replay"
       evidence "world_epoch_history=0 source=qualification_fixture replay=idempotent"
     else
@@ -181,6 +193,7 @@ node_complete_assignment() {
     fi
   fi
   local control_socket_mode="uid${SERVICE_UID}_0600"
+  node_running "$NODE_PID" "$node_log" || return 1
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
     [[ "$(stat -c %a "$BASE/run/control.sock")" == 600 ]] || fail "control socket mode"
     control_socket_mode=0600
@@ -193,6 +206,7 @@ node_complete_assignment() {
 }
 
 control_socket_peer() {
+  node_running "$NODE_PID" "$node_log" || return 1
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
     timeout 30s python3 - "$BASE/run/control.sock" <<'PY_PEER' || return 1
 import json
@@ -240,6 +254,7 @@ PY
 }
 
 character_bootstrap() { # §4.5 Characters from real Platform intents
+  node_running "$NODE_PID" "$node_log" || return 1
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
@@ -247,27 +262,52 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     name="${INTENT_NAMES[$index]}"
     index=$((index + 1))
     requested_vocation="$vocation"
-    [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G23_ACCOUNT" ]] || requested_vocation=Sorcerer
-    [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" ]] || requested_vocation=Knight
-    [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" && "$account" != "$G13_MONK_ACCOUNT" ]] || requested_vocation=Monk
-    [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" ]] || requested_vocation=Sorcerer
-    if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+    [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" && "$account" != "$G23_ACCOUNT" && "$account" != "$G02_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$W10_ACCOUNT_ID" && "$account" != "$W11_ACCOUNT_ID" && "$account" != "$W11_CLIENT_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$W02_ACCOUNT" && "$account" != "$W03_ACCOUNT" && "$account" != "$W13_ACCOUNT" && "$account" != "$W21_ACCOUNT" && "$account" != "$C17D_ACCOUNT" && "$account" != "$I19_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$C11_ACCOUNT_ID" && "$account" != "$C12_MONK_ACCOUNT" && "$account" != "$G13_MONK_ACCOUNT" && "$account" != "$W15D_ACCOUNT" ]] || requested_vocation=Monk
+    [[ "$account" != "$I17_ACCOUNT" ]] || requested_vocation=Paladin
+    [[ "$account" != "$C06_CASTER_ACCOUNT" && "$account" != "$C05_EXIVA_ACCOUNT" && "$account" != "$E2EF5_CASTER_ACCOUNT" && "$account" != "$C20A_ACCOUNT" && "$account" != "$C20B_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C02_SORCERER_ACCOUNT" && "$account" != "$C10_ACCOUNT" && "$account" != "$C17B_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C19B_SORCERER_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C19B_DRUID_ACCOUNT" ]] || requested_vocation=Druid
+    [[ "$account" != "$C19B_PALADIN_ACCOUNT" ]] || requested_vocation=Paladin
+    [[ "$account" != "$C19B_KNIGHT_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$C19B_MONK_ACCOUNT" ]] || requested_vocation=Monk
+    [[ "$account" != "$C07_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C02_DRUID_ACCOUNT" ]] || requested_vocation=Druid
+    [[ "$account" != "$C08_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$S13_CASTER_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$S13C_ACCOUNT" && "$account" != "$M11A_ACCOUNT" && "$account" != "$M11A_CLIENT_ACCOUNT" && "$account" != "$M11B_ACCOUNT" && "$account" != "$M11B_CLIENT_ACCOUNT" && "$account" != "$S04C_ACCOUNT" && "$account" != "$S04C_CLIENT_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$P22D_CLIENT_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$C17D_CLIENT_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$C13_OWNER_ACCOUNT" && "$account" != "$C20A_CLIENT_ACCOUNT" && "$account" != "$C17A_CLIENT_ACCOUNT" && "$account" != "$C17B_CLIENT_ACCOUNT" && "$account" != "$S13_CLIENT_CASTER_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$P07_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$P02_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$C03_KNIGHT_ACCOUNT" ]] || requested_vocation=Knight
+    [[ "$account" != "$C03_SORCERER_ACCOUNT" ]] || requested_vocation=Sorcerer
+    [[ "$account" != "$S16B_CLIENT_ACCOUNT" && "$account" != "$S04B_FIRST_ACCOUNT" && "$account" != "$S04B_SECOND_ACCOUNT" ]] || requested_vocation=Knight
+    if ! timeout --kill-after=5s 60s python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
       failed=1
       continue
     fi
     if [[ "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/$index" == 0/0/1 ]]; then
-      python3 "$GAME_SOURCE/tools/qualification/node_boot/bootstrap_intent_transport_recovers.py" \
+      timeout --kill-after=5s 300s python3 "$GAME_SOURCE/tools/qualification/node_boot/bootstrap_intent_transport_recovers.py" \
         "$GP_PG_CONTAINER" "$WORK/portal-report.json" \
         "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" \
         character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
         || fail bootstrap_intent_transport_recovers
     else
-      ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+      # Exit 7 is an ambiguous outcome: the tool asks for the same operation id again, which the
+      # exact retry below does. That retry still has to succeed.
+      ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
+        || { [[ $? == 7 ]] && evidence "bootstrap_outcome=ambiguous retry=same_operation_id"; } \
+        || { failed=1; continue; }
     fi
     # An exact retry of the same operation id is idempotent.
-    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
+    ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || fail "Character bootstrap"
   evidence "characters=${#BOOTSTRAP_ACCOUNTS[@]} source=platform_intents path=control_socket retry=idempotent"
@@ -314,20 +354,23 @@ capture_e01() {
   selected="$(python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py" E01.client)" || return 1
   [[ "$selected" != 0 ]] || return 0
   [[ "$selected" == 1 ]] || return 1
-  shard="$(python3 "$GAME_SOURCE/tools/repository/check_dispatch_pg_shards.py" 24 --test "$case_name")" || return 1
-  if ! proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$TEST_ADMIN_URL" OTERYN_DISPATCH_PG_SHARD="$shard" \
-    cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --all-features --lib "$case_name" -- --exact --nocapture 2>&1)" \
+  if ! shard="$(python3 "$GAME_SOURCE/tools/repository/check_dispatch_pg_shards.py" 24 --test "$case_name")" \
+    || ! proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$TEST_ADMIN_URL" OTERYN_DISPATCH_PG_SHARD="$shard" \
+    timeout --kill-after=10s 2400s cargo +1.100.1 test --locked -p oteryn-gameplay-dispatch --all-features --lib "$case_name" -- --exact --nocapture 2>&1)" \
     || ! grep -qx 'POSTGRES_COMPLETED E01 shop and bank' <<< "$proof"; then
-    printf '%s\n' "${proof//"$TEST_ADMIN_URL"/[redacted]}"
-    echo "SEAM_EVIDENCE e2e_all scenario=E01.client status=FAIL seconds=$((SECONDS - started)) cause=assertion root=E01.client/dispatch-capture"
-    return 1
+    printf '%s\n' "${proof:+${proof//"$TEST_ADMIN_URL"/[redacted]}}"
+    # client_replay.py fails only E01.client for this; the other rows still run.
+    echo "SEAM_EVIDENCE e01_dispatch_capture status=FAIL seconds=$((SECONDS - started))"
+    return 0
   fi
   # The E01.client row reports the one indexed verdict; this dispatch proof is only evidence.
   echo "SEAM_EVIDENCE e01_dispatch_capture status=PASS seconds=$((SECONDS - started)) evidence=shop-bank-and-fresh-login"
 }
 
 seam_stages() { # §4.6 every #823 stage against the node's own port
+  if [[ -n "${NODE_PID:-}" ]]; then node_running "$NODE_PID" "$node_log" || return 1; fi
   if [[ -n "${E2E_ALL_CAPTURE_DIR:-}" ]]; then
+    [[ -z "${S16A_CAPTURE_STATUS:-}" ]] || echo "SEAM_EVIDENCE s16a_dispatch_capture status=$S16A_CAPTURE_STATUS"
     capture_e01
   fi
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
@@ -375,9 +418,45 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")
     test_env+=("NODE_BOOT_C20D_ACCOUNT=$C20D_ACCOUNT" "NODE_BOOT_E03_CLIENT_ACCOUNT=$E03_CLIENT_ACCOUNT"
-      "NODE_BOOT_I08_ACCOUNT=$I08_ACCOUNT" "NODE_BOOT_C20B_ACCOUNT=$C20B_ACCOUNT")
+      "NODE_BOOT_I08_ACCOUNT=$I08_ACCOUNT" "NODE_BOOT_C20B_ACCOUNT=$C20B_ACCOUNT"
+      "NODE_BOOT_I17_ACCOUNT=$I17_ACCOUNT"
+      "NODE_BOOT_W02_ACCOUNT=$W02_ACCOUNT" "NODE_BOOT_W03_ACCOUNT=$W03_ACCOUNT"
+      "NODE_BOOT_W13_ACCOUNT=$W13_ACCOUNT" "NODE_BOOT_W23_ACCOUNT=$W23_ACCOUNT"
+      "NODE_BOOT_W15D_ACCOUNT=$W15D_ACCOUNT" "NODE_BOOT_W21_ACCOUNT=$W21_ACCOUNT"
+      "NODE_BOOT_E2EF5_CASTER_ACCOUNT=$E2EF5_CASTER_ACCOUNT" "NODE_BOOT_C17D_ACCOUNT=$C17D_ACCOUNT"
+      "NODE_BOOT_C20A_ACCOUNT=$C20A_ACCOUNT"
+      "NODE_BOOT_P10_ACCOUNT=$P10_ACCOUNT"
+      "NODE_BOOT_W09_ACCOUNT=$W09_ACCOUNT" "NODE_BOOT_W15C_ACCOUNT=$W15C_ACCOUNT"
+      "NODE_BOOT_C19B_SORCERER_ACCOUNT=$C19B_SORCERER_ACCOUNT" "NODE_BOOT_C19B_DRUID_ACCOUNT=$C19B_DRUID_ACCOUNT" "NODE_BOOT_C19B_PALADIN_ACCOUNT=$C19B_PALADIN_ACCOUNT" "NODE_BOOT_C19B_KNIGHT_ACCOUNT=$C19B_KNIGHT_ACCOUNT" "NODE_BOOT_C19B_MONK_ACCOUNT=$C19B_MONK_ACCOUNT" "NODE_BOOT_C07_ACCOUNT=$C07_ACCOUNT"
+      "NODE_BOOT_C02_SORCERER_ACCOUNT=$C02_SORCERER_ACCOUNT" "NODE_BOOT_C02_DRUID_ACCOUNT=$C02_DRUID_ACCOUNT"
+      "NODE_BOOT_C08_ACCOUNT=$C08_ACCOUNT" "NODE_BOOT_C10_ACCOUNT=$C10_ACCOUNT" "NODE_BOOT_C17B_ACCOUNT=$C17B_ACCOUNT"
+      "NODE_BOOT_P17_CASTER_ACCOUNT=$P17_CASTER_ACCOUNT" "NODE_BOOT_P06_ACCOUNT=$P06_ACCOUNT"
+      "NODE_BOOT_P07_ACCOUNT=$P07_ACCOUNT" "NODE_BOOT_P02_ACCOUNT=$P02_ACCOUNT" "NODE_BOOT_P18_ACCOUNT=$P18_ACCOUNT"
+      "NODE_BOOT_P01_ACCOUNT=$P01_ACCOUNT" "NODE_BOOT_P22D_ACCOUNT=$P22D_ACCOUNT"
+      "NODE_BOOT_S13_CASTER_ACCOUNT=$S13_CASTER_ACCOUNT"
+      "NODE_BOOT_S13C_ACCOUNT=$S13C_ACCOUNT" "NODE_BOOT_W11_CLIENT_ACCOUNT=$W11_CLIENT_ACCOUNT" "NODE_BOOT_M11A_ACCOUNT=$M11A_ACCOUNT" "NODE_BOOT_M11A_CLIENT_ACCOUNT=$M11A_CLIENT_ACCOUNT" "NODE_BOOT_M11B_ACCOUNT=$M11B_ACCOUNT" "NODE_BOOT_M11B_CLIENT_ACCOUNT=$M11B_CLIENT_ACCOUNT"
+      "NODE_BOOT_I19_ACCOUNT=$I19_ACCOUNT" "NODE_BOOT_S04C_ACCOUNT=$S04C_ACCOUNT" "NODE_BOOT_S04C_CLIENT_ACCOUNT=$S04C_CLIENT_ACCOUNT"
+      "NODE_BOOT_S16B_CLIENT_ACCOUNT=$S16B_CLIENT_ACCOUNT" "NODE_BOOT_S04B_FIRST_ACCOUNT=$S04B_FIRST_ACCOUNT"
+      "NODE_BOOT_S04B_SECOND_ACCOUNT=$S04B_SECOND_ACCOUNT"
+      "NODE_BOOT_P22D_CLIENT_ACCOUNT=$P22D_CLIENT_ACCOUNT"
+      "NODE_BOOT_C13_OWNER_ACCOUNT=$C13_OWNER_ACCOUNT"
+      "NODE_BOOT_M01_WALKER_ACCOUNT=$M01_WALKER_ACCOUNT"
+      "NODE_BOOT_M01_PEER_ACCOUNT=$M01_PEER_ACCOUNT"
+      "NODE_BOOT_C03_CLIENT_ACCOUNT=$C03_CLIENT_ACCOUNT" "NODE_BOOT_C03_KNIGHT_ACCOUNT=$C03_KNIGHT_ACCOUNT" "NODE_BOOT_C03_SORCERER_ACCOUNT=$C03_SORCERER_ACCOUNT"
+      "NODE_BOOT_C20A_CLIENT_ACCOUNT=$C20A_CLIENT_ACCOUNT"
+      "NODE_BOOT_E05_SELLER_ACCOUNT=$E05_SELLER_ACCOUNT"
+      "NODE_BOOT_E05_BUYER_ACCOUNT=$E05_BUYER_ACCOUNT"
+      "NODE_BOOT_E04_FIRST_ACCOUNT=$E04_FIRST_ACCOUNT"
+      "NODE_BOOT_E04_SECOND_ACCOUNT=$E04_SECOND_ACCOUNT"
+      "NODE_BOOT_P14_CLIENT_ACCOUNT=$P14_CLIENT_ACCOUNT"
+      "NODE_BOOT_C17A_CLIENT_ACCOUNT=$C17A_CLIENT_ACCOUNT"
+      "NODE_BOOT_C17B_CLIENT_ACCOUNT=$C17B_CLIENT_ACCOUNT"
+      "NODE_BOOT_C17D_CLIENT_ACCOUNT=$C17D_CLIENT_ACCOUNT"
+      "NODE_BOOT_S13_CLIENT_CASTER_ACCOUNT=$S13_CLIENT_CASTER_ACCOUNT"
+      "NODE_BOOT_S05_BIDDER_ACCOUNT=$S05_BIDDER_ACCOUNT"
+      "NODE_BOOT_N04_REPORTER_ACCOUNT=$N04_REPORTER_ACCOUNT")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
-    test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT")
+    test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G23_ACCOUNT=$G23_ACCOUNT" "NODE_BOOT_G02_ACCOUNT=$G02_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
     test_env+=("NODE_BOOT_C11_ACCOUNT_ID=$C11_ACCOUNT_ID"
       "NODE_BOOT_Q_P04_ACCOUNT=$P04_ACCOUNT_ID" "NODE_BOOT_Q_P04_399_ACCOUNT=$P04_399_ACCOUNT_ID"
@@ -385,7 +464,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_EXIVA_ACCOUNT_ID=$C05_EXIVA_ACCOUNT" "NODE_BOOT_C05_TARGET_ACCOUNT=$C05_TARGET_ACCOUNT")
     test_env+=("NODE_BOOT_C06_CASTER_ACCOUNT=$C06_CASTER_ACCOUNT" "NODE_BOOT_C06_PEER_ACCOUNT=$C06_PEER_ACCOUNT"
       "NODE_BOOT_C12_MONK_ACCOUNT=$C12_MONK_ACCOUNT" "NODE_BOOT_G13_MONK_ACCOUNT=$G13_MONK_ACCOUNT" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"
-      "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT")
+      "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT,$C02_SORCERER_ACCOUNT,$C02_DRUID_ACCOUNT")
     test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 && ${STATUS[pvp_character_bootstrap]:-} == PASS ]]; then
@@ -393,7 +472,11 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_PVP_ADDRESS=127.0.0.1:$PVP_GAME_PORT" "NODE_BOOT_PVP_CONTROL_SOCKET=$PVP_BASE/run/control.sock"
       "NODE_BOOT_PVP_DATABASE_URL=${ADMIN_URL%/*}/$PVP_DATABASE" "NODE_BOOT_PVP_WORLD_ID=$PVP_WORLD_ID"
       "NODE_BOOT_PVP_CHANNEL_ID=$PVP_CHANNEL_ID" "NODE_BOOT_PVP_ACCOUNT_ID=${PVP_ACCOUNT_IDS[0]}"
-      "NODE_BOOT_PVP_SECOND_ACCOUNT_ID=${PVP_ACCOUNT_IDS[1]}")
+      "NODE_BOOT_PVP_SECOND_ACCOUNT_ID=${PVP_ACCOUNT_IDS[1]}"
+      "NODE_BOOT_PVP_ADVENTURER_ACCOUNT=${PVP_ACCOUNT_IDS[2]}" "NODE_BOOT_PVP_KILLER_ACCOUNT=${PVP_ACCOUNT_IDS[3]}"
+      "NODE_BOOT_PVP_CONSUMPTION_ACCOUNT=${PVP_ACCOUNT_IDS[4]}" "NODE_BOOT_PVP_SERVICES_ACCOUNT=${PVP_ACCOUNT_IDS[5]}"
+      "NODE_BOOT_PVP_CASTER_ACCOUNT=${PVP_ACCOUNT_IDS[6]}" "NODE_BOOT_PVP_CONSUMPTION_KILLER_ACCOUNT=${PVP_ACCOUNT_IDS[7]}"
+      "NODE_BOOT_PVP_TWIST_KILLER_ACCOUNT=${PVP_ACCOUNT_IDS[8]}" "NODE_BOOT_PVP_SERVICES_KILLER_ACCOUNT=${PVP_ACCOUNT_IDS[9]}")
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
@@ -432,11 +515,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
 }
 
 graceful_shutdown() { # ready=false first, socket removed
+  node_running "$NODE_PID" "$node_log" || return 1
   node_signal -TERM "$NODE_PID"
-  local code=0
-  wait "$NODE_PID" 2>/dev/null || code=$?
-  # A process started by another stage's subshell is not our child; wait for it.
-  for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
+  node_stopped_cleanly "$NODE_PID" || return 1
   grep -q "event=readiness .*ready=false" "$node_log" || fail "no ready=false on shutdown"
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "no clean shutdown"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after graceful shutdown"
@@ -478,10 +559,10 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
   await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" || return 1
+  assert_ready_activation "$node_log" oteryn_node_boot "$WORLD_ID" "$CHANNEL_ID" "$ready_deadline" "$NODE_PID" || return 1
   if soulpit_instance_enabled; then assert_soulpit_instance_ready "$SOULPIT_REPLACEMENT_INSTANCE_ID" "$node" "$revision"; fi
   node_signal -TERM "$NODE_PID"
-  for _ in $(seq 1 30); do node_signal -0 "$NODE_PID" 2>/dev/null || break; sleep 1; done
+  node_stopped_cleanly "$NODE_PID" || return 1
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "replacement did not shut down cleanly"
   evidence "replacement=superseding custody=claimed content=reactivated_current_issuance readiness=cas"
 }
@@ -493,10 +574,10 @@ signal_before_ready() { # SIGTERM in the assignment wait: clean exit, never read
   start_node ""
   await_log awaiting_assignment 120
   node_signal -TERM "$NODE_PID"
-  local code=0
-  wait "$NODE_PID" 2>/dev/null || code=$?
+  local stopped=0
+  node_stopped_cleanly "$NODE_PID" || stopped=1
   cat "$node_log"
-  [[ $code == 0 ]] || fail "signal in the assignment wait exit=$code"
+  [[ $stopped == 0 ]] || fail "signal in the assignment wait"
   grep -q 'event=shutdown .*signal before ready' "$node_log" || fail "no pre-ready shutdown event"
   ! grep -q "event=readiness .*ready=true" "$node_log" || fail "ready published after the signal"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after a pre-ready signal"
@@ -511,9 +592,20 @@ signal_before_ready() { # SIGTERM in the assignment wait: clean exit, never read
 # Platform, PKI, secrets, binaries, bundle and gameplay inputs are shared; the steps mirror
 # operator_setup, node_deployment_grants, node_complete_assignment and character_bootstrap.
 pvp_ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$PVP_BASE/ops/ops.toml" "$@"; }
+pvp_ops_within() { # seconds arguments: the same tool with a limit on one call
+  local limit=$1; shift
+  "${as_operator[@]}" timeout --kill-after=5s "${limit}s" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$PVP_BASE/ops/ops.toml" "$@"
+}
 pvp_fail() { echo "--- PvP node log"; tail -n 120 "$WORK/pvp-node.log" 2>/dev/null || true; fail "$@"; }
 pvp_await_log() { # pattern seconds
-  for _ in $(seq 1 "$2"); do grep -q "$1" "$WORK/pvp-node.log" && return 0; sleep 1; done
+  for _ in $(seq 1 "$2"); do
+    grep -q "$1" "$WORK/pvp-node.log" && return 0
+    if node_exited "$PVP_NODE_PID"; then
+      grep -q "$1" "$WORK/pvp-node.log" && return 0
+      node_running "$PVP_NODE_PID" "$WORK/pvp-node.log" || return 1
+    fi
+    sleep 1
+  done
   pvp_fail "missing PvP node event: $1"
 }
 
@@ -575,11 +667,12 @@ VALUES ('$PVP_WORLD_ID', 'policy-s3b-1', 2, 8, 60000, '99902524e052f37574194466c
 SQL
   [[ "$(echo "SELECT world_type FROM game_spell_field_world_policies WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 2 ]] || fail "PvP World policy is not Open PvP"
   pvp_ops content activate --request content-1.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --sequence 1 --previous empty
+  retire_seasonal_raid "$PVP_DATABASE" "$PVP_WORLD_ID" || return 1
   pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
   pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
   local ready_deadline=$((SECONDS + NODE_ACTIVATION_WAIT_SECONDS))
   pvp_await_log "event=readiness .*ready=true" "$NODE_ACTIVATION_WAIT_SECONDS" || return 1
-  assert_ready_activation "$WORK/pvp-node.log" "$PVP_DATABASE" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" "$ready_deadline" || return 1
+  assert_ready_activation "$WORK/pvp-node.log" "$PVP_DATABASE" "$PVP_WORLD_ID" "$PVP_CHANNEL_ID" "$ready_deadline" "$PVP_NODE_PID" || return 1
   local bound_address
   bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
   if [[ ! "$bound_address" =~ ^127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then
@@ -604,32 +697,40 @@ SQL
   evidence "pvp_world world_type=2 database=$PVP_DATABASE port=$PVP_GAME_PORT node=separate_process readiness=true world_epoch=0 boot_seconds=$((SECONDS - boot_started)) world=$PVP_WORLD_ID channel=$PVP_CHANNEL_ID pid=$PVP_NODE_PID baseline_port=$NODE_BOOT_GAME_PORT baseline_pid=$NODE_PID baseline_world_type=1"
 }
 
-pvp_character_bootstrap() { # two level-qualifiable Characters from real Platform intents
-  local index account operation name failed=0
-  local vocations=(Knight Sorcerer)
-  for index in 0 1; do
+pvp_character_bootstrap() { # the arena pair and the prepared fixtures, from real Platform intents
+  local index account operation name expected="" failed=0
+  node_running "$PVP_NODE_PID" "$WORK/pvp-node.log" || return 1
+  for index in "${!PVP_ACCOUNT_IDS[@]}"; do
     account="${PVP_ACCOUNT_IDS[$index]}"; operation="${PVP_INTENT_OPERATIONS[$index]}"; name="${PVP_INTENT_NAMES[$index]}"
-    if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
-      "$WORK" "$account" "$PVP_WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "${vocations[$index]}"; then
+    if ! timeout --kill-after=5s 60s python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+      "$WORK" "$account" "$PVP_WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "${PVP_VOCATIONS[$index]}"; then
       echo "platform intent issue failed for PvP operation $operation"
       failed=1
       continue
     fi
-    pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
-    pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
+    # Exit 7 is an ambiguous outcome: the tool asks for the same operation id again, which the
+    # exact retry below does. That retry still has to succeed.
+    pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" \
+      || { [[ $? == 7 ]] && evidence "bootstrap_outcome=ambiguous retry=same_operation_id"; } \
+      || { failed=1; continue; }
+    pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || pvp_fail "PvP Character bootstrap"
-  [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 2 ]] || fail "PvP World Characters"
+  [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == "${#PVP_ACCOUNT_IDS[@]}" ]] || fail "PvP World Characters"
   local births
   births="$(psql_admin "$PVP_DATABASE" <<SQL
 SELECT r.creation_vocation, r.starter_template_revision, p.projection_revision
 FROM game_character_roots r
 JOIN game_character_account_projections p USING (account_id)
-WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id IN ('${PVP_ACCOUNT_IDS[0]}', '${PVP_ACCOUNT_IDS[1]}')
+WHERE r.world_id = '$PVP_WORLD_ID'
 ORDER BY r.account_id;
 SQL
 )"
-  [[ "$births" == "knight|${INTERPRETATION[3]}|1"$'\n'"sorcerer|${INTERPRETATION[3]}|1" ]] || pvp_fail "PvP bootstrap vocation, starter or account projection readback"
+  # The Account ids ascend in declaration order.
+  for index in "${!PVP_VOCATIONS[@]}"; do
+    expected+="${expected:+$'\n'}${PVP_VOCATIONS[$index],,}|${INTERPRETATION[3]}|1"
+  done
+  [[ "$births" == "$expected" ]] || pvp_fail "PvP bootstrap vocation, starter or account projection readback"
   # MP01 fights in Thais. Seed the victim's hometown before first admission
   # so the real death/respawn flow returns within walking range of the fight.
   local victim_town
@@ -643,12 +744,13 @@ WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id = '${PVP_ACCOUNT_IDS[1]}';
 SQL
 )"
   [[ "$victim_town" == 8 ]] || pvp_fail "PvP victim Thais hometown readback"
-  evidence "pvp_characters=2 world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=knight,sorcerer projection_revision=1"
+  evidence "pvp_characters=${#PVP_ACCOUNT_IDS[@]} world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=$(IFS=,; echo "${PVP_VOCATIONS[*],,}") projection_revision=1"
 }
 
 pvp_world_shutdown() { # the Open PvP World's node ends cleanly before the lifecycle probes
+  node_running "$PVP_NODE_PID" "$WORK/pvp-node.log" || return 1
   node_signal -TERM "$PVP_NODE_PID"
-  for _ in $(seq 1 30); do node_signal -0 "$PVP_NODE_PID" 2>/dev/null || break; sleep 1; done
+  node_stopped_cleanly "$PVP_NODE_PID" || return 1
   grep -q "event=shutdown .*state=complete" "$WORK/pvp-node.log" || pvp_fail "PvP node did not shut down cleanly"
   [[ ! -e "$PVP_BASE/run/control.sock" ]] || fail "PvP socket left after graceful shutdown"
   report_holder_tag_summary "$WORK/pvp-node.log"

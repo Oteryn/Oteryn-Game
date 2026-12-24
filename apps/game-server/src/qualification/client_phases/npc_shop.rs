@@ -27,10 +27,13 @@ pub(super) async fn transact(
     if disposition != ui::NpcIntentDisposition::Ok {
         return Err(format!("authored shop greeting: {disposition:?}").into());
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1)
-        .await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client
+            .session_mut()
+            .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1),
+    )
+    .await??;
     if !ui::apply_conversation(&mut service, &delta.payload)
         || service
             .conversation
@@ -50,10 +53,13 @@ pub(super) async fn transact(
     if disposition != ui::NpcIntentDisposition::Ok {
         return Err(format!("authored trade dialogue: {disposition:?}").into());
     }
-    let delta = client
-        .session_mut()
-        .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
-        .await?;
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client
+            .session_mut()
+            .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1),
+    )
+    .await??;
     if !ui::apply_window_selected(&mut service, &delta.payload, client.selected_capabilities()) {
         return Err("NPC shop reducer rejected window".into());
     }

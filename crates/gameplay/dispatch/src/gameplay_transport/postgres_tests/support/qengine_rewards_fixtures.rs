@@ -2,6 +2,7 @@
 pub(super) mod cq29_quest_contacts;
 
 use super::TestResult;
+pub(super) use super::corpse_loot_fixtures::into_bag;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::fixture::{Harness, debug};
@@ -993,48 +994,6 @@ async fn drop_quoted_glove(
 
 pub(super) async fn counts(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
     Ok(sqlx::query_as("SELECT (SELECT count(*) FROM game_quest_reward_sources),(SELECT count(*) FROM game_quest_callback_consumptions),(SELECT count(*) FROM game_reward_claim_mint_receipts),(SELECT count(*) FROM game_account_appearance_unlock_receipts)").fetch_one(&h.pool).await?)
-}
-
-pub(super) async fn into_bag(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
-    item: [u8; 16],
-    bag: [u8; 16],
-    ordinal: u64,
-) -> TestResult {
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|_| "fence")?
-        .ok_or("fence")?;
-    let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
-    let native = owner
-        .active_generation
-        .and_then(|g| g.native_gameplay())
-        .ok_or("native")?;
-    let result = owner
-        .root
-        .commit_item_loop_move(
-            &permit,
-            owner.character,
-            owner.holder,
-            &fence.item_fence(),
-            CommandRef::new(
-                admitted.game_session_id,
-                CommandId::new(ordinal).map_err(debug)?,
-            ),
-            &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
-            crate::durability::item_loop_move::LoopMoveRequest {
-                item,
-                count: None,
-                pickup_cell: None,
-                destination: crate::durability::item_loop_move::LoopDestination::Container(bag),
-            },
-        )
-        .await
-        .map_err(debug)?;
-    assert!(result.is_ok(), "move into closed bag: {result:?}");
-    Ok(())
 }
 
 async fn capacity_refusal(

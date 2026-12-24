@@ -196,6 +196,9 @@ async fn exercise(h: &Harness) -> TestResult {
             .ok_or("placed Pale Count")?;
         runtime.set_test_creature_health(boss, 0).map_err(debug)?;
     }
+    // The step returned its unused holder in a task. The live raid loop polls again after a
+    // busy holder; this single poll waits for it.
+    h.root.await_ready().await.map_err(debug)?;
     owner
         .drive_raid_firing(
             firing,

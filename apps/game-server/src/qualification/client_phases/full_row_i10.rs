@@ -96,7 +96,7 @@ async fn use_with_self(
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition = world_object::decode_use_result(&reply.payload)
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("step={step} observed=reply-decode-{error:?}"))?;
     validate_use_reply(step, reply.status, disposition)
 }

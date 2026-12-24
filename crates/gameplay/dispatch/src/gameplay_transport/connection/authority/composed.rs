@@ -1032,7 +1032,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         intent: oteryn_protocol_oteryn::npc_service::NpcTalkIntent,
     ) -> npc_command::NpcTalkOutcome {
-        let mut outcome = self.vocation_talk(actor, command, intent).await;
+        let conversations = &self.states.npc_conversations;
+        let dialogue = conversations.dialogue_snapshot(command.game_session_id);
+        let outcome = self.vocation_talk(actor, command, intent.clone()).await;
+        let mut outcome = conversations.refuse_unissued_talk(dialogue, command, &intent, outcome);
         if let Some(name) = self.states.chat.speaker_name(command.game_session_id)
             && let Some(conversation) = &mut outcome.conversation
         {
@@ -2976,6 +2979,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     {
         self.set_expert_fight_modes_with_refusal(actor, session, command_id, modes)
             .await
+    }
+
+    async fn held_expert_modes(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes> {
+        Some(self.states.attack.lock().await.expert_modes(actor, session))
     }
 
     async fn observe_expert_modes(

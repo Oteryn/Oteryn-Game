@@ -1,7 +1,6 @@
 //! C02 full-row journey, derived from the matrix, re-audit, and `attack/ranged.rs` owner.
 //!
-//! 1. Admit the provisioned character, earn spendable gold through ordinary rat combat/loot,
-//!    walk to compiled-world sellers, say `hi` and `trade`, and buy a bow, ten arrows, a Wand of
+//! 1. Admit a dedicated level-100 Sorcerer holding seeded (declared) platinum, walk to compiled-world sellers, say `hi` and `trade`, and buy a bow, ten arrows, a Wand of
 //!    Vortex; require every accepted trade reply and exact inventory delta.
 //! 2. Equip the bow and arrows with ITEM_MOVE, send ATTACK against a live rat, and require an Ok
 //!    attack reply, an exact one-arrow inventory decrement, and a damage presentation attributed
@@ -10,7 +9,7 @@
 //!    inventory change during a complete attack interval (the server's no-ammunition refusal).
 //! 3. Equip the Wand of Vortex, send ATTACK against a live rat, and require the Ok reply, an exact
 //!    one-mana debit, attributed energy-coloured damage without inventory consumption, and kill XP.
-//! 4. Earn and buy a Snakebite Rod on a separate Druid, equip it, and send ATTACK. Require an exact
+//! 4. Buy a Snakebite Rod with seeded platinum on a separate level-100 Druid, equip it, and send ATTACK. Require an exact
 //!    two-mana debit, attributed earth-coloured damage without inventory consumption, and kill XP.
 //! 5. Check each Character on fresh admission for new session identity and durable custody,
 //!    ammunition, mana, and kill XP.
@@ -32,8 +31,7 @@ const ROD: u32 = 3066;
 const WAND_MANA: u32 = 1;
 const ROD_MANA: u32 = 2;
 
-// These packet callers use the local signer in world::connect_character.
-// Gameplay checks can still run, but no packet can attest to the Platform issuer.
+// The verdict of a journey admitted by the local signer instead of the Platform issuer.
 pub(super) const PLATFORM_ADMISSION_GAP: &str =
     "need=platform-issued-admission-grant;observed=qualification-local-signer";
 
@@ -58,9 +56,6 @@ impl Row {
                 Err("missing-required-ranged-step".into())
             }
         });
-        let result = result.and(Err::<(), Box<dyn std::error::Error>>(
-            PLATFORM_ADMISSION_GAP.into(),
-        ));
         if let Err(error) = &result {
             evidence(&format!(
                 "C02_GAP step={} observed={error} need=accepted-native-reply-and-required-exact-deltas",
@@ -91,7 +86,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     };
     let result = verdict::indexed_timeout(
         Duration::from_secs(420),
-        verdict::observe(journey(&mut row, clients)),
+        verdict::observe(with_platform_admission(journey(&mut row, clients))),
     )
     .await;
     let result = match result {
@@ -135,8 +130,9 @@ async fn wait_count(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
         for event in client.take_events() {
+            // Two shots can arrive in one batch, so the count comes from the frame itself.
             if let SessionEvent::Inventory(delta) = event
-                && count(client, key)? == wanted
+                && inventory_count(&delta.value, key) == wanted
             {
                 return Ok(delta.server_sequence);
             }
@@ -221,53 +217,20 @@ async fn buy(
         })
         .collect();
     let here = tile(client.world_spatial().actor_position)?;
-    let (seller, path) = npcs
-        .npcs
-        .iter()
-        .filter(|n| sellers.contains(&n.key))
-        .filter_map(|n| {
+    let sellers: Vec<_> = npcs.npcs.iter().filter(|n| sellers.contains(&n.key)).collect();
+    let (seller, path) = town_actions::nearest_town_goal(world, here, |at| {
+        sellers.iter().copied().find(|n| {
+            // Reachable at two tiles, the seller stays in talk range while it wanders.
             let approach = npc::TALK_RANGE_TILES - if n.key == "oteryn:npc.xodet" { 2 } else { 0 };
-            rat_followup_route(world, here, |at| {
-                n.placements.iter().any(|p| {
-                    p.floor == at.floor
-                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
-                })
+            n.placements.iter().any(|p| {
+                p.floor == at.floor
+                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
             })
-            .map(|p| (n, p))
         })
-        .min_by_key(|(_, p)| p.len())
+    })
         .ok_or_else(|| format!("reachable-seller-absent:item={id}"))?;
     walk_town_actions(client, world, &path).await?;
-    let player = client.world_spatial().actor_position;
-    let actor = client
-        .world_entities()
-        .and_then(|view| {
-            let mut candidates = view.iter().filter(|entity| {
-                entity.kind == EntityKind::Npc
-                    && entity.position.floor == player.floor
-                    && distance(entity.position, player) <= npc::TALK_RANGE_TILES
-                    && seller.placements.iter().any(|p| {
-                        let home = ActorPosition {
-                            x: i32::from(p.x),
-                            y: i32::from(p.y),
-                            floor: -i16::from(p.floor),
-                        };
-                        seller_position_matches(&seller.key, home, entity.position)
-                            && (seller.key != "oteryn:npc.xodet"
-                                || entity.display_name.is_none_or(|name| {
-                                    name.as_str().is_ok_and(|name| name == "Xodet")
-                                }))
-                    })
-            });
-            let candidate = candidates.next()?;
-            candidates.next().is_none().then_some(candidate.entity)
-        })
-        .ok_or_else(|| {
-            format!(
-                "need=unique-visible-seller-within-talk-range;seller={}",
-                seller.key
-            )
-        })?;
+    let actor = npc_lookup::live_npc(client, world, seller).await?;
     for text in ["hi", "trade"] {
         let reply = npc_shop::talk(
             client.session_mut(),
@@ -316,15 +279,6 @@ async fn buy(
         before + u64::from(offer.count) * u64::from(quantity),
     )
     .await
-}
-
-fn distance(a: ActorPosition, b: ActorPosition) -> u32 {
-    a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
-}
-
-fn seller_position_matches(key: &str, home: ActorPosition, position: ActorPosition) -> bool {
-    position.floor == home.floor
-        && (position == home || (key == "oteryn:npc.xodet" && distance(home, position) <= 2))
 }
 
 pub(super) fn frame_follows_result(frame: u64, result: u64) -> bool {
@@ -454,9 +408,25 @@ async fn attack_damage(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     let mut damage_sequence = None;
+    let mut shown = Vec::new();
     loop {
         client.service_liveness(Duration::from_millis(40)).await?;
         for event in client.take_events() {
+            if let SessionEvent::Presentation(delta) = &event {
+                shown.extend(
+                    delta
+                        .value
+                        .iter()
+                        .filter(|event| {
+                            matches!(event.kind,
+                                PresentationEventKind::ValueText { attacker: by, target: at, .. }
+                                    if by == Some(attacker) || at == victim)
+                        })
+                        .map(|event| format!("{:?}", event.kind)),
+                );
+                let excess = shown.len().saturating_sub(4);
+                shown.drain(..excess);
+            }
             if let SessionEvent::Presentation(delta) = event
                 && delta.value.iter().any(|event| matches!(event.kind,
                     PresentationEventKind::ValueText { attacker: Some(a), target: t, primary, secondary, .. }
@@ -476,7 +446,12 @@ async fn attack_damage(
             return Ok((sequence, before_mana, after));
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("damage-or-hp-delta-timeout:attacker={attacker:?}:target={victim:?}:color={color:?}:reply={reply:?}").into());
+            return Err(format!("damage-or-hp-delta-timeout:attacker={attacker:?}:target={victim:?}:color={color:?}:reply={reply:?}:from={:?}:target-at={:?}:health={before_health}->{:?}:mana={before_mana}->{:?}:shown={shown:?}",
+                client.world_spatial().actor_position,
+                client.world_entities().and_then(|view| view.get(&victim)).map(|entry| entry.position),
+                target_health(client, victim),
+                client.actor_vitals().map(|vitals| vitals.mana),
+            ).into());
         }
     }
 }
@@ -567,7 +542,7 @@ async fn stop(client: &mut DevClientSession) -> TestResult {
 
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -575,10 +550,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xc2).await?;
-    earn_gold(&mut client, world, &metadata.spawns, 930)
-        .await
-        .map_err(|error| format!("fund-ranged-kit: {error}"))?;
+    // The ranged leg runs on a dedicated Sorcerer (wand) and the rod leg on a dedicated Druid,
+    // both at level 100 with seeded platinum for the purchases.
+    character_prep::declare_seeded("C02", "level-100-sorcerer-and-druid-with-gold", "buy and wield");
+    let sorcerer =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C02_SORCERER_ACCOUNT").await?;
+    let (accounts, characters) = sorcerer.replace_slot(clients, 1)?;
+    let scope = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let druid = character_prep::dedicated_character(&scope, "NODE_BOOT_C02_DRUID_ACCOUNT").await?;
+    let (accounts, characters) = druid.replace_slot(&scope, 0)?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..scope };
+    character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
+    character_prep::prepare_build(clients, 0, 100, "druid").await?;
+    let mut client =
+        character_prep::connect_world_with_items(clients, 0xc2, &[(3035, 10)]).await?;
     let mut purchase_sequences = Vec::new();
     for (id, n) in [(BOW, 1), (ARROW, 10), (WAND, 1)] {
         purchase_sequences.push(
@@ -649,7 +634,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let wand_xp = finish_kill(&mut client, wand_xp_before, "wand").await?;
     row.pass(3, (wand_hit, wand_xp));
     let old = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     let expected_mana = client.actor_vitals().ok_or("logout-vitals-absent")?.mana;
     drop(client);
     let mut fresh = connect_world(clients, 0xc3).await?;
@@ -670,9 +655,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     drop(fresh);
 
     // The rod leg uses a distinct Character and its own earned purchase and XP.
-    let mut client = connect_character(clients, 0xc4, 0).await?;
+    let mut seed = connect_character(clients, 0xc4, 0).await?;
+    character_prep::grant_items(&seed, &[(3035, 5)]).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    let mut client = connect_character(clients, 0xc6, 0).await?;
     require_eligible_druid(&mut client).await?;
-    earn_gold(&mut client, world, &metadata.spawns, 500).await?;
     buy(&mut client, world, &metadata.npcs, ROD, 1).await?;
     equip(&mut client, rod, EquipmentSlot::RightHand)
         .await
@@ -689,7 +677,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let rod_xp = finish_kill(&mut client, rod_xp_before, "rod").await?;
     row.pass(4, (rod_hit, rod_xp));
     let old = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    full_row_s15b::retreat_and_logout(&mut client, world).await?;
     let expected_mana = client
         .actor_vitals()
         .ok_or("rod-logout-vitals-absent")?
@@ -810,26 +798,6 @@ mod tests {
 #[test]
 fn c02_wand_and_rod_use_their_own_mana_costs() {
     assert_eq!((WAND_MANA, ROD_MANA), (1, 2));
-}
-
-#[test]
-fn c02_xodet_may_wander_on_his_authored_floor() {
-    let home = ActorPosition {
-        x: 33196,
-        y: 32817,
-        floor: 7,
-    };
-    let moved = ActorPosition {
-        x: home.x + 2,
-        ..home
-    };
-    assert!(seller_position_matches("oteryn:npc.xodet", home, moved));
-    assert!(!seller_position_matches("oteryn:npc.other", home, moved));
-    assert!(!seller_position_matches(
-        "oteryn:npc.xodet",
-        home,
-        ActorPosition { floor: 8, ..moved }
-    ));
 }
 
 #[test]

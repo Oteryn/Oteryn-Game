@@ -1,5 +1,6 @@
 //! E2EF4: real-world economy/social probes, with fail-closed full-row evidence.
-//! No fixture provisioning, SQL mutations, clock overrides or invented wire handles.
+//! No clock overrides or invented wire handles. Declared fixtures (`declare_seeded`): Premium, the
+//! S03 opposing guild and the S18 speakers.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef};
 
@@ -84,6 +85,28 @@ const S18: &[&str] = &[
     "fresh-login",
 ];
 
+/// Reports every row as failed when the journey could not start.
+pub(super) fn fail_rows(error: &(dyn std::error::Error + 'static)) {
+    for (id, actions) in [
+        ("E01", E01),
+        ("E03", E03),
+        ("E04", E04),
+        ("E05", E05),
+        ("E07", E07),
+        ("S01", S01),
+        ("S03", S03),
+        ("S09", S09),
+        ("S18", S18),
+    ] {
+        Row::new("E2EF4", id, actions)
+            .evidence(EVIDENCE, EVIDENCE)
+            .gap_lines()
+            .finish(&Err(verdict::not_started("journey-started", error)));
+    }
+}
+
+/// Every row reports its own verdict. The result covers only the fixture left
+/// behind: a missing recovery admission or a failed walk back to the entry tile.
 pub(super) async fn run(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -91,7 +114,7 @@ pub(super) async fn run(
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
     rat_xp: i64,
-) {
+) -> TestResult {
     let mut previous_session = client
         .as_ref()
         .map(|active| active.join_snapshot().game_session_id);
@@ -105,7 +128,7 @@ pub(super) async fn run(
             let mut row = Row::new("E2EF4", $id, $actions).evidence(EVIDENCE, EVIDENCE).gap_lines();
             let watch = row.watch();
             let result = if let Err(error) =
-                recover_primary(client, clients, &mut previous_session, $id).await
+                recover_primary(client, clients, world, &mut previous_session, $id).await
             {
                 Err(error)
             } else if let Some(active) = client.as_mut() {
@@ -159,7 +182,7 @@ pub(super) async fn run(
             let mut row = Row::new("E2EF4", $id, $actions).evidence(EVIDENCE, EVIDENCE).gap_lines();
             let watch = row.watch();
             let result = if let Err(error) =
-                recover_primary(client, clients, &mut previous_session, $id).await
+                recover_primary(client, clients, world, &mut previous_session, $id).await
             {
                 Err(error)
             } else if let Some(active) = client.as_mut() {
@@ -175,7 +198,7 @@ pub(super) async fn run(
             .evidence(EVIDENCE, EVIDENCE)
             .gap_lines();
         let result = if let Some(active) = client.as_mut() {
-            let (result, completed) = shop_row(&mut row, active, world, npcs).await;
+            let (result, completed) = shop_row(&mut row, active, clients, world, npcs).await;
             if !completed {
                 // An interrupted command or frame cannot be resumed by another row.
                 previous_session = Some(active.join_snapshot().game_session_id);
@@ -187,42 +210,35 @@ pub(super) async fn run(
         };
         finish_row(client, &mut previous_session, row, result).await;
     }
-    row!("E03", E03, coins, world, spawns);
-    row!("E04", E04, trade, clients, world, spawns);
+    row!("E03", E03, coins, clients);
+    row!(travel town, "E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
-    row!(travel locker, "E07", E07, storage, clients);
+    row!(travel stocked_locker, "E07", E07, storage, clients, world, npcs, spawns);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
-    row!("S03", S03, guild);
+    row!(travel locker, "S03", S03, guild, clients, world, npcs);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
-    if crate::node::qualification_operator_uid().is_some()
-        && let Err(error) =
-            recover_primary(client, clients, &mut previous_session, "lifecycle").await
-    {
-        evidence(&format!("E2EF4_GAP lifecycle recovery admission: {error}"));
-        return;
-    }
-    let Some(client) = client.as_mut() else {
-        return;
-    };
+    recover_primary(client, clients, world, &mut previous_session, "lifecycle")
+        .await
+        .map_err(|error| format!("lifecycle recovery admission: {error}"))?;
+    let client = client
+        .as_mut()
+        .ok_or("journey deadline closed the connection; final logout unproven")?;
     // Restore the entry position expected by the pre-existing world phases.
-    if let Err(error) = town(client, world).await {
-        evidence(&format!("E2EF4_GAP return {error}"));
-    }
+    town(client, world)
+        .await
+        .map_err(|error| format!("return: {error}").into())
 }
 
-// Use the ordinary reference verifier admission, including its terminal-release gate.
-// This allows the next row to run but does not qualify Platform-issued admission.
+// Use an ordinary fresh admission, including its terminal-release gate, so the next row can run.
 async fn recover_primary(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
+    world: &BundleWorld,
     previous: &mut Option<oteryn_protocol_oteryn::GameSessionId>,
     row: &str,
 ) -> TestResult {
     if client.is_none() {
-        if crate::node::qualification_operator_uid().is_none() {
-            return Err(platform_admission_gap());
-        }
         let predecessor = previous.ok_or("F4 recovery has no predecessor session")?;
         let fresh = connect_world(clients, 0x89).await?;
         let session = fresh.join_snapshot().game_session_id;
@@ -258,9 +274,47 @@ async fn recover_primary(
         ));
         *client = Some(fresh);
     }
+    restage_lost_primary(client, clients, world, row).await?;
     *previous = client
         .as_ref()
         .map(|active| active.join_snapshot().game_session_id);
+    Ok(())
+}
+
+/// The last finished row failed, so its character may stand anywhere, in a fight or dead.
+static ROW_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// An earlier row's death leaves the character dead or at its home temple, beyond any town
+/// route. That row's verdict is already recorded, so stage the entry tile for this one.
+async fn restage_lost_primary(
+    client: &mut Option<DevClientSession>,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    row: &str,
+) -> TestResult {
+    let Some(active) = client.as_mut() else {
+        return Ok(());
+    };
+    let from = tile(active.world_spatial().actor_position)?;
+    let vitals = active.actor_vitals().copied();
+    let dead =
+        vitals.is_some_and(|vitals| vitals.health == 0 || vitals.death_occurrence_id.is_some());
+    // The client can miss its own death for as long as the server cannot settle it.
+    let after_failure = ROW_FAILED.swap(false, std::sync::atomic::Ordering::Relaxed);
+    if !dead && !after_failure && town_return_route(world, from).is_some() {
+        return Ok(());
+    }
+    evidence(&format!(
+        "E2EF4_OBSERVATION {row} restage=entry-tile from={from:?} dead={dead} after_failure={after_failure} vitals={vitals:?}"
+    ));
+    let entry = spatial_basis::current(active)?.position(TOWN);
+    // The server can refuse a dead character's logout; closing the connection releases it too.
+    if let Err(error) = super::fixture_logout_retrying_busy(active).await {
+        evidence(&format!("E2EF4_OBSERVATION {row} restage-logout: {error}"));
+    }
+    *client = None;
+    reset_core_fixture_position(clients, entry).await?;
+    *client = Some(connect_world(clients, 0x89).await?);
     Ok(())
 }
 
@@ -332,7 +386,40 @@ async fn relog(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Test
 }
 
 async fn locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    // A failed hunt can leave the character below the town, where no STEP route reaches a locker.
+    if tile(client.world_spatial().actor_position)?.floor != TOWN.floor {
+        town(client, world).await?;
+    }
     f4_walk_to(client, world, "depot locker", |at| near_locker(world, at)).await
+}
+
+/// The depot locker, with two units of a ware the stash takes: it refuses coins, and a rat
+/// leaves one cheese at most.
+async fn stocked_locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let meat = provisioning::item_reference(&provisioning::item_index()?, STASH_WARE)?;
+    if stash_stack(client, meat).is_none() {
+        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+        let metadata = crate::qualification::client_world::served_walk(&bytes)?;
+        // The pinned Frodo trade charges five gold per meat.
+        super::full_row_c02::earn_gold(client, world, &metadata.spawns, 10).await?;
+        super::full_row_c09::buy_meat(client, world, meat, 2).await?;
+    }
+    locker(client, world).await
+}
+
+const STASH_WARE: u32 = 3577;
+
+fn stash_stack(
+    client: &DevClientSession,
+    ware: std::num::NonZeroU32,
+) -> Option<oteryn_protocol_oteryn::item_view::ItemEntry> {
+    client.inventory().and_then(|inventory| {
+        inventory
+            .entries
+            .iter()
+            .find(|item| item.item_definition_ref == ware && item.count.get() >= 2)
+            .copied()
+    })
 }
 
 async fn f4_walk_to(
@@ -342,13 +429,12 @@ async fn f4_walk_to(
     goal: impl Fn(TilePos) -> bool,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = find_route(from, goal, |at, direction| {
-        destination(world, at, direction)
-    })
-    .map_err(|visited| {
-        format!("F4 {purpose}: no route from {from:?} in {visited} reachable World tiles")
-    })?;
-    walk(client, world, &path).await
+    // Stay in this town: the temple teleports reach another town's nearer depot, where the
+    // later rows have no spawn route.
+    // Frodo's inn, where a row buys meat, is behind a door.
+    let path = town_actions::town_action_route(world, from, goal, false)
+        .ok_or_else(|| format!("F4 {purpose}: no route from {from:?}"))?;
+    walk_town_actions(client, world, &path).await
 }
 
 /// Returns to the entry tile shared by the town journeys.
@@ -380,6 +466,7 @@ const SAM_WANDER_RADIUS: u32 = 2;
 async fn shop_row(
     row: &mut Row,
     client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> (TestResult, bool) {
@@ -425,6 +512,46 @@ async fn shop_row(
     if !completed {
         return (result, false);
     }
+    let result = match result {
+        Ok(()) => {
+            let mut arrived = false;
+            let banker = watch
+                .travel(
+                    "E01 walk to the bank stalled;remaining-assertions-unproven",
+                    async {
+                        let banker = approach_banker(client, world, npcs).await;
+                        arrived = true;
+                        banker
+                    },
+                )
+                .await;
+            if !arrived {
+                return (banker.map(|_| ()), false);
+            }
+            match banker {
+                Ok(banker) => {
+                    let mut completed = false;
+                    let result = watch
+                        .bound(
+                            Duration::from_secs(90),
+                            "native-journey-deadline;remaining-assertions-unproven",
+                            async {
+                                let result = bank(row, client, clients, banker).await;
+                                completed = true;
+                                result
+                            },
+                        )
+                        .await;
+                    if !completed {
+                        return (result, false);
+                    }
+                    result
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    };
     // The rows after E01 start on the entry tile, as they did before Sam was reachable.
     let back = watch
         .travel("E01 return walk stalled", async {
@@ -446,7 +573,7 @@ async fn shop_row(
     (result.and(back), reusable)
 }
 
-async fn approach_sam(
+pub(super) async fn approach_sam(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
@@ -649,7 +776,139 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     )
     .await?;
     row.pass("sell-all", "all-carried-units-sold-and-exact-gold-credit");
-    Err("deposit/withdraw/transfer/relog-inventory-bank: need a reachable Bank service; authored banker Paulie (32115,32188,8) is outside the reference starter regions; source:content/world/npc-placements/placements-00000-00055.json:1".into())
+    Ok(())
+}
+
+/// The Thais banker Naji is the authored Bank service a starter character can walk to.
+async fn approach_banker(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult<EntityRef> {
+    let banker = npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.naji")
+        .ok_or("content:oteryn:npc.naji absent")?;
+    super::client_row_e02::approach(client, world, banker).await
+}
+
+/// Asks the banker for one operation, checks his exact prompt and answer, and confirms it.
+async fn bank_dialogue(
+    client: &mut DevClientSession,
+    banker: EntityRef,
+    request: &str,
+    prompt: &str,
+    answer: &str,
+) -> TestResult {
+    for (text, expected) in [(request, prompt), ("yes", answer)] {
+        let reply = super::client_row_e01::talk(client, banker, text, None).await?;
+        if reply.lines != [expected] {
+            return Err(format!(
+                "bank said {:?} to {text:?}, expected {expected:?}",
+                reply.lines
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// Moves the earned gold through the Bank and checks purse, own balance and recipient balance.
+async fn bank(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    banker: EntityRef,
+) -> TestResult {
+    use super::full_row_e06::bank_balance;
+    use sqlx::Connection as _;
+    let friend: String = {
+        let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_scalar(
+            "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut database)
+        .await?
+    };
+    let own_before = bank_balance(clients, 1).await?;
+    let friend_before = bank_balance(clients, 0).await?;
+    let purse = inventory_units(client)?;
+    super::client_row_e01::talk(client, banker, "hi", None).await?;
+    bank_dialogue(
+        client,
+        banker,
+        "deposit 10 gold",
+        "Do you want to deposit 10 gold?",
+        "You have deposited 10 gold.",
+    )
+    .await
+    .map_err(|error| format!("deposit: {error}"))?;
+    let purse = wait_shop_delta(client, &purse, 0, 0, -10).await?;
+    let balance = bank_balance(clients, 1).await?;
+    if balance != own_before + 10 {
+        return Err(format!("deposit: balance {own_before} -> {balance}, expected +10").into());
+    }
+    row.pass("deposit", "exact-purse-debit-and-balance-credit");
+    bank_dialogue(
+        client,
+        banker,
+        "withdraw 5 gold",
+        "Do you want to withdraw 5 gold?",
+        "You have withdrawn 5 gold.",
+    )
+    .await
+    .map_err(|error| format!("withdraw: {error}"))?;
+    let purse = wait_shop_delta(client, &purse, 0, 0, 5).await?;
+    let balance = bank_balance(clients, 1).await?;
+    if balance != own_before + 5 {
+        return Err(format!("withdraw: balance {balance}, expected {own_before} + 5").into());
+    }
+    row.pass("withdraw", "exact-balance-debit-and-purse-credit");
+    bank_dialogue(
+        client,
+        banker,
+        &format!("transfer 3 gold to {friend}"),
+        &format!("Do you want to transfer 3 gold to {friend}?"),
+        &format!("Very well. You have transferred 3 gold to {friend}."),
+    )
+    .await
+    .map_err(|error| format!("transfer: {error}"))?;
+    let balances = (
+        bank_balance(clients, 1).await?,
+        bank_balance(clients, 0).await?,
+    );
+    if balances != (own_before + 2, friend_before + 3) {
+        return Err(format!(
+            "transfer: balances {balances:?}, expected {:?}",
+            (own_before + 2, friend_before + 3)
+        )
+        .into());
+    }
+    row.pass("transfer", "exact-sender-debit-and-recipient-credit");
+    relog(client, clients)
+        .await
+        .map_err(|error| format!("relog-inventory-bank: {error}"))?;
+    wait_inventory(client, &purse)
+        .await
+        .map_err(|error| format!("relog-inventory-bank: {error}"))?;
+    // The banker, not only the store, must report the balance to the new session.
+    super::client_row_e01::talk(client, banker, "hi", None).await?;
+    let reply = super::client_row_e01::talk(client, banker, "balance", None).await?;
+    let expected = format!("Your account balance is {} gold.", own_before + 2);
+    if reply.lines != [expected.as_str()] {
+        return Err(format!(
+            "relog-inventory-bank: banker said {:?}, expected {expected:?}",
+            reply.lines
+        )
+        .into());
+    }
+    row.pass(
+        "relog-inventory-bank",
+        "fresh-session-same-purse-and-quoted-balance",
+    );
+    Ok(())
 }
 
 fn quantity_delta(before: u64, after: u64, expected: i64) -> bool {
@@ -711,55 +970,29 @@ fn exchange_counts(
     Some(after)
 }
 
-fn gold_spawn(creatures: impl IntoIterator<Item = (&'static str, Option<usize>)>) -> &'static str {
-    creatures
-        .into_iter()
-        .filter_map(|(creature, distance)| distance.map(|distance| (creature, distance)))
-        .min_by_key(|&(_, distance)| distance)
-        .map_or("oteryn:creature.rat", |(creature, _)| creature)
-}
-
 async fn coins(
     row: &mut Row,
     client: &mut DevClientSession,
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
+    clients: &SeamClients<'_>,
 ) -> TestResult {
     use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     let refs = coin_refs()?;
-    if backpack_coins(client, refs)?[0] < 100 {
-        let from = tile(client.world_spatial().actor_position)?;
-        let creature = if crate::node::qualification_operator_uid().is_some() {
-            gold_spawn(
-                ["oteryn:creature.rat", "oteryn:creature.cave_rat"].map(|creature| {
-                    let distance =
-                        authored_spawn_path(world, from, spawns, creature).map(|path| path.len());
-                    (creature, distance)
-                }),
-            )
-        } else {
-            "oteryn:creature.rat"
-        };
-        let hunt: TestResult = async {
-            for _ in 0..40 {
-                if backpack_coins(client, refs)?[0] >= 100 {
-                    break;
-                }
-                evidence(&format!(
-                    "E2EF4_OBSERVATION E03 acquisition_target={creature}"
-                ));
-                travel_to_spawn(client, world, spawns, creature).await?;
-                client_hunt::hunt_with_loot(client, Some(refs[0])).await?;
-            }
-            Ok(())
-        }
-        .await;
-        if let Err(error) = &hunt {
-            evidence(&format!("E2EF4_GAP E03 gold-acquisition: {error}"));
-        }
-        let returned = town(client, world).await;
-        hunt.and(returned)?;
-    }
+    let held = backpack_coins(client, refs)?;
+    character_prep::declare_seeded(
+        "E03",
+        "100-gold-coins,100-platinum-coins",
+        "rat loot pays a few gold coins a kill; every exchange is played",
+    );
+    character_prep::grant_items(client, &[(3031, 100), (3035, 100)]).await?;
+    // A fixture item shows in the next admission, not in the open session.
+    relog(client, clients).await?;
+    wait_coins(
+        client,
+        refs,
+        [held[0] + 100, held[1] + 100, held[2]],
+        "seeded-coins",
+    )
+    .await?;
     let mut before = backpack_coins(client, refs)?;
     let sources = [refs[0], refs[1], refs[1], refs[2]];
     for (((step, plan), source), quantity) in E03
@@ -790,7 +1023,14 @@ async fn coins(
         row.pass(step, "exact-backpack-coin-delta");
         before = expected;
     }
-    Err("converter-charge/converter-retirement/magic-toggle/magic-tick/relog-coins-charges: need legitimately acquired gold and magic gold converters plus eligible coin stacks; source:crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:24".into())
+    relog(client, clients).await?;
+    wait_coins(client, refs, before, "relog-coins").await?;
+    evidence(
+        "E2EF4_OBSERVATION E03 fresh session retained the exact coin counts; converter charges unproven",
+    );
+    // Both converters are sold only by the Store, for Tibia Coins. Node boot configures no Store,
+    // so no player there can own one, charge it, retire it or toggle it.
+    Err("converter-charge/converter-retirement/magic-toggle/magic-tick/relog-coins-charges: the Store is the only source of a gold converter (i23722) or magic gold converter (i28525) and node boot configures no Store; source:rulesets/economy/store/catalogue.json:267,436;tools/qualification/node_boot/README.md:83".into())
 }
 
 async fn inventory_after_trade(
@@ -815,7 +1055,6 @@ async fn trade(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
-    evidence(&format!("E2EF4_GAP E04 {}", platform_admission_gap()));
     use oteryn_dev_client::{
         client_runtime::player_trade as runtime, client_ui::player_trade as ui,
     };
@@ -958,18 +1197,49 @@ async fn trade(
             "logout-race",
             format!("accept={:?} logout={:?} both-inventories-exact", accept.result, logout.result),
         );
-        Err(platform_admission_gap())
+
+        // Both custodies must survive a fresh session, not only the live projections.
+        keep_alive(&mut peer, relog(client, clients)).await?;
+        let observed = inventory_units(client)?;
+        if observed != main {
+            return Err(format!("relog-custody: inventory={observed:?}, expected={main:?}").into());
+        }
+        let old = peer.join_snapshot().game_session_id;
+        let (result, cleanup, _, _) =
+            keep_alive(client, super::logout_once(&mut peer)).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err(format!("relog-custody: peer logout refused: {cleanup}").into());
+        }
+        peer_logged_out = true;
+        peer = keep_alive(client, connect_character(clients, 0x81, 0)).await?;
+        peer_logged_out = false;
+        let observed = inventory_units(&peer)?;
+        if peer.join_snapshot().game_session_id == old || observed != other {
+            return Err(format!(
+                "relog-custody: peer inventory={observed:?}, expected={other:?}"
+            )
+            .into());
+        }
+        row.pass(
+            "relog-custody",
+            "both-fresh-sessions-carry-the-exact-exchanged-inventories",
+        );
+        Ok(())
     }
     .await;
     if peer_logged_out {
         return result;
     }
-    keep_alive(client, return_to_pz(&mut peer, world)).await?;
+    // Log the peer out even when it could not get back; that error is reported after.
+    let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
-        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await?;
+        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await.map_err(|error| {
+            format!("trade peer cleanup logout failed: {error}; journey={result:?}")
+        })?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("trade peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
+    returned?;
     result
 }
 
@@ -984,6 +1254,7 @@ async fn acquire_leaf(
             return Ok(item);
         }
         travel_to_spawn(client, world, spawns, creature).await?;
+        creature_sweep::restore_fixture_health(client).await?;
         client_hunt::hunt(client).await?;
     }
     trade_leaf(client, exclude).ok_or("acquisition: authored rat and spider hunts yielded no eligible carried leaf; source:apps/game-server/src/qualification/client_phases/hunt.rs:105".into())
@@ -1087,10 +1358,9 @@ async fn fund_market(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
-    spawns: &oteryn_world_bundle::spawn::Table,
     required: u64,
 ) -> TestResult {
-    use super::client_row_e02::{approach, backpack_coins, coin_refs};
+    use super::client_row_e02::{approach, backpack_coins, coin_refs, wait_coins};
     use super::full_row_e06::bank_balance;
 
     let before = bank_balance(clients, 1).await?;
@@ -1098,11 +1368,11 @@ async fn fund_market(
     if needed == 0 {
         return Ok(());
     }
-    let gap = "market-funding: no reachable authored banker Paulie for earned gold deposit; source:content/world/npc-placements/placements-00000-00055.json:1";
+    let gap = "market-funding: no reachable authored Thais banker Naji for the gold deposit; source:content/world/npc-placements/placements-00500-00999.json";
     let banker = npcs
         .npcs
         .iter()
-        .find(|npc| npc.key == "oteryn:npc.paulie")
+        .find(|npc| npc.key == "oteryn:npc.naji")
         .ok_or(gap)?;
     if route(world, tile(client.world_spatial().actor_position)?, |at| {
         banker
@@ -1116,16 +1386,23 @@ async fn fund_market(
     }
 
     let refs = coin_refs()?;
-    for _ in 0..8 {
-        if backpack_coins(client, refs)?[0] >= needed {
-            break;
-        }
-        travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
-        client_hunt::hunt(client).await?;
+    let mut held = backpack_coins(client, refs)?;
+    if held[0] < needed {
+        character_prep::declare_seeded(
+            "E05/E07/S03",
+            "gold-coins-for-the-banker",
+            "rat loot is random; the deposit and every later payment are played",
+        );
+        character_prep::grant_items(client, &[(3031, u32::try_from(needed)?)]).await?;
+        // A fixture item shows in the next admission, not in the open session.
+        relog(client, clients).await?;
+        held[0] += needed;
+        wait_coins(client, refs, held, "market-funding").await?;
     }
-    if backpack_coins(client, refs)?[0] < needed {
-        return Err(format!("market-funding: rat loot did not supply {needed} backpack gold for the Market fee and escrow").into());
-    }
+    // Below the town no STEP route reaches the bank.
+    town(client, world)
+        .await
+        .map_err(|error| format!("market-funding: {error}"))?;
     let actor = approach(client, world, banker).await?;
     super::client_row_e01::talk(client, actor, "hi", None).await?;
     let text = format!("deposit {needed} gold");
@@ -1150,6 +1427,29 @@ async fn fund_market(
     locker(client, world).await
 }
 
+/// The Market refuses with action 0 and code 15 while its book is busy, and nothing changed
+/// (`dispatch/src/gameplay_transport/market.rs`); the player sends the request again.
+async fn market_send(
+    client: &mut DevClientSession,
+    command: &oteryn_dev_client::client_runtime::market::MarketCommand,
+) -> TestResult<oteryn_dev_client::client_runtime::market::MarketResponse> {
+    const BOOK_BUSY: u8 = 15;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let result =
+            oteryn_dev_client::client_runtime::market::send(client.session_mut(), command).await?;
+        let busy = result
+            .reply
+            .as_ref()
+            .is_some_and(|reply| reply.action == 0 && reply.code == BOOK_BUSY);
+        if !busy || tokio::time::Instant::now() >= deadline {
+            return Ok(result);
+        }
+        evidence("E2EF4_OBSERVATION E05 busy Market request repeated");
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+}
+
 async fn market(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -1158,15 +1458,14 @@ async fn market(
     npcs: &oteryn_world_bundle::npc::Table,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
-    evidence(&format!("E2EF4_GAP E05 {}", platform_admission_gap()));
-    use oteryn_dev_client::{client_runtime::market as runtime, client_ui::market as ui};
+    use oteryn_dev_client::client_ui::market as ui;
     // The row walked to the depot locker before this journey.
     let mut panel = ui::MarketPanel {
         selected: true,
         ..Default::default()
     };
     let command = ui::request(&mut panel, ui::Intent::Wares).ok_or("market wares request input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) {
         return Err(format!("browse: market wares: {:?}", reply.reply).into());
     }
@@ -1177,7 +1476,7 @@ async fn market(
         .definition;
     panel.definition = definition;
     let command = ui::request(&mut panel, ui::Intent::Browse).ok_or("market book request input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) {
         return Err(format!(
             "browse: advertised marketable definition {definition} refused: {:?}",
@@ -1188,10 +1487,10 @@ async fn market(
     row.pass("browse", "native-wares-and-advertised-item-book-decoded");
     let fee = oteryn_gameplay_economy::market::placement_fee(1, 1)
         .map_err(|error| format!("market fee: {error:?}"))?;
-    fund_market(client, clients, world, npcs, spawns, 2 * fee + 1).await?;
+    fund_market(client, clients, world, npcs, 2 * fee + 1).await?;
     panel.sell = false;
     let command = ui::request(&mut panel, ui::Intent::CreateOffer).ok_or("market create input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) {
         return Err(format!(
             "market-create-refused:{:?};no-minted-funds-or-premium",
@@ -1201,7 +1500,7 @@ async fn market(
     }
     let id = reply.reply.ok_or("market create receipt missing")?.offer;
     let command = ui::request(&mut panel, ui::Intent::OwnOffers).ok_or("market own input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply)
         || !panel.rows.iter().any(|r| {
             r.offer == id && r.amount == 1 && r.price == 1 && r.definition == panel.definition
@@ -1212,28 +1511,96 @@ async fn market(
     row.pass("create", "own-offers-exact-id-definition-amount-price");
     panel.selected_offer = Some(id);
     let command = ui::request(&mut panel, ui::Intent::CancelOffer).ok_or("market cancel input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) {
         return Err("market cancellation refused".into());
     }
     let command = ui::request(&mut panel, ui::Intent::OwnOffers).ok_or("market verify cancel")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) || panel.rows.iter().any(|r| r.offer == id) {
         return Err("cancelled offer remains active".into());
     }
     row.pass("cancel", "cancelled-id-absent-from-own-offers");
     let command = ui::request(&mut panel, ui::Intent::History).ok_or("market history input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
+    let reply = market_send(client, &command).await?;
     if !ui::apply_result(&mut panel, &reply) || !panel.rows.iter().any(|entry| entry.offer == id) {
         return Err("history: cancelled offer absent from personal history".into());
     }
     let mut seller = keep_alive(client, connect_character(clients, 0x87, 0)).await?;
     let journey = market_settle(row, client, &mut seller, clients, world, spawns).await;
-    let (result, reply, attempts, timeout) = fixture_logout_retrying_busy(&mut seller).await?;
+    let (result, reply, attempts, timeout) = fixture_logout_retrying_busy(&mut seller)
+        .await
+        .map_err(|error| {
+            format!("market seller cleanup logout failed: {error}; journey={journey:?}")
+        })?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("market seller cleanup: {reply}; attempts={attempts}; busy_timed_out={timeout}; journey={journey:?}").into());
     }
     journey
+}
+
+/// A carried item whose market book the server opens, with its market client id. Leaves the
+/// seller at a depot locker.
+async fn marketable_leaf(
+    seller: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult<(oteryn_protocol_oteryn::item_view::ItemEntry, u32)> {
+    use oteryn_protocol_oteryn::market::MarketRequest;
+
+    let definitions = provisioning::item_index()?;
+    let mut refused = BTreeMap::new();
+    for creature in [
+        None,
+        Some("oteryn:creature.rat"),
+        Some("oteryn:creature.poison_spider"),
+    ] {
+        if let Some(creature) = creature {
+            travel_to_spawn(seller, world, spawns, creature).await?;
+            creature_sweep::restore_fixture_health(seller).await?;
+            client_hunt::hunt(seller).await?;
+        }
+        locker(seller, world).await?;
+        let carried = seller
+            .inventory()
+            .ok_or("accept: seller inventory absent")?
+            .entries
+            .clone();
+        for item in carried {
+            let definition = item.item_definition_ref.get();
+            let Some(client_id) = definitions
+                .definition_at(item.item_definition_ref)
+                .and_then(|(key, _)| key.strip_prefix("oteryn:item.tibia.i"))
+                .and_then(|id| id.parse().ok())
+            else {
+                continue;
+            };
+            if refused.contains_key(&definition) {
+                continue;
+            }
+            let book = super::full_row_e06::command(
+                seller,
+                MarketRequest {
+                    action: 2,
+                    definition,
+                    offer: [0; 16],
+                    amount: 0,
+                    price: 0,
+                    anonymous: false,
+                    page: 0,
+                },
+            )
+            .await?;
+            if book.code == 1 {
+                return Ok((item, client_id));
+            }
+            refused.insert(definition, (client_id, book.code));
+        }
+    }
+    Err(format!(
+        "accept: no marketable carried item after both hunts; refused definition=(client id, code): {refused:?}"
+    )
+    .into())
 }
 
 async fn market_settle(
@@ -1249,16 +1616,7 @@ async fn market_settle(
     use super::full_row_e09::{depot_search, inbox};
     use oteryn_protocol_oteryn::{depot, market::MarketRequest};
 
-    let item = keep_alive(buyer, acquire_leaf(seller, world, spawns, None)).await?;
-    keep_alive(buyer, locker(seller, world)).await?;
-    let definitions = provisioning::item_index()?;
-    let (key, _) = definitions
-        .definition_at(item.item_definition_ref)
-        .ok_or("accept: seller item definition is absent from served index")?;
-    let client_id = key
-        .strip_prefix("oteryn:item.tibia.i")
-        .ok_or("accept: seller item has no market client id")?
-        .parse()?;
+    let (item, client_id) = keep_alive(buyer, marketable_leaf(seller, world, spawns)).await?;
     let definition = item.item_definition_ref.get();
     let market_request = |action, definition, offer, amount, price| MarketRequest {
         action,
@@ -1269,14 +1627,6 @@ async fn market_settle(
         anonymous: false,
         page: 0,
     };
-    let book = command(seller, market_request(2, definition, [0; 16], 0, 0)).await?;
-    if book.code != 1 {
-        return Err(format!(
-            "accept: seller leaf market book refused code={}; need marketable carried item",
-            book.code
-        )
-        .into());
-    }
     let opened = depot_intent(
         seller,
         depot::DepotIntent {
@@ -1342,7 +1692,52 @@ async fn market_settle(
         return Err("history: exact settled unit missing from a participant's history".into());
     }
     row.pass("history", "both-histories-contain-exact-settled-offer");
-    Err(platform_admission_gap())
+
+    // The settlement must be what two fresh sessions read, not only this pair's projections.
+    let left = buyer.world_spatial().actor_position;
+    keep_alive(seller, relog(buyer, clients)).await?;
+    let old = seller.join_snapshot().game_session_id;
+    let (result, reply, _, _) = keep_alive(buyer, super::logout_once(seller)).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("relog-settlement: seller logout refused: {reply}").into());
+    }
+    *seller = keep_alive(buyer, connect_character(clients, 0x87, 0)).await?;
+    if seller.join_snapshot().game_session_id == old {
+        return Err("relog-settlement: the seller kept the old session".into());
+    }
+    let returned = buyer.world_spatial().actor_position;
+    // A login may place the character beside its last tile, out of the locker's reach.
+    keep_alive(seller, locker(buyer, world)).await?;
+    let at = buyer.world_spatial().actor_position;
+    let delivered = inbox(
+        &depot_search(buyer, client_id)
+            .await
+            .map_err(|error| {
+                format!("relog-settlement: buyer left={left:?} returned={returned:?} at={at:?}: {error}")
+            })?,
+    );
+    let balances = (
+        bank_balance(clients, 0).await?,
+        bank_balance(clients, 1).await?,
+    );
+    let buyer_history = command(buyer, history_request).await?;
+    let seller_history = command(seller, history_request).await?;
+    if delivered != after
+        || balances != (paid, charged)
+        || !settled_offer(&buyer_history, quote.offer, definition)
+        || !settled_offer(&seller_history, quote.offer, definition)
+    {
+        return Err(format!(
+            "relog-settlement: inbox={after}->{delivered} banks=({paid}, {charged})->{balances:?} buyer={:?} seller={:?}",
+            buyer_history.code, seller_history.code
+        )
+        .into());
+    }
+    row.pass(
+        "relog-settlement",
+        "fresh-sessions-read-the-delivered-unit-exact-balances-and-both-histories",
+    );
+    Ok(())
 }
 
 fn settled_offer(
@@ -1365,6 +1760,9 @@ async fn storage(
     row: &mut Row,
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
     use oteryn_dev_client::{client_runtime::stash as runtime, client_ui::stash as ui};
     use oteryn_protocol_oteryn::depot;
@@ -1450,19 +1848,29 @@ async fn storage(
         selected: true,
         ..Default::default()
     };
-    let command = ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash browse input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
-    ui::apply_result(&mut panel, &reply);
+    // Opening the stash only reads, and a busy server answers Rejected: open it again.
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    let reply = loop {
+        let command = ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash browse input")?;
+        let reply = runtime::send(client.session_mut(), &command).await?;
+        ui::apply_result(&mut panel, &reply);
+        if reply.reply.outcome != ui::stash::StashOutcome::Rejected
+            || tokio::time::Instant::now() >= until
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if reply.reply.outcome != ui::stash::StashOutcome::Opened {
         return Err(format!("stash open: {:?}", reply.reply.outcome).into());
     }
-    let item = client
-        .inventory()
-        .and_then(|i| i.entries.iter().find(|i| i.count.get() >= 2))
-        .copied()
+    let ware = provisioning::item_reference(&provisioning::item_index()?, STASH_WARE)?;
+    let item = stash_stack(client, ware)
         .ok_or("no carried stack of at least two units for chosen-count withdrawal")?;
     let carried = inventory_units(client)?;
     let before: u64 = panel.rows.iter().map(|r| u64::from(r.quantity)).sum();
+    // The window's inventory sync fills this list; a handle outside it is not a request.
+    panel.carried = vec![item];
     let command =
         ui::request(&mut panel, ui::Intent::Stow(item.handle)).ok_or("stash stow input")?;
     let reply = runtime::send(client.session_mut(), &command).await?;
@@ -1527,6 +1935,12 @@ async fn storage(
         "chosen-withdraw",
         "one-unit-inventory-increase-and-one-unit-stash-decrease",
     );
+    let retrieved = inbox_retrieval(client, clients, world, npcs, spawns).await?;
+    row.pass(
+        "inbox",
+        "cancelled-sell-escrow-delivered-to-inbox-and-retrieved-with-exact-inventory-delta",
+    );
+    let expected = inventory_units(client)?;
     let stash_before: BTreeMap<_, _> = panel
         .rows
         .iter()
@@ -1548,14 +1962,290 @@ async fn storage(
     if reply.reply.outcome != ui::stash::StashOutcome::Opened || stash_after != stash_before {
         return Err("fresh-session stash differs from committed withdrawal".into());
     }
-    evidence(
-        "E2EF4_OBSERVATION E07 Game verifier probe retained exact inventory and stash quantities after reconnect",
+    let custody = super::full_row_e09::depot_search(client, retrieved).await?;
+    if custody.outcome != oteryn_protocol_oteryn::depot_search::Outcome::NotFound {
+        return Err(
+            format!("relog-custody: retrieved item is back in custody: {custody:?}").into(),
+        );
+    }
+    row.pass(
+        "relog-custody",
+        "fresh-session-exact-inventory-and-stash-and-empty-inbox",
     );
-    evidence(&format!("E2EF4_GAP E07 {}", platform_admission_gap()));
-    Err(
-        "inbox: need delivered mail or market item and retrieve from real Inbox search results; source:crates/protocol-oteryn/src/depot_search.rs:51"
-            .into(),
+    Ok(())
+}
+
+/// Delivers one own item to the Inbox by cancelling its Market sell offer, then retrieves it
+/// through depot search. Returns the item's client id, which custody no longer holds.
+async fn inbox_retrieval(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult<u32> {
+    use super::full_row_e06::{bank_balance, command};
+    use super::full_row_e08::depot_intent;
+    use super::full_row_e09::depot_search;
+    use oteryn_protocol_oteryn::{
+        depot,
+        depot_search::{self as search, Outcome},
+        market::MarketRequest,
+    };
+
+    let request = |action, definition, offer, amount, price| MarketRequest {
+        action,
+        definition,
+        offer,
+        amount,
+        price,
+        anonymous: false,
+        page: 0,
+    };
+    let fee = oteryn_gameplay_economy::market::placement_fee(1, 1)
+        .map_err(|error| format!("inbox: market fee: {error:?}"))?;
+    fund_market(client, clients, world, npcs, fee)
+        .await
+        .map_err(|error| format!("inbox: {error}"))?;
+    let (item, client_id) = match sellable_item(client).await? {
+        Some(found) => found,
+        None => {
+            travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+            creature_sweep::restore_fixture_health(client).await?;
+            client_hunt::hunt(client).await?;
+            locker(client, world).await?;
+            sellable_item(client)
+                .await?
+                .ok_or("inbox: need a carried marketable item with no stash units to sell")?
+        }
+    };
+    let definition = item.item_definition_ref.get();
+    let mut expected = inventory_units(client)?;
+    let units = expected
+        .get_mut(&definition)
+        .ok_or("inbox: item absent from inventory")?;
+    *units = units
+        .checked_sub(u64::from(item.count.get()))
+        .ok_or("inbox: inventory underflow")?;
+    let opened = depot_intent(
+        client,
+        depot::DepotIntent {
+            town: None,
+            box_number: 1,
+            page: 0,
+            action: depot::DepotAction::Browse,
+        },
     )
+    .await?;
+    if opened.outcome != depot::DepotOutcome::Opened || opened.town.is_none() {
+        return Err(format!("inbox: depot browse refused {opened:?}").into());
+    }
+    let deposit = depot_intent(
+        client,
+        depot::DepotIntent {
+            town: opened.town,
+            box_number: 1,
+            page: 0,
+            action: depot::DepotAction::Deposit(item.handle),
+        },
+    )
+    .await?;
+    if deposit.outcome != depot::DepotOutcome::Moved {
+        return Err(format!("inbox: depot deposit refused {deposit:?}").into());
+    }
+    let before = held(&depot_search(client, client_id).await?);
+    let gold = bank_balance(clients, 1).await?;
+    let offer = command(client, request(6, definition, [0; 16], 1, 1)).await?;
+    if offer.code != 1 {
+        return Err(format!("inbox: funded sell offer refused code={}", offer.code).into());
+    }
+    let cancelled = command(client, request(7, 0, offer.offer, 0, 0)).await?;
+    if cancelled.code != 1 {
+        return Err(format!("inbox: sell offer cancel refused code={}", cancelled.code).into());
+    }
+    let after = held(&depot_search(client, client_id).await?);
+    let charged = bank_balance(clients, 1).await?;
+    // One unit moved from the depot to the Inbox; only the placement fee was paid.
+    if before.0.checked_sub(1) != Some(after.0)
+        || before.1.checked_add(1) != Some(after.1)
+        || gold.checked_sub(fee) != Some(charged)
+    {
+        return Err(format!("inbox: cancelled escrow custody mismatch (depot,inbox)={before:?}->{after:?} bank={gold}->{charged} fee={fee}").into());
+    }
+    let total = after
+        .0
+        .checked_add(after.1)
+        .ok_or("inbox: custody total overflow")?;
+    let payload = search::encode_request(search::Request::Retrieve {
+        client_id,
+        all: true,
+    })
+    .map_err(|error| format!("inbox: retrieval input: {error:?}"))?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            search::CAPABILITY_DEPOT_SEARCH_V1,
+            search::COMMAND_TYPE_DEPOT_SEARCH,
+            &payload,
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("inbox: retrieval transport status={:?}", reply.status).into());
+    }
+    let retrieved = search::decode_reply(&reply.payload)
+        .map_err(|error| format!("inbox: retrieval reply decode: {error:?}"))?;
+    if retrieved.outcome != Outcome::Retrieved || retrieved.retrieved != total {
+        return Err(format!("inbox: expected {total} retrieved units, observed {retrieved:?}").into());
+    }
+    let emptied = depot_search(client, client_id).await?;
+    if emptied.outcome != Outcome::NotFound {
+        return Err(format!("inbox: custody not empty after retrieval: {emptied:?}").into());
+    }
+    let units = expected
+        .get_mut(&definition)
+        .ok_or("inbox: item absent from expected inventory")?;
+    *units = units
+        .checked_add(u64::from(total))
+        .ok_or("inbox: inventory overflow")?;
+    wait_inventory(client, &expected)
+        .await
+        .map_err(|error| format!("inbox: {error}"))?;
+    Ok(client_id)
+}
+
+/// The depot and Inbox units of one searched item.
+fn held(reply: &oteryn_protocol_oteryn::depot_search::Reply) -> (u32, u32) {
+    (
+        reply.results.iter().map(|result| result.depot).sum(),
+        super::full_row_e09::inbox(reply),
+    )
+}
+
+/// A carried item the Market trades and the stash does not hold: retrieval serves stash units first.
+async fn sellable_item(
+    client: &mut DevClientSession,
+) -> TestResult<Option<(oteryn_protocol_oteryn::item_view::ItemEntry, u32)>> {
+    let definitions = provisioning::item_index()?;
+    let entries = client
+        .inventory()
+        .ok_or("inbox: inventory snapshot absent")?
+        .entries
+        .clone();
+    let mut tried = std::collections::BTreeSet::new();
+    for item in entries {
+        let definition = item.item_definition_ref.get();
+        if !tried.insert(definition) {
+            continue;
+        }
+        let Some(client_id) = definitions
+            .definition_at(item.item_definition_ref)
+            .and_then(|(key, _)| key.strip_prefix("oteryn:item.tibia.i"))
+            .and_then(|id| id.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let book = super::full_row_e06::command(
+            client,
+            oteryn_protocol_oteryn::market::MarketRequest {
+                action: 2,
+                definition,
+                offer: [0; 16],
+                amount: 0,
+                price: 0,
+                anonymous: false,
+                page: 0,
+            },
+        )
+        .await?;
+        match book.code {
+            1 => {}
+            // Not a Market ware.
+            14 => continue,
+            code => return Err(format!("inbox: market book refused code={code}").into()),
+        }
+        let stored = super::full_row_e09::depot_search(client, client_id).await?;
+        if stored.results.iter().all(|result| result.stash == 0) {
+            return Ok(Some((item, client_id)));
+        }
+    }
+    Ok(None)
+}
+
+/// Leads both members to a place beside an authored spawn where nothing narrows the cave, so
+/// neither bars the other's way to the creature that comes to them.
+async fn meet_in_the_open(
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> TestResult {
+    let points = super::full_row_p05::spawn_points(spawns, creature);
+    let free = |at: TilePos| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
+    };
+    let open = |at: TilePos| {
+        points.iter().any(|(point, _)| {
+            at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 3
+        }) && (-1..=1)
+            .all(|dy| (-1..=1).all(|dx| town_actions::offset(at, dx, dy).is_some_and(&free)))
+    };
+    let from = tile(peer.world_spatial().actor_position)?;
+    let path = town_actions::town_action_route(world, from, open, true)
+        .ok_or("shared-xp-split: no open place beside an authored spawn")?;
+    keep_alive(client, walk_town_actions(peer, world, &path)).await?;
+    let spot = tile(peer.world_spatial().actor_position)?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let beside = |at: TilePos| {
+        at != spot
+            && free(at)
+            && at.floor == spot.floor
+            && at.x.abs_diff(spot.x).max(at.y.abs_diff(spot.y)) == 1
+    };
+    let path = town_actions::town_action_route_avoiding(world, from, beside, true, |at| at != spot)
+        .ok_or("shared-xp-split: no way to the peer's open place")?;
+    keep_alive(peer, walk_town_actions(client, world, &path)).await
+}
+
+/// Brings both members beside one live creature and names it; nobody has attacked it yet.
+async fn surround_live_rat(
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> TestResult<EntityRef> {
+    meet_in_the_open(client, peer, world, spawns, creature).await?;
+    keep_alive(peer, travel_to_spawn(client, world, spawns, creature)).await?;
+    let target = adjacent_creature(client)
+        .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
+    let at = client
+        .world_entities()
+        .and_then(|view| view.get(&target))
+        .ok_or("shared-xp-split: visible rat disappeared before peer approach")?
+        .position;
+    let rat = tile(at)?;
+    let first = tile(client.world_spatial().actor_position)?;
+    let from = tile(peer.world_spatial().actor_position)?;
+    let beside = |at: TilePos| {
+        at != first
+            && at != rat
+            && at.floor == rat.floor
+            && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) <= 1
+            && world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone())
+    };
+    let path = town_actions::town_action_route_avoiding(world, from, beside, true, |at| {
+        at != first && at != rat
+    })
+    .ok_or("shared-xp-split: no reachable second attack tile beside the live rat")?;
+    keep_alive(client, walk_town_actions(peer, world, &path)).await?;
+    Ok(target)
 }
 
 async fn party(
@@ -1578,12 +2268,26 @@ async fn party(
             }
             None => runtime::PartyCommand::query(),
         };
-        let reply = runtime::send(client.session_mut(), &command).await?;
-        let operation = runtime::party::decode_party_result(&reply.operation)
-            .map_err(|e| format!("party operation: {e:?}"))?;
-        if operation.disposition != PartyDisposition::Ok {
-            return Err(format!("party refused: {:?}", operation.disposition).into());
-        }
+        // Busy changed nothing, and the combat lock refuses a leave for up to a minute.
+        let leaving = matches!(intent, Some(PartyIntent::Leave));
+        let started = tokio::time::Instant::now();
+        let reply = loop {
+            let reply = runtime::send(client.session_mut(), &command).await?;
+            let busy = reply.status == CommandStatus::Rejected
+                && reply.operation == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+            if !busy || started.elapsed() >= Duration::from_secs(15) {
+                let operation = runtime::party::decode_party_result(&reply.operation)
+                    .map_err(|e| format!("party operation: {:?} {e:?}", reply.status))?;
+                match operation.disposition {
+                    PartyDisposition::Ok => break reply,
+                    PartyDisposition::LogoutBlocked
+                        if leaving && started.elapsed() < Duration::from_secs(70) => {}
+                    refused => return Err(format!("party refused: {refused:?}").into()),
+                }
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+            client.take_events();
+        };
         runtime::party::decode_party_result(
             reply.view.as_deref().ok_or("party current view absent")?,
         )
@@ -1639,24 +2343,30 @@ async fn party(
         row.pass("leadership", "current-query-selected-member-is-leader");
         let split: TestResult = async {
             const RAT: &str = "oteryn:creature.rat";
+            let own_level = keep_alive(&mut peer, party_level(client)).await?;
+            let peer_level = keep_alive(client, party_level(&mut peer)).await?;
+            // A party shares experience only while its lowest level is two thirds of its highest.
+            if own_level.min(peer_level) * 3 < own_level.max(peer_level) * 2 {
+                return Err(format!("shared-xp-split: levels {own_level} and {peer_level} are too far apart to share experience").into());
+            }
             let first_vocation = keep_alive(&mut peer, party_base_vocation(client)).await?;
             let second_vocation = keep_alive(client, party_base_vocation(&mut peer)).await?;
             let boost = keep_alive(&mut peer, client_daily_boost::reward_selection(client)).await?;
             let base = i64::try_from(client_daily_boost::boosted_xp(u64::try_from(rat_xp)?, RAT, &boost)?)?;
             let expected = two_member_share(base, [first_vocation, second_vocation])?;
-            keep_alive(&mut peer, travel_to_spawn(client, world, spawns, RAT)).await?;
-            let target = adjacent_creature(client)
-                .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
-            let creature = client.world_entities().and_then(|view| view.get(&target))
-                .ok_or("shared-xp-split: visible rat disappeared before peer approach")?;
-            let rat = tile(creature.position)?;
-            let first = tile(client.world_spatial().actor_position)?;
-            let path = route(world, tile(peer.world_spatial().actor_position)?, |at| {
-                at != first && at != rat && at.floor == rat.floor
-                    && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) <= 1
-                    && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            }).ok_or("shared-xp-split: no reachable second attack tile beside the live rat")?;
-            keep_alive(client, walk(&mut peer, world, &path)).await?;
+            let mut attempt = 1;
+            let target = loop {
+                match surround_live_rat(client, &mut peer, world, spawns, RAT).await {
+                    Ok(target) => break target,
+                    // The cave has one-tile corridors: a member who met the rat there bars the
+                    // other. Both walk on to the authored point and look for a rat again.
+                    Err(error) if attempt < 3 => {
+                        evidence(&format!("E2EF4_SHARED_XP approach={attempt} repeated after={error}"));
+                        attempt += 1;
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
             let attack = peer.session_mut().attack_target(Some(&target)).await?;
             if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
                 return Err(format!("shared-xp-split: peer contribution refused: {attack:?}").into());
@@ -1670,7 +2380,7 @@ async fn party(
             let first = death.awards.get(&clients.characters[0]).copied();
             let second = death.awards.get(&clients.characters[1]).copied();
             if !death.shared || death.awards.len() != 2 || first.is_none() || second.is_none() {
-                return Err(format!("shared-xp-split: exact kill settled with shared={} awards={:?}; need positive awards for both eligible members; source:crates/gameplay/durability/src/durability/party_kill_xp.rs:1", death.shared, death.awards).into());
+                return Err(format!("shared-xp-split: exact kill settled with shared={} awards={:?} levels={own_level},{peer_level}; need positive awards for both eligible members; source:crates/gameplay/durability/src/durability/party_kill_xp.rs:1", death.shared, death.awards).into());
             }
             let occurrence = death.reward_occurrence.ok_or("shared-xp-split: principal reward occurrence absent")?;
             let mut database = sqlx::PgConnection::connect(clients.url).await?;
@@ -1689,41 +2399,812 @@ async fn party(
             row.pass("shared-xp-split", format!("exact-rat-death-receipt-base={base}-both-raw-shares={expected}"));
             Ok(())
         }.await;
-        send(client, Some(PartyIntent::Leave)).await?;
-        if !send(client, None).await?.members.is_empty() {
-            return Err("party leave retained membership".into());
+        let left: TestResult = async {
+            // Wait out the combat lock where no monster renews it.
+            keep_alive(client, return_to_pz(&mut peer, world)).await?;
+            keep_alive(&mut peer, return_to_pz(client, world)).await?;
+            keep_alive(&mut peer, send(client, Some(PartyIntent::Leave))).await?;
+            if !send(client, None).await?.members.is_empty() {
+                return Err("party leave retained membership".into());
+            }
+            row.pass("leave", "leaver-current-query-empty");
+            Ok(())
         }
-        row.pass("leave", "leaver-current-query-empty");
-        split
+        .await;
+        split?;
+        left
     }
     .await;
     if result.is_err() {
-        let _ = send(client, Some(PartyIntent::Leave)).await;
+        let _ = keep_alive(&mut peer, send(client, Some(PartyIntent::Leave))).await;
     }
-    keep_alive(client, return_to_pz(&mut peer, world)).await?;
+    // Log the peer out even when it could not get back; that error is reported after.
+    let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
     let (cleanup_result, cleanup, attempts, busy_timed_out) =
-        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer)).await?;
+        keep_alive(client, super::fixture_logout_retrying_busy(&mut peer))
+            .await
+            .map_err(|error| {
+                format!("party peer cleanup logout failed: {error}; journey={result:?}")
+            })?;
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
+    }
+    returned?;
+    result
+}
+
+/// The name of the guild the S03 row founds.
+const GUILD_NAME: &str = "Economy Row Guard";
+/// The declared opponent of the S03 war part.
+const OPPOSING_GUILD_NAME: &str = "Economy Row Rivals";
+const GUILD_MOTD: &str = "E2EF4 message of the day";
+/// Personal bank gold the leader puts into the guild bank, and what is taken out again.
+const GUILD_DEPOSIT: u64 = 10;
+const GUILD_WITHDRAWAL: u64 = 4;
+
+async fn guild(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult {
+    let mut peer = keep_alive(client, connect_character(clients, 0x88, 0)).await?;
+    let journey = guild_journey(row, client, &mut peer, clients, world, npcs).await;
+    // The peer leaves before the leader disbands, whatever the journey proved.
+    let left = clear_guild(&mut peer).await;
+    let disbanded = keep_alive(&mut peer, clear_guild(client)).await;
+    let (result, reply, attempts, timeout) =
+        keep_alive(client, fixture_logout_retrying_busy(&mut peer))
+            .await
+            .map_err(|error| {
+                format!("guild peer cleanup logout failed: {error}; journey={journey:?}")
+            })?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("guild peer cleanup: {reply}; attempts={attempts}; busy_timed_out={timeout}; journey={journey:?}").into());
+    }
+    journey?;
+    left?;
+    disbanded
+}
+
+async fn guild_journey(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
+
+    // An earlier row can leave either character in a guild.
+    clear_guild(client).await?;
+    clear_guild(peer).await?;
+    character_prep::declare_seeded(
+        "S03.full",
+        "Premium for the guild leader",
+        "founding needs current Premium, which no gameplay in this run earns",
+    );
+    keep_alive(peer, character_prep::grant_premium(client)).await?;
+    let leader_name = own_name(client)?;
+    let peer_name = own_name(peer)?;
+    let founded = guild_act(
+        client,
+        "guild: found",
+        GuildCommand::Intent(wire::GuildIntent::Found {
+            name: GUILD_NAME.into(),
+        }),
+    )
+    .await?;
+    let guild = founded.guild;
+    let summary = guild_summary(client, "guild").await?;
+    if summary.guild != guild
+        || summary.name != GUILD_NAME
+        || summary.revision != 1
+        || summary.own_rank != 1
+        || summary.ranks != ["Leader", "Vice Leader", "Member"]
+    {
+        return Err(format!("guild: founded summary differs: {summary:?}").into());
+    }
+    guild_act(
+        client,
+        "guild: invite",
+        GuildCommand::Intent(wire::GuildIntent::Invite {
+            guild,
+            name: peer_name.clone(),
+        }),
+    )
+    .await?;
+    guild_act(
+        peer,
+        "guild: join",
+        GuildCommand::Intent(wire::GuildIntent::Join { guild }),
+    )
+    .await?;
+    let member = guild_roster(client, guild, &leader_name, &peer_name, 3).await?;
+    let joined = guild_summary(peer, "guild").await?;
+    if joined.guild != guild || joined.own_rank != 3 || joined.revision != 3 {
+        return Err(format!("guild: joined summary differs: {joined:?}").into());
+    }
+    row.pass(
+        "guild",
+        "founded-invited-joined-with-exact-summary-revision-and-roster",
+    );
+
+    // Each part reports its own gap, so a refused promotion does not hide the others.
+    let mut result = Ok(());
+    for part in [
+        guild_ranks(row, client, peer, guild, member, &leader_name, &peer_name).await,
+        guild_motd(row, client, peer, guild).await,
+        guild_chat(row, client, peer, guild, &leader_name, &peer_name).await,
+        guild_bank(row, client, peer, clients, world, npcs, guild).await,
+        guild_relog(row, client, peer, clients, guild).await,
+        guild_wars(row, client, peer, clients, guild).await,
+    ] {
+        if let Err(error) = part {
+            evidence(&format!("E2EF4_GAP S03 {error}"));
+            result = result.and(Err(error));
+        }
     }
     result
 }
 
-async fn guild(row: &mut Row, client: &mut DevClientSession) -> TestResult {
-    use oteryn_dev_client::client_runtime::guild as runtime;
-    let reply = runtime::send(
-        client.session_mut(),
-        &runtime::GuildCommand::Query(runtime::guild::GuildQuery::Own),
+/// What each side reserves for a war without a stake; source:
+/// apps/game-server/migrations/3554_guild_war_escrow.sql `game_war_fee`.
+const WAR_FEE: u64 = 1_000;
+
+/// Gives the peer an active guild of its own and makes the founded guild active.
+async fn seed_active_guilds(clients: &SeamClients<'_>, own: [u8; 16]) -> TestResult<[u8; 16]> {
+    character_prep::declare_seeded(
+        "S03.full",
+        "an active opposing guild led by the peer, the active state of the founded guild and 1000 bank gold per leader",
+        "a guild becomes active only with four vice leaders on separate Premium accounts and the row has two accounts",
+    );
+    for index in [1, 0] {
+        super::full_row_e06::deposit_bank_gold(clients, index, "S03", i64::try_from(WAR_FEE)?)
+            .await?;
+    }
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let activated = sqlx::query(
+        "UPDATE game_guilds SET state=2,
+             vice_deficit_since=floor(extract(epoch FROM transaction_timestamp())*1000)::bigint
+         WHERE guild_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND state=1",
+    )
+    .bind(own.as_slice())
+    .bind(clients.world.as_slice())
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if activated != 1 {
+        return Err(format!("wars: fixture activated {activated} founded guilds").into());
+    }
+    let opposing: Vec<u8> = sqlx::query_scalar(
+        "INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,
+             vice_deficit_since,revision,created_at)
+         SELECT uuidv7(),encode($1,'hex')::uuid,$2,2,now_ms+1209600000,now_ms,1,now_ms
+         FROM (SELECT floor(extract(epoch FROM transaction_timestamp())*1000)::bigint AS now_ms) t
+         RETURNING uuid_send(guild_id)",
+    )
+    .bind(clients.world.as_slice())
+    .bind(OPPOSING_GUILD_NAME)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_guild_ranks(guild_id,level,name)
+         SELECT encode($1,'hex')::uuid,level,name
+         FROM (VALUES (1,'Leader'),(2,'Vice Leader'),(3,'Member')) AS ranks(level,name)",
+    )
+    .bind(&opposing)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_guild_members(character_id,guild_id,rank_level,title,joined_at)
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,'',1)",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(&opposing)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_account_guild_leadership(account_id,guild_id,character_id)
+         VALUES($1::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)",
+    )
+    .bind(&clients.accounts[0])
+    .bind(&opposing)
+    .bind(clients.characters[0].as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    database.close().await?;
+    Ok(opposing.as_slice().try_into()?)
+}
+
+/// Sends one war intent; `None` is a refusal that is not the server's busy answer.
+async fn war_act(
+    client: &mut DevClientSession,
+    intent: oteryn_protocol_oteryn::guild_war::GuildWarIntent,
+) -> TestResult<Option<[u8; 16]>> {
+    use oteryn_protocol_oteryn::guild_war as wire;
+    let payload = wire::encode_guild_war_intent(&intent)
+        .map_err(|error| format!("wars: intent input: {error:?}"))?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        wire::CAPABILITY_GUILD_WAR_V1,
+        wire::COMMAND_TYPE_GUILD_WAR_INTENT,
+        &payload,
     )
     .await?;
-    // Only an answered query reaches the missing MOTD route; a failed one stays FAIL.
-    row.missing_server = verdict::guild_motd_missing(&reply);
-    // Native GuildIntent has membership/rank writers but no MOTD writer. Reading
-    // GuildSummary.message cannot prove an update. Keep every other gap visible too.
-    evidence(
-        "E2EF4_MISSING S03 motd source:crates/protocol-oteryn/src/guild.rs:17 native-GuildIntent-has-no-MOTD-write",
+    match reply.status {
+        CommandStatus::Accepted => {
+            let result = wire::decode_guild_war_result(&reply.payload)
+                .map_err(|error| format!("wars: result decode: {error:?}"))?;
+            if result.code != 1 {
+                return Err(format!("wars: {intent:?} answered {result:?}").into());
+            }
+            Ok(Some(result.war))
+        }
+        CommandStatus::Rejected
+            if reply.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL =>
+        {
+            Ok(None)
+        }
+        status => Err(format!("wars: {intent:?} status {status:?}").into()),
+    }
+}
+
+/// The peer refuses one declaration and accepts the next, which the declaring leader withdraws.
+/// Each step moves exactly the war fee of the side it binds.
+async fn guild_wars(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    guild: [u8; 16],
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
+    use oteryn_protocol_oteryn::{guild_bank::GuildBankAction, guild_war::GuildWarIntent};
+
+    guild_act(
+        peer,
+        "wars: peer leaves the founded guild",
+        GuildCommand::Intent(wire::GuildIntent::Leave { guild }),
+    )
+    .await?;
+    let opposing = seed_active_guilds(clients, guild).await?;
+    let led = guild_summary(peer, "wars").await?;
+    if led.guild != opposing || led.own_rank != 1 {
+        return Err(format!("wars: peer does not lead the opposing guild: {led:?}").into());
+    }
+    let mut opening = [0; 2];
+    for (index, (leader, own)) in [(&mut *client, guild), (&mut *peer, opposing)]
+        .into_iter()
+        .enumerate()
+    {
+        let paid = guild_bank_act(leader, own, GuildBankAction::Deposit(WAR_FEE)).await?;
+        if paid.code != 1 || paid.guild_balance < WAR_FEE {
+            return Err(format!("wars: war fee deposit refused: {paid:?}").into());
+        }
+        opening[index] = paid.guild_balance;
+    }
+    let declare = GuildWarIntent::Declare {
+        opponent: opposing,
+        frag_limit: 10,
+        duration_days: 7,
+    };
+    let war = war_act(client, declare)
+        .await?
+        .ok_or("wars: declaration refused")?;
+    guild_balances(
+        client,
+        peer,
+        [guild, opposing],
+        [opening[0] - WAR_FEE, opening[1]],
+    )
+    .await?;
+    if let Some(second) = war_act(client, declare).await? {
+        return Err(format!("wars: a second open declaration was accepted: {second:?}").into());
+    }
+    if war_act(peer, GuildWarIntent::Refuse { war }).await? != Some(war) {
+        return Err("wars: the opposing leader could not refuse".into());
+    }
+    guild_balances(client, peer, [guild, opposing], opening).await?;
+
+    let war = war_act(client, declare)
+        .await?
+        .ok_or("wars: declaration after a refusal was refused")?;
+    if war_act(peer, GuildWarIntent::Accept { war }).await? != Some(war) {
+        return Err("wars: the opposing leader could not accept".into());
+    }
+    guild_balances(
+        client,
+        peer,
+        [guild, opposing],
+        opening.map(|balance| balance - WAR_FEE),
+    )
+    .await?;
+    if war_act(client, GuildWarIntent::Cancel { war }).await? != Some(war) {
+        return Err("wars: the declaring leader could not withdraw".into());
+    }
+    guild_balances(client, peer, [guild, opposing], opening).await?;
+    row.pass(
+        "wars",
+        "declare-duplicate-refusal-refuse-accept-withdraw-with-exact-war-fees",
     );
-    Err(format!("guild-query={reply:?};guild/ranks/chat/bank/wars/relog assertions unfinished;MOTD-write-unavailable").into())
+    Ok(())
+}
+
+/// Requires the exact guild bank balances of both leaders' guilds.
+async fn guild_balances(
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    guilds: [[u8; 16]; 2],
+    expected: [u64; 2],
+) -> TestResult {
+    let observed = [
+        guild_bank_ledger(client, guilds[0]).await?.guild_balance,
+        guild_bank_ledger(peer, guilds[1]).await?.guild_balance,
+    ];
+    if observed != expected {
+        return Err(
+            format!("wars: guild banks expected {expected:?}, observed {observed:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+/// Renames the vice rank, then promotes the member to it and demotes him again.
+async fn guild_ranks(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    guild: [u8; 16],
+    member: [u8; 16],
+    leader_name: &str,
+    peer_name: &str,
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
+
+    let mut summary = guild_summary(client, "ranks").await?;
+    let names = ["Leader", "Deputy", "Member"].map(String::from).to_vec();
+    guild_act(
+        client,
+        "ranks: rename",
+        GuildCommand::SetMessage(wire::GuildTextIntent {
+            guild,
+            expected_revision: summary.revision,
+            edit: wire::GuildTextEdit::RankName {
+                level: 2,
+                names: names.clone(),
+            },
+        }),
+    )
+    .await?;
+    let renamed = guild_summary(peer, "ranks").await?;
+    if renamed.ranks != names || renamed.revision != summary.revision + 1 {
+        return Err(format!("ranks: rename not visible to the member: {renamed:?}").into());
+    }
+    summary = renamed;
+    for level in [2, 3] {
+        guild_act(
+            client,
+            "ranks: set rank (11 = target account is not Premium; source:crates/gameplay/durability/src/durability/guild/rank_mutation.rs:92)",
+            GuildCommand::Intent(wire::GuildIntent::SetRank {
+                guild,
+                character: member,
+                level,
+                expected_revision: summary.revision,
+            }),
+        )
+        .await?;
+        guild_roster(client, guild, leader_name, peer_name, level).await?;
+        let changed = guild_summary(peer, "ranks").await?;
+        if changed.own_rank != level || changed.revision != summary.revision + 1 {
+            return Err(format!("ranks: expected rank {level}, observed {changed:?}").into());
+        }
+        summary = changed;
+    }
+    row.pass("ranks", "rename-promotion-and-demotion-read-by-both-members");
+    Ok(())
+}
+
+async fn guild_motd(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    guild: [u8; 16],
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
+
+    let before = guild_summary(client, "motd").await?;
+    guild_act(
+        client,
+        "motd: write",
+        GuildCommand::SetMessage(wire::GuildTextIntent {
+            guild,
+            expected_revision: before.revision,
+            edit: wire::GuildTextEdit::Message(GUILD_MOTD.into()),
+        }),
+    )
+    .await?;
+    for reader in [client, peer] {
+        let after = guild_summary(reader, "motd").await?;
+        if after.message != GUILD_MOTD || after.revision != before.revision + 1 {
+            return Err(format!("motd: written message not read back: {after:?}").into());
+        }
+    }
+    row.pass("motd", "exact-message-and-revision-read-by-both-members");
+    Ok(())
+}
+
+/// How long a guild line is repeated while the server answers that chat is unavailable.
+const GUILD_CHAT_RETRY: Duration = Duration::from_secs(10);
+
+async fn guild_chat(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    guild: [u8; 16],
+    leader_name: &str,
+    peer_name: &str,
+) -> TestResult {
+    for (from_leader, name, text) in [
+        (true, leader_name, "E2EF4 guild leader line"),
+        (false, peer_name, "E2EF4 guild member line"),
+    ] {
+        let speaker = if from_leader { &mut *client } else { &mut *peer };
+        let rank = guild_summary(speaker, "chat").await?.own_rank;
+        let deadline = tokio::time::Instant::now() + GUILD_CHAT_RETRY;
+        // A busy server cannot confirm the speaker's guild and sends nothing: say it again.
+        let sent = loop {
+            let sent = speaker
+                .chat(&oteryn_dev_client::ChatIntent::Guild { text: text.into() })
+                .await?;
+            if sent.disposition != oteryn_dev_client::ChatDisposition::ChatUnavailable
+                || tokio::time::Instant::now() >= deadline
+            {
+                break sent;
+            }
+            evidence(&format!(
+                "E2EF4_CHAT unavailable guild line repeated by={name}"
+            ));
+            speaker.service_liveness(Duration::from_millis(500)).await?;
+        };
+        if sent.disposition != oteryn_dev_client::ChatDisposition::Ok {
+            return Err(format!("chat: {name} refused: {sent:?}").into());
+        }
+        for listener in [&mut *client, &mut *peer] {
+            wait_guild_line(listener, guild, rank, name, text).await?;
+        }
+    }
+    row.pass("chat", "guild-line-both-ways-with-exact-speaker-and-rank");
+    Ok(())
+}
+
+async fn wait_guild_line(
+    client: &mut DevClientSession,
+    guild: [u8; 16],
+    rank: u8,
+    name: &str,
+    text: &str,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if client.chat_log().is_some_and(|log| {
+            log.lines().any(|line| {
+                matches!(line, oteryn_dev_client::ChatLine::Guild(line)
+                    if line.guild_id == guild && line.rank == rank
+                        && line.speaker_name == name && line.text == text)
+            })
+        }) {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("chat: a member did not receive {text:?} from {name}").into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "earning the deposited gold needs the whole world context"
+)]
+async fn guild_bank(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    guild: [u8; 16],
+) -> TestResult {
+    use super::full_row_e06::bank_balance;
+    use oteryn_protocol_oteryn::guild_bank::GuildBankAction;
+
+    keep_alive(
+        peer,
+        fund_market(client, clients, world, npcs, GUILD_DEPOSIT),
+    )
+    .await
+    .map_err(|error| format!("bank: {error}"))?;
+    let own = bank_balance(clients, 1).await?;
+    let held = GUILD_DEPOSIT - GUILD_WITHDRAWAL;
+    for (action, own_after, guild_after) in [
+        (
+            GuildBankAction::Deposit(GUILD_DEPOSIT),
+            own.checked_sub(GUILD_DEPOSIT),
+            GUILD_DEPOSIT,
+        ),
+        (
+            GuildBankAction::Withdraw(GUILD_WITHDRAWAL),
+            own.checked_sub(held),
+            held,
+        ),
+    ] {
+        let label = format!("bank: {action:?}");
+        let reply = guild_bank_act(client, guild, action).await?;
+        let stored = bank_balance(clients, 1).await?;
+        if reply.code != 1
+            || Some(reply.bank_balance) != own_after
+            || reply.guild_balance != guild_after
+            || Some(stored) != own_after
+        {
+            return Err(format!("{label}: expected own={own_after:?} guild={guild_after}, observed stored={stored} {reply:?}").into());
+        }
+    }
+    // A plain member may not withdraw (code 2) and the refusal moves nothing.
+    let refused = guild_bank_act(peer, guild, GuildBankAction::Withdraw(1)).await?;
+    if refused.code != 2 {
+        return Err(format!("bank: member withdrawal was not refused: {refused:?}").into());
+    }
+    let ledger = guild_bank_ledger(client, guild).await?;
+    let mut entries: Vec<_> = ledger
+        .entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.ordinal,
+                (entry.kind, entry.amount, entry.before, entry.after),
+            )
+        })
+        .collect();
+    entries.sort_unstable();
+    if ledger.guild_balance != held
+        || !entries.iter().map(|(_, entry)| *entry).eq([
+            (1, GUILD_DEPOSIT, 0, GUILD_DEPOSIT),
+            (2, GUILD_WITHDRAWAL, GUILD_DEPOSIT, held),
+        ])
+    {
+        return Err(format!("bank: ledger differs from the two movements: {ledger:?}").into());
+    }
+    row.pass(
+        "bank",
+        "exact-deposit-withdrawal-ledger-and-member-refusal",
+    );
+    Ok(())
+}
+
+async fn guild_relog(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    peer: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    guild: [u8; 16],
+) -> TestResult {
+    use oteryn_protocol_oteryn::chat::guild_room::GuildRoomState;
+
+    if !["motd", "bank"].iter().all(|step| row.passed.contains(step)) {
+        return Err("relog-guild-bank: need the written message and the guild bank gold".into());
+    }
+    let summary = guild_summary(client, "relog-guild-bank").await?;
+    let ledger = guild_bank_ledger(client, guild).await?;
+    keep_alive(peer, relog(client, clients)).await?;
+    let fresh = guild_summary(client, "relog-guild-bank").await?;
+    let fresh_ledger = guild_bank_ledger(client, guild).await?;
+    if fresh != summary || fresh_ledger != ledger {
+        return Err(format!("relog-guild-bank: {summary:?}/{ledger:?} became {fresh:?}/{fresh_ledger:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let room = client.chat_log().map(|log| log.guild_room().clone());
+        if matches!(&room, Some(GuildRoomState::Member { guild_id, rank: 1, motd })
+            if *guild_id == guild && motd == GUILD_MOTD)
+        {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(
+                format!("relog-guild-bank: guild room lacks the message: {room:?}").into(),
+            );
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    }
+    row.pass(
+        "relog-guild-bank",
+        "fresh-session-same-guild-ledger-balance-and-room-message",
+    );
+    Ok(())
+}
+
+fn own_name(client: &DevClientSession) -> TestResult<String> {
+    let entities = client.world_entities().ok_or("world entities missing")?;
+    entities
+        .iter()
+        .find(|entity| entity.entity.identity == *entities.own_identity())
+        .and_then(|entity| entity.display_name.as_ref())
+        .ok_or("own display name missing")?
+        .as_str()
+        .map(str::to_owned)
+        .map_err(|error| format!("invalid display name: {error:?}").into())
+}
+
+/// Sends one guild edit and requires its committed receipt (code 1).
+async fn guild_act(
+    client: &mut DevClientSession,
+    step: &str,
+    command: oteryn_dev_client::client_runtime::guild::GuildCommand,
+) -> TestResult<oteryn_dev_client::client_runtime::guild::guild::GuildIntentResult> {
+    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply};
+    match runtime::send(client.session_mut(), &command).await? {
+        GuildReply::Intent {
+            status: CommandStatus::Accepted,
+            result: Some(result),
+        } if result.code == 1 => Ok(result),
+        reply => Err(format!("{step} refused: {reply:?}").into()),
+    }
+}
+
+async fn own_guild(
+    client: &mut DevClientSession,
+) -> TestResult<Option<oteryn_dev_client::client_runtime::guild::guild::GuildSummary>> {
+    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply, guild as wire};
+    let query = runtime::GuildCommand::Query(wire::GuildQuery::Own);
+    match runtime::send(client.session_mut(), &query).await? {
+        GuildReply::Query {
+            status: CommandStatus::Accepted,
+            result: Some(wire::GuildQueryResult::Own(summary)),
+        } => Ok(summary),
+        reply => Err(format!("own guild query refused: {reply:?}").into()),
+    }
+}
+
+async fn guild_summary(
+    client: &mut DevClientSession,
+    step: &str,
+) -> TestResult<oteryn_dev_client::client_runtime::guild::guild::GuildSummary> {
+    own_guild(client)
+        .await?
+        .ok_or_else(|| format!("{step}: own guild summary is absent").into())
+}
+
+/// Requires exactly the leader and the member at `rank`; returns the member's character id.
+async fn guild_roster(
+    client: &mut DevClientSession,
+    guild: [u8; 16],
+    leader_name: &str,
+    peer_name: &str,
+    rank: u8,
+) -> TestResult<[u8; 16]> {
+    use oteryn_dev_client::client_runtime::guild::{self as runtime, GuildReply, guild as wire};
+    let query = runtime::GuildCommand::Query(wire::GuildQuery::Roster { guild, after: None });
+    let reply = runtime::send(client.session_mut(), &query).await?;
+    if let GuildReply::Query {
+        status: CommandStatus::Accepted,
+        result: Some(wire::GuildQueryResult::Roster { members, .. }),
+    } = &reply
+        && members.len() == 2
+        && members
+            .iter()
+            .any(|member| member.name == leader_name && member.level == 1)
+        && let Some(member) = members
+            .iter()
+            .find(|member| member.name == peer_name && member.level == rank)
+    {
+        return Ok(member.character);
+    }
+    Err(format!("guild roster lacks {leader_name} at rank 1 or {peer_name} at rank {rank}: {reply:?}").into())
+}
+
+async fn guild_bank_act(
+    client: &mut DevClientSession,
+    guild: [u8; 16],
+    action: oteryn_protocol_oteryn::guild_bank::GuildBankAction,
+) -> TestResult<oteryn_protocol_oteryn::guild_bank::GuildBankReply> {
+    use oteryn_protocol_oteryn::guild_bank as wire;
+    let payload = wire::encode_guild_bank_intent(&wire::GuildBankIntent { guild, action })
+        .map_err(|error| format!("bank: intent input: {error:?}"))?;
+    guild_bank_command(client, wire::COMMAND_TYPE_GUILD_BANK_INTENT, &payload).await
+}
+
+/// The guild balance and the newest ledger page.
+async fn guild_bank_ledger(
+    client: &mut DevClientSession,
+    guild: [u8; 16],
+) -> TestResult<oteryn_protocol_oteryn::guild_bank::GuildBankReply> {
+    use oteryn_protocol_oteryn::guild_bank as wire;
+    let payload = wire::encode_guild_bank_query(&wire::GuildBankQuery {
+        guild: Some(guild),
+        before: None,
+        after_claim: None,
+    })
+    .map_err(|error| format!("bank: query input: {error:?}"))?;
+    let reply = guild_bank_command(client, wire::COMMAND_TYPE_GUILD_BANK_QUERY, &payload).await?;
+    if reply.code != 1 {
+        return Err(format!("bank: ledger query refused: {reply:?}").into());
+    }
+    Ok(reply)
+}
+
+async fn guild_bank_command(
+    client: &mut DevClientSession,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<oteryn_protocol_oteryn::guild_bank::GuildBankReply> {
+    use oteryn_protocol_oteryn::guild_bank as wire;
+    let reply = client
+        .session_mut()
+        .gated_command(wire::CAPABILITY_GUILD_BANK_V1, kind, payload)
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("bank: command status {:?}", reply.status).into());
+    }
+    wire::decode_guild_bank_reply(&reply.payload)
+        .map_err(|error| format!("bank: reply decode: {error:?}").into())
+}
+
+/// Takes the character out of any guild: a leader empties the guild bank and disbands the guild,
+/// a member leaves. Returns once the server no longer reports a membership.
+async fn clear_guild(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::client_runtime::guild::{GuildCommand, guild as wire};
+    use oteryn_protocol_oteryn::guild_bank::GuildBankAction;
+
+    let Some(summary) = own_guild(client).await? else {
+        return Ok(());
+    };
+    if summary.own_rank == 1 {
+        let held = guild_bank_ledger(client, summary.guild).await?.guild_balance;
+        if held > 0 {
+            let reply =
+                guild_bank_act(client, summary.guild, GuildBankAction::Withdraw(held)).await?;
+            if reply.code != 1 || reply.guild_balance != 0 {
+                return Err(format!("guild cleanup: withdrawal refused: {reply:?}").into());
+            }
+        }
+        let reply = guild_bank_act(
+            client,
+            summary.guild,
+            GuildBankAction::Disband(summary.name.clone()),
+        )
+        .await?;
+        if reply.code != 1 {
+            return Err(format!("guild cleanup: disband refused: {reply:?}").into());
+        }
+    } else {
+        guild_act(
+            client,
+            "guild cleanup: leave",
+            GuildCommand::Intent(wire::GuildIntent::Leave {
+                guild: summary.guild,
+            }),
+        )
+        .await?;
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while own_guild(client).await?.is_some() {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("guild cleanup: still a member of {}", summary.name).into());
+        }
+        client.service_liveness(Duration::from_millis(200)).await?;
+        client.take_events();
+    }
+    Ok(())
 }
 
 async fn logout(
@@ -1733,6 +3214,9 @@ async fn logout(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
+    // A death in an earlier row leaves this peer in its hometown, far from the Thais rats.
+    let entry = spatial_basis::current(client)?.position(TOWN);
+    keep_alive(client, reset_fixture_position(clients, 0, entry)).await?;
     keep_alive(client, logout_peer(row, clients, world, spawns)).await
 }
 
@@ -1770,10 +3254,7 @@ async fn logout_peer(
     {
         return Err("fresh-login-position: saved PZ tile or session mismatch".into());
     }
-    evidence(
-        "E2EF4_OBSERVATION S09 Game verifier probe retained the saved PZ position after reconnect",
-    );
-    evidence(&format!("E2EF4_GAP S09 {}", platform_admission_gap()));
+    row.pass("relog-position", "fresh-session-at-the-saved-PZ-tile");
 
     let probes: TestResult = async {
         let from = tile(peer.world_spatial().actor_position)?;
@@ -1815,17 +3296,34 @@ async fn logout_peer(
         if adjacent_creature(&peer).is_none() {
             return Err("fight-refusal: no adjacent live creature at authored rat route".into());
         }
-        client_hunt::hunt(&mut peer).await?;
-        let response = peer.session_mut().logout().await?;
+        // This row needs the fight; E01 and E04 need the corpse. The refusal below proves the fight.
+        if let Err(error) = client_hunt::hunt(&mut peer).await {
+            evidence(&format!("E2EF4_OBSERVATION S09 hunt: {error}"));
+        }
+        // Busy decides nothing; the kill that was just settled can hold the character's owner.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let response = loop {
+            let response = peer.session_mut().logout().await?;
+            if response.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Busy)
+                || tokio::time::Instant::now() >= deadline
+            {
+                break response;
+            }
+            peer.service_liveness(Duration::from_millis(250)).await?;
+        };
         if !matches!(response.result, Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) if retry_after_ms > 0) {
-            return Err(format!("fight-refusal: expected InFight after real kill, observed {response:?}").into());
+            return Err(format!("fight-refusal: expected InFight after real combat, observed {response:?}").into());
         }
         row.pass("fight-refusal", "real-combat-logout-in-fight-with-retry");
         Ok(())
     }.await;
     if let Err(error) = &probes {
         evidence(&format!("E2EF4_GAP S09 {error}"));
-        // An unexpected accepted logout already released this session.
+        // Best effort: an unexpected accepted logout already released this session.
+        match fixture_logout_retrying_busy(&mut peer).await {
+            Ok((_, reply, ..)) => evidence(&format!("E2EF4_OBSERVATION S09 cleanup: {reply}")),
+            Err(error) => evidence(&format!("E2EF4_GAP S09 cleanup: {error}")),
+        }
         return probes;
     }
     return_to_pz(&mut peer, world).await?;
@@ -1836,7 +3334,10 @@ async fn logout_peer(
         )
         .into());
     }
-    Err("idle-warning/idle-removal/gameplay-resets-idle: need real 15/16-minute inactivity and a separate gameplay reset observation; source:crates/gameplay/dispatch/src/gameplay_transport/connection/serve/idle.rs:32".into())
+    // The idle clock is the monotonic process clock and node boot sets no `[gameplay_idle]`, so
+    // the warning needs 15 real minutes and the removal 16. The qualification clock file moves
+    // only the game date, and the journey budget is 240 s.
+    Err("idle-warning/idle-removal/gameplay-resets-idle: need 15 and 16 real minutes of inactivity and the journey budget is 240 s; source:crates/gameplay/dispatch/src/gameplay_transport/connection/gameplay_idle.rs:15;crates/gameplay/dispatch/src/gameplay_transport/connection/authority.rs:356".into())
 }
 
 fn adjacent_creature(client: &DevClientSession) -> Option<EntityRef> {
@@ -1858,14 +3359,21 @@ fn adjacent_creature(client: &DevClientSession) -> Option<EntityRef> {
 }
 
 async fn return_to_pz(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
-    })
-    .ok_or("no reachable authored logout-capable PZ")?;
-    walk(client, world, &path).await
+    let from = tile(client.world_spatial().actor_position)?;
+    // A rat hunt ends in the sewer, one ladder below the town.
+    let path = town_actions::town_action_route(
+        world,
+        from,
+        |at| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
+        },
+        true,
+    )
+    .ok_or_else(|| format!("no reachable authored logout-capable PZ from {from:?}"))?;
+    walk_town_actions(client, world, &path).await
 }
 
 async fn speech(
@@ -1874,8 +3382,10 @@ async fn speech(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
 ) -> TestResult {
-    evidence(&format!("E2EF4_GAP S18 {}", platform_admission_gap()));
     use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
+    // S09 leaves this peer at a NOLOGOUT tile of another town, where no town route leads.
+    let entry = spatial_basis::current(client)?.position(TOWN);
+    keep_alive(client, reset_fixture_position(clients, 0, entry)).await?;
     let mut peer = keep_alive(client, connect_character(clients, 0x86, 0)).await?;
     let journey: TestResult = async {
         let position = tile(peer.world_spatial().actor_position)?;
@@ -1919,25 +3429,19 @@ async fn speech(
         wait_heard(&mut peer, speaker, ChatSpeechMode::Say, "E2EF4 outside say", false).await?;
         row.pass("range", "say-boundary-inside-outside-and-obscured-whisper");
 
-        let yell = client.chat(&ChatIntent::Say {
-            mode: ChatSpeechMode::Yell, text: "E2EF4 yell".into(),
-        }).await?;
-        match yell.disposition {
-            ChatDisposition::Ok => {
-                wait_heard(client, speaker, ChatSpeechMode::Yell, "E2EF4 YELL", true).await?;
-                wait_heard(&mut peer, speaker, ChatSpeechMode::Yell, "E2EF4 YELL", true).await?;
-                row.pass("yell", "uppercase-local-echo-and-peer-line-beyond-say-range");
-            }
-            ChatDisposition::LevelTooLow => evidence("E2EF4_OBSERVATION S18 yell level-too-low"),
-            other => return Err(format!("yell: unexpected disposition {other:?}").into()),
-        }
         Ok(())
     }.await;
-    let (cleanup, reply, attempts, timeout) = fixture_logout_retrying_busy(&mut peer).await?;
+    let (cleanup, reply, attempts, timeout) = fixture_logout_retrying_busy(&mut peer)
+        .await
+        .map_err(|error| {
+            format!("speech peer cleanup logout failed: {error}; journey={journey:?}")
+        })?;
     if cleanup != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("speech peer logout: {reply}; attempts={attempts}; busy_timed_out={timeout}; journey={journey:?}").into());
     }
     journey?;
+    yell_levels(row, client, clients, world).await?;
+    let mut mute = None;
     for index in 0..32 {
         let result = client
             .chat(&ChatIntent::Say {
@@ -1947,13 +3451,188 @@ async fn speech(
             .await?;
         if result.disposition == ChatDisposition::Muted && result.wait_seconds > 0 {
             row.pass("mute", "native-spam-gate-muted-with-positive-wait");
+            mute = Some(
+                tokio::time::Instant::now() + Duration::from_secs(u64::from(result.wait_seconds)),
+            );
             break;
         }
     }
-    evidence(
-        "E2EF4_GAP S18 yell-level-premium: need level-eligible yell and both under-level premium states; source:crates/gameplay/dispatch/src/gameplay_transport/chat_intent.rs:837",
+    let muted_until = mute.ok_or("mute: 32 lines in a row did not start a mute")?;
+
+    // A fresh session keeps a running mute and speaks normally once it has ended.
+    relog(client, clients).await?;
+    let first = client
+        .chat(&ChatIntent::Say {
+            mode: ChatSpeechMode::Say,
+            text: "E2EF4 first line after login".into(),
+        })
+        .await?;
+    // The wait is rounded to whole seconds, so its last second proves nothing.
+    let running = tokio::time::Instant::now() + Duration::from_secs(1) < muted_until;
+    match first.disposition {
+        ChatDisposition::Muted => {}
+        ChatDisposition::Ok if !running => {}
+        other => {
+            return Err(
+                format!("fresh-login: first line got {other:?}, mute running={running}").into(),
+            );
+        }
+    }
+    evidence(&format!(
+        "E2EF4_OBSERVATION S18 fresh-login first line {:?} mute_running={running}",
+        first.disposition
+    ));
+    while tokio::time::Instant::now() < muted_until + Duration::from_secs(1) {
+        client.service_liveness(Duration::from_millis(200)).await?;
+        client.take_events();
+    }
+    super::client_row_s18::speak(client, ChatSpeechMode::Say, "E2EF4 fresh login say").await?;
+    row.pass(
+        "fresh-login",
+        "running-mute-kept-and-exact-echo-after-it-ended",
     );
-    Err(platform_admission_gap())
+    Ok(())
+}
+
+/// Below level 20 a yell needs level 2 and Premium; from level 20 on it needs neither. Three
+/// declared speakers yell from a tile that say does not reach.
+async fn yell_levels(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult {
+    use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
+
+    character_prep::declare_seeded(
+        "S18",
+        "a level 8 speaker with Premium, a level 8 and a level 100 speaker without it",
+        "the row cannot earn the levels; every line, refusal and range is played",
+    );
+    let here = tile(client.world_spatial().actor_position)?;
+    let at = (9_u16..=14)
+        .flat_map(|dx| (0_u16..=5).map(move |dy| (dx, dy)))
+        .flat_map(|(dx, dy)| {
+            [
+                (here.x.checked_add(dx), here.y.checked_add(dy)),
+                (here.x.checked_sub(dx), here.y.checked_add(dy)),
+                (here.x.checked_add(dx), here.y.checked_sub(dy)),
+                (here.x.checked_sub(dx), here.y.checked_sub(dy)),
+            ]
+        })
+        .filter_map(|(x, y)| {
+            Some(TilePos {
+                x: x?,
+                y: y?,
+                floor: here.floor,
+            })
+        })
+        .find(|&at| world.enterable(at) && route(world, at, |to| to == here).is_some())
+        .ok_or("yell: no walkable tile beyond the say range")?;
+
+    let premium = character_prep::dedicated_character(clients, "NODE_BOOT_W15C_ACCOUNT").await?;
+    let free = character_prep::dedicated_character(clients, "NODE_BOOT_EXIVA_ACCOUNT_ID").await?;
+    // Slot 4 is the C16c caster, an account without Premium.
+    let veteran = SeamClients {
+        accounts: clients
+            .accounts
+            .get(4..5)
+            .ok_or("yell: C16c account absent")?,
+        characters: clients
+            .characters
+            .get(4..5)
+            .ok_or("yell: C16c character absent")?,
+        ..*clients
+    };
+    for (scope, profile, level, admitted, text, action) in [
+        (
+            premium.clients(clients),
+            "c05-exiva",
+            8,
+            true,
+            "E2EF4 PREMIUM YELL",
+            Some("yell"),
+        ),
+        (
+            free.clients(clients),
+            "c05-exiva",
+            8,
+            false,
+            "E2EF4 FREE YELL",
+            None,
+        ),
+        (
+            veteran,
+            "c16c-sorcerer",
+            100,
+            true,
+            "E2EF4 LEVEL YELL",
+            Some("yell-level-premium"),
+        ),
+    ] {
+        let mut speaker = keep_alive(client, prepared_speaker(&scope, profile, at)).await?;
+        let journey: TestResult = async {
+            let observed = general_stats::query(&mut speaker, 1).await?.0.level;
+            if observed != level {
+                return Err(format!("{text}: speaker level {observed}, expected {level}").into());
+            }
+            let sender = own(&speaker)?;
+            let reply = speaker
+                .chat(&ChatIntent::Say {
+                    mode: ChatSpeechMode::Yell,
+                    text: text.to_lowercase(),
+                })
+                .await?;
+            let expected = if admitted {
+                ChatDisposition::Ok
+            } else {
+                ChatDisposition::LevelTooLow
+            };
+            if reply.disposition != expected {
+                return Err(format!("{text}: expected {expected:?}, observed {reply:?}").into());
+            }
+            if admitted {
+                wait_heard(&mut speaker, sender, ChatSpeechMode::Yell, text, true).await?;
+            }
+            wait_heard(client, sender, ChatSpeechMode::Yell, text, admitted).await
+        }
+        .await;
+        let left = keep_alive(client, super::full_e2ef5::player_logout(&mut speaker)).await;
+        journey?;
+        left?;
+        match action {
+            Some("yell") => row.pass(
+                "yell",
+                "uppercase-local-echo-and-peer-line-beyond-say-range",
+            ),
+            Some(action) => row.pass(
+                action,
+                "level-8-premium-and-level-100-admitted-level-8-free-refused",
+            ),
+            None => {}
+        }
+    }
+    Ok(())
+}
+
+/// Admits one declared speaker at `at` with its fixture build.
+async fn prepared_speaker(
+    scope: &SeamClients<'_>,
+    profile: &str,
+    at: TilePos,
+) -> TestResult<DevClientSession> {
+    let mut seed = connect_character(scope, 0x89, 0).await?;
+    request_fixture_control(
+        uuid_text(seed.join_snapshot().game_session_id.as_bytes()),
+        "--profile",
+        profile.to_owned(),
+    )
+    .await?;
+    super::full_e2ef5::player_logout(&mut seed).await?;
+    drop(seed);
+    character_prep::place_released_character(scope, 0, "S18", at, "yell beyond the say range")
+        .await?;
+    connect_character(scope, 0x8a, 0).await
 }
 
 fn heard(
@@ -2147,10 +3826,6 @@ pub(super) async fn keep_alive<T>(
     .await
 }
 
-pub(super) fn platform_admission_gap() -> Box<dyn std::error::Error> {
-    "platform-admission: Platform-issued peer and fresh grants unavailable in the reference World harness; source:apps/game-server/src/qualification.rs:2720".into()
-}
-
 #[test]
 fn parked_session_is_serviced_until_operation_completes() -> TestResult {
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -2176,6 +3851,10 @@ fn parked_session_is_serviced_until_operation_completes() -> TestResult {
         assert!(probes > 0);
         Ok(())
     })
+}
+
+async fn party_level(client: &mut DevClientSession) -> TestResult<u32> {
+    Ok(general_stats::query(client, 1).await?.0.level)
 }
 
 async fn party_base_vocation(client: &mut DevClientSession) -> TestResult<u8> {
@@ -2211,6 +3890,10 @@ async fn finish_row(
     row: Row,
     result: TestResult,
 ) {
+    if let Err(error) = &result {
+        evidence(&format!("E2EF4_GAP row-error {error}"));
+        ROW_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     if let Some(primary) = client.as_ref() {
         *previous = Some(primary.join_snapshot().game_session_id);
     }
@@ -2238,25 +3921,19 @@ async fn verify_primary<T>(
     }
 }
 
-fn require_platform_admission(result: TestResult) -> TestResult {
-    result.and_then(|()| Err(platform_admission_gap()))
+pub(super) fn require_platform_admission(result: TestResult) -> TestResult {
+    result.and_then(|()| {
+        if platform_admission_active() {
+            Ok(())
+        } else {
+            Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into())
+        }
+    })
 }
 
 #[cfg(test)]
 mod review_regressions {
     use super::*;
-
-    #[test]
-    fn e03_picks_the_nearer_reachable_gold_spawn() {
-        let rat = "oteryn:creature.rat";
-        let cave_rat = "oteryn:creature.cave_rat";
-        assert_eq!(
-            gold_spawn([(rat, Some(217)), (cave_rat, Some(64))]),
-            cave_rat
-        );
-        assert_eq!(gold_spawn([(rat, Some(217)), (cave_rat, None)]), rat);
-        assert_eq!(gold_spawn([(rat, None), (cave_rat, Some(64))]), cave_rat);
-    }
 
     #[test]
     fn review_equal_but_wrong_party_share_fails() -> TestResult {
@@ -2270,8 +3947,13 @@ mod review_regressions {
     }
 
     #[test]
-    fn review_fixture_only_success_cannot_qualify_platform_admission() {
+    fn review_fixture_only_success_cannot_qualify_platform_admission() -> TestResult {
         assert!(require_platform_admission(Ok(())).is_err());
+        tokio::runtime::Builder::new_current_thread()
+            .build()?
+            .block_on(with_platform_admission(async {
+                require_platform_admission(Ok(()))
+            }))
     }
 
     #[test]

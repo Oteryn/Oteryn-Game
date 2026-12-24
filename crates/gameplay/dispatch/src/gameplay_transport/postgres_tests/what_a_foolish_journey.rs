@@ -101,7 +101,8 @@ fn world(
             crop!("region-z11-x126-y125.b3", SLIME, 2, 2),
             crop!("region-z07-x129-y124.b3", GUARD, 3, 2),
             crop!("region-z07-x126-y125.b3", CRATE, 2, 2),
-            crop!("region-z04-x127-y125.b3", WATCH, 2, 2),
+            // Three rows south: the player uses the quest door from the outside.
+            crop!("region-z04-x127-y125.b3", WATCH, 2, 3),
             crop!("region-z03-x127-y124.b3", BED, 2, 2),
             crop!("region-z13-x127-y124.b3", PAST, 4, 3),
         ],
@@ -260,6 +261,25 @@ async fn journey(h: &Harness) -> TestResult {
         )
         .await
         .map_err(debug)?;
+    // The admission harness predates native appearance creation, and capability 25 reads it.
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query(
+        "UPDATE game_character_roots SET sex=1 \
+         WHERE character_id=encode($1,'hex')::uuid AND sex IS NULL",
+    )
+    .bind(id(41).as_slice())
+    .execute(&mut *seed)
+    .await?;
+    seed.commit().await?;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
@@ -427,7 +447,11 @@ async fn exercise(
     verify!(9, 118 => 0);
     say!(bozo, "mission");
     verify!(10, 112 => 0);
-    move_to!(at(WATCH.x - 1, WATCH.y, WATCH.floor));
+    // The chest stands behind the quest door Bozo's mission opens. USE steps onto the doorway.
+    let door = at(WATCH.x, WATCH.y + 1, WATCH.floor);
+    move_to!(at(door.x, door.y + 1, door.floor));
+    claim(owner, a, door).await?;
+    position(owner, a, door).await?;
     claim(owner, a, WATCH).await?;
     verify!(10, 112 => 1);
     move_to!(START);
@@ -562,6 +586,7 @@ async fn use_selected(
     Ok(())
 }
 
+/// USE of the fixed object on `p`: a quest chest or a quest door.
 async fn claim(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -607,14 +632,9 @@ async fn sample_slime(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
 ) -> TestResult {
-    let corpse = owner
-        .runtime
-        .lock()
-        .await
-        .visible_corpses()
-        .into_iter()
-        .find(|corpse| corpse.position == local(SLIME))
-        .ok_or("fresh Slime corpse")?;
+    // A Slime body holds nothing, so it lies on the Ground as a plain Item and the
+    // runtime corpse projection never lists it.
+    let corpse = instance(h, 2127).await?;
     let flask = instance(h, 135).await?;
     let outcome = owner
         .use_quest_tool(
@@ -629,7 +649,7 @@ async fn sample_slime(
                 use_with_position: None,
             },
             Some(ItemKey::Instance(flask)),
-            Some(ItemKey::Instance(corpse.item.item_instance_id)),
+            Some(ItemKey::Instance(corpse)),
             None,
         )
         .await

@@ -219,14 +219,20 @@ impl DurabilityRoot {
         character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
         use super::CheckoutOutcome;
-        match self
-            .checkout_current_character(authority, character_id)
-            .await
-            .checkout_outcome()
-        {
-            CheckoutOutcome::Acquired(record) => Ok(record),
-            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy).into()),
-            CheckoutOutcome::Failed(error) => Err(error),
+        loop {
+            match self
+                .checkout_current_character(authority, character_id)
+                .await
+                .checkout_outcome()
+            {
+                CheckoutOutcome::Acquired(record) => return Ok(record),
+                CheckoutOutcome::Busy(busy) => {
+                    if !self.wait_step_turn(std::panic::Location::caller()).await {
+                        return Err(DurabilityError::HolderBusy(busy).into());
+                    }
+                }
+                CheckoutOutcome::Failed(error) => return Err(error),
+            }
         }
     }
 
@@ -348,7 +354,8 @@ impl DurabilityRoot {
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?
+        self.issue_step_pass()
+            .await?
             .run_read_as_task(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -430,7 +437,8 @@ impl DurabilityRoot {
             caller,
         };
         let read = self
-            .try_issue_tagged_semantic_pass(tag)?
+            .issue_tagged_step_pass(tag)
+            .await?
             .run_read_as_task(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = if observation {

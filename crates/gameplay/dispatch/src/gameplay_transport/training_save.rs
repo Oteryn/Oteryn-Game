@@ -154,6 +154,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    /// Lets a step wait for the pending commit `kind` of its actor. `Ok`: look again. `Err`: the
+    /// time of the attempt is over and the step parks.
+    pub(in crate::gameplay_transport) async fn await_pending_commit(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        kind: &str,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<(), crate::gameplay_transport::HolderBusy> {
+        let settled = if kind == crate::gameplay_transport::actor_spell::PENDING_TRAINING {
+            self.settle_pending_training(actor, session, budget).await
+        } else {
+            budget.retries_observation().await
+        };
+        if settled {
+            return Ok(());
+        }
+        crate::gameplay_transport::operator_event(&format!(
+            "event=step_parked_pending_spell kind={kind}"
+        ));
+        Err(crate::gameplay_transport::HolderBusy::deadline())
+    }
+
+    /// Finishes the checkpoint a background save left pending, for a command that must not run
+    /// before it. The retained occurrence makes a repeated save safe, and the Character's
+    /// revision slot orders it with the background save. `false`: it is still pending.
+    async fn settle_pending_training(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> bool {
+        loop {
+            match self
+                .save_training_checkpoint(actor, session, false, budget)
+                .await
+            {
+                Ok(TrainingSave::Saved | TrainingSave::NotApplicable) => return true,
+                Ok(TrainingSave::FencedOut) => return false,
+                Ok(TrainingSave::Unknown) | Err(_) => {}
+            }
+            if !budget
+                .retries_unavailable(crate::gameplay_transport::AdmissionRefusal::Unavailable)
+                .await
+            {
+                return false;
+            }
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn save_periodic_spell_training(
         &self,
         actor: ExactActorRef,

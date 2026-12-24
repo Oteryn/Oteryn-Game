@@ -441,7 +441,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 {
                     continue;
                 }
-                CheckoutOutcome::Busy(busy) => DurabilityError::HolderBusy(busy),
+                CheckoutOutcome::Busy(busy) => {
+                    crate::durability::note_refused_lane_wait();
+                    DurabilityError::HolderBusy(busy)
+                }
                 CheckoutOutcome::Failed(error) => error,
             };
             if let Some(busy) = flagged {
@@ -2840,8 +2843,38 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             expected_character_revision: record.revision,
         }))
     }
+    /// [`Self::read_cast_fence`], repeated on a busy holder within one command window if the
+    /// caller `waits`.
+    pub(in crate::gameplay_transport) async fn read_cast_fence_in_turn(
+        &self,
+        session: GameSessionId,
+        waits: bool,
+    ) -> Result<
+        Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
+        CharacterAuthorityError,
+    > {
+        use super::super::{AdmissionRefusal, AdmissionRetryBudget};
+        let budget = waits.then(|| AdmissionRetryBudget::for_command(self.root));
+        loop {
+            let read = self.read_cast_fence(session).await;
+            let busy = matches!(&read, Err(CharacterAuthorityError::Unavailable(error))
+                if error.is_holder_unavailable());
+            let repeats = match &budget {
+                Some(budget) if busy => {
+                    budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                }
+                _ => false,
+            };
+            if !repeats {
+                return read;
+            }
+        }
+    }
     /// Answers a cast which could not reach its owner write. Contention refuses a fresh
-    /// foreground cast. Any other error, and every retained original, keeps its command.
+    /// foreground cast or rune. A refused rune also flags the busy holder, so its command
+    /// repeats within its window. Any other error, and every retained original, keeps its command.
     pub(in crate::gameplay_transport) async fn settle_unreached_cast(
         &self,
         caller: CastCaller,
@@ -2851,12 +2884,39 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         command: CommandRef,
         native: &NativeGameplayState,
     ) -> NativeCastDispatch {
-        if caller == CastCaller::Foreground && is_cast_contention(error) {
-            return self
+        if caller != CastCaller::Reconcile && is_cast_contention(error) {
+            let settled = self
                 .refuse_unstarted_native_cast(exit, actor, command, native)
                 .await;
+            if caller == CastCaller::Rune
+                && matches!(settled, NativeCastDispatch::Outcome(_))
+                && let CharacterAuthorityError::Unavailable(error) = error
+            {
+                crate::gameplay_transport::flag_checkout_ref(error);
+            }
+            return settled;
         }
         caller.keep_pending(exit, authority_error_token(error))
+    }
+    /// [`Self::settle_unreached_cast`] for a rune step before the cast itself.
+    pub(in crate::gameplay_transport) async fn settle_unreached_rune(
+        &self,
+        exit: &'static str,
+        error: &CharacterAuthorityError,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+    ) -> NativeCastDispatch {
+        let (Some(native), Ok(command)) = (
+            self.active_generation
+                .and_then(|active| active.native_gameplay()),
+            crate::foundation::CommandId::new(command_id),
+        ) else {
+            return CastCaller::Rune.keep_pending(exit, authority_error_token(error));
+        };
+        let command = CommandRef::new(session, command);
+        self.settle_unreached_cast(CastCaller::Rune, exit, error, actor, command, native)
+            .await
     }
     /// A failed read can refuse a fresh cast, but an original cast may
     /// already have a retained attempt or a committed result to replay.
@@ -2930,14 +2990,15 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let mut permit = match self.spell_lane_permit().await {
             Ok(permit) => permit,
             Err(error) => {
-                return CastCaller::Rune
-                    .keep_pending("rune_lane", authority_error_token(&error.into()));
+                return self
+                    .settle_unreached_rune("rune_lane", &error.into(), actor, session, command_id)
+                    .await;
             }
         };
         let mut rune = *rune;
         if rune.expected_state_revision == 0 {
             rune.expected_state_revision = match self
-                .current_legacy_rune_revision(&permit, session, command_id, &rune, &legacy)
+                .current_legacy_rune_revision(&permit, actor, session, command_id, &rune, &legacy)
                 .await
             {
                 Ok(revision) => revision,
@@ -3106,28 +3167,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // client does not send a refused cast again, so a fresh cast waits here for its holder
         // turn within one command window. The other callers hold the lane or keep their original
         // pending.
-        let read = {
-            use super::super::{AdmissionRefusal, AdmissionRetryBudget};
-            let budget = (caller == CastCaller::Foreground && lane.is_none())
-                .then(|| AdmissionRetryBudget::for_command(self.root));
-            loop {
-                let read = self.read_cast_fence(session).await;
-                let busy = matches!(&read, Err(CharacterAuthorityError::Unavailable(error))
-                    if error.is_holder_unavailable());
-                let repeats = match &budget {
-                    Some(budget) if busy => {
-                        budget
-                            .retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await
-                    }
-                    _ => false,
-                };
-                if !repeats {
-                    break read;
-                }
-            }
-        };
-        let fence = match read {
+        let waits = caller == CastCaller::Foreground && lane.is_none();
+        let fence = match self.read_cast_fence_in_turn(session, waits).await {
             Ok(Some(fence)) => fence,
             Ok(None) => return rejected(),
             Err(error) => {
@@ -3772,6 +3813,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         if let (Some(rune),Some(legacy))=(rune.as_ref(),legacy.as_ref()) {
                             let refused=rune_item_cast::use_refusal(&mut tx,&authority,runtime,states,room,objects,spell,actor,rune,legacy,disposition,now,
                                 animate_read.as_ref().and_then(|read| read.tiles.as_ref())).await;
+                            if native_companion_item_cast::direct_applicable(spell) {
+                                native_companion_item_cast::note_refused("answer",&(disposition,refused));
+                            }
                             return Ok(NativeCastDispatch::RuneRefused(refused));
                         }
                         return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{refusal_detail,disposition,vitals:super::observe_vitals(runtime,states,actor,session)}))

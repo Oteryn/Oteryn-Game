@@ -205,11 +205,14 @@ impl<'a> MapModel<'a> {
             if facts.teleport.is_some() {
                 add("teleport", None);
             }
-            if DIRECTIONS.iter().any(|&direction| {
-                adjacent(position, direction)
-                    .and_then(|at| model.tiles.get(&at))
-                    .is_some_and(|other| other.protection_zone != facts.protection_zone)
-            }) {
+            // The check steps onto the sampled tile: a blocked side of a border cannot be one.
+            if facts.walkable
+                && DIRECTIONS.iter().any(|&direction| {
+                    adjacent(position, direction)
+                        .and_then(|at| model.tiles.get(&at))
+                        .is_some_and(|other| other.protection_zone != facts.protection_zone)
+                })
+            {
                 add("pz_border", None);
             }
         }

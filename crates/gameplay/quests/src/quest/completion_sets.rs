@@ -107,6 +107,15 @@ impl QuestStateCatalogue {
         changes: &[QuestTrackChange],
         historical: &[&str],
     ) -> bool {
+        // A quest whose story declares its own last step completes there. Its chests stay
+        // independent rewards: opening all of them neither completes nor blocks that step.
+        if self
+            .transitions
+            .values()
+            .any(|step| step.completes && step.quest == transition.quest)
+        {
+            return self.completes_after(transition, changes);
+        }
         let historical_chest = |key: &str| {
             historical.iter().any(|track| {
                 track
@@ -810,6 +819,9 @@ impl QuestStateCatalogue {
 mod r4a5_claim_sets;
 
 #[cfg(test)]
+mod declared_last_step_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -990,6 +1002,10 @@ mod tests {
         assert_eq!(shared.len(), 38);
         assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
         for quest in shared.keys() {
+            // `declared_last_step_completes_with_or_without_the_chests` covers this quest.
+            if quest == super::declared_last_step_tests::STORY_COMPLETED {
+                continue;
+            }
             let rule = &catalogue.completion_sets[quest];
             if quest == "oteryn:quest.fanfare_quest" {
                 // Crystal chest.lua:1680-1687: the access key is not final loot.

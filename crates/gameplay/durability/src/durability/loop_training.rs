@@ -394,6 +394,18 @@ impl TrainingLogout {
                     .map_err(unavailable)?;
             }
         }
+        // A player who logs out dead keeps the pending respawn until the next admission, and it
+        // refuses every build write. The terminal release must not wait for that, as it does not
+        // for a client that closed while dead: no marker or gain is written.
+        let respawn_pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns WHERE character_id=encode($1,'hex')::uuid)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        if respawn_pending {
+            return Ok(());
+        }
         if self.selected.is_some()
             && super::pvp_state::load_pvp_state(tx, fence.character_id)
                 .await?

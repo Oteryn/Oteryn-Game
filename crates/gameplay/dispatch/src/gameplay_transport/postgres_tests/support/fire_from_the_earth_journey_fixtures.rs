@@ -320,7 +320,11 @@ async fn play(h: &Harness) -> TestResult {
             runtime.visible_entities().creatures
         };
         assert_eq!(cohort.len(), encounter.monsters.len());
-        for enemy in cohort {
+        let mut waiting: std::collections::VecDeque<_> =
+            cohort.into_iter().map(|enemy| (enemy, false)).collect();
+        // Enemies put back since the last kill.
+        let mut put_back = 0;
+        while let Some((enemy, wounded)) = waiting.pop_front() {
             // The short wire exchanges do not run the periodic owner cycle.
             owner.refresh_quest_session(session, false).await;
             assert!(
@@ -338,7 +342,10 @@ async fn play(h: &Harness) -> TestResult {
                 .policy
                 .definition_key
                 .clone();
-            let death = super::elvenbane_combat_fixtures::fight_and_locate(
+            if !wounded {
+                super::elvenbane_combat_fixtures::assert_full_health(&owner, enemy.actor).await?;
+            }
+            let death = match super::elvenbane_combat_fixtures::finish_and_locate(
                 &mut owner,
                 &mut admitted,
                 enemy.actor,
@@ -347,7 +354,22 @@ async fn play(h: &Harness) -> TestResult {
                 1200,
                 ChaseMode::Chase,
             )
-            .await?;
+            .await
+            {
+                Ok(death) => death,
+                // The target fled while the rest of the cohort holds the player at the wall.
+                // A player fights the way free first and then follows the wounded one.
+                Err(error)
+                    if put_back < waiting.len()
+                        && error.is::<super::desert_earned_route_fixtures::NoSourceWalk>() =>
+                {
+                    put_back += 1;
+                    waiting.push_back((enemy, true));
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            put_back = 0;
             let species = creature
                 .strip_prefix("oteryn:creature.")
                 .ok_or("cohort species")?;
@@ -435,7 +457,7 @@ async fn play(h: &Harness) -> TestResult {
     Ok(())
 }
 
-/// Fifty genuine kills need a hunter's skills. With skill 10 and the starter rapier each kill
+/// Fifty genuine kills need a hunter's skills. With skill 10 and the starter steel axe each kill
 /// takes twice the owner turns and potions, and every one of them is many short transactions.
 async fn train_knight(h: &Harness) -> TestResult {
     let mut tx = h.pool.begin().await?;
@@ -445,17 +467,21 @@ async fn train_knight(h: &Harness) -> TestResult {
     let trained = sqlx::query("UPDATE game_character_build_state SET sword_level=110,sword_tries=0,shielding_level=110,shielding_tries=0 WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).execute(&mut *tx).await?;
     assert_eq!(trained.rows_affected(), 1);
+    // The build guard refuses every later commit unless the last receipt names the same skills.
+    let receipt = sqlx::query("UPDATE game_character_build_receipts r SET sword_level_after=110,sword_tries_after=0,shielding_level_after=110,shielding_tries_after=0 FROM game_character_build_state s WHERE s.character_id=encode($1,'hex')::uuid AND r.build_occurrence_id=s.last_build_occurrence_id")
+        .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    assert_eq!(receipt.rows_affected(), 1);
     tx.commit().await?;
     Ok(())
 }
 
-/// The starter rapier has attack 10. The hunt carries the magic sword in its place.
+/// The hunt carries the magic sword in place of the starter kit's steel axe.
 async fn wield_magic_sword(h: &Harness) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    let swapped = sqlx::query("UPDATE game_item_instances SET definition_production_key='oteryn:item.tibia.i3288' WHERE definition_production_key='oteryn:item.tibia.i3272' AND lifecycle=1")
+    let swapped = sqlx::query("UPDATE game_item_instances SET definition_production_key='oteryn:item.tibia.i3288' WHERE definition_production_key='oteryn:item.tibia.i7773' AND lifecycle=1")
         .execute(&mut *tx).await?;
     assert_eq!(swapped.rows_affected(), 1);
     sqlx::query("UPDATE game_character_equipment_state SET revision=revision+1 WHERE character_id=encode($1,'hex')::uuid")

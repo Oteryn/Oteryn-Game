@@ -161,6 +161,9 @@ pub(super) mod test_faults {
     }
 }
 
+/// More columns and rows than the view rule of [`super::attack::sees`] reaches.
+const RUNE_VIEW_REACH: u16 = 32;
+
 /// The exact original USE and resolved creature survive native pending/replay handling.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LegacyRuneUse {
@@ -177,11 +180,15 @@ impl LegacyRuneUse {
                 None => self.original.use_with_position.is_some(),
             };
             matches_request
-                && runtime.visible_entities().players.iter().any(|player| {
-                    u64::from(player.actor.actor_local_id()) == selected
-                        && player.actor.placement_identity() == resolved.identity
-                        && player.generation == resolved.generation
-                })
+                && runtime
+                    .visible_players_and_npcs()
+                    .players
+                    .iter()
+                    .any(|player| {
+                        u64::from(player.actor.actor_local_id()) == selected
+                            && player.actor.placement_identity() == resolved.identity
+                            && player.generation == resolved.generation
+                    })
         })
     }
 
@@ -380,7 +387,8 @@ fn target(
             None => (),
         }
     }
-    let entities = runtime.visible_entities();
+    // Every target below is the caster or stands in its view.
+    let entities = runtime.visible_entities_near(caster.position(), RUNE_VIEW_REACH);
     let census = runtime
         .positioned_actor_census()
         .map_err(|_| UseDisposition::Rejected)?;
@@ -415,7 +423,10 @@ fn target(
     };
     let creature = if let Some(wanted) = original.use_with {
         let found = census.iter().find(|(a, p, _)| {
-            entity(*a) == Some(wanted) && super::attack::sees(caster.position(), p.position())
+            // The census lists the World: match the cheap identity before the entity lookup.
+            a.placement_identity() == wanted.identity
+                && entity(*a) == Some(wanted)
+                && super::attack::sees(caster.position(), p.position())
         });
         Some(
             entity(found.ok_or(UseDisposition::TargetIllegal)?.0)
@@ -455,8 +466,8 @@ fn target(
             .iter()
             .filter(|(a, at, _)| {
                 let at = at.position();
-                entity(*a).is_some()
-                    && (at.x, at.y, at.floor) == (p.x, p.y, p.floor)
+                (at.x, at.y, at.floor) == (p.x, p.y, p.floor)
+                    && entity(*a).is_some()
                     && super::attack::sees(caster.position(), at)
             })
             .min_by_key(|(a, _, _)| a.actor_local_id())
@@ -482,7 +493,9 @@ fn target(
         let at = if let Some(creature) = creature {
             census
                 .iter()
-                .find(|(a, _, _)| entity(*a) == Some(creature))
+                .find(|(a, _, _)| {
+                    a.placement_identity() == creature.identity && entity(*a) == Some(creature)
+                })
                 .map(|(_, at, _)| at.position())
                 .ok_or(UseDisposition::TargetIllegal)?
         } else {
@@ -857,11 +870,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         if !self.ensure_source_map_initialized().await {
-            return None;
+            let native = self.active_generation.and_then(|a| a.native_gameplay())?;
+            let id = crate::foundation::CommandId::new(command.command_id).ok()?;
+            let reference = crate::foundation::CommandRef::new(command.game_session_id, id);
+            return match self
+                .refuse_unstarted_native_cast("rune_source_map", actor, reference, native)
+                .await
+            {
+                NativeCastDispatch::Outcome(cast) => {
+                    // The proof above shows that nothing was issued, so the command may repeat.
+                    if let Some(busy) = crate::durability::checkout_refusal_ended_attempt(true) {
+                        super::flag_busy(busy);
+                    }
+                    Some(outcome(spell_disposition(cast.disposition)))
+                }
+                _ => None,
+            };
         }
+        // Like a spoken cast, the rune waits for a busy holder before its access is decided.
+        let access_budget = super::AdmissionRetryBudget::for_command(self.root);
         let access = self
-            .refresh_and_apply_spell_access(actor, command.game_session_id)
+            .refresh_and_apply_spell_access_with_budget(
+                actor,
+                command.game_session_id,
+                Some(&access_budget),
+            )
             .await;
+        drop(access_budget);
         match self
             .cast_rune_item(
                 actor,

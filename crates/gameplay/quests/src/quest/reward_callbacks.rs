@@ -1761,6 +1761,17 @@ pub fn breaks_on_drop(item: &str, revision: &str) -> bool {
         })
 }
 
+/// Whether a quest reads the remains of this Creature by its species. The corpse of
+/// a Creature outside the Bestiary records its species only when a quest asks for it.
+pub fn reads_corpse_of(creature: &str) -> bool {
+    embedded_callbacks().is_ok_and(|callbacks| {
+        callbacks.iter().any(|callback| {
+            (callback.fresh_corpse || callback.corpse_target.is_some())
+                && callback.creature_target.as_deref() == Some(creature)
+        })
+    })
+}
+
 /// The authored reward callbacks, borrowed: play paths do not copy the list.
 pub fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
     Ok(&load_document()?.callbacks)

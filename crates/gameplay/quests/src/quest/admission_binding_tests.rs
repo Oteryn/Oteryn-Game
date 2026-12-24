@@ -24,6 +24,25 @@ fn koshei_tomb_seal_shares_the_active_reward_door_track_with_its_exact_owner() -
 }
 
 #[test]
+fn makeshift_item_uses_share_the_track_the_reconciliation_npc_protects() -> Result<(), String> {
+    let source = super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = source.catalogue();
+    for key in [
+        reward_callbacks::MAKESHIFT_BASE_USE,
+        reward_callbacks::MAKESHIFT_FINAL_USE,
+    ] {
+        let used = catalogue.transition(key).ok_or(key)?;
+        validate_for_catalogue(catalogue, used, false)?;
+
+        let mut alias = used.clone();
+        alias.key.push_str("-alias");
+        assert!(validate_for_catalogue(catalogue, &alias, false).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn podzilla_stages_share_the_journey_opened_by_gunthers_acceptance() -> Result<(), String> {
     let source = super::super::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
@@ -323,6 +342,31 @@ fn collector_shared_world_operations_keep_their_canonical_owner() -> Result<(), 
         .ok_or("fluid source callback")?;
     // Fluid preparation keeps its ordinary Set(0), rather than a specialized increment.
     validate(&world_callbacks::primary_transition(&fluid)?, true)?;
+    Ok(())
+}
+#[test]
+fn dialogue_stages_beside_world_bound_missions_keep_their_owner() -> Result<(), String> {
+    let source = super::super::loader::load_embedded_quest_state("dialogue-owner")
+        .map_err(|error| format!("{error:?}"))?;
+    let stages = super::super::dark_trails::transitions(&super::super::dark_trails::load()?)?
+        .into_iter()
+        .chain(super::super::isle_of_evil::transitions()?);
+    let mut shared = 0;
+    for stage in stages {
+        let live = source
+            .catalogue()
+            .transition(&stage.key)
+            .ok_or("dialogue stage")?;
+        validate_for_catalogue(source.catalogue(), live, false)
+            .map_err(|error| format!("{}: {error}", stage.key))?;
+        let mut alias = stage;
+        alias.key.push_str("-alias");
+        shared += u32::from(validate_for_catalogue(source.catalogue(), &alias, false).is_err());
+    }
+    assert!(
+        shared >= 7,
+        "{shared} stages share a World-bound mission track"
+    );
     Ok(())
 }
 #[test]

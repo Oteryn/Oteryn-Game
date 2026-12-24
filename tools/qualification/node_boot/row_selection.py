@@ -32,15 +32,14 @@ def selected_rows():
 
     selected = {}
     dispatch = (PHASES / "world.rs").read_text()
-    for index, premium, scenario, direct_client in re.findall(
+    for index, premium, scenario in re.findall(
         r'e2e_row_selected\((\d+)\) \{\s*'
         r'(// Requires current Premium\.\s*)?'
-        r'(?:(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_w11::run_packet|full_row_w15c::run_packet)'
-        r'\(\s*"([^"]+)"|client_row_(\w+)::run_client_packet)',
+        r'(?:verdict::indexed|character_prep::indexed_with_position_restore|full_row_\w+::run_packet)'
+        r'\(\s*"([^"]+)"',
         dispatch,
     ):
         if start <= int(index) < start + length:
-            scenario = scenario or (direct_client[0].upper() + direct_client[1:] + ".client")
             selected[scenario] = bool(premium)
     return selected
 

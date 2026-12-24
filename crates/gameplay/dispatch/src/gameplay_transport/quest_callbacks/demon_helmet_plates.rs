@@ -82,7 +82,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let hidden = keys.map(|key| map.facts.base_hidden(key));
         if (closing_only && hidden != [true; 3])
             || !PLATES.iter().all(|at| {
-                source_entry(map, *at, 0, 10145).is_some_and(|(key, _)| !map.facts.base_hidden(key))
+                // A player's step shows the pressed plate until the player leaves it.
+                [10145, 10146].into_iter().any(|appearance| {
+                    source_entry(map, *at, 0, appearance)
+                        .is_some_and(|(key, _)| !map.facts.base_hidden(key))
+                })
             })
             || runtime.owner_fence().is_err()
         {

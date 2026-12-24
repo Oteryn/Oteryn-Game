@@ -12,7 +12,6 @@ impl Channel {
         walkable: bool,
         players: &[TargetCandidate],
     ) {
-        use crate::movement::speed::{EngineeringGroundSpeed, creature_speed_fixture::Native};
         let blocking: BTreeSet<_> = if walkable {
             BTreeSet::new()
         } else {
@@ -20,6 +19,16 @@ impl Channel {
                 .flat_map(|x| (0..128).map(move |y| crate::content::LogicalCell { x, y, z: 7 }))
                 .collect()
         };
+        self.advance_movement_over(now, &blocking, players);
+    }
+
+    pub(super) fn advance_movement_over(
+        &mut self,
+        now: u64,
+        blocking: &BTreeSet<crate::content::LogicalCell>,
+        players: &[TargetCandidate],
+    ) {
+        use crate::movement::speed::{EngineeringGroundSpeed, creature_speed_fixture::Native};
         let sources: Vec<_> = self
             .runtime
             .visible_entities()
@@ -37,7 +46,7 @@ impl Channel {
             self.table.drive_movement(
                 &mut self.runtime,
                 &self.cells,
-                &blocking,
+                blocking,
                 navigation,
                 &sources,
                 &EngineeringGroundSpeed,

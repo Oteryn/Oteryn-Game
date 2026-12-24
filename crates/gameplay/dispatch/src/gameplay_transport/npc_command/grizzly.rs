@@ -12,7 +12,7 @@ use oteryn_gameplay_quests::quest::grizzly_adams::{
 
 type Context = (u64, u64, String);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Conversation {
     context: Option<Context>,
     topic: Topic,
@@ -86,7 +86,7 @@ fn retained_context(
     session: GameSessionId,
     intent: &NpcTalkIntent,
 ) -> Option<Context> {
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_players_and_npcs();
     let speaker = visible
         .players
         .iter()

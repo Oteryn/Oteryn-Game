@@ -127,7 +127,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition = world_object::decode_use_result(&response.payload)
+    let disposition = crate::qualification::decode_use_reply(&response.payload)
         .map_err(|error| format!("step=use;observed=decode:{error:?}"))?;
     logout(&mut client).await?;
     if response.status != CommandStatus::Accepted || disposition != expected_refusal(at_slot) {

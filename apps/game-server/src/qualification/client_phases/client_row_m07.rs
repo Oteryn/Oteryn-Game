@@ -100,7 +100,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .world_context_use(&payload)
         .await?;
     if result.status != CommandStatus::Accepted
-        || decode_use_result(&result.payload)
+        || crate::qualification::decode_use_reply(&result.payload)
             .map_err(|error| format!("M07 rope result: {error:?}"))?
             != UseDisposition::Committed
     {

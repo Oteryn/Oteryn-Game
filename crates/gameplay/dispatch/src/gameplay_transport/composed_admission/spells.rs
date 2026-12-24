@@ -325,9 +325,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // This explicit unavailable producer grants no commercial, Wheel or
         // control benefit. A configured authenticated owner replaces this port.
+        // A busy holder is waited for, within the command's holder window: without its reads a
+        // Premium spell would be refused as if the account had no Premium.
+        let access_budget = AdmissionRetryBudget::for_command(self.root);
         let access = self
-            .refresh_and_apply_spell_access(actor, game_session_id)
+            .refresh_and_apply_spell_access_with_budget(
+                actor,
+                game_session_id,
+                Some(&access_budget),
+            )
             .await;
+        drop(access_budget);
         if let Some(parameter) = parameter {
             let dispatch = self
                 .cast_parameters_at(

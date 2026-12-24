@@ -15,8 +15,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         original: &oteryn_protocol_oteryn::world_object::UseIntent,
     ) -> NativeCastDispatch {
         use oteryn_protocol_oteryn::actor_spell_item_v2::decode_item_spell_cast_intent;
-        let Some(_lane) = self.optional_spell_lane_permit().await else {
-            return NativeCastDispatch::Pending;
+        let _lane = match self.spell_lane_permit().await {
+            Ok(lane) => lane,
+            Err(error) => {
+                return self
+                    .settle_unreached_rune(
+                        "rune_replay",
+                        &error.into(),
+                        actor,
+                        command.game_session_id,
+                        command.command_id,
+                    )
+                    .await;
+            }
         };
         let Some(fence) = command.item_fence else {
             return NativeCastDispatch::Outcome(

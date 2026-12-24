@@ -43,6 +43,18 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
     ServeEnd::Disconnected
 }
 
+/// [`disconnected`] for the House loop, which runs its commands outside the command future: it
+/// names the source there as well.
+pub(super) fn house_disconnected(source: &'static str, error: impl Display) -> ServeEnd {
+    let end = disconnected(source, error);
+    if matches!(end, ServeEnd::Disconnected) {
+        operator_event(&format!(
+            "event=serve_disconnect source={source} command_id=none elapsed_ms=none error=none"
+        ));
+    }
+    end
+}
+
 pub(super) struct CommandOutcome {
     #[cfg(feature = "qualification-clock")]
     pub(super) logout_release: Option<tokio::time::Instant>,
@@ -648,7 +660,9 @@ where
             let selected = session.selected_capabilities;
             let route = crate::durability::track_holder_use(async {
                 let dispatch = route::execute(stream, authority, session, command, outcome).await;
-                park_refused_route(command, &selected, dispatch)
+                let dispatch = park_refused_route(command, &selected, dispatch);
+                log_unresolved_attempt(command, &dispatch);
+                dispatch
             });
             let dispatch = if let Some(deadline) = holder_deadline {
                 crate::durability::with_pass_issuance_deadline(
@@ -693,6 +707,22 @@ fn park_refused_route(
         Ok(Dispatch::Reply(crate::foundation::CommandStatus::Rejected, reason)) => {
             reason.is_empty()
         }
+        Ok(Dispatch::Highscores(
+            crate::gameplay_transport::highscores::HighscoresReply::Rejected,
+        )) => true,
+        // A view that could not be read is `STALE`, and so is one that is gone.
+        Ok(Dispatch::ContainerView(wire::container_tree::ContainerViewOutcome::Stale, None)) => {
+            true
+        }
+        // A USE owner reports a refused lane or read as a receipt it could not read, and the
+        // legacy owners report every failure as a write that may have been issued. The checks
+        // below decide that from the passes this attempt really made.
+        Ok(Dispatch::Interrupted(
+            WriteState::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            )
+            | WriteState::IssuedUnknown(_),
+        )) => command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
         // A STEP parks its own busy holder and carries a typed result for every other refusal.
         Ok(Dispatch::Unregistered) => command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         _ => false,
@@ -707,6 +737,25 @@ fn park_refused_route(
         Some(busy) => Ok(Dispatch::Retry(busy)),
         None => dispatch,
     }
+}
+
+/// An attempt without a result ends its session. Name the passes it made, so the owner that
+/// lost the result can be found.
+fn log_unresolved_attempt(command: ClientCommandView<'_>, dispatch: &Result<Dispatch, ServeEnd>) {
+    let state = match dispatch {
+        Err(ServeEnd::Disconnected) => "disconnected",
+        Err(ServeEnd::CommandRecovery(_)) => "recovery",
+        Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_))) => "issued_unknown",
+        Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(_))) => "receipt_read_failed",
+        _ => return,
+    };
+    let Some(passes) = crate::durability::holder_use_fields() else {
+        return;
+    };
+    operator_event(&format!(
+        "event=command_attempt_unresolved command={} command_id={} state={state} {passes}",
+        command.command_type, command.command_id,
+    ));
 }
 
 /// Speech, NPC dialogue and casts change runtime state before their durable pass, and NPC trades
@@ -2165,27 +2214,26 @@ where
             Dispatch::Npc(disposition, update, true) => {
                 let mut deltas = Vec::new();
                 if let Some(view) = session.item_view.as_mut() {
-                    let Some(inventory) = item_move::observe_inventory(
+                    if let Some(inventory) = item_move::observe_inventory(
                         authority,
                         session.actor,
                         session.admitted.game_session_id,
                         view,
                     )
                     .await
-                    else {
-                        return Err(disconnected(
-                            "command.bank_inventory.observe_inventory",
-                            "none",
-                        ));
-                    };
-                    let delta = view.inventory_committed(inventory).map_err(|error| {
-                        disconnected(
-                            "command.bank_inventory.inventory_committed",
-                            format_args!("{error:?}"),
-                        )
-                    })?;
-                    session.admitted.continuity.item_view = view.continuity();
-                    deltas.extend(delta);
+                    {
+                        let delta = view.inventory_committed(inventory).map_err(|error| {
+                            disconnected(
+                                "command.bank_inventory.inventory_committed",
+                                format_args!("{error:?}"),
+                            )
+                        })?;
+                        session.admitted.continuity.item_view = view.continuity();
+                        deltas.extend(delta);
+                    } else {
+                        // The bank operation is durable and known; the cadence sends the items.
+                        view.inventory_refresh_pending = true;
+                    }
                 }
                 Dispatch::NpcTrade(disposition, update, deltas)
             }
@@ -2538,6 +2586,31 @@ mod refused_route_tests {
         Ok(Dispatch::Reply(CommandStatus::Rejected, Vec::new()))
     }
 
+    fn unread() -> Result<Dispatch, ServeEnd> {
+        Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+        )))
+    }
+
+    /// What a legacy USE owner returns for a refused spell lane.
+    fn perhaps_issued() -> Result<Dispatch, ServeEnd> {
+        let mut session = [1; 16];
+        session[6] = 0x71;
+        session[8] = 0x81;
+        crate::foundation::GameSessionId::decode(&session)
+            .ok()
+            .and_then(|session| {
+                let command = ClientCommandView {
+                    command_id: 1,
+                    command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                    payload: &[],
+                };
+                crate::gameplay_transport::PendingCommand::from_wire(session, command)
+            })
+            .map(|identity| Dispatch::Interrupted(WriteState::IssuedUnknown(identity)))
+            .ok_or(ServeEnd::Disconnected)
+    }
+
     fn unregistered() -> Result<Dispatch, ServeEnd> {
         Ok(Dispatch::Unregistered)
     }
@@ -2563,6 +2636,23 @@ mod refused_route_tests {
             )))
             .await
         );
+        let item_use = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+        assert!(parks(item_use, unread).await);
+        assert!(matches!(perhaps_issued(), Ok(Dispatch::Interrupted(_))));
+        assert!(parks(item_use, perhaps_issued).await);
+        assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, perhaps_issued).await);
+        // A write that this attempt recorded as sent is never repeated.
+        let sent = match perhaps_issued() {
+            Ok(Dispatch::Interrupted(state)) => state,
+            _ => WriteState::not_issued(),
+        };
+        let repeat = parks(item_use, perhaps_issued);
+        assert!(
+            !crate::gameplay_transport::with_command_write(sent, repeat)
+                .await
+                .0
+        );
+        assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
         // These owners park a busy holder themselves.
         assert!(!parks(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, unregistered).await);
         assert!(!parks(COMMAND_TYPE_CHAT_INTENT, unexplained).await);

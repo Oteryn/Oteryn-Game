@@ -53,7 +53,7 @@ impl MovementWitness {
         !states.is_dead(witness)
             && (runtime.contains_live_creature(witness)
                 || runtime
-                    .visible_entities()
+                    .visible_players_and_npcs()
                     .players
                     .iter()
                     .any(|player| player.actor == witness))
@@ -204,6 +204,8 @@ pub(super) struct PendingStepPublication {
     now: u64,
     optional_pvp: Option<bool>,
     phase: StepCallback,
+    /// The submitted Dawnport trial whose live install is still owed.
+    trial: Option<Box<super::vocation_choice::RetainedNpcVocation>>,
 }
 
 #[derive(Clone, Copy)]
@@ -408,6 +410,7 @@ impl StepPublication<'_> {
             now: self.now,
             optional_pvp: self.optional_pvp,
             phase: StepCallback::Local,
+            trial: None,
         };
         if self.hicks {
             drunk::speech(owner, runtime, self.actor, self.session, self.origin);
@@ -456,6 +459,27 @@ impl StepPublications {
             pending
                 .iter()
                 .any(|step| step.actor == actor && step.session == session)
+        })
+    }
+
+    /// Keep the trial about to commit on its STEP: a drain cancelled after the commit then
+    /// resumes with the live install. `false` when the STEP is gone.
+    pub(super) fn retain_trial(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        trial: &super::vocation_choice::RetainedNpcVocation,
+    ) -> bool {
+        self.pending.lock().is_ok_and(|mut pending| {
+            pending
+                .iter_mut()
+                .find(|step| {
+                    step.actor == actor
+                        && step.session == session
+                        && step.phase == StepCallback::Dawnport
+                })
+                .map(|step| step.trial = Some(Box::new(trial.clone())))
+                .is_some()
         })
     }
 }
@@ -914,6 +938,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 continue;
             };
+            // The commit of an earlier cast, item or training is still open: the step waits for
+            // it instead of being refused. The connection's own ticks settle the others; the
+            // training checkpoint has only its background owner, which gives way to this very
+            // command, so the step settles it.
+            if !states.is_dead(actor)
+                && let Some(kind) = states.pending_spell_commit_kind(actor, session)
+            {
+                drop((states, runtime, permit));
+                let retry = tickets
+                    .preflight
+                    .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
+                match Box::pin(self.await_pending_commit(actor, session, kind, retry)).await {
+                    Ok(()) => continue,
+                    Err(busy) => return super::park_step(busy),
+                }
+            }
             let objects = if needs_objects {
                 match self.door.try_lock() {
                     Ok(objects) => Some(objects),
@@ -1611,6 +1651,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             now: self.owner_now().get(),
             optional_pvp: None,
             phase: StepCallback::Door,
+            trial: None,
         };
         if let Ok(mut pending) = self.states.step_publications.pending.lock() {
             pending.push(step);
@@ -1985,7 +2026,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     StepCallback::Dawnport => {
                         if step.origin.is_some() {
-                            self.dawnport_trial_step(actor, session, step.at).await?;
+                            self.dawnport_trial_step(actor, session, step.at, step.trial.take())
+                                .await?;
                         }
                         StepCallback::Cake
                     }
@@ -2159,7 +2201,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         }
     }
     assert!(!source_refusal);
-    assert_eq!(parked, 8);
+    assert_eq!(parked, 9);
     assert_eq!(
         terminal,
         BTreeMap::from([

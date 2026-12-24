@@ -232,9 +232,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let replay = match replay {
             Ok(replay) => replay,
             Err(_) if pending_source.is_some() => return Err(()),
-            Err(_) => {
+            Err(error) => {
                 self.mark_use_receipt(command, None);
-                super::command_write::record_read_failed();
+                // A busy holder parks the command until its turn instead of refusing it.
+                super::command_write::record_prewrite_read_error(&error);
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         };
@@ -263,7 +264,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         let mut lane = Some(permit);
-        let inventory = self
+        let inventory = match self
             .read_use_inventory(fence, async |retake| {
                 if retake {
                     lane = self.optional_spell_lane_permit().await;
@@ -274,9 +275,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             })
             .await
-            .map_err(|_| {
+        {
+            Ok(inventory) => inventory,
+            Err(crate::durability::item_use::ItemUseError::Unavailable(error))
+                if error.is_holder_unavailable() =>
+            {
+                super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Err(_) => {
                 super::command_write::record_read_failed();
-            })?;
+                return Err(());
+            }
+        };
         let permit = lane.ok_or(())?;
         if let Some(definition) = definition {
             let states = self.states.spell_states.lock().await;
@@ -401,7 +412,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(wanted) = intent.use_with else {
                     return Ok(Some(outcome(UseDisposition::NoTarget)));
                 };
-                let visible = runtime.visible_entities();
+                let visible = runtime.visible_players_and_npcs();
                 let Some(target) = visible.players.iter().find(|entry| {
                     entry.actor.placement_identity() == wanted.identity
                         && entry.generation == wanted.generation
@@ -454,7 +465,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // The reads above return the holder in the background, so another owner can have it
         // now. A refused checkout has issued nothing: wait for the turn, do not end the session.
-        let receipt = super::AdmissionRetryBudget::for_command(self.root)
+        let receipt = match super::AdmissionRetryBudget::for_command(self.root)
             .retry_durability("event_item_use", || {
                 self.root.consume_transform_detailed(
                     &permit,
@@ -468,8 +479,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             })
             .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+        {
+            Ok(receipt) => receipt.ok_or(())?,
+            // The connection owner waits for the turn itself and then runs the whole USE again.
+            Err(error) if error.is_holder_unavailable() => {
+                self.states
+                    .spell_states
+                    .lock()
+                    .await
+                    .release_novelty_effect(actor, &request);
+                super::command_write::record_prewrite_read_error(&error);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Err(_) => return Err(()),
+        };
         self.finish_novelty_item(actor, &request, receipt)
             .await
             .map(Some)

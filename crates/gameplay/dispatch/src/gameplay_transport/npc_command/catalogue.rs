@@ -931,8 +931,16 @@ pub(super) async fn apply(
         .then(|| admission.npc_cyclopedia_membership())
         .flatten();
     // Acquire the physical item lane before the revision cursor and SQL transaction.
-    let Some(item_permit) = admission.optional_spell_lane_permit().await else {
-        return unknown();
+    let item_permit = match admission.queued_spell_lane().await {
+        Ok(permit) => permit,
+        // Nothing of this command is pending yet, so a busy lane refuses it.
+        Err(error) => {
+            return super::NpcReadRefusal::Durability(error).reply(
+                &intent,
+                command,
+                "catalogue_lane",
+            );
+        }
     };
     let mut slot = admission
         .revision_sequencer
@@ -1314,6 +1322,7 @@ pub(in crate::gameplay_transport) async fn resume(
     })
 }
 
+#[derive(Clone)]
 pub(super) struct DelayedEnd {
     npc_actor: ExactActorRef,
     generation: u64,

@@ -5,11 +5,11 @@
   "inputs": [
     {
       "path": "content/items/definitions/spell-native-profiles.json",
-      "sha256": "1f0f7a088e18644a69c288b87aa1c472e47374e0c8bd41d52818b03188433432"
+      "sha256": "f50ca0fc839f9719cda19e73f2a2126edc5bdf3a9d4bc9611196c8acecb9d2a0"
     },
     {
       "path": "content/items/definitions/srx1-item-updates.json",
-      "sha256": "ca8df624f6b7534b4dd9b0e8e5dc496d7152fc7df3c39abd9a68fcb8fdc75b63"
+      "sha256": "d26c1b943f81c91e96be5b9eaaafd8413dc589a58fbc6fe65929575e685b3b2c"
     },
     {
       "path": "content/items/definitions/starting-loadout-profiles.json",
@@ -510,6 +510,7 @@
     "oteryn:item.tibia.i12732",
     "oteryn:item.tibia.i12733",
     "oteryn:item.tibia.i12736",
+    "oteryn:item.tibia.i12740",
     "oteryn:item.tibia.i12741",
     "oteryn:item.tibia.i12784",
     "oteryn:item.tibia.i12785",
@@ -4936,7 +4937,9 @@
     "oteryn:item.tibia.i3544",
     "oteryn:item.tibia.i3545",
     "oteryn:item.tibia.i3546",
+    "oteryn:item.tibia.i3547",
     "oteryn:item.tibia.i35479",
+    "oteryn:item.tibia.i3548",
     "oteryn:item.tibia.i35495",
     "oteryn:item.tibia.i35508",
     "oteryn:item.tibia.i35514",
@@ -7403,6 +7406,11 @@
     "oteryn:item.tibia.i53132",
     "oteryn:item.tibia.i53158",
     "oteryn:item.tibia.i53167",
+    "oteryn:item.tibia.i53168",
+    "oteryn:item.tibia.i53169",
+    "oteryn:item.tibia.i53170",
+    "oteryn:item.tibia.i53171",
+    "oteryn:item.tibia.i53172",
     "oteryn:item.tibia.i53197",
     "oteryn:item.tibia.i53199",
     "oteryn:item.tibia.i53201",
@@ -7834,6 +7842,7 @@
     "oteryn:item.tibia.i6110",
     "oteryn:item.tibia.i6111",
     "oteryn:item.tibia.i6112",
+    "oteryn:item.tibia.i6113",
     "oteryn:item.tibia.i6119",
     "oteryn:item.tibia.i6123",
     "oteryn:item.tibia.i6124",
@@ -8668,6 +8677,8 @@
     "oteryn:item.tibia.i9617",
     "oteryn:item.tibia.i9618",
     "oteryn:item.tibia.i9619",
+    "oteryn:item.tibia.i9626",
+    "oteryn:item.tibia.i9627",
     "oteryn:item.tibia.i9695",
     "oteryn:item.tibia.i9696",
     "oteryn:item.tibia.i9697",

@@ -31,7 +31,7 @@ enum Case {
     Present,
     DefinitionWatch(u32),
     DefinitionWatchReadFailure,
-    DefinitionWatchBusyWrite,
+    DefinitionLanternBusyWrite,
     CarriedLanternClue { has_key: bool },
     GroundDice,
     GroundLanternOff,
@@ -55,13 +55,16 @@ impl Case {
         match self {
             Self::SecretServiceKit => "oteryn:item.tibia.i397",
             Self::Costume | Self::NestedCostume | Self::GroundCostume => "oteryn:item.tibia.i653",
-            Self::GroundLanternOff | Self::DefinitionLanternOff => "oteryn:item.tibia.i23738",
+            // A watch writes nothing; the lantern is the carried item whose USE has a write.
+            Self::GroundLanternOff
+            | Self::DefinitionLanternOff
+            | Self::DefinitionLanternBusyWrite => "oteryn:item.tibia.i23738",
             Self::GroundLanternOn | Self::DefinitionLanternOn | Self::EquippedLantern => {
                 "oteryn:item.tibia.i23734"
             }
-            Self::DefinitionWatch(2906)
-            | Self::DefinitionWatchReadFailure
-            | Self::DefinitionWatchBusyWrite => "oteryn:item.tibia.i2906",
+            Self::DefinitionWatch(2906) | Self::DefinitionWatchReadFailure => {
+                "oteryn:item.tibia.i2906"
+            }
             Self::DefinitionWatch(_) => "oteryn:item.tibia.i6091",
             Self::CarriedLanternClue { .. } => "oteryn:item.tibia.i23734",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
@@ -194,7 +197,7 @@ fn novelty_definition_probe_commit_loss_is_a_sequenced_read_refusal() -> TestRes
 }
 #[test]
 fn novelty_definition_write_waits_for_a_busy_holder() -> TestResult {
-    run_case(Case::DefinitionWatchBusyWrite)
+    run_case(Case::DefinitionLanternBusyWrite)
 }
 
 async fn definition_watch_refusal(
@@ -239,17 +242,11 @@ async fn definition_watch_refusal(
     .map_err(debug)?;
 
     let first = admitted.continuity.next_command_id;
-    if case == Case::DefinitionWatchBusyWrite {
+    if case == Case::DefinitionLanternBusyWrite {
         let write = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
-        let queued = Arc::new(tokio::sync::Notify::new());
-        let using = crate::durability::DurabilityRoot::with_holder_owner(
-            crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
-                Arc::clone(&queued),
-                BEFORE_NOVELTY_WRITE.scope(
-                    std::cell::Cell::new(Some(Arc::clone(&write))),
-                    exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
-                ),
-            ),
+        let using = BEFORE_NOVELTY_WRITE.scope(
+            std::cell::Cell::new(Some(Arc::clone(&write))),
+            exchange(owner, &mut admitted, first, wire::COMMAND_TYPE_USE_INTENT, &payload),
         );
         let contend = async {
             write.0.notified().await;
@@ -258,13 +255,20 @@ async fn definition_watch_refusal(
                 owner.root.checkout_semantic_pass(),
             )?;
             write.1.notify_one();
-            queued.notified().await;
+            // The connection owner parks the refused USE and takes the holder ticket for it.
+            // `has_holder_waiter` sees only its own owner's ticket, so both run as one owner.
+            while !owner.root.has_holder_waiter() {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             Ok::<_, Box<dyn std::error::Error>>(())
         };
-        let (reply, ()) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-            tokio::try_join!(using, contend)
-        })
+        let (reply, ()) = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            crate::durability::DurabilityRoot::with_holder_owner(async {
+                tokio::try_join!(using, contend)
+            }),
+        )
         .await??;
         assert_eq!(reply.0, CommandStatus::Accepted, "a busy holder only delays the USE");
         return Ok(());

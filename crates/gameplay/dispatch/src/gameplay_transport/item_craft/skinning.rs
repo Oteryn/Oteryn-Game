@@ -139,6 +139,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::gameplay_transport::CheckoutOutcome::Acquired(inventory) => inventory,
             // The skinning receipt is absent. Let the remaining owners check their receipts.
             crate::gameplay_transport::CheckoutOutcome::Failed(ItemUseError::AuthorityRejected) => {
+                crate::gameplay_transport::operator_event(
+                    "event=skinning_unresolved stage=inventory",
+                );
                 return Ok(None);
             }
             crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
@@ -170,6 +173,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             });
         let Some(entry) = entry else {
+            if hotkey.is_none() {
+                crate::gameplay_transport::operator_event("event=skinning_unresolved stage=tool");
+            }
             return Ok(None);
         };
         let tool = entry.item.item_instance_id;
@@ -199,7 +205,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(ground)) => ground,
-            Ok(None) => return Ok(None),
+            Ok(None) => {
+                crate::gameplay_transport::operator_event("event=skinning_unresolved stage=ground");
+                return Ok(None);
+            }
             Err(error) => match busy(&error) {
                 JamRouteError::Busy(holder) => return Err(JamRouteError::Busy(holder)),
                 JamRouteError::Failed => return Ok(Some(UseOutcome::rejected())),
@@ -304,6 +313,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|error| busy(&error))?
             .ok_or(JamRouteError::Failed)?;
+        if result.disposition == UseDisposition::NothingToUse {
+            crate::gameplay_transport::operator_event("event=skinning_unresolved stage=commit");
+        }
         Ok(Some(self.finish_skinning(permit, fence, result).await))
     }
 

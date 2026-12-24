@@ -136,7 +136,7 @@ async fn walk_confirmed(
     let mut from = tile(client.world_spatial().actor_position)?;
     for &direction in path {
         let expected = destination(world, from, direction).ok_or("route lost its landing tile")?;
-        let outcome = client.step(direction).await?;
+        let outcome = client.step_retrying(direction).await?;
         if outcome.status != CommandStatus::Accepted
             || outcome.disposition != StepDisposition::Moved
             || tile(client.world_spatial().actor_position)? != expected

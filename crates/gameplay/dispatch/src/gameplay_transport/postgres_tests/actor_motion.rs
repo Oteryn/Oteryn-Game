@@ -185,6 +185,7 @@ fn scenario(position_before_change: bool, refusal: bool) -> TestResult {
             eprintln!("ACTOR_MOTION_REFUSAL_POSTGRES_CASE_COMPLETED");
             return Ok(());
         }
+        harness.root.await_ready().await.map_err(debug)?;
         let initial = owner
             .appearance_observation(
                 dependencies.actor,

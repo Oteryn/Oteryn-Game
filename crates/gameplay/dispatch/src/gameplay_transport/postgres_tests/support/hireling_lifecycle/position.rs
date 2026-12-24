@@ -337,6 +337,8 @@ pub(super) async fn revoked_access(h: &Harness,
     // HOUSE-RUNTIME-0 6.3: a House that no longer admits the Character sends it to its
     // entrance. The refusal used to repeat at every login, since nobody rewrites an offline row.
     let fresh = fresh(owner, admitted, 22, 16).await?;
+    // The bounded login title refresh may have retired the holder.
+    h.root.await_ready().await.map_err(debug)?;
     assert!(matches!(fresh.first_entry, FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled));
     let fence = fresh.item_fence.ok_or("fresh Channel fence")?;
     assert!(matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }));
@@ -379,6 +381,8 @@ pub(super) async fn occupied_saved_cell(h: &Harness,
     // The Hireling stands there until its owner moves it, so a refusal would repeat at every
     // login. The donor (map.cpp Map::placeCreature) takes a free tile next to the saved one.
     let fresh = fresh(owner, admitted, 24, 18).await?;
+    // The bounded login title refresh may have retired the holder.
+    h.root.await_ready().await.map_err(debug)?;
     let beside = Snapshot { cell: (32311, 32804, 7), ..saved };
     assert_restored(owner, fresh, &beside).await?;
     let receipt = h.root.house_transfer_recovery(fresh.game_session_id).await.map_err(debug)?

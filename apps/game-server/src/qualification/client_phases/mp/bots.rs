@@ -88,7 +88,7 @@ pub(super) async fn connect_bots<'p, 'a>(
     (bots, result)
 }
 
-async fn connect_into<'p, 'a>(
+pub(super) async fn connect_into<'p, 'a>(
     roles: &[(&'p SeamClients<'a>, usize, Option<&str>)],
     bots: &mut Vec<Bot<'p, 'a>>,
 ) -> TestResult {
@@ -236,21 +236,8 @@ async fn provision_as(bot: &mut Bot<'_, '_>, profile: &str) -> TestResult {
     connect_bot(bot, 0xa4, "connect-profiled").await
 }
 
-/// Each node serves one World (`node/config.rs` `ScopeConfig`); the Open PvP World's node has
-/// its own root-only control socket (`run.sh` `pvp_world_ready`).
-fn control_socket(pair: &SeamClients<'_>) -> TestResult<String> {
-    let pvp = std::env::var("NODE_BOOT_PVP_WORLD_ID")
-        .ok()
-        .and_then(|world| crate::node::uuid_bytes(&world));
-    Ok(if pvp == Some(pair.world) {
-        required("NODE_BOOT_PVP_CONTROL_SOCKET")?
-    } else {
-        required("NODE_BOOT_CONTROL_SOCKET")?
-    })
-}
-
 async fn provision_current(bot: &mut Bot<'_, '_>, profile: &str) -> TestResult {
-    let socket = control_socket(bot.pair)?;
+    let socket = client_world::pvp_fixture::control_socket(bot.pair.world)?;
     let session = uuid_text(bot.client()?.join_snapshot().game_session_id.as_bytes());
     let profile = profile.to_owned();
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -578,6 +565,25 @@ async fn step_confirmed(
     world: &BundleWorld,
     direction: StepDirection,
 ) -> TestResult {
+    if step_unless_blocked(bots, index, world, direction).await? {
+        return Ok(());
+    }
+    let origin = tile(bots[index].client()?.world_spatial().actor_position)?;
+    Err(format!(
+        "MP movement blocked;bot={index}:{};origin={origin:?};direction={direction:?};landing={:?}",
+        bots[index].name,
+        destination(world, origin, direction)
+    )
+    .into())
+}
+
+/// One confirmed step, or `false` when something stands on the landing tile.
+pub(super) async fn step_unless_blocked(
+    bots: &mut [Bot<'_, '_>],
+    index: usize,
+    world: &BundleWorld,
+    direction: StepDirection,
+) -> TestResult<bool> {
     let deadline = tokio::time::Instant::now() + STEP_BUDGET;
     let origin = tile(bots[index].client()?.world_spatial().actor_position)?;
     let landing = destination(world, origin, direction);
@@ -586,12 +592,15 @@ async fn step_confirmed(
         bots[index].name,
     );
     let expected = landing.ok_or_else(|| format!("MP step has no world destination;{context}"))?;
-    tokio::time::timeout_at(deadline, async {
+    let moved = tokio::time::timeout_at(deadline, async {
         loop {
             let outcome = bots[index].client()?.step(direction).await?;
             let after = tile(bots[index].client()?.world_spatial().actor_position)?;
             if outcome.disposition == StepDisposition::Moved && after == expected {
-                return TestResult::Ok(());
+                return TestResult::Ok(true);
+            }
+            if outcome.disposition == StepDisposition::Blocked && after == origin {
+                return Ok(false);
             }
             if outcome.disposition != StepDisposition::Rejected || after != origin {
                 return Err(format!("MP movement refused;reply={outcome:?}").into());
@@ -603,8 +612,10 @@ async fn step_confirmed(
     .map_err(|_| format!("MP movement deadline;{context}"))?
     .map_err(|error| format!("{error};{context}"))?;
     // A server-confirmed tile change is real progress of the running row.
-    verdict::Harness::global().progress("walk");
-    Ok(())
+    if moved {
+        verdict::Harness::global().progress("walk");
+    }
+    Ok(moved)
 }
 
 pub(super) async fn approach(
@@ -687,10 +698,23 @@ pub(super) async fn party(
         None => party_client::PartyCommand::query(),
     };
     let stage = format!("party-command-{}", command.kind);
-    let result = party_client::send_with_receipt(bot.client()?.session_mut(), &command)
-        .await
-        .map_err(Into::into);
-    let (command_id, reply) = bot.contextualize(&stage, result)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let (command_id, reply) = loop {
+        let result = party_client::send_with_receipt(bot.client()?.session_mut(), &command)
+            .await
+            .map_err(Into::into);
+        let answer = bot.contextualize(&stage, result)?;
+        // A typed Busy refusal changed nothing, so the same command is sent again.
+        if answer.1.status != CommandStatus::Rejected
+            || answer.1.operation != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || tokio::time::Instant::now() >= deadline
+        {
+            break answer;
+        }
+        bot.client()?
+            .service_liveness(Duration::from_millis(250))
+            .await?;
+    };
     if reply.status != CommandStatus::Accepted {
         let operation = match intent {
             Some(party::PartyIntent::Invite(_)) => "Invite",
@@ -712,7 +736,22 @@ pub(super) async fn party(
     if result.disposition != party::PartyDisposition::Ok {
         return Err(format!("party status={:?};disposition={:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_command.rs:105", reply.status, result.disposition).into());
     }
-    party::decode_party_result(reply.view.as_deref().ok_or("party view absent")?)
+    // The view is a second read after the committed command, and a busy server can refuse that
+    // read alone: ask for the view again, never for the command.
+    let mut view = reply.view;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while view.is_none() && tokio::time::Instant::now() < deadline {
+        evidence("mp_party_view_refused query repeated");
+        bot.client()?
+            .service_liveness(Duration::from_millis(250))
+            .await?;
+        let query = party_client::PartyCommand::query();
+        let result = party_client::send_with_receipt(bot.client()?.session_mut(), &query)
+            .await
+            .map_err(Into::into);
+        view = bot.contextualize("party-view-query", result)?.1.view;
+    }
+    party::decode_party_result(view.as_deref().ok_or("party view absent for 10 s")?)
         .map_err(|e| format!("party view:{e:?}").into())
 }
 
@@ -768,15 +807,10 @@ pub(super) async fn equip_axe(
         let (bot, after) = remaining.split_first_mut().ok_or("axe wielder missing")?;
         let equipped = while_servicing_liveness(
             async {
-                let result = async {
-                    TestResult::Ok(
-                        bot.client()?
-                            .session_mut()
-                            .equip_item_definition(axe)
-                            .await?,
-                    )
-                }
-                .await;
+                let result = match bot.client() {
+                    Ok(client) => provisioning::equip_prepared(client, axe).await,
+                    Err(error) => Err(error),
+                };
                 bot.contextualize("equip-axe", result)
             },
             async || {

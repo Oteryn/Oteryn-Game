@@ -1,7 +1,7 @@
-//! S16b client replay capture: the changed-vocation statistics a fresh admission re-queries after
-//! the server-side `full_row_s16b` conversion (Character zero is a level-8 knight by then). The
-//! raw GeneralStats tab and SkillProgress replies are written byte for byte; the observed values
-//! are written to `s16b-expected.txt`.
+//! S16b client replay capture: the statistics of a level-8 knight that a fresh admission queries.
+//! The dedicated Character is provisioned to that build; the server-side vocation conversion is
+//! `full_row_s16b`'s own proof. The raw GeneralStats tab and SkillProgress replies are written
+//! byte for byte; the observed values are written to `s16b-expected.txt`.
 use super::*;
 use oteryn_protocol_oteryn::{cyclopedia_character as general, skill_progress as progress};
 
@@ -10,13 +10,32 @@ fn capture(name: &str, bytes: &[u8]) {
         return;
     };
     if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("S16B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
+        evidence(&format!(
+            "S16B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
+        ));
     }
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_character(clients, 0x47, 0).await?;
-    let vocation_selected = general_stats::selected(&client);
+    // Its own Knight at exactly level 8, so the replay does not depend on full_row_s16b's state.
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(0, "NODE_BOOT_S16B_CLIENT_ACCOUNT")]).await?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let starter = connect_character(clients, 0x47, 0).await?;
+    let mut client =
+        provisioning::provision_profile(starter, clients, 0, 8, "knight-level8").await?;
+    // GeneralStats shows the last saved vitals: a logout of the provisioned build saves them.
+    let (result, detail, ..) = fixture_logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=vitals-save-logout refused: {detail}").into());
+    }
+    drop(client);
+    let mut client = connect_character(clients, 0x48, 0).await?;
+    let selection = general_stats::selected(&client);
     let stats = client
         .session_mut()
         .gated_command(
@@ -35,23 +54,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .await?;
     let vitals = client.actor_vitals().copied();
     let _ = client.session_mut().logout().await;
-    if stats.status != CommandStatus::Accepted || general_stats::validate(&stats.payload, vocation_selected).is_err() || stats.payload[0] != 1
+    if stats.status != CommandStatus::Accepted
+        || general_stats::validate(&stats.payload, selection).is_err()
+        || stats.payload[0] != 1
     {
-        return Err(format!("step=general-stats status={:?} len={}", stats.status, stats.payload.len()).into());
+        return Err(format!(
+            "step=general-stats status={:?} len={}",
+            stats.status,
+            stats.payload.len()
+        )
+        .into());
     }
     let snapshot = progress::SkillProgressSnapshot::decode(&skills.payload)
         .filter(|_| skills.status == CommandStatus::Accepted)
         .ok_or("step=skill-progress reply missing or malformed")?;
     let vitals = vitals.ok_or("step=vitals missing ActorVitals frame")?;
     let level = u32::from_le_bytes(stats.payload[9..13].try_into()?);
-    if level != 8 || vitals.max_health != 185 || vitals.max_mana != 90 {
-        return Err(format!("step=changed-stats level={level} vitals={vitals:?}; expected level-8 knight 185/90").into());
+    if stats.payload[33] != 1 {
+        return Err("step=general-stats the logout saved no vitals".into());
     }
-    let vocation = general_stats::validate(&stats.payload, vocation_selected)?;
-    if vocation_selected && vocation != general::vocation_id("knight") {
+    if level != 8 || vitals.max_health != 185 || vitals.max_mana != 90 {
+        return Err(format!(
+            "step=changed-stats level={level} vitals={vitals:?}; expected level-8 knight 185/90"
+        )
+        .into());
+    }
+    let vocation = general_stats::validate(&stats.payload, selection)?;
+    if selection.vocation && vocation != general::vocation_id("knight") {
         return Err(format!("step=changed-vocation observed={vocation:?} needed=knight").into());
     }
-    general_stats::record_selection("s16b-stats.bin", &stats.payload, vocation_selected)?;
+    general_stats::record_selection("s16b-stats.bin", &stats.payload, selection)?;
     capture("s16b-stats.bin", &stats.payload);
     capture("s16b-skills.bin", &skills.payload);
     let mut expected = format!(
@@ -59,9 +91,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         u64::from_le_bytes(stats.payload[1..9].try_into()?),
         u16::from_le_bytes(stats.payload[13..15].try_into()?),
     );
-    for (name, index) in ["fist", "club", "sword", "axe", "distance", "shielding", "fishing"]
-        .iter()
-        .zip(0..)
+    for (name, index) in [
+        "fist",
+        "club",
+        "sword",
+        "axe",
+        "distance",
+        "shielding",
+        "fishing",
+    ]
+    .iter()
+    .zip(0..)
     {
         expected.push_str(&format!(
             "{name}={}\n",
@@ -83,14 +123,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ));
     }
     capture("s16b-expected.txt", expected.as_bytes());
-    Ok(format!("level={level} vitals={}/{}", vitals.max_health, vitals.max_mana))
+    Ok(format!(
+        "level={level} vitals={}/{}",
+        vitals.max_health, vitals.max_mana
+    ))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_none() {
         return;
     }
-    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=S16b.client status=CAPTURED evidence={observed}"
         )),

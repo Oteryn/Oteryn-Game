@@ -536,6 +536,14 @@ fn dragon(case: DragonCase) -> TestResult {
                     .ok_or("native generation")?
                     .install_companion_policies(&mut *owner.runtime.lock().await)
                     .map_err(debug)?;
+                // Production admission projects the World party; the staged fight freezes
+                // its kill credits from that snapshot (`capture_encounter_admission`).
+                assert!(
+                    owner
+                        .refresh_source_party_presence(deps.actor, session)
+                        .await,
+                    "native party projection"
+                );
                 for (ordinal, callback) in selected[..4].iter().enumerate() {
                     let at = selector(callback)?;
                     relocate(at).await?;

@@ -3996,6 +3996,9 @@ mod tests {
         // W4 adds i48397 and i48402. Cradle adds i2184 alongside the retained i42075.
         // Seasonal raids add i349 and the four Undead Jester corpse forms i18238-i18241.
         // The Chyllfroest melting horn adds its output i20355.
+        // Quest callback rewards add six (quest_callback_profiles.py: i3547, i3548, i6113,
+        // i9626, i9627, i12740) and the storm arrows five (storm_arrow_profiles.py:
+        // i53168-i53172).
         assert_eq!(
             state.item_profiles().count(),
             10_818
@@ -4016,6 +4019,8 @@ mod tests {
                 + 3
                 + 5
                 + 1
+                + 6
+                + 5
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
@@ -7596,10 +7601,12 @@ mod equipment_projection_tests {
                 .held_ranged
                 .contains(&expected.production_binding.external_id.parse()?)
             {
-                assert!(
-                    content.item_policy(key, revision).is_none(),
-                    "{key} requires area shots"
-                );
+                // Not admitted from this slice: storm_arrow_profiles.py admits the area
+                // arrows, whose area and element the shot owner settles (train T15).
+                let details = content
+                    .item_policy(key, revision)
+                    .ok_or_else(|| format!("missing storm arrow policy {key}"))?;
+                assert!(details.record().authoring.ranged.is_some(), "{key}");
                 continue;
             }
             let details = content

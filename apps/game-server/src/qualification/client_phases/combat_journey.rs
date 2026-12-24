@@ -4,38 +4,69 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind};
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 
-/// Keep all verdicts, including prerequisite failures, until the phase ends.
-#[derive(Default)]
+/// Keep all verdicts, including prerequisite failures, until the phase ends. The core checks are
+/// slices with ids of their own (`C01.core-<case>`): only the row's journey answers for `C01.full`.
 pub(super) struct Checks {
     rows: std::collections::BTreeMap<&'static str, [usize; 3]>,
+    last: std::time::Instant,
+}
+
+impl Default for Checks {
+    fn default() -> Self {
+        Self {
+            rows: std::collections::BTreeMap::new(),
+            last: std::time::Instant::now(),
+        }
+    }
 }
 
 impl Checks {
+    fn slice(row: &str, case: &str, status: &str, seconds: f64, detail: &str) -> String {
+        let detail = detail.replace(char::is_whitespace, "_");
+        format!(
+            "e2e_all scenario={row}.core-{case} status={status} seconds={seconds:.3} evidence={detail}"
+        )
+    }
+
+    /// Seconds since the previous check of this phase.
+    fn lap(&mut self) -> f64 {
+        std::mem::replace(&mut self.last, std::time::Instant::now())
+            .elapsed()
+            .as_secs_f64()
+    }
+
     pub(super) fn skip(&mut self, row: &'static str, case: &str, missing: &str) {
         self.rows.entry(row).or_default()[2] += 1;
-        println!("COMBAT_CHECK {row} {case} SKIPPED content:{missing}");
+        let seconds = self.lap();
+        let detail = format!("content:{missing}");
+        evidence(&Self::slice(row, case, "SKIPPED", seconds, &detail));
     }
 
     pub(super) fn record(&mut self, row: &'static str, case: &str, result: TestResult) {
-        let (status, reason, index) = match result {
-            Ok(()) => ("PASS", "observed_in_protocol".to_owned(), 0),
+        let seconds = self.lap();
+        let index = match result {
+            Ok(()) => {
+                let detail = "observed_in_protocol";
+                evidence(&Self::slice(row, case, "PASS", seconds, detail));
+                0
+            }
             Err(error) => {
                 let cause = super::client_world::verdict::classify(error.as_ref())
                     .suffix(&format!("{row}/{case}"));
-                let reason = error.to_string().replace(['\n', '\r'], " ");
-                ("FAIL", format!("{reason}{cause}"), 1)
+                let line = Self::slice(row, case, "FAIL", seconds, &error.to_string());
+                evidence(&format!("{line}{cause}"));
+                1
             }
         };
         self.rows.entry(row).or_default()[index] += 1;
-        println!("COMBAT_CHECK {row} {case} {status} {reason}");
     }
 
     pub(super) fn finish(self) -> TestResult {
-        let mut failures = 0;
-        for (row, [pass, fail, skipped]) in self.rows {
-            println!("COMBAT_SUMMARY row={row} pass={pass} fail={fail} skipped={skipped}");
-            failures += fail + skipped;
-        }
+        let failures: usize = self
+            .rows
+            .values()
+            .map(|[_, fail, skipped]| fail + skipped)
+            .sum();
         if failures == 0 {
             Ok(())
         } else {
@@ -161,5 +192,14 @@ mod tests {
         let mut skipped = Checks::default();
         skipped.skip("C02", "bow-ammo", "oteryn:item.tibia.i3350");
         assert!(skipped.finish().is_err());
+    }
+
+    #[test]
+    fn core_checks_never_answer_for_the_full_row() {
+        assert_eq!(
+            Checks::slice("C01", "offensive-stand", "FAIL", 1.5, "no hit\nin 5 s"),
+            "e2e_all scenario=C01.core-offensive-stand status=FAIL seconds=1.500 \
+             evidence=no_hit_in_5_s"
+        );
     }
 }

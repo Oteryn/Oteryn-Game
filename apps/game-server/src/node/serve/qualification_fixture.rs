@@ -11,6 +11,12 @@ use crate::qualification_wild_spawn as wild_spawn;
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
 
+/// P11 corridor leader: a level 1000 Knight who also holds `P11_LEADER_SWORD_SKILL`.
+#[cfg(feature = "qualification-spawn")]
+const P11_LEADER_PROFILE: &str = "p11-corridor-knight";
+#[cfg(feature = "qualification-spawn")]
+const P11_LEADER_SWORD_SKILL: u16 = 350;
+
 pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
 pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
     soul_war::MINIMUM_LEVEL
@@ -90,14 +96,37 @@ fn fixture_items(profile: &str) -> Option<Vec<(u32, u32)>> {
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
         "c05-exiva" => Some(("sorcerer", 8, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "c10-soul" => Some(("sorcerer", 14, true)),
         "c12-monk-augment" => Some(("monk", 80, true)),
         "c16c-sorcerer" | "g23" => Some(("sorcerer", 100, false)),
+        #[cfg(feature = "qualification-spawn")]
+        "c20a" => Some(("sorcerer", 8, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p01-sorcerer" => Some(("sorcerer", 80, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p04-master-399" => Some(("sorcerer", 399, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p04-master-400" => Some(("sorcerer", 400, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p04-task-board" => Some(("knight", 650, true)),
+        #[cfg(feature = "qualification-spawn")]
+        P11_LEADER_PROFILE => Some(("knight", 1000, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "p22d-sorcerer" => Some(("sorcerer", 150, true)),
+        #[cfg(feature = "qualification-spawn")]
+        "w09-aid-audit" => Some(("sorcerer", 300, true)),
         "w10-primal" => Some(("knight", 1000, false)),
+        "rune-druid" => Some(("druid", 100, false)),
+        "rune-sorcerer" => Some(("sorcerer", 100, false)),
+        "w20b-sorcerer" => Some(("sorcerer", 26, true)),
         #[cfg(feature = "qualification-spawn")]
         "q_w13" => Some(("knight", crate::qualification_w13::W13_HUNTER_LEVEL, true)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
         "explorer" | "gem-use" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),
+        "knight-level8" => Some(("knight", 8, true)),
+        "death-sorcerer" => Some(("sorcerer", 25, true)),
         "levitate" => Some(("sorcerer", 12, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),
         vocation if qualification_build::PLAYABLE_VOCATIONS.contains(&vocation) => {
@@ -1066,13 +1095,28 @@ async fn prepare_build(
     )
     .await?;
     #[cfg(feature = "qualification-spawn")]
-    if profile == "q_w13" {
-        crate::qualification_w13::prepare_w13_sword_skill(
+    if profile == P11_LEADER_PROFILE {
+        crate::qualification_w13::prepare_sword_skill(
             root,
             authority,
             proof,
             &current,
             content_revision,
+            P11_LEADER_SWORD_SKILL,
+            fixture_occurrence(character.as_bytes(), profile, b"sword-skill"),
+            deadline,
+        )
+        .await?;
+    }
+    #[cfg(feature = "qualification-spawn")]
+    if profile == "q_w13" {
+        crate::qualification_w13::prepare_sword_skill(
+            root,
+            authority,
+            proof,
+            &current,
+            content_revision,
+            crate::qualification_w13::W13_SWORD_SKILL,
             fixture_occurrence(character.as_bytes(), profile, b"sword-skill"),
             deadline,
         )
@@ -1112,6 +1156,9 @@ async fn prepare_build(
         &funded_gear
     } else if profile == "gem-use" {
         &GEM_USE_GEAR
+    } else if matches!(profile, "c20a" | "w09-aid-audit") {
+        // These rows assert the exact starter custody, so the build adds no Item.
+        &[]
     } else if profile == "c16c-sorcerer" {
         &[(3276, 1), (3003, 1), (3457, 1), (3035, 4)]
     } else {
@@ -1174,8 +1221,15 @@ pub(crate) fn fixture_build_spec<'a>(
         vocation,
         level,
         exact_level,
-        magic_seed: (profile == "c16c-sorcerer")
-            .then(|| (4, fixture_occurrence(character, profile, b"magic"))),
+        magic_seed: match profile {
+            "c16c-sorcerer" => Some(4),
+            // Paralyze needs a druid with magic level 18, the highest of the field runes cast.
+            "rune-druid" => Some(18),
+            // Convince Creature needs magic level 5, the highest of the companion and item runes.
+            "rune-sorcerer" => Some(5),
+            _ => None,
+        }
+        .map(|level| (level, fixture_occurrence(character, profile, b"magic"))),
         context,
         xp_occurrence: fixture_occurrence(character, occurrence_profile, b"xp"),
         build_occurrence: fixture_occurrence(character, occurrence_profile, b"vocation"),
@@ -2147,7 +2201,12 @@ mod tests {
             {
                 let mut runtime = channel.lock().await;
                 runtime.drive_spawn_respawns(0, |_, _| true)?;
-                assert_eq!(runtime.take_spawn_drive_visits().0, 0);
+                // Each killed creature's spawn point is read once in its owner window, and
+                // the drive stops at the first deadline that is not due yet.
+                assert_eq!(
+                    runtime.take_spawn_drive_visits(),
+                    (usize::from(repetitions) + 1, true)
+                );
             }
             bounty.assert_credited(repetitions).await?;
         }
@@ -2632,6 +2691,7 @@ mod tests {
                                 "sorcerer",
                                 "explorer",
                                 "monk",
+                                "death-sorcerer",
                                 "levitate",
                                 "magic-rope",
                                 "w19a-shop",

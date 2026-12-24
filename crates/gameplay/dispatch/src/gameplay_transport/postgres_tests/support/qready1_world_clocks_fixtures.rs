@@ -593,7 +593,8 @@ pub(super) async fn bewitched_exercise(
         .parse::<u16>().map_err(at("bewitched step 14"))?;
     super::qengine_voucher_stories_fixtures::mint(owner, admitted, wood, 1, &mut 811).await.map_err(at("bewitched step 15"))?;
     let use_tool = super::tibia_tales_fixtures::use_tool_at;
-    h.root.set_test_quest_clock(starts_at - 1).map_err(at("bewitched step 16"))?;
+    // The survey already fixed the clock; from there it only moves forward.
+    h.root.advance_test_quest_clock(starts_at - 1 - 1_700_000_000).map_err(at("bewitched step 16"))?;
     assert_eq!(
         use_tool(owner, admitted, site, 1, u32::from(wood)).await.map_err(at("bewitched step 17"))?,
         UseDisposition::Rejected

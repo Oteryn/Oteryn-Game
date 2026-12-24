@@ -4,8 +4,7 @@
 //! and check the exact bake quantities after fresh admission.
 use super::*;
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 
 const DOUGH: u32 = 3604;
@@ -133,7 +132,8 @@ async fn mill_wheat(
         use_with_position: None,
     }).map_err(|error| format!("step=millstone encode={error:?}"))?;
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = decode_use_result(&reply.payload).map_err(|error| format!("step=millstone decode={error:?}"))?;
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
+        .map_err(|error| format!("step=millstone decode={error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!("step=millstone status={:?} disposition={disposition:?}", reply.status).into());
     }
@@ -234,7 +234,8 @@ async fn use_for_mixing(
         use_with_position: None,
     }).map_err(|error| format!("step={step} encode={error:?}"))?;
     let reply = client.session_mut().world_context_use(&payload).await?;
-    let disposition = decode_use_result(&reply.payload).map_err(|error| format!("step={step} decode={error:?}"))?;
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
+        .map_err(|error| format!("step={step} decode={error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
         return Err(format!("step={step} status={:?} disposition={disposition:?}", reply.status).into());
     }
@@ -292,7 +293,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .world_context_use(&payload)
         .await?;
-    let disposition = decode_use_result(&reply.payload)
+    let disposition = crate::qualification::decode_use_reply(&reply.payload)
         .map_err(|error| format!("step-2_observed=reply-decode-{error:?}"))?;
 
     if reply.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
@@ -334,7 +335,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .world_context_use(&refusal_payload)
         .await?;
-    let refusal_disposition = decode_use_result(&refusal.payload)
+    let refusal_disposition = crate::qualification::decode_use_reply(&refusal.payload)
         .map_err(|error| format!("step-3_observed=reply-decode-{error:?}"))?;
     if refusal.status != CommandStatus::Accepted
         || refusal_disposition != UseDisposition::NothingToUse

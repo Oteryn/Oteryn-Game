@@ -25,6 +25,26 @@ pub(super) fn town_action_route(
     town_action_route_avoiding(world, from, goal, allow_floor_uses, |_| true)
 }
 
+/// The nearest of many goals and the way there, in one search. A search per candidate can
+/// outlast server liveness.
+pub(super) fn nearest_town_goal<T: Copy>(
+    world: &BundleWorld,
+    from: TilePos,
+    goal: impl Fn(TilePos) -> Option<T>,
+) -> Option<(T, Vec<TownAction>)> {
+    let found = std::cell::Cell::new(None);
+    let path = town_action_route(
+        world,
+        from,
+        |at| {
+            found.set(goal(at));
+            found.get().is_some()
+        },
+        true,
+    )?;
+    Some((found.get()?, path))
+}
+
 pub(super) fn town_action_route_avoiding(
     world: &BundleWorld,
     from: TilePos,
@@ -259,9 +279,37 @@ pub(super) async fn use_town_action(
     if !already_open {
         let mut placement = world.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
-        let result = client.use_object(&placement, revision).await?;
+        let mut result = client.use_object(&placement, revision).await?;
+        // A busy server refuses the USE and changes nothing: use the door or ladder again, as a
+        // player does. A refusal that has another cause still fails when the time is up.
+        let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
+        while result.disposition == UseDisposition::Rejected
+            && tokio::time::Instant::now() < busy_until
+        {
+            evidence(&format!("town_route use_repeated object={object:?}"));
+            client.service_liveness(Duration::from_millis(500)).await?;
+            result = client.use_object(&placement, revision).await?;
+        }
+        // A creature standing on the landing tile refuses the floor change, as it does a step.
+        // The travelling character stays put and tries again until the creature has moved.
+        let landing_until = tokio::time::Instant::now() + Duration::from_secs(20);
+        while after.is_err()
+            && result.disposition == UseDisposition::NotPossible
+            && tokio::time::Instant::now() < landing_until
+        {
+            evidence(&format!(
+                "town_route landing_blocked object={object:?} landing={after:?}"
+            ));
+            client.service_liveness(Duration::from_secs(1)).await?;
+            result = client.use_object(&placement, revision).await?;
+        }
         if result.disposition != UseDisposition::Committed {
-            return Err(format!("town route {action:?} USE refused: {result:?}").into());
+            return Err(format!(
+                "town route {action:?} USE refused: actor={:?} object={object:?} disposition={:?} result={result:?}",
+                client.world_spatial().actor_position,
+                result.disposition,
+            )
+            .into());
         }
     }
     match after {
@@ -272,11 +320,35 @@ pub(super) async fn use_town_action(
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
             loop {
                 let position = tile(client.world_spatial().actor_position)?;
-                let map_at_landing = client
+                let map_at = client
                     .session_mut()
                     .world_map_snapshot()
-                    .is_some_and(|map| tile(map.header.origin).is_ok_and(|at| at == landing));
+                    .and_then(|map| tile(map.header.origin).ok());
+                let map_at_landing = map_at == Some(landing);
                 if position == landing && map_at_landing {
+                    return Ok(None);
+                }
+                // A ladder puts the character beside its usual exit while a creature stands
+                // there (Position:moveUpstairs); walk the last steps to the planned tile.
+                if map_at == Some(position)
+                    && position.floor == landing.floor
+                    && full_row_w01b::distance(position, landing) <= 2
+                {
+                    evidence(&format!(
+                        "town_route side_landing object={object:?} at={position:?} landing={landing:?}"
+                    ));
+                    let steps = route(world, position, |at| at == landing)
+                        .ok_or("no way from the side landing to the planned tile")?;
+                    walk_with_landing_budget(
+                        client,
+                        &steps,
+                        |at, direction| destination(world, at, direction),
+                        None,
+                        None,
+                        None,
+                        |_| {},
+                    )
+                    .await?;
                     return Ok(None);
                 }
                 if tokio::time::Instant::now() >= deadline {

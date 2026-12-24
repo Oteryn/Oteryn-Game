@@ -337,9 +337,9 @@ async fn hunt_rat(
     Ok(entries.len())
 }
 
+// The fight lock of the last kill can outlast 30 s, and its pushed deltas must be drained.
 async fn release(client: &mut DevClientSession) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    loop { let reply = client.session_mut().logout().await?; if reply.status == CommandStatus::Accepted { return Ok(()); } else if tokio::time::Instant::now() >= deadline { return Err(format!("logout refusal:{reply:?}").into()); } client.service_liveness(Duration::from_millis(250)).await?; }
+    super::full_row_p05::logout_after_combat(client).await
 }
 
 #[cfg(test)]

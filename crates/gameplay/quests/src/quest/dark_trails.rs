@@ -241,32 +241,11 @@ impl Book {
     }
 }
 
-pub(super) fn extend(
-    catalogue: super::QuestStateCatalogue,
-) -> Result<super::QuestStateCatalogue, String> {
-    use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTrack, QuestTransition};
-    let book = load()?;
-    let mut tracks: Vec<_> = catalogue.tracks.values().cloned().collect();
-    for track in &book.tracks {
-        let expected = QuestTrack {
-            key: track.key.clone(),
-            quest: QUEST.into(),
-            initial: track.initial,
-            min: track.minimum,
-            max: track.maximum,
-        };
-        if let Some(existing) = catalogue.track(&track.key) {
-            if existing != &expected {
-                return Err(format!(
-                    "Dark Trails track ownership/bounds conflict {}",
-                    track.key
-                ));
-            }
-        } else {
-            tracks.push(expected);
-        }
-    }
-    let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
+/// The exact dialogue writes. The ritual site and Quandon's corpse are World-bound writers
+/// of tracks these stages read or open, so each stage is registered as an owner.
+pub(super) fn transitions(book: &Book) -> Result<Vec<super::QuestTransition>, String> {
+    use super::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
+    let mut transitions = Vec::new();
     for rule in &book.rules {
         if rule.sets.is_empty() {
             continue;
@@ -306,6 +285,36 @@ pub(super) fn extend(
             experience: None,
         });
     }
+    Ok(transitions)
+}
+
+pub(super) fn extend(
+    catalogue: super::QuestStateCatalogue,
+) -> Result<super::QuestStateCatalogue, String> {
+    use super::QuestTrack;
+    let book = load()?;
+    let mut tracks: Vec<_> = catalogue.tracks.values().cloned().collect();
+    for track in &book.tracks {
+        let expected = QuestTrack {
+            key: track.key.clone(),
+            quest: QUEST.into(),
+            initial: track.initial,
+            min: track.minimum,
+            max: track.maximum,
+        };
+        if let Some(existing) = catalogue.track(&track.key) {
+            if existing != &expected {
+                return Err(format!(
+                    "Dark Trails track ownership/bounds conflict {}",
+                    track.key
+                ));
+            }
+        } else {
+            tracks.push(expected);
+        }
+    }
+    let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
+    transitions.extend(self::transitions(&book)?);
     super::QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
         .map_err(|e| format!("{e:?}"))
 }

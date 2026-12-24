@@ -12,6 +12,7 @@ enum Topic {
     Amount(CoinExchange),
     Confirm(CoinExchange, u64),
 }
+#[derive(Clone)]
 pub(super) struct Pending {
     topic: Topic,
     context: (u64, u64, String),

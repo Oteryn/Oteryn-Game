@@ -468,6 +468,8 @@ pub async fn serve_gameplay(
     let mut activities = pin!(DurabilityRoot::with_background_holder(
         authority.run_activity_owner_cycles(&cycles_stop)
     ));
+    // The settlements that a dead player's connection does not wait for. They end with the cycles.
+    let mut deaths = Box::pin(authority.run_handed_deaths());
     let mut activities_done = false;
     let mut respawns = Box::pin(DurabilityRoot::with_background_holder(
         authority.run_world_respawns(shutdown),
@@ -559,6 +561,8 @@ pub async fn serve_gameplay(
         if !cycles_done && cycles.as_mut().poll(context).is_ready() {
             cycles_done = true;
         }
+        // Never ends.
+        let _ = deaths.as_mut().poll(context);
         if !activities_done && activities.as_mut().poll(context).is_ready() {
             activities_done = true;
         }
@@ -574,6 +578,7 @@ pub async fn serve_gameplay(
     // above. Drop the remaining boxed respawn/raid/Soulpit future so none of
     // its local child owners can be polled while the terminal SQL awaits.
     drop(respawns);
+    drop(deaths);
     if !owner_failed && serving_done && cycles_done && activities_done {
         authority.states.input_gate.quiesce().await;
         let quiesced = QuiescedKillOwners(());

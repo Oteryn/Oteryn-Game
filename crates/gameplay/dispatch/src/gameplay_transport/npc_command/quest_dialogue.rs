@@ -49,6 +49,33 @@ pub(super) struct State {
     interrupt_after_commit: Option<u64>,
 }
 
+/// Where the dialogue of one session stands, without the replies still owed to the client.
+#[derive(Clone, Default)]
+pub(super) struct Progress {
+    context: Option<Context>,
+    topic: Topic,
+    reward_request: Option<Context>,
+    pending: Option<Pending>,
+}
+
+impl State {
+    pub(super) fn progress(&self) -> Progress {
+        Progress {
+            context: self.context.clone(),
+            topic: self.topic.clone(),
+            reward_request: self.reward_request.clone(),
+            pending: self.pending.clone(),
+        }
+    }
+
+    pub(super) fn return_to(&mut self, progress: Progress) {
+        self.context = progress.context;
+        self.topic = progress.topic;
+        self.reward_request = progress.reward_request;
+        self.pending = progress.pending;
+    }
+}
+
 struct RetainedReply {
     lines: Vec<String>,
     sent_at: Option<u64>,
@@ -1058,9 +1085,17 @@ pub(super) async fn apply(
             );
             reply
         }
+        // A COMMIT that PostgreSQL refused wrote nothing: the talk is refused, not unknown.
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
-            _,
-        )) => unknown(),
+            error,
+        )) if !matches!(
+            error,
+            crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout
+        ) =>
+        {
+            unknown()
+        }
         other => {
             let reason = match other {
                 Ok(QuestTransitionOutcome::Refused(reason)) => Some(reason),

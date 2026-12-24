@@ -243,16 +243,26 @@ async fn backpack_inspection(
         .ok_or("E2EF3 starter backpack absent")?;
     let payload = inspect::encode_request(inspect::Request::Item(backpack.handle))
         .map_err(|error| format!("inspection encode: {error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(
-            inspect::CAPABILITY_INSPECTION_V1,
-            inspect::COMMAND_TYPE_INSPECTION,
-            &payload,
-        )
-        .await?;
-    let reply = inspect::decode_reply(&response.payload)
-        .map_err(|error| format!("inspection decode: {error:?}"))?;
+    // An inspection only reads: a world that moves on between its two snapshots answers
+    // Unavailable (2), and the player looks again. Every other refusal is final.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let (response, reply) = loop {
+        let response = client
+            .session_mut()
+            .gated_command(
+                inspect::CAPABILITY_INSPECTION_V1,
+                inspect::COMMAND_TYPE_INSPECTION,
+                &payload,
+            )
+            .await?;
+        let reply = inspect::decode_reply(&response.payload)
+            .map_err(|error| format!("inspection decode: {error:?}"))?;
+        if reply.status != 2 || tokio::time::Instant::now() >= deadline {
+            break (response, reply);
+        }
+        evidence("E2EF3_INSPECTION unavailable look repeated");
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if response.status != CommandStatus::Accepted || reply.status != 1 || reply.items.len() != 1 {
         return Err(format!("E2EF3 instance inspection refused: {reply:?}").into());
     }
@@ -274,13 +284,14 @@ async fn open_backpack(client: &mut oteryn_dev_client::DevClientSession) -> Test
         .and_then(|inventory| inventory.main_backpack)
         .ok_or("E2EF3 backpack missing")?;
     request_container_open(client, backpack.handle).await?;
-    let delta = client
-        .session_mut()
-        .read_gated_delta(
+    let delta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.session_mut().read_gated_delta(
             tree::STATE_DOMAIN_CONTAINER_VIEWS,
             tree::DELTA_TYPE_CONTAINER_VIEWS_V1,
-        )
-        .await?;
+        ),
+    )
+    .await??;
     let views = selected_container_views(client.selected_capabilities(), &delta.payload)
         .map_err(|error| format!("container delta: {error:?}"))?;
     let view = views

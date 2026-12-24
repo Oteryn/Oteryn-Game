@@ -87,6 +87,75 @@ pub(super) async fn dedicated_named_character(
     })
 }
 
+/// Give the named slots their own untouched bootstrap characters, so that no earlier row's
+/// walk, loot or build changes what the row proves.
+pub(super) async fn dedicated_slots(
+    clients: &SeamClients<'_>,
+    slots: &[(usize, &str)],
+) -> TestResult<(Vec<String>, Vec<[u8; 16]>)> {
+    let mut accounts = clients.accounts.to_vec();
+    let mut characters = clients.characters.to_vec();
+    for &(index, account_env) in slots {
+        let identity = dedicated_character(clients, account_env).await?;
+        let replaced = identity.replace_slot(
+            &SeamClients {
+                accounts: &accounts,
+                characters: &characters,
+                ..*clients
+            },
+            index,
+        )?;
+        (accounts, characters) = replaced;
+    }
+    Ok((accounts, characters))
+}
+
+/// Read the session until `found` names the awaited state, instead of reading it once.
+/// `found` also gets the events that arrived since its last call.
+pub(super) async fn await_state<T>(
+    client: &mut oteryn_dev_client::DevClientSession,
+    what: &str,
+    mut found: impl FnMut(
+        &mut oteryn_dev_client::DevClientSession,
+        Vec<oteryn_dev_client::SessionEvent>,
+    ) -> Option<T>,
+) -> TestResult<T> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = client.take_events();
+        if let Some(value) = found(client, events) {
+            return Ok(value);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{what} not observed within 5s").into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
+/// A typed Busy refusal changed nothing, so the same command is sent again, within the bound
+/// that fixture logout gives a Busy reply. Any other reply is returned as it came.
+pub(super) async fn command_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    capability: u32,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let reply = client
+            .session_mut()
+            .gated_command(capability, command_type, payload)
+            .await?;
+        let busy = reply.status == CommandStatus::Rejected
+            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        if !busy || tokio::time::Instant::now() >= deadline {
+            return Ok(reply);
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
 pub(super) async fn grant_item(
     client: &oteryn_dev_client::DevClientSession,
     id: u32,
@@ -99,6 +168,15 @@ pub(super) async fn grant_items(
     client: &oteryn_dev_client::DevClientSession,
     items: &[(u32, u32)],
 ) -> TestResult {
+    grant_items_at("NODE_BOOT_CONTROL_SOCKET", client, items).await
+}
+
+/// The same grant through the node that serves the character's own World.
+pub(super) async fn grant_items_at(
+    socket_env: &str,
+    client: &oteryn_dev_client::DevClientSession,
+    items: &[(u32, u32)],
+) -> TestResult {
     let mut items = items.to_vec();
     items.sort_unstable_by_key(|&(id, _)| id);
     let selections = items
@@ -106,13 +184,97 @@ pub(super) async fn grant_items(
         .map(|(id, count)| format!("{id}:{count}"))
         .collect::<Vec<_>>()
         .join(",");
-    request_fixture_control(
+    request_fixture_control_at(
+        socket_env,
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--items",
         selections,
     )
     .await
-    .map_err(|error| format!("backpack fixture grant: {error}"))?;
+    .map_err(|error| {
+        // The shard log redaction drops every line containing "grant", the verdict line
+        // included, so the failure carries only the node client's last stderr line.
+        let last = error.rsplit(" | ").find(|line| !line.trim().is_empty());
+        format!("backpack fixture items: {}", last.unwrap_or(&error))
+    })?;
+    Ok(())
+}
+
+/// Give the named backpack Items of a logged-out character a forge tier. No control command
+/// grants one, and the ordinary forge route costs more than any row budget.
+pub(super) async fn seed_released_tier(
+    clients: &SeamClients<'_>,
+    index: usize,
+    ids: &[u32],
+    tier: i16,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let keys: Vec<_> = ids
+        .iter()
+        .map(|id| format!("oteryn:item.tibia.i{id}"))
+        .collect();
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let seeded = sqlx::query(
+        "INSERT INTO game_item_tiers(item_instance_id,tier)
+         SELECT i.item_instance_id,$4 FROM game_item_container_slots s
+         JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND i.definition_production_key=ANY($3)",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(&keys)
+    .bind(tier)
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() != u64::try_from(ids.len())? {
+        return Err(format!("forge tier seeded on {} of {ids:?}", seeded.rows_affected()).into());
+    }
+    tx.commit().await?;
+    database.close().await?;
+    Ok(())
+}
+
+/// Give one Item in the backpack of a released character a fresh Powerful Strike (Critical Hit)
+/// imbuement, as [`seed_released_tier`] does for a forge tier. The caller declares it.
+pub(super) async fn seed_released_strike(
+    clients: &SeamClients<'_>,
+    index: usize,
+    id: u32,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let seeded = sqlx::query(
+        "INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,
+             imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id)
+         SELECT i.item_instance_id,0,0,'oteryn:imbuement.strike',$4,3,72000000,
+             game_character_uuid_v7(),game_character_uuid_v7()
+         FROM game_item_container_slots s
+         JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND i.definition_production_key=$3",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(format!("oteryn:item.tibia.i{id}"))
+    .bind(oteryn_gameplay_items::imbuement::IMBUEMENT_CATALOGUE_REVISION)
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() != 1 {
+        return Err(format!("strike seeded on {} of item {id}", seeded.rows_affected()).into());
+    }
+    tx.commit().await?;
+    database.close().await?;
     Ok(())
 }
 
@@ -125,7 +287,7 @@ pub(super) async fn connect_world_with_items(
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let mut seed = connect_world(clients, tag).await?;
     grant_items(&seed, items).await?;
-    harness_support::asserted_logout(&mut seed, clients.url).await?;
+    harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     connect_world(clients, tag).await
 }
@@ -140,6 +302,24 @@ pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) 
     Ok(())
 }
 
+/// Give one unused character its level and vocation build, then release it.
+pub(super) async fn prepare_build(
+    clients: &SeamClients<'_>,
+    index: usize,
+    level: u32,
+    profile: &'static str,
+) -> TestResult {
+    let client = connect_character(clients, 0x9e, index).await?;
+    let mut client =
+        provisioning::provision_profile(client, clients, index, level, profile).await?;
+    let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("{profile} fixture logout refused: {detail}").into());
+    }
+    drop(client);
+    wait_character_released(clients, index).await
+}
+
 pub(super) async fn place_released_character(
     clients: &SeamClients<'_>,
     index: usize,
@@ -148,19 +328,32 @@ pub(super) async fn place_released_character(
     purpose: &str,
 ) -> TestResult {
     wait_character_released(clients, index).await?;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let updated = sqlx::query(
-        "UPDATE game_character_last_positions
+    write_released_position(clients, index, row, at, purpose).await
+}
+
+async fn write_released_position(
+    clients: &SeamClients<'_>,
+    index: usize,
+    row: &str,
+    at: TilePos,
+    purpose: &str,
+) -> TestResult {
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query(
+            "UPDATE game_character_last_positions
          SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
          WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
-    )
-    .bind(i32::from(at.x))
-    .bind(i32::from(at.y))
-    .bind(-i16::from(at.floor))
-    .bind(clients.characters[index].as_slice())
-    .bind(clients.world.as_slice())
-    .execute(&mut db)
-    .await?;
+        )
+        .bind(i32::from(at.x))
+        .bind(i32::from(at.y))
+        .bind(-i16::from(at.floor))
+        .bind(clients.characters[index].as_slice())
+        .bind(clients.world.as_slice())
+        .execute(&mut db)
+        .await
+    };
+    let updated = within_fixture_database(&format!("{row} position write"), write).await??;
     if updated.rows_affected() != 1 {
         return Err(
             format!("{row} fixture needs a saved position for the released character").into(),
@@ -172,7 +365,36 @@ pub(super) async fn place_released_character(
     Ok(())
 }
 
-fn nearby_start(
+/// Set one quest track of a released character. Rows declare it as seeded and never use it for
+/// the state they are to prove.
+pub(super) async fn seed_quest_track(
+    clients: &SeamClients<'_>,
+    index: usize,
+    quest: &str,
+    track: &str,
+    value: i64,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = db.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    quest_sweep::write_track(
+        &mut tx,
+        &clients.characters[index],
+        &quest_sweep::SeedRow {
+            quest: quest.to_owned(),
+            track: track.to_owned(),
+            value,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) fn nearby_start(
     world: &BundleWorld,
     target: TilePos,
     matches: impl Fn(TilePos) -> bool,
@@ -270,12 +492,44 @@ impl PositionFixture {
     }
 
     async fn restore(&mut self, clients: &SeamClients<'_>) -> TestResult {
-        if let Some(at) = self.origin {
-            place_released_character(clients, self.index, self.row, at, "restore-start").await?;
-            self.origin = None;
-        }
-        Ok(())
+        let Some(at) = self.origin.take() else {
+            return Ok(());
+        };
+        pending_origins()
+            .entry(character_release_need(clients, self.index))
+            .or_insert((self.row, at));
+        wait_character_released(clients, self.index).await
     }
+}
+
+/// Origins of fixtures whose row could not put them back, because the character was still held.
+/// The next observed release restores them, so no later row starts from the relocated tile.
+fn pending_origins()
+-> std::sync::MutexGuard<'static, BTreeMap<verdict::Need, (&'static str, TilePos)>> {
+    static PENDING: std::sync::Mutex<BTreeMap<verdict::Need, (&'static str, TilePos)>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    PENDING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Owe a character that is still held the town start, over any earlier origin.
+pub(super) fn owe_town_start(clients: &SeamClients<'_>, index: usize) {
+    pending_origins().insert(
+        character_release_need(clients, index),
+        ("shared-start", TOWN),
+    );
+}
+
+/// Runs after every observed release. The origin stays pending until its write succeeded.
+pub(super) async fn restore_pending_origin(clients: &SeamClients<'_>, index: usize) -> TestResult {
+    let need = character_release_need(clients, index);
+    let Some((row, at)) = pending_origins().get(&need).copied() else {
+        return Ok(());
+    };
+    write_released_position(clients, index, row, at, "restore-start").await?;
+    pending_origins().remove(&need);
+    Ok(())
 }
 
 /// Reuse the saved-position fixture for journeys that need a distant production NPC.
@@ -290,7 +544,7 @@ pub(super) async fn from_npc_fixture<T>(
     let index = fixture.index;
     let outcome = verdict::indexed_timeout(budget, async {
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-        let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+        let metadata = crate::qualification::client_world::served_walk(&bytes)?;
         let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
         let world = load_world(
             bytes,
@@ -312,28 +566,99 @@ pub(super) async fn from_npc_fixture<T>(
         run(client).await
     })
     .await;
-    fixture.restore(clients).await?;
-    outcome?
+    let restored = fixture.restore(clients).await;
+    journey_error_first(
+        row,
+        outcome.unwrap_or_else(|elapsed| Err(elapsed.into())),
+        restored,
+    )
 }
 
-/// Keep the restored position outside the watchdog's cancellation boundary.
+/// A failed restore fails the row, but never replaces the journey's own error.
+fn journey_error_first<T>(
+    row: &str,
+    outcome: TestResult<T>,
+    restored: TestResult,
+) -> TestResult<T> {
+    match (outcome, restored) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Ok(_), Err(error)) => Err(error),
+        (Err(error), Ok(())) => Err(error),
+        (Err(error), Err(restore)) => {
+            evidence(&format!(
+                "FIXTURE_PLACEMENT row={row} purpose=restore-start error={restore}"
+            ));
+            Err(error)
+        }
+    }
+}
+
+/// Keep the restored position outside the watchdog's cancellation boundary but
+/// inside the row, so a failed restore fails this row only.
 pub(super) async fn indexed_with_position_restore(
     row: &'static str,
     clients: &SeamClients<'_>,
     index: usize,
     run: impl AsyncFnOnce(&mut PositionFixture),
-) -> TestResult {
-    let mut fixture = PositionFixture {
+) {
+    let fixture = PositionFixture {
         row,
         index,
         origin: None,
     };
+    verdict::indexed_with_cleanup(
+        row,
+        fixture,
+        async |fixture| {
+            run(fixture).await;
+            release_row_characters(clients).await
+        },
+        async |fixture| {
+            let restored = fixture.restore(clients).await;
+            // Town is the last write for the shared pair, after the row's own restore.
+            reset_shared_row_characters(clients).await;
+            restored
+        },
+    )
+    .await;
+}
+
+/// Run a row that changes its character for good (level, home town, boss cooldown) as a
+/// dedicated bootstrap character in slot 1, so the shared character keeps its state.
+/// No other row uses that character, so its position is not restored: a restore that a
+/// lingering session refuses would stop every later row.
+pub(super) async fn indexed_with_dedicated_character(
+    row: &'static str,
+    clients: &SeamClients<'_>,
+    account_env: &str,
+    run: impl AsyncFnOnce(&SeamClients<'_>, &mut PositionFixture),
+) {
+    let slots = match dedicated_character(clients, account_env).await {
+        Ok(identity) => identity.replace_slot(clients, 1),
+        Err(error) => Err(error),
+    };
+    let (accounts, characters) = match slots {
+        Ok(slots) => slots,
+        Err(error) => {
+            verdict::indexed(row, async { Err(error) }).await;
+            return;
+        }
+    };
+    let scoped = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let mut fixture = PositionFixture {
+        row,
+        index: 1,
+        origin: None,
+    };
     verdict::indexed(row, async {
-        run(&mut fixture).await;
-        release_row_characters(clients).await
+        run(&scoped, &mut fixture).await;
+        release_row_characters(&scoped).await
     })
     .await;
-    fixture.restore(clients).await
 }
 
 pub(super) fn spawn_start(
@@ -375,4 +700,28 @@ pub(super) fn item_id(key: &str) -> TestResult<u32> {
         .strip_prefix("oteryn:item.tibia.i")
         .ok_or("seeded item has no numeric Tibia id")?
         .parse()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_restore_fails_the_row_without_hiding_the_journey_error() {
+        let text = |result: TestResult| result.map_err(|error| error.to_string());
+        let first = |outcome, restored| text(journey_error_first("W23.full", outcome, restored));
+        assert_eq!(first(Ok(()), Ok(())), Ok(()));
+        assert_eq!(
+            first(Ok(()), Err("restore".into())),
+            Err("restore".to_owned())
+        );
+        assert_eq!(
+            first(Err("journey".into()), Ok(())),
+            Err("journey".to_owned())
+        );
+        assert_eq!(
+            first(Err("journey".into()), Err("restore".into())),
+            Err("journey".to_owned())
+        );
+    }
 }

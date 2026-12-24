@@ -16,7 +16,7 @@
 use super::full_row_c01::admission_error;
 use super::*;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, DevClientSession, SessionEvent};
-use oteryn_protocol_oteryn::exiva;
+use oteryn_protocol_oteryn::{actor_spell::ActorVitals, exiva};
 
 const ACTIONS: &[&str] = &["allow", "locate", "deny", "refusal", "fresh-admission"];
 
@@ -81,6 +81,11 @@ async fn cast(client: &mut DevClientSession, target: &str) -> TestResult<(oteryn
         client.service_liveness(Duration::from_millis(50)).await?;
     }
     Ok((reply, messages))
+}
+
+/// Mana and health regenerate between two readings, so only a loss is a cost.
+fn charged(before: &ActorVitals, after: &ActorVitals) -> bool {
+    after.mana < before.mana || after.health < before.health || after.soul < before.soul
 }
 
 async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
@@ -162,13 +167,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (refused, messages) = cast(&mut caster, &target_name).await?;
     let after_refusal = caster.actor_vitals().copied().ok_or("refusal step missing post-cast vitals")?;
     let protected = "The character you are trying to find with Exiva is currently protected from your spell.";
-    if refused.disposition != ChatDisposition::Rejected || before_refusal != after_refusal || !messages.iter().any(|line| line == protected) {
-        return Err(format!("refusal step observed status={:?} disposition={:?} replies={messages:?} vitals_changed={}", refused.status, refused.disposition, before_refusal != after_refusal).into());
+    if refused.disposition != ChatDisposition::Rejected || charged(&before_refusal, &after_refusal) || !messages.iter().any(|line| line == protected) {
+        return Err(format!("refusal step observed status={:?} disposition={:?} replies={messages:?} charged={}", refused.status, refused.disposition, charged(&before_refusal, &after_refusal)).into());
     }
     evidence(&format!("C05_CHECK {} PASS protected-no-cost", ACTIONS[3]));
 
     let old_session = target.join_snapshot().game_session_id;
-    if target.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) { return Err("fresh-admission step logout refused".into()); }
+    super::full_row_p05::logout_after_combat(&mut target).await.map_err(|error| format!("fresh-admission step logout refused: {error}"))?;
     drop(target);
     let mut target = connect_character(&target_clients, 0xc7, 0)
         .await
@@ -178,8 +183,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if list.modes != 0 { return Err(format!("fresh-admission step observed modes={}", list.modes).into()); }
     let before = caster.actor_vitals().copied().ok_or("fresh refusal missing vitals")?;
     let (refused, messages) = cast(&mut caster, &target_name).await?;
-    if refused.disposition != ChatDisposition::Rejected || caster.actor_vitals() != Some(&before) || !messages.iter().any(|line| line == protected) {
-        return Err(format!("fresh-admission refusal observed disposition={:?} replies={messages:?}", refused.disposition).into());
+    let after = caster.actor_vitals().copied().ok_or("fresh refusal missing post-cast vitals")?;
+    if refused.disposition != ChatDisposition::Rejected || charged(&before, &after) || !messages.iter().any(|line| line == protected) {
+        return Err(format!("fresh-admission refusal observed disposition={:?} replies={messages:?} vitals={before:?}->{after:?}", refused.disposition).into());
     }
     evidence(&format!("C05_CHECK {} PASS durable-denial", ACTIONS[4]));
     let _ = caster.session_mut().logout().await;

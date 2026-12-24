@@ -489,7 +489,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(LogoutReply::Result(LogoutResult::Busy));
         }
         let started = tokio::time::Instant::now();
+        // The attempts leave the last window to the settlement that lifts their write fence. A
+        // holder busy for the whole logout then answers `Busy`, and the player can try again.
+        let deadline = super::operation_deadline(crate::durability::ROOT_RECOVERY_WINDOW);
+        let release_deadline = deadline
+            .checked_sub(super::COMMAND_HOLDER_WINDOW)
+            .filter(|at| *at > started)
+            .unwrap_or(deadline);
         let mut budget = AdmissionRetryBudget::for_command(self.root);
+        budget.deadline = budget.deadline.min(release_deadline);
         let mut attempts = 0;
         let mut settled_death = None;
         let mut retry_stage = None;
@@ -527,16 +535,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             pause_durability_retry("before_logout_release").await;
             // The release future contains the full sequence of actor-end saves.
             // Keep it out of the enclosing logout future's stack frame.
-            let (step, refusal) =
-                crate::durability::observe_holder_checkout_refusal(Box::pin(self.release_attempt(
-                    &admitted,
-                    &store,
-                    release,
-                    &mut acknowledgement.hold,
-                    &mut settled_death,
-                    &mut kills,
-                )))
-                .await;
+            let attempt = Box::pin(self.release_attempt(
+                &admitted,
+                &store,
+                release,
+                &mut acknowledgement.hold,
+                &mut settled_death,
+                &mut kills,
+            ));
+            let (step, refusal) = crate::durability::observe_holder_checkout_refusal(
+                crate::durability::with_holder_deadline(release_deadline, attempt),
+            )
+            .await;
             let reply = match step {
                 ReleaseAttempt::Done(GraceExpiryResult::Released) => {
                     LogoutReply::Result(LogoutResult::Accepted)

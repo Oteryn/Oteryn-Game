@@ -2,29 +2,24 @@
 //! `boss_activity_wire` owner:
 //! 1. Query the admitted character's boss cooldowns; expect an accepted, bounded
 //!    native reply with no Faceless Bane cooldown for a fresh character.
-//! 2. Walk the compiled world toward an authored Faceless Bane lever cell and send
-//!    `BOSS_LEVER(oteryn:boss.faceless_bane)`; expect either an accepted activity
-//!    reply plus the Instance scope/position deltas, or a typed refusal identifying
-//!    the first unmet player prerequisite (position, level 250, party count,
-//!    cooldown, capacity, or content).
-//! 3. In an accepted fresh Instance, find the served boss entity, attack it through
-//!    native combat until its removal/death frames, and require return to Channel.
+//! 2. From a declared placement beside the authored Faceless Bane pads, walk onto one and
+//!    send `BOSS_LEVER`; expect an accepted activity reply and the Instance scope.
+//! 3. In that Instance, attack the served boss through native combat until its death,
+//!    and require a committed victory and the return to the authored exit position.
 //! 4. Query cooldowns and the personal reward chest; require the new boss deadline,
 //!    participation kill progress, and a nonempty personal reward group.
-//! 5. Send the lever command again while its deadline is active; require the typed
-//!    `Cooldown` refusal and no second Instance handoff.
+//! 5. Return to the pads and send the lever command again while its deadline is active;
+//!    require the typed `Cooldown` refusal and no second Instance handoff.
 //! 6. Log out normally, obtain a fresh admission, and query cooldown/reward state
 //!    again; require the same durable deadline and personal reward group.
 //!
-//! This journey always performs steps 1 and 2. If the ordinary node-boot character
-//! cannot legitimately reach/qualify for the lever, its runtime refusal is the row
-//! verdict and the later dependent steps are reported as unproven rather than
-//! fabricated.
+//! The dedicated level-1000 knight is a declared seed: the lever needs level 250.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::boss_encounter as wire;
 
 pub(super) const BOSS: &str = "oteryn:boss.faceless_bane";
+const CREATURE: &str = "oteryn:creature.faceless_bane";
 const LEVERS: &[TilePos] = &[
     TilePos {
         x: 33638,
@@ -53,16 +48,22 @@ const LEVERS: &[TilePos] = &[
     },
 ];
 
-fn lever_route_gap(from: TilePos) -> String {
-    format!(
-        "step-2-lever-walk:observed=no-route-from-{from:?};need=walk-to-authored-Faceless-Bane-lever;source=tools/qualification/node_boot/run.sh:139"
+pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
+    character_prep::indexed_with_dedicated_character(
+        row,
+        clients,
+        "NODE_BOOT_W02_ACCOUNT",
+        async |clients, fixture| report(clients, fixture).await,
     )
+    .await;
 }
 
-pub(super) async fn run_packet(
-    clients: &SeamClients<'_>,
-    fixture: &mut character_prep::PositionFixture,
-) {
+async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
+    character_prep::declare_seeded(
+        "W02.full",
+        "level-1000-knight,royal-axe,faceless-bane-placement",
+        "Enter the level-250 boss room and win it within the row budget",
+    );
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
         Duration::from_secs(240),
@@ -132,7 +133,7 @@ async fn journey(
     clients: &SeamClients<'_>,
     fixture: &mut character_prep::PositionFixture,
 ) -> TestResult {
-    let mut client = connect_world(clients, 0xb2).await?;
+    let mut client = client_row_w10::provision_boss_knight(clients, 1).await?;
     let before = cooldowns(&mut client).await?;
     if contains_key(&before, BOSS) {
         return Err(
@@ -143,14 +144,7 @@ async fn journey(
     evidence("W02_CHECK step=1 status=PASS observed=accepted-empty-target-cooldown");
 
     let world = lever_world(clients)?;
-    let start = LEVERS
-        .iter()
-        .find_map(|&lever| character_prep::placement_start(world, lever, |at| LEVERS.contains(&at)))
-        .ok_or("step=faceless-bane-fixture observed=no-walkable-approach-to-authored-pads")?;
-    fixture
-        .relocate(clients, &mut client, start, "faceless-bane-lever")
-        .await?;
-    defeat_faceless_bane(&mut client, clients).await?;
+    defeat_faceless_bane(clients, fixture, &mut client, world).await?;
     evidence("W02_CHECK step=3 status=PASS observed=native-boss-removal-and-channel-return");
 
     let after = cooldowns(&mut client).await?;
@@ -192,25 +186,18 @@ async fn journey(
     )?;
     evidence("W02_CHECK step=4 status=PASS observed=cooldown-and-personal-reward");
 
-    let payload =
-        wire::encode_boss_key(BOSS).map_err(|error| format!("step-5-lever-encode:{error:?}"))?;
-    let before_repeat_session = client.join_snapshot().game_session_id;
-    let before_repeat_position = client.world_spatial().actor_position;
-    let repeated = command(&mut client, wire::COMMAND_TYPE_BOSS_LEVER, &payload).await?;
-    let repeated_reply = wire::decode_boss_activity_reply(&repeated.payload)
-        .map_err(|error| format!("step-5-cooldown-refusal-decode:{error:?}"))?;
-    if repeated.status != CommandStatus::Rejected
-        || repeated_reply != wire::BossActivityReply::Refused(wire::BossActivityRefusal::Cooldown)
+    let (status, repeated, source) =
+        full_row_w11::lever(clients, fixture, &mut client, world, CREATURE).await?;
+    if status != CommandStatus::Rejected
+        || repeated != wire::BossActivityReply::Refused(wire::BossActivityRefusal::Cooldown)
     {
-        return Err(format!("step-5-cooldown-refusal:observed-status={:?},reply={repeated_reply:?};need=typed-Cooldown", repeated.status).into());
+        return Err(format!("step-5-cooldown-refusal:observed-status={status:?},reply={repeated:?};need=typed-Cooldown").into());
     }
-    if client.join_snapshot().game_session_id != before_repeat_session
-        || client.world_spatial().actor_position != before_repeat_position
-    {
+    let position = client.world_spatial().actor_position;
+    if client.join_snapshot().game_session_id != source || !LEVERS.contains(&tile(position)?) {
         return Err(format!(
-            "step-5-no-second-handoff:observed-reply={repeated_reply:?},session-changed={},position-changed={};need=Cooldown-without-Instance-handoff",
-            client.join_snapshot().game_session_id != before_repeat_session,
-            client.world_spatial().actor_position != before_repeat_position
+            "step-5-no-second-handoff:observed-session-changed={},position={position:?};need=Cooldown-without-Instance-handoff",
+            client.join_snapshot().game_session_id != source
         )
         .into());
     }
@@ -242,154 +229,32 @@ async fn journey(
     Ok(())
 }
 
+/// Win the native Faceless Bane room and require the authored exit of its lever.
 pub(super) async fn defeat_faceless_bane(
-    client: &mut DevClientSession,
     clients: &SeamClients<'_>,
+    fixture: &mut character_prep::PositionFixture,
+    client: &mut DevClientSession,
+    world: &BundleWorld,
 ) -> TestResult {
-    // Make the real walking attempt before operating the lever. `route` uses the
-    // same immutable production map facts and bound as the other full-row phases.
-    let world = lever_world(clients)?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let path =
-        route(world, from, |at| LEVERS.contains(&at)).ok_or_else(|| lever_route_gap(from))?;
-    walk(client, world, &path).await?;
-    let lever_position = client.world_spatial().actor_position;
-    let channel_session = client.join_snapshot().game_session_id;
-
-    let payload =
-        wire::encode_boss_key(BOSS).map_err(|error| format!("step-2-lever-encode:{error:?}"))?;
-    client.take_events();
-    let lever = command(client, wire::COMMAND_TYPE_BOSS_LEVER, &payload).await?;
-    let activity = wire::decode_boss_activity_reply(&lever.payload).map_err(|error| {
-        format!(
-            "step-2-lever-reply:status={:?};decode={error:?}",
-            lever.status
-        )
-    })?;
-    match activity {
-        wire::BossActivityReply::Refused(reason) => {
-            // This is a real server decision after the native command, not a
-            // source-derived verdict. Preserve the exact typed refusal in evidence.
-            let _ = client.session_mut().logout().await;
-            return Err(format!(
-                "step-2-lever-entry:observed-status={:?},refusal={reason:?};need=reachable-authored-lever-and-legitimate-level-250-party",
-                lever.status
-            ).into());
-        }
-        wire::BossActivityReply::Accepted { handoff, .. }
-            if lever.status == CommandStatus::Accepted =>
-        {
-            // The accepted result names the handoff on the source session.
-            // Only then service the independently validated destination snapshot.
-            if client.join_snapshot().game_session_id != channel_session {
-                return Err(
-                    "step-2-instance-snapshot arrived before accepted lever handoff".into(),
-                );
-            }
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            while client.join_snapshot().game_session_id == channel_session {
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!(
-                        "step-2-accepted handoff {handoff:?} missing instance snapshot"
-                    )
-                    .into());
-                }
-                client.service_liveness(Duration::from_millis(25)).await?;
-                client.take_events();
-            }
-            let instance_session = client.join_snapshot().game_session_id;
-            let scope = client
-                .session_mut()
-                .activity_scope()
-                .ok_or("step-2-instance snapshot missing validated activity scope")?;
-            if scope.handoff != handoff
-                || scope.source_session != *channel_session.as_bytes()
-                || scope.session != *instance_session.as_bytes()
-                || !matches!(
-                    scope.scope,
-                    oteryn_protocol_oteryn::activity_scope::ActivityScope::Instance { .. }
-                )
-            {
-                return Err(format!("step-2-unexpected activity handoff {scope:?}").into());
-            }
-            let instance_position = client.world_spatial().actor_position;
-            if instance_session == channel_session || instance_position == lever_position {
-                return Err(format!(
-                    "step-2-instance-deltas:observed-reply=Accepted-handoff-{handoff:?},session-changed={},position-changed={};need=Instance-scope-and-position-deltas",
-                    instance_session != channel_session,
-                    instance_position != lever_position
-                )
-                .into());
-            }
-        }
-        other => {
-            return Err(format!("step-2-lever-entry:observed-status={:?},reply={other:?};need=accepted-consistent-handoff", lever.status).into());
-        }
-    }
-    let instance_session = client.join_snapshot().game_session_id;
-
-    // The accepted branch must observe a real boss before combat. It deliberately
-    // fails with the served frames when the handoff did not publish the entity;
-    // it never substitutes a defeated/timeout control command for a player kill.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    let target = loop {
-        if let Some(entity) = client
-            .world_entities()
-            .and_then(|entities| {
-                entities.iter().find(|entity| {
-                    entity.kind == oteryn_dev_client::EntityKind::Creature
-                        && entity
-                            .display_name
-                            .is_some_and(|name| name.as_str() == Ok("Faceless Bane"))
-                })
-            })
-            .copied()
-        {
-            break entity;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("step-3-boss-combat:observed=accepted-handoff-without-creature-frame;need=served-instance-boss-entity".into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
+    full_row_w11::enter_and_defeat(clients, fixture, client, world, CREATURE).await?;
+    let levers = crate::content::bosses::activity_template::captured_boss_levers()
+        .map_err(|error| format!("step-3-lever-capture:{error:?}"))?;
+    let [x, y, z] = levers
+        .iter()
+        .find(|lever| lever.creature_key.as_deref() == Some(CREATURE))
+        .and_then(|lever| lever.exit_position)
+        .ok_or("step-3-return-to-channel:observed=no-authored-exit;need=captured-lever-exit")?;
+    let exit = ActorPosition {
+        x,
+        y,
+        floor: i16::try_from(z)?,
     };
-    let attack = client
-        .session_mut()
-        .attack_target(Some(&target.entity))
-        .await?;
-    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
-        return Err(
-            format!("step-3-boss-combat:observed={attack:?};need=accepted-native-attack").into(),
-        );
-    }
-    let defeat_deadline = tokio::time::Instant::now() + Duration::from_secs(150);
-    verdict::Harness::global().bounded_wait(defeat_deadline, "bounded-observation");
-    while client
-        .world_entities()
-        .is_some_and(|entities| entities.iter().any(|entity| entity.entity == target.entity))
-    {
-        if tokio::time::Instant::now() >= defeat_deadline {
-            client.session_mut().attack_target(None).await?;
-            return Err("step-3-boss-combat:observed=attack-accepted-boss-still-present-after-150s;need=legitimately-earned-combat-strength-or-longer-budget".into());
-        }
-        client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
-    }
-    client.session_mut().attack_target(None).await?;
-    let return_deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    while client.join_snapshot().game_session_id == instance_session
-        || client.world_spatial().actor_position != lever_position
-    {
-        if tokio::time::Instant::now() >= return_deadline {
-            return Err(format!(
-                "step-3-return-to-channel:observed-session-changed={},position={:?};need=new-Channel-session-at-{lever_position:?}",
-                client.join_snapshot().game_session_id != instance_session,
-                client.world_spatial().actor_position
-            )
-            .into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
+    let position = client.world_spatial().actor_position;
+    if position != exit {
+        return Err(format!(
+            "step-3-return-to-channel:observed-position={position:?};need=authored-exit-{exit:?}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -475,7 +340,7 @@ fn varint_field(payload: &[u8], field: u64) -> TestResult<Option<u64>> {
     Ok(None)
 }
 
-fn lever_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
+pub(super) fn lever_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     load_world(
@@ -489,14 +354,6 @@ fn lever_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn unreachable_lever_gap_locates_the_authored_room() {
-        let gap = lever_route_gap(TOWN);
-        assert!(gap.contains("step-2-lever-walk"));
-        assert!(gap.contains("Faceless-Bane"));
-        assert!(gap.contains("tools/qualification/node_boot/run.sh:139"));
-    }
 
     #[test]
     fn evidence_is_one_report_token() {

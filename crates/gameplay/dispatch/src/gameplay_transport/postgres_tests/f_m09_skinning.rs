@@ -478,7 +478,7 @@ fn scenario(case: Case) -> TestResult {
 
 async fn replay_skinning_frames(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
     knife: std::num::NonZeroU32,
     stake: std::num::NonZeroU32,
     leather: std::num::NonZeroU32,
@@ -487,6 +487,15 @@ async fn replay_skinning_frames(
     use oteryn_client_ui::inventory::InventoryPanel;
     use oteryn_protocol_oteryn::{world_map::MapOrigin, world_object::decode_use_result};
 
+    // The corpse rots ten seconds after the kill. One refusal is enough, so the session starts
+    // at the command before the winning draw.
+    let refused_command = winning_command.checked_sub(1).ok_or("refused command")?;
+    admitted.continuity.next_command_id = refused_command;
+    owner
+        .states
+        .command_ingress
+        .start_at_for_test(admitted.game_session_id, refused_command)
+        .ok_or("session at the refused command")?;
     super::f_m09_client_replay::record_and_replay(owner, admitted, async |mut client| {
         let mut panel = InventoryPanel::default();
         panel.apply(client.inventory().cloned());
@@ -532,21 +541,19 @@ async fn replay_skinning_frames(
             .map_err(debug)
         };
         let original_corpse = corpse_on_map(&client, 5969).ok_or("corpse in original map")?;
-        assert_eq!(client.next_command_id(), 1);
-        for command in 1..winning_command {
-            let refused = client
-                .world_context_use(&payload(wrong_tool, original_corpse)?)
-                .await
-                .map_err(|error| format!("wrong stake, command {command}: {error}"))?;
-            assert_eq!(refused.command_id, command);
-            assert_eq!(
-                decode_use_result(&refused.payload).map_err(debug)?,
-                UseDisposition::NothingToUse
-            );
-            panel.apply(client.inventory().cloned());
-            assert_eq!(panel.rows(), original);
-            assert_eq!(corpse_on_map(&client, 5969), Some(original_corpse));
-        }
+        assert_eq!(client.next_command_id(), refused_command);
+        let refused = client
+            .world_context_use(&payload(wrong_tool, original_corpse)?)
+            .await
+            .map_err(|error| format!("wrong stake, command {refused_command}: {error}"))?;
+        assert_eq!(refused.command_id, refused_command);
+        assert_eq!(
+            decode_use_result(&refused.payload).map_err(debug)?,
+            UseDisposition::NothingToUse
+        );
+        panel.apply(client.inventory().cloned());
+        assert_eq!(panel.rows(), original);
+        assert_eq!(corpse_on_map(&client, 5969), Some(original_corpse));
         let received = client
             .world_context_use(&payload(tool, original_corpse)?)
             .await

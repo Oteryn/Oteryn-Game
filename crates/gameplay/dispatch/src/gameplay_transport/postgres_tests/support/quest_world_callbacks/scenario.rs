@@ -1239,7 +1239,7 @@ fn scenario_case(
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
     let world = if thieves {
-        super::super::q115_thieves_guild_fixtures::world()?
+        super::super::q115_thieves_guild_fixtures::world(None)?
     } else if rookie_pile {
         let selector = callback.selector.native.as_ref().ok_or("Rookie pile selector")?;
         world_ordinal(&callback, trigger, selector.appearance, selector.ordinal)?
@@ -1686,6 +1686,11 @@ fn scenario_case(
         let generation = controller.active().ok_or("generation")?;
         let world = if cartography {
             cartography_case::world(generation.native_gameplay().ok_or("native Cartography")?)?
+        } else if thieves {
+            // The Cathedral note places Item 7872, which the map takes from the active content.
+            super::super::q115_thieves_guild_fixtures::world(Some(
+                generation.native_gameplay().ok_or("Thieves Guild native policies")?,
+            ))?
         } else if inquisition_reward {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::compiled_region(
@@ -2448,7 +2453,8 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
-            beregar_railway::NAME => Some(100),
+            // The quest admits level 100; the Firewalker Boots it ends with are worn from 130.
+            beregar_railway::NAME => Some(130),
             "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
                 callback.effects.encounter.as_ref().map(|room| room.minimum_level)
             }

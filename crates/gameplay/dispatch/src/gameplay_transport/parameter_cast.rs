@@ -927,7 +927,7 @@ enum ParameterCastPass<'a> {
     Foreground {
         connection: &'a mut Option<crate::foundation::ConnectionGeneration>,
         fiend_origin: Option<crate::foundation::MovementPositionSnapshot>,
-        /// Set when contention refused the cast before it started, so that the Find Fiend
+        /// Set when contention refused the cast before it started, so that the caller's
         /// retry still spends its own budget first.
         contended: &'a mut bool,
     },
@@ -1081,11 +1081,19 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         access: &A,
         fiend_origin: Option<crate::foundation::MovementPositionSnapshot>,
     ) -> ParameterCastDispatch {
-        let retry = self
+        use super::super::AdmissionRetryBudget;
+        let find_fiend = self
             .spells
             .indexed(intent.intent.spell)
-            .filter(|spell| is_find_fiend(spell))
-            .map(|_| super::super::AdmissionRetryBudget::for_root(&session, self.root));
+            .is_some_and(is_find_fiend);
+        // The client does not send a refused cast again, so a cast that contention refused
+        // before it started is repeated within one command window. Find Fiend reads more and
+        // keeps the longer recovery window.
+        let retry = if find_fiend {
+            AdmissionRetryBudget::for_root(&session, self.root)
+        } else {
+            AdmissionRetryBudget::for_command(self.root)
+        };
         // Keep the original caster binding across retries. The existing
         // retained attempt or receipt takes precedence over a new occurrence.
         let mut connection = None;
@@ -1095,8 +1103,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             .ok();
         loop {
             let mut contended = false;
-            let dispatch = self
-                .cast_parameters_inner(
+            // A holder refusal that a later attempt recovered from must not park, and so
+            // repeat, the finished command.
+            let (dispatch, flagged) =
+                super::super::observe_parking(Box::pin(self.cast_parameters_inner(
                     actor,
                     session,
                     command_id,
@@ -1107,12 +1117,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         fiend_origin,
                         contended: &mut contended,
                     },
-                )
+                )))
                 .await;
-            let Some(retry) = &retry else {
-                return dispatch;
-            };
-            if !contended && !matches!(dispatch.cast, NativeCastDispatch::Pending) {
+            let repeats =
+                contended || (find_fiend && matches!(dispatch.cast, NativeCastDispatch::Pending));
+            if !repeats {
+                if let Some(busy) = flagged {
+                    super::super::flag_busy(busy);
+                }
                 return dispatch;
             }
             #[cfg(test)]
@@ -1124,6 +1136,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(super::super::connection::AdmissionRefusal::Unavailable)
                 .await
             {
+                if let Some(busy) = flagged {
+                    super::super::flag_busy(busy);
+                }
                 return dispatch;
             }
         }

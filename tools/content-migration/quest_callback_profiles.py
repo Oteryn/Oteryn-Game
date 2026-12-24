@@ -484,6 +484,12 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
     authored_keys.add("oteryn:item.tibia.i20355")
     # Troubled Animals grants the notes, whelp fur, feathers, and Fae Talisman.
     authored_keys.update(f"oteryn:item.tibia.i{number}" for number in (25238, 25242, 25244, 25295))
+    # Crystal 201189f quest rewards handed out by callbacks outside the lists below:
+    # Dreamer's Challenge tokens (actions_tic_tac.lua), the Shattered Isles letter to
+    # Eremo, the Rookie Guard war wolf skin and the two Lightbearer Fafnar trophies.
+    authored_keys.update(
+        f"oteryn:item.tibia.i{number}" for number in (3547, 3548, 6113, 9626, 9627, 12740)
+    )
     keys.update(authored_keys)
     authored_callbacks = []
     explorer_npc = root / "content/quests/npc-callbacks/explorer-society.json"

@@ -2,8 +2,7 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
 use oteryn_protocol_oteryn::world_map::{MapDefinition, MapItem, MapOrigin};
 use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 use oteryn_protocol_oteryn::{item_inscription as inscription, mail};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -243,7 +242,7 @@ async fn furniture(
     client.take_events();
     let reply = client.session_mut().world_context_use(&payload).await?;
     if reply.status != CommandStatus::Accepted
-        || decode_use_result(&reply.payload) != Ok(UseDisposition::Committed)
+        || crate::qualification::decode_use_reply(&reply.payload) != Ok(UseDisposition::Committed)
     {
         return Err(format!("chair USE observed {reply:?}").into());
     }
@@ -427,7 +426,7 @@ const REVISED: &str = "Second inscription: żółw 🐢";
 
 async fn acquire_document(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     at: TilePos,
     appearance: u16,
@@ -480,7 +479,7 @@ async fn document_trade_cannot_mask_a_failed_ground_assertion() -> TestResult {
 
 async fn rewrite_parchment(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     rewritable: NonZeroU32,
 ) -> TestResult {
@@ -516,7 +515,7 @@ const SEALED: &str = "Sealed inscription: żółw 🐢";
 
 async fn write_document(
     client: &mut DevClientSession,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     action: &mut &'static str,
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     once: NonZeroU32,
@@ -584,7 +583,7 @@ async fn write_document(
 async fn documents(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    world: &BundleWorld,
+    world: &'static BundleWorld,
     action: &mut &'static str,
     logged_out: &mut bool,
 ) -> TestResult {

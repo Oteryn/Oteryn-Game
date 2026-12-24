@@ -1871,7 +1871,12 @@ async fn block_saved_house_place(
     }
     let closed = match case {
         SavedHouseJoinCase::HouseHeldByAnotherNodeBeforeLogin => Some(
-            "UPDATE game_runtime_scope_assignments SET holder_node_id=encode($3,'hex')::uuid \
+            // The assignment must equal its latest receipt, or no fresh admission is accepted.
+            "WITH receipt AS (UPDATE game_runtime_scope_assignment_receipts r \
+                 SET holder_node_id=encode($3,'hex')::uuid FROM game_runtime_scope_assignments a \
+                 WHERE a.scope_key=game_house_scope_key(encode($1,'hex')::uuid,$2) AND a.state=1 \
+                 AND r.scope_key=a.scope_key AND r.source_revision=a.source_revision) \
+             UPDATE game_runtime_scope_assignments SET holder_node_id=encode($3,'hex')::uuid \
              WHERE scope_key=game_house_scope_key(encode($1,'hex')::uuid,$2) AND state=1",
         ),
         SavedHouseJoinCase::HouseFencedBeforeLogin => Some(
@@ -2648,6 +2653,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             scope,
             crate::foundation::RuntimeScopeRefV1::Instance { .. }
         ));
+        h.root.await_ready().await?;
         let healed = h
             .root
             .house_transfer_recovery(admitted.game_session_id)
@@ -2693,7 +2699,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             polled
         })
         .await
-        .map_err(|end| format!("login while the saved House place is blocked: {end:?}"))?;
+        .map_err(|end| format!("login while the saved House place is blocked: {end:?} {lines:?}"))?;
         drop(login);
         assert_eq!(
             lines
@@ -2706,6 +2712,8 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         let actor = admitted.runtime_actor.ok_or("admitted actor")?;
         let scope = admitted.item_fence.ok_or("admitted fence")?.runtime_scope;
+        // The last login read may still be handing its connection back.
+        h.root.await_ready().await?;
         let receipt = h
             .root
             .house_transfer_recovery(admitted.game_session_id)

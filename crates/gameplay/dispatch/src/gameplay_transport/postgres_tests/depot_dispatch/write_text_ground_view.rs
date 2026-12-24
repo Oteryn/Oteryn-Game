@@ -27,24 +27,22 @@ pub(super) async fn exercise(
         })
     ));
     assert_eq!(
-        owner
-            .move_loop_item(
-                actor,
-                command,
-                LoopMove {
-                    item: key,
-                    count: None,
-                    target: LoopTarget::Ground(
-                        oteryn_protocol_oteryn::item_view::WorldTilePosition {
-                            x: 7,
-                            y: 0,
-                            floor: -7,
-                        }
-                    ),
-                    slot: None,
-                }
-            )
-            .await,
+        settled_loop_move(
+            owner,
+            actor,
+            command,
+            LoopMove {
+                item: key,
+                count: None,
+                target: LoopTarget::Ground(oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                    x: 7,
+                    y: 0,
+                    floor: -7,
+                }),
+                slot: None,
+            }
+        )
+        .await,
         LoopMoveResult::Committed
     );
     assert!(
@@ -109,27 +107,25 @@ pub(super) async fn exercise(
     // USE consumes that observation as a carried-tree hint before revalidation.
     let non_container = ItemKey::Instance(non_container);
     assert_eq!(
-        owner
-            .move_loop_item(
-                actor,
-                UseCommand {
-                    command_id: 799,
-                    ..command
-                },
-                LoopMove {
-                    item: non_container,
-                    count: None,
-                    target: LoopTarget::Ground(
-                        oteryn_protocol_oteryn::item_view::WorldTilePosition {
-                            x: 7,
-                            y: 0,
-                            floor: -7,
-                        }
-                    ),
-                    slot: None,
-                }
-            )
-            .await,
+        settled_loop_move(
+            owner,
+            actor,
+            UseCommand {
+                command_id: 799,
+                ..command
+            },
+            LoopMove {
+                item: non_container,
+                count: None,
+                target: LoopTarget::Ground(oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                    x: 7,
+                    y: 0,
+                    floor: -7,
+                }),
+                slot: None,
+            }
+        )
+        .await,
         LoopMoveResult::Committed
     );
     assert_eq!(
@@ -175,21 +171,21 @@ pub(super) async fn exercise(
         }
     }
     assert_eq!(
-        owner
-            .move_loop_item(
-                actor,
-                UseCommand {
-                    command_id: 802,
-                    ..command
-                },
-                LoopMove {
-                    item: key,
-                    count: None,
-                    target: LoopTarget::MainBackpack,
-                    slot: None,
-                }
-            )
-            .await,
+        settled_loop_move(
+            owner,
+            actor,
+            UseCommand {
+                command_id: 802,
+                ..command
+            },
+            LoopMove {
+                item: key,
+                count: None,
+                target: LoopTarget::MainBackpack,
+                slot: None,
+            }
+        )
+        .await,
         LoopMoveResult::Committed
     );
     // The old Ground observation cannot survive a real custody change.

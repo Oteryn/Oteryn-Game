@@ -1994,7 +1994,8 @@ async fn lethal_wire(
         // removal marks that the reader has passed any duplicate in that outbox. Recorded
         // earlier, it could take the sequence between the damage and the removal.
         const END_CUE: u16 = 1;
-        let mut damage_sequence = None;
+        let mut damage_sequence: Option<u64> = None;
+        let mut shown_dead = false;
         let mut removed = false;
         let mut passed_outbox = false;
         loop {
@@ -2041,9 +2042,33 @@ async fn lethal_wire(
                     delta.payload,
                 )
                 .map_err(debug)?;
-                if let spatial::WorldSpatialDeltaView::Entities(change) = spatial
-                    && change.leave.contains(&target_ref)
-                {
+                let spatial::WorldSpatialDeltaView::Entities(change) = spatial else {
+                    continue;
+                };
+                // The creature stays at no health until its corpse is minted; that one update
+                // may take the sequence between the damage and the removal.
+                if change.update.iter().any(|entry| {
+                    entry.entity == target_ref
+                        && matches!(
+                            entry.detail,
+                            spatial::EntityDetail::Actor {
+                                health_percent: 0,
+                                ..
+                            } | spatial::EntityDetail::ActorWithIcons {
+                                health_percent: 0,
+                                ..
+                            }
+                        )
+                }) {
+                    assert!(!shown_dead, "the dead creature must be shown once");
+                    shown_dead = true;
+                    if damage_sequence.and_then(|sequence| sequence.checked_add(1))
+                        == Some(envelope.server_sequence())
+                    {
+                        damage_sequence = Some(envelope.server_sequence());
+                    }
+                }
+                if change.leave.contains(&target_ref) {
                     assert_eq!(
                         damage_sequence.and_then(|sequence| sequence.checked_add(1)),
                         Some(envelope.server_sequence()),

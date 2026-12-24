@@ -109,6 +109,9 @@ fn bestiary_completion_affects_titles(outcome: &BestiaryKillOutcome) -> bool {
 
 /// KILLRW-RL-01: queued plus in-flight unsettled kills of one Channel.
 pub const KILLRW_RL_01_UNSETTLED_ENTRIES_PER_CHANNEL_MAX: usize = 64;
+/// How long the settlement steps of one combat refresh wait for a busy holder. One settlement
+/// takes some twenty passes, so it must fit; a cast waits 1 s for the lane a settlement holds.
+pub(super) const KILL_REWARD_TURN: std::time::Duration = std::time::Duration::from_millis(750);
 
 type BossSlotBonuses = Vec<([u8; 16], u16)>;
 
@@ -3969,6 +3972,116 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// The kill queue's turn in one combat refresh. Every step of a settlement takes the holder
+    /// with a single attempt, which has no place in the holder order, so on a busy Channel a
+    /// kill could be refused at some step in every refresh. A drain that a busy holder refused
+    /// takes one place for the Channel's kill queue. The place stays over later refreshes until
+    /// it was served, because the wait for a turn may be longer than one refresh; the time for
+    /// the settlement ([`KILL_REWARD_TURN`]) starts only with the turn. A step refused in it
+    /// waits and is tried again by itself. The turn counts once per refresh, not per kill, and
+    /// one connection of the Channel takes it at a time.
+    pub(super) async fn refresh_kill_rewards(&self, session: GameSessionId) {
+        let kept = self
+            .states
+            .kill_reward_turn
+            .try_lock()
+            .is_ok_and(|place| place.is_some());
+        if !kept {
+            let (outcome, busy) =
+                super::observe_parking(Box::pin(self.drain_kill_rewards(session))).await;
+            if busy.is_none() || outcome == DrainOutcome::Drained {
+                return;
+            }
+        }
+        // Another connection has the turn and names its own end.
+        let Ok(mut place) = self.states.kill_reward_turn.try_lock() else {
+            return;
+        };
+        if !self.states.attack.lock().await.kills().has_pending() {
+            *place = None;
+            return;
+        }
+        if place.is_none() {
+            *place = self.root.holder_place();
+        }
+        let Some(kept) = place.as_ref() else {
+            self.kill_reward_deferred("holder_queue_full", None);
+            return;
+        };
+        let turn_by = tokio::time::Instant::now() + super::attack::COMBAT_REFRESH;
+        let settled = self
+            .root
+            .attend_holder_place(
+                kept,
+                turn_by + KILL_REWARD_TURN,
+                Box::pin(self.settle_kills_in_turn(session, turn_by)),
+            )
+            .await;
+        match settled {
+            Ok(()) => *place = None,
+            Err(stage) => {
+                self.kill_reward_deferred(&stage, None);
+            }
+        }
+    }
+
+    /// Runs under the kill queue's holder place. The error names why the place is still needed.
+    async fn settle_kills_in_turn(
+        &self,
+        session: GameSessionId,
+        turn_by: tokio::time::Instant,
+    ) -> Result<(), std::borrow::Cow<'static, str>> {
+        use tokio::time::Instant;
+        let _demand = self.root.foreground_demand().ok();
+        if !self.wait_kill_turn(Instant::now(), turn_by).await {
+            return Err("no_holder".into());
+        }
+        if Instant::now() >= turn_by {
+            return Err("holder_wait".into());
+        }
+        let until = Instant::now() + KILL_REWARD_TURN;
+        loop {
+            let ((outcome, busy), refused) = crate::durability::DurabilityRoot::with_step_turns(
+                until,
+                super::observe_parking(crate::durability::with_holder_deadline(
+                    until,
+                    self.drain_kill_rewards(session),
+                )),
+            )
+            .await;
+            if let Some(step) = refused {
+                return Err(format!("{}:{}", step.file(), step.line()).into());
+            }
+            if busy.is_none() || outcome == DrainOutcome::Drained {
+                return Ok(());
+            }
+            let now = Instant::now();
+            let latest = (now + super::RECONCILE_BACKOFF).min(until);
+            if !self
+                .wait_kill_turn(now + super::HOLDER_RETRY_FLOOR, latest)
+                .await
+            {
+                return Err("no_holder".into());
+            }
+            if Instant::now() >= until {
+                return Err("turn_over".into());
+            }
+        }
+    }
+
+    /// `false` when the root has no live holder and does not get one before `latest`.
+    async fn wait_kill_turn(
+        &self,
+        earliest: tokio::time::Instant,
+        latest: tokio::time::Instant,
+    ) -> bool {
+        self.root.wait_holder_turn(earliest, latest).await
+            || matches!(
+                tokio::time::timeout_at(latest, self.root.await_ready()).await,
+                Ok(Ok(()))
+            )
+    }
+
     pub(super) async fn drain_committed_cast_rewards(&self, session: GameSessionId) {
         super::without_command_parking(async {
             #[cfg(test)]
@@ -5489,7 +5602,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     | oteryn_gameplay_quests::quest::make_believe::MOONSILVER_CUSTODIAN
                     | "oteryn:creature.glitterscale"
                     | "oteryn:creature.heoni"
-            ) {
+            ) || (row.race.is_none()
+                && oteryn_gameplay_quests::quest::reward_callbacks::reads_corpse_of(
+                    &entry.creature,
+                )) {
                 // Quest USE qualifies these remains through their original Creature identity.
                 admission.active_generation.and_then(|generation| {
                     generation

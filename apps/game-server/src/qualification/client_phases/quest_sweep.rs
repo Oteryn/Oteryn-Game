@@ -48,11 +48,72 @@ struct Tally {
     fail: usize,
     blocked: usize,
     skipped: usize,
+    entries_pass: usize,
+    entries_fail: usize,
+    entries_blocked: usize,
+    entries_skipped: usize,
+    entry: EntryRows,
+}
+
+/// What the rows of the running entry showed; `Tally::close_entry` turns it into one verdict.
+#[derive(Default)]
+struct EntryRows {
+    passed: bool,
+    failed: Option<String>,
+    gap: Option<String>,
+    blocked: Option<String>,
+    skipped: Option<String>,
+}
+
+impl EntryRows {
+    /// A real failure wins over a harness limit, which wins over any step that passed.
+    fn verdict(&self) -> (&'static str, &str) {
+        if let Some(cause) = &self.failed {
+            ("FAIL", cause)
+        } else if let Some(cause) = self.gap.as_ref().or(self.blocked.as_ref()) {
+            ("BLOCKED", cause)
+        } else if self.passed {
+            ("PASS", "none")
+        } else {
+            ("SKIPPED", self.skipped.as_deref().unwrap_or("no-step-ran"))
+        }
+    }
+}
+
+/// A limit of this harness (no driver, route, item or oracle), not a game or content failure.
+fn harness_gap(cause: &str) -> bool {
+    [
+        "unsupported-",
+        "missing-wire-",
+        "fixture-",
+        "branch-item-must-be-absent",
+    ]
+    .iter()
+    .any(|prefix| cause.starts_with(prefix))
+        || [
+            "missing-authored-stage-driver",
+            "classic-branch-input-unmapped",
+            "access-reward-oracle-unavailable",
+            "nested-reward-oracle-unavailable",
+            "reward-trigger-replay-unsupported",
+            "no-authored-predecessors-to-seed",
+            "isolated-check-unsupported",
+            "npc-topic-route-missing",
+            "no-wire-route-in-served-bundle",
+            "step-in-already-on-target",
+            "branch-item-grant-too-large",
+            "branch-item-giver-without-callback",
+            "chest-prerequisite-stages-unreachable",
+        ]
+        .contains(&cause)
 }
 
 impl Tally {
     fn blocked(&mut self, key: &str, step: &str, root: &str) {
         self.blocked += 1;
+        self.entry
+            .blocked
+            .get_or_insert_with(|| format!("blocked-by-QS.{key}.{root}"));
         evidence(&format!(
             "e2e_all scenario=QS.{key}.{step} status=FAIL seconds=0.000 evidence=mode=seeded,blocked-by-root cause=blocked-by-QS.{key}.{root}"
         ));
@@ -61,12 +122,27 @@ impl Tally {
     /// A step with no oracle for this quest is reported as not covered, never as PASS.
     fn skipped(&mut self, key: &str, step: &str, reason: &str) {
         self.skipped += 1;
+        self.entry.skipped.get_or_insert_with(|| reason.to_owned());
         evidence(&format!(
             "e2e_all scenario=QS.{key}.{step} status=SKIPPED seconds=0.000 evidence=mode=seeded,content:{reason}"
         ));
     }
 
     fn row(&mut self, key: &str, step: &str, result: Result<(), &str>, seconds: f64) {
+        let gap = result
+            .err()
+            .filter(|cause| harness_gap(cause))
+            .map(|cause| format!("harness-gap.{cause}"));
+        match (result, &gap) {
+            (Ok(()), _) => self.entry.passed = true,
+            (Err(_), Some(gap)) => {
+                self.entry.gap.get_or_insert_with(|| gap.clone());
+            }
+            (Err(cause), None) => {
+                self.entry.failed.get_or_insert_with(|| cause.to_owned());
+            }
+        }
+        let result = result.map_err(|cause| gap.as_deref().unwrap_or(cause));
         let (status, detail) = match result {
             Ok(()) => {
                 self.pass += 1;
@@ -84,6 +160,25 @@ impl Tally {
             "e2e_all scenario=QS.{key}.{step} status={status} seconds={seconds:.3} evidence=mode=seeded,{detail}{cause}"
         ));
     }
+
+    fn begin_entry(&mut self) {
+        self.entry = EntryRows::default();
+    }
+
+    /// The one verdict of the entry, counted so that the four totals add up to the entries.
+    fn close_entry(&mut self, key: &str) {
+        let entry = std::mem::take(&mut self.entry);
+        let (verdict, cause) = entry.verdict();
+        match verdict {
+            "PASS" => self.entries_pass += 1,
+            "FAIL" => self.entries_fail += 1,
+            "BLOCKED" => self.entries_blocked += 1,
+            _ => self.entries_skipped += 1,
+        }
+        evidence(&format!(
+            "quest_sweep entry=QS.{key} verdict={verdict} cause={cause}"
+        ));
+    }
 }
 
 #[derive(Default)]
@@ -91,7 +186,13 @@ struct Quest {
     claims: Vec<String>,
     stages: Vec<Stage>,
     recipe_stages: Vec<String>,
+    /// Callbacks the census cannot drive: key to the harness gap and, for a shared claim
+    /// binding, the claim whose chest check would drive it instead.
+    gaps: BTreeMap<String, (&'static str, Option<String>)>,
 }
+
+/// Callbacks whose quest is not in the census at all: key to the quest they name.
+type Orphans = BTreeMap<String, String>;
 
 enum Entry {
     Quest(Quest),
@@ -149,7 +250,8 @@ fn array(value: &Value) -> TestResult<&[Value]> {
         .ok_or_else(|| "missing content array".into())
 }
 
-fn census(root: &Path) -> TestResult<BTreeMap<String, Entry>> {
+fn census(root: &Path) -> TestResult<(BTreeMap<String, Entry>, Orphans)> {
+    let mut orphans = Orphans::new();
     let mut quests = BTreeMap::<String, Quest>::new();
     for shard in shards(&root.join("quests/definitions"), "quests-")? {
         for record in array(&shard["records"])? {
@@ -193,24 +295,53 @@ fn census(root: &Path) -> TestResult<BTreeMap<String, Entry>> {
             serde_json::from_slice(&std::fs::read(root.join("quests").join(name))?)?;
         for callback in array(&document["callbacks"])? {
             let Some(quest) = quests.get_mut(text(&callback["quest"])?) else {
+                orphans.insert(
+                    text(&callback["key"])?.to_owned(),
+                    text(&callback["quest"])?.to_owned(),
+                );
                 continue;
             };
+            let gap = match callback["trigger"].as_str() {
+                Some("use" | "step_in") => None,
+                None if callback["npc"].is_string() => None,
+                None => Some("missing-wire-npc-driver"),
+                Some(_) => Some("unsupported-wire-trigger"),
+            };
+            if let Some(gap) = gap {
+                quest
+                    .gaps
+                    .insert(text(&callback["key"])?.to_owned(), (gap, None));
+                continue;
+            }
             let kind = match callback["trigger"].as_str() {
                 Some("use") => "map_use",
                 Some("step_in") => "step_in",
-                None if callback["npc"].is_string() => "npc_dialogue",
-                _ => continue,
+                _ => "npc_dialogue",
             };
             add_callback(quest, kind, callback.clone())?;
         }
     }
     // reward_callbacks.rs:546 lists the retained NPC registries admitted by the owner.
     for callback in oteryn_gameplay_quests::quest::reward_callbacks::load()? {
-        if let Some(quest) = quests.get_mut(&callback.quest)
-            && callback.carried_item.is_none()
-            && callback.world_claim.is_none()
-            && !callback.npc.is_empty()
-        {
+        let Some(quest) = quests.get_mut(&callback.quest) else {
+            orphans.insert(callback.key.clone(), callback.quest.clone());
+            continue;
+        };
+        if callback.carried_item.is_some() {
+            quest.gaps.insert(
+                callback.key.clone(),
+                ("missing-wire-carried-item-driver", None),
+            );
+        } else if let Some(claim) = &callback.world_claim {
+            quest.gaps.insert(
+                callback.key.clone(),
+                ("missing-wire-world-claim-driver", Some(claim.key.clone())),
+            );
+        } else if callback.npc.is_empty() {
+            quest
+                .gaps
+                .insert(callback.key.clone(), ("missing-wire-npc-driver", None));
+        } else {
             add_callback(quest, "npc_dialogue", serde_json::to_value(callback)?)?;
         }
     }
@@ -229,6 +360,24 @@ fn census(root: &Path) -> TestResult<BTreeMap<String, Entry>> {
         .map(|(key, mut quest)| {
             quest.claims.sort();
             quest.claims.dedup();
+            // A gap another source drives (a stage or a chest of the claim) is not one.
+            let Quest {
+                stages,
+                claims,
+                gaps,
+                ..
+            } = &mut quest;
+            gaps.retain(|key, (_, claim)| {
+                !claim.as_ref().is_some_and(|claim| claims.contains(claim))
+                    && !stages.iter().any(|stage| {
+                        stage
+                            .trigger
+                            .callback
+                            .iter()
+                            .chain(&stage.trigger.alternatives)
+                            .any(|callback| callback["key"].as_str() == Some(key.as_str()))
+                    })
+            });
             (key, Entry::Quest(quest))
         })
         .collect();
@@ -254,7 +403,7 @@ fn census(root: &Path) -> TestResult<BTreeMap<String, Entry>> {
             }
         }
     }
-    Ok(entries)
+    Ok((entries, orphans))
 }
 
 fn add_callback(quest: &mut Quest, kind: &str, callback: Value) -> TestResult {
@@ -401,6 +550,7 @@ struct Journey<'a, 'scope> {
     world: &'a BundleWorld,
     npcs: &'a oteryn_world_bundle::npc::Table,
     offers: &'a [Offer],
+    talk_book: &'a oteryn_gameplay_npc::npc_talk::NpcTalkBook,
     db: &'a mut sqlx::PgConnection,
     character: &'a [u8],
     fixture_index: usize,
@@ -594,8 +744,8 @@ impl Journey<'_, '_> {
             .session_mut()
             .world_context_use(&payload)
             .await?;
-        let disposition =
-            wire::decode_use_result(&result.payload).map_err(|error| format!("{error:?}"))?;
+        let disposition = crate::qualification::decode_use_reply(&result.payload)
+            .map_err(|error| format!("{error:?}"))?;
         if result.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
             return Err(format!("carried-use-refused-{:?}-{disposition:?}", result.status).into());
         }
@@ -634,6 +784,7 @@ impl Journey<'_, '_> {
                 floor: p.floor,
             })
             .collect();
+        let name = self.talk_book.display_name(npc_key);
         self.approach(target, 3).await?;
         // A walking NPC is not on its placement tile: wait for the nearest one within the radius.
         let client = &mut *self.client;
@@ -645,6 +796,14 @@ impl Journey<'_, '_> {
                     .into_iter()
                     .flat_map(|entities| entities.iter())
                     .filter(|entity| entity.kind == oteryn_dev_client::EntityKind::Npc)
+                    // Another NPC standing nearer is not this one.
+                    .filter(|entity| {
+                        let shown = entity
+                            .display_name
+                            .as_ref()
+                            .and_then(|shown| shown.as_str().ok());
+                        name.zip(shown).is_none_or(|(name, shown)| name == shown)
+                    })
                     .map(|entity| {
                         (
                             entity.entity,
@@ -674,6 +833,7 @@ impl Journey<'_, '_> {
         actor: oteryn_dev_client::EntityRef,
         message: &str,
     ) -> TestResult<Vec<String>> {
+        tokio::time::sleep(TALK_PACE).await;
         let result = npc_shop::talk(
             self.client.session_mut(),
             &npc_service::NpcTalkIntent {
@@ -737,7 +897,8 @@ impl Journey<'_, '_> {
             ));
         }
         let actor = self.npc_actor(npc).await?;
-        self.talk(actor, "hi").await?;
+        self.talk(actor, npc_sweep::greeting(self.talk_book, npc))
+            .await?;
         let mut lines = Vec::new();
         for message in messages {
             lines = self.talk(actor, message).await?;
@@ -874,7 +1035,8 @@ impl Journey<'_, '_> {
                 let keyword = array(&callback["keywords"])?
                     .first()
                     .ok_or("missing-npc-keyword")?;
-                self.talk(actor, "hi").await?;
+                self.talk(actor, npc_sweep::greeting(self.talk_book, npc))
+                    .await?;
                 for message in route {
                     self.talk(actor, message).await?;
                 }
@@ -1010,7 +1172,13 @@ impl Journey<'_, '_> {
             }
             None => None,
         };
-        let refused = match replay.ok_or("reward-trigger-replay-unsupported")? {
+        let replay = replay.ok_or("reward-trigger-replay-unsupported")?;
+        tokio::time::sleep(match replay {
+            Replay::Use(_) => USE_PACE,
+            Replay::Talk(..) => TALK_PACE,
+        })
+        .await;
+        let refused = match replay {
             Replay::Use(placement) => {
                 self.use_object(placement).await? == UseDisposition::NothingToUse
             }
@@ -1222,8 +1390,13 @@ impl Journey<'_, '_> {
         if restored.is_ok() {
             self.pending_undo.clear();
         }
-        *self.client = connect_character(self.clients, 0x76, self.fixture_index).await?;
-        restored
+        match connect_character(self.clients, 0x76, self.fixture_index).await {
+            Ok(client) => {
+                *self.client = client;
+                restored
+            }
+            Err(error) => restored.and(Err(error)),
+        }
     }
 
     /// Gives an exclusive alternative a fresh quest state: the quest's receipts, tracks, state,
@@ -1452,6 +1625,7 @@ impl Journey<'_, '_> {
             }
         }
         self.check_log(quest).await?;
+        tokio::time::sleep(USE_PACE).await;
         if self.use_object(chest.bundle_placement_key).await? != UseDisposition::NothingToUse
             || inventory(self.client)? != after
             || !self.claimed(claim).await?
@@ -1467,7 +1641,49 @@ impl Journey<'_, '_> {
     }
 }
 
-async fn write_track(tx: &mut sqlx::PgConnection, character: &[u8], row: &SeedRow) -> TestResult {
+/// Put the released fixture at the authored start of `quest` and return its journal index.
+pub(super) async fn seed_started_quest(
+    clients: &SeamClients<'_>,
+    index: usize,
+    quest: &str,
+) -> TestResult<u32> {
+    let lowered = load_embedded_quest_state(SERVED_CONTENT_REVISION)
+        .map_err(|error| format!("quest state catalogue: {error:?}"))?;
+    let log =
+        oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+    let (journal, entry) = log
+        .active()
+        .quests()
+        .iter()
+        .enumerate()
+        .find(|(_, entry)| entry.key == quest)
+        .ok_or("seeded quest has no journal")?;
+    let (track, value) = entry.start.clone().ok_or("seeded quest has no start")?;
+    wait_character_released(clients, index).await?;
+    let row = SeedRow {
+        quest: quest.to_owned(),
+        track,
+        value,
+    };
+    let write = async {
+        let mut db = sqlx::PgConnection::connect(clients.url).await?;
+        let mut tx = db.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        write_track(&mut tx, clients.characters[index].as_slice(), &row).await?;
+        tx.commit().await?;
+        TestResult::Ok(())
+    };
+    within_fixture_database("started quest seed", write).await??;
+    Ok(u32::try_from(journal)?)
+}
+
+pub(super) async fn write_track(
+    tx: &mut sqlx::PgConnection,
+    character: &[u8],
+    row: &SeedRow,
+) -> TestResult {
     let changed = sqlx::query(
         "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)
          SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots
@@ -1775,11 +1991,17 @@ fn exact_inventory_delta(
         })
 }
 
+/// NPC0-RL-04 admits four talk intents a second (npc_command.rs `admit_talk`).
+const TALK_PACE: Duration = Duration::from_millis(260);
+
+/// A repeated USE inside the 200 ms world action cooldown (map_door.rs:37) is refused unread.
+const USE_PACE: Duration = Duration::from_millis(250);
+
 /// How far from a placement a walking NPC may be and still be that NPC.
-const NPC_RADIUS: u16 = 6;
+pub(super) const NPC_RADIUS: u16 = 6;
 
 /// The seen NPC (identity, x, y, floor) nearest to any placement on its floor within `radius`.
-fn nearest_visible<T: Copy>(
+pub(super) fn nearest_visible<T: Copy>(
     seen: &[(T, i32, i32, i16)],
     placements: &[TilePos],
     radius: u16,
@@ -1861,12 +2083,14 @@ async fn wait_inventory(
 async fn experience(client: &mut DevClientSession) -> TestResult<u64> {
     use oteryn_dev_client::client_ui::cyclopedia_character as panel;
     use oteryn_protocol_oteryn::cyclopedia_character::CharacterTab;
+    let selection = general_stats::selected(client);
     let mut view = panel::CyclopediaCharacterPanel {
         selected: true,
         extensions: panel::TabExtensions {
-            vocation: general_stats::selected(client),
+            vocation: selection.vocation,
             death_details: false,
         },
+        movement_speed_selected: selection.movement_speed,
         ..Default::default()
     };
     let command = panel::request(
@@ -1909,10 +2133,10 @@ fn receipt_matches(
 
 /// One offline track write of an isolated run: the quest that owns the track, the track, its value.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct SeedRow {
-    quest: String,
-    track: String,
-    value: i64,
+pub(super) struct SeedRow {
+    pub(super) quest: String,
+    pub(super) track: String,
+    pub(super) value: i64,
 }
 
 /// The tracks that the earlier stages leave behind, as the checked evaluator folds them. Only the
@@ -2405,6 +2629,14 @@ fn plan<'a>(
             });
         }
     }
+    for (key, (reason, _)) in &quest.gaps {
+        let name = key.strip_prefix("oteryn:").unwrap_or(key);
+        checks.push(Check {
+            isolated: false,
+            name: format!("callback.{}", row_key(name)),
+            action: Action::Missing(reason),
+        });
+    }
     for claim in &quest.claims {
         let name = claim.strip_prefix("oteryn:").unwrap_or(claim);
         if let Some(placements) = claims.get(claim) {
@@ -2550,9 +2782,17 @@ pub(super) async fn run(
         Err(error) => return Err(format!("invalid {BATCH_VARIABLE}: {error}").into()),
     };
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
-    let entries = census(&root)?;
+    let (entries, orphans) = census(&root)?;
+    for (callback, quest) in &orphans {
+        evidence(&format!(
+            "quest_sweep census-gap callback={} quest={} cause=harness-gap.missing-wire-quest-definition",
+            row_key(callback),
+            row_key(quest)
+        ));
+    }
     let mut offers = load_offers(&root)?;
     offers.extend(callback_offers(&entries));
+    let talk_book = npc_sweep::talk_book(&root)?;
     let total = entries.len();
     let quests = entries
         .values()
@@ -2583,10 +2823,19 @@ pub(super) async fn run(
         oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let mut tally = Tally::default();
-    let client = connect_character(clients, 0x71, CHARACTER).await?;
     evidence("quest_sweep preparation mode=seeded level=100 owner=qualification_fixture.rs:50");
-    let mut session =
-        Some(provisioning::provision_fixture(client, clients, CHARACTER, SEED_LEVEL).await?);
+    let initial = async {
+        let client = connect_character(clients, 0x71, CHARACTER).await?;
+        provisioning::provision_fixture(client, clients, CHARACTER, SEED_LEVEL).await
+    }
+    .await;
+    let (mut session, mut admission_failure) = match initial {
+        Ok(client) => (Some(client), None),
+        Err(error) => (None, Some(StepFailure::from_error(error.as_ref()).reason)),
+    };
+    let mut aborted = false;
+    // Where each fixture stood when it was first admitted: every entry starts there.
+    let mut home = None;
     let mut last_journal_query = None;
     let mut pending_undo = ForeignUndo::new();
     let mut isolate_entries = false;
@@ -2594,38 +2843,55 @@ pub(super) async fn run(
     for (key, entry) in entries.iter().skip(start).take(selected) {
         verdict::Harness::global().progress("quest-sweep-entry");
         let short = row_key(key.strip_prefix("oteryn:").unwrap_or(key));
-        if session.is_none() {
-            let admission_started = std::time::Instant::now();
-            session = Some(
-                match connect_character(clients, 0x73, fixture_index).await {
-                    Ok(client) => client,
-                    Err(error)
-                        if fixture_index == CHARACTER && join_unavailable(error.as_ref()) =>
-                    {
-                        tally.row(
-                            "session",
-                            "fresh-admission",
-                            Err("session-join-unavailable"),
-                            admission_started.elapsed().as_secs_f64(),
-                        );
-                        fixture_index = RECOVERY_CHARACTER;
-                        evidence(&format!(
-                            "quest_sweep recovery mode=seeded entry=QS.{short} fixture={fixture_index} owner=qualification_fixture.rs:50"
-                        ));
-                        let client = connect_character(clients, 0x74, fixture_index).await?;
-                        provisioning::provision_fixture(client, clients, fixture_index, SEED_LEVEL)
-                            .await?
-                    }
-                    Err(error) => return Err(error),
-                },
+        if aborted {
+            tally.begin_entry();
+            tally.skipped(&short, "full", "sweep-aborted-without-a-session");
+            tally.close_entry(&short);
+            continue;
+        }
+        if session.is_none() && admission_failure.is_none() {
+            let before = fixture_index;
+            match readmit(
+                clients,
+                &short,
+                &mut fixture_index,
+                &mut pending_undo,
+                &mut tally,
+            )
+            .await
+            {
+                Ok(client) => session = Some(client),
+                Err(error) => {
+                    admission_failure = Some(StepFailure::from_error(error.as_ref()).reason);
+                }
+            }
+            if fixture_index != before {
+                home = None;
+            }
+        }
+        if session.is_some()
+            && let Err(error) = reposition(clients, fixture_index, &mut session, &mut home).await
+        {
+            admission_failure = Some(StepFailure::from_error(error.as_ref()).reason);
+        }
+        tally.begin_entry();
+        if let Some(cause) = admission_failure.take() {
+            tally.row(
+                &short,
+                "full",
+                Err(&format!("session-admission-failed.{cause}")),
+                0.0,
             );
-            evidence("quest_sweep recovery fresh_admission=accepted");
+            tally.close_entry(&short);
+            aborted = true;
+            continue;
         }
         let mut journey = Journey {
             clients,
             world,
             npcs,
             offers: &offers,
+            talk_book: &talk_book,
             db: &mut db,
             character: &clients.characters[fixture_index],
             fixture_index,
@@ -2638,18 +2904,25 @@ pub(super) async fn run(
             pending_undo: &mut pending_undo,
         };
         let scenario = Box::leak(format!("QS.{short}.full").into_boxed_str());
+        let mut finished = false;
         verdict::indexed(
             scenario,
-            Box::pin(run_entry(
-                &mut journey,
-                key,
-                &short,
-                entry,
-                &claims,
-                &mut tally,
-            )),
+            Box::pin(async {
+                let result = run_entry(&mut journey, key, &short, entry, &claims, &mut tally).await;
+                finished = true;
+                result
+            }),
         )
         .await;
+        if !finished {
+            // The watchdog dropped the entry before it could count itself.
+            tally.fail += 1;
+            tally
+                .entry
+                .failed
+                .get_or_insert_with(|| "watch-aborted-before-verdict".to_owned());
+            journey.reconnect = true;
+        }
         if journey.reconnect {
             isolate_entries = true;
             // An abandoned exchange can leave its reply on the connection.
@@ -2669,6 +2942,7 @@ pub(super) async fn run(
         {
             tally.row(&short, "release", Err("logout-refused"), 0.0);
         }
+        tally.close_entry(&short);
     }
     if !pending_undo.is_empty() {
         tally.row(
@@ -2697,12 +2971,108 @@ pub(super) async fn run(
         tally.row("session", "release", Err("logout-refused"), 0.0);
     }
     evidence(&format!(
-        "quest_sweep summary total={total} start={start} selected={selected} rows_pass={} rows_fail={} rows_blocked={} rows_skipped={}",
-        tally.pass, tally.fail, tally.blocked, tally.skipped
+        "quest_sweep summary total={total} start={start} selected={selected} entries_pass={} entries_fail={} entries_blocked={} entries_skipped={} rows_pass={} rows_fail={} rows_blocked={} rows_skipped={} census_gaps={}",
+        tally.entries_pass,
+        tally.entries_fail,
+        tally.entries_blocked,
+        tally.entries_skipped,
+        tally.pass,
+        tally.fail,
+        tally.blocked,
+        tally.skipped,
+        orphans.len()
     ));
-    if tally.fail > 0 {
-        return Err(format!("quest sweep: {} FAIL rows (see QS.*)", tally.fail).into());
+    let counted =
+        tally.entries_pass + tally.entries_fail + tally.entries_blocked + tally.entries_skipped;
+    if counted != selected {
+        return Err(format!("quest sweep counted {counted} of {selected} entries").into());
     }
+    if tally.fail > 0 || tally.entries_fail > 0 || tally.entries_blocked > 0 {
+        return Err(format!(
+            "quest sweep: {} FAIL rows, {} failed and {} blocked entries (see QS.*)",
+            tally.fail, tally.entries_fail, tally.entries_blocked
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// A fresh session after one was dropped. The recovery character takes over, once, when the
+/// sweep character's admission is refused as unavailable.
+async fn readmit(
+    clients: &SeamClients<'_>,
+    short: &str,
+    fixture_index: &mut usize,
+    pending_undo: &mut ForeignUndo,
+    tally: &mut Tally,
+) -> TestResult<DevClientSession> {
+    let admission_started = std::time::Instant::now();
+    let client = match connect_character(clients, 0x73, *fixture_index).await {
+        Ok(client) => client,
+        Err(error) if *fixture_index == CHARACTER && join_unavailable(error.as_ref()) => {
+            tally.row(
+                "session",
+                "fresh-admission",
+                Err("session-join-unavailable"),
+                admission_started.elapsed().as_secs_f64(),
+            );
+            // Pending rows belong to the abandoned character: never write them to the next one.
+            if !pending_undo.is_empty() {
+                pending_undo.clear();
+                tally.row(
+                    "session",
+                    "restore",
+                    Err("foreign-tracks-not-restored"),
+                    0.0,
+                );
+            }
+            *fixture_index = RECOVERY_CHARACTER;
+            evidence(&format!(
+                "quest_sweep recovery mode=seeded entry=QS.{short} fixture={fixture_index} owner=qualification_fixture.rs:50"
+            ));
+            let client = connect_character(clients, 0x74, *fixture_index).await?;
+            provisioning::provision_fixture(client, clients, *fixture_index, SEED_LEVEL).await?
+        }
+        Err(error) => return Err(error),
+    };
+    evidence("quest_sweep recovery fresh_admission=accepted");
+    Ok(client)
+}
+
+/// Puts the fixture back where it was first admitted, so an earlier entry's travel cannot decide
+/// the next entry's route or NPC.
+async fn reposition(
+    clients: &SeamClients<'_>,
+    fixture_index: usize,
+    session: &mut Option<DevClientSession>,
+    home: &mut Option<TilePos>,
+) -> TestResult {
+    let Some(client) = session.as_mut() else {
+        return Ok(());
+    };
+    let at = tile(client.world_spatial().actor_position)?;
+    let Some(target) = *home else {
+        *home = Some(at);
+        return Ok(());
+    };
+    if at == target {
+        return Ok(());
+    }
+    let (result, _, _, _) = logout_retrying_busy(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        // The dropped connection is released by loss detection, which the placement awaits.
+        evidence("quest_sweep reposition logout=refused");
+    }
+    *session = None;
+    character_prep::place_released_character(
+        clients,
+        fixture_index,
+        "quest_sweep",
+        target,
+        "entry-start",
+    )
+    .await?;
+    *session = Some(connect_character(clients, 0x78, fixture_index).await?);
     Ok(())
 }
 
@@ -2716,9 +3086,7 @@ async fn run_entry(
 ) -> TestResult {
     let entered = std::time::Instant::now();
     // What an earlier entry could not put back is retried on this entry's fresh admission.
-    let mut first_failure = restore_row(journey, short, "restore", tally)
-        .await
-        .map(|failure| failure.reason);
+    restore_row(journey, short, "restore", tally).await;
     match entry {
         Entry::ClassicReply { npc, branch, reply } => {
             let result = bounded(journey.classic(npc, branch, reply)).await;
@@ -2732,7 +3100,6 @@ async fn run_entry(
                 entered.elapsed().as_secs_f64(),
             );
             journey.reconnect |= result.as_ref().is_err_and(|failure| failure.reconnect);
-            first_failure = result.err().map(|failure| failure.reason);
         }
         Entry::Quest(quest) => {
             let mut blocked = None;
@@ -2818,27 +3185,23 @@ async fn run_entry(
                         .map_err(|failure| failure.reason.as_str()),
                     started.elapsed().as_secs_f64(),
                 );
-                if first_failure.is_none() {
-                    first_failure = result.err().map(|failure| failure.reason);
-                }
                 let step = format!("{}.restore", check.name);
-                if let Some(failure) = restore_row(journey, short, &step, tally).await {
+                if restore_row(journey, short, &step, tally).await.is_some() {
                     wire_root.get_or_insert(step);
-                    first_failure.get_or_insert(failure.reason);
                 }
             }
         }
     }
     let elapsed = entered.elapsed().as_secs_f64();
-    if let Some(cause) = first_failure {
-        evidence(&format!(
-            "e2e_all scenario=QS.{short}.full status=FAIL seconds={elapsed:.3} evidence=mode=seeded cause={cause}"
-        ));
-    } else {
-        evidence(&format!(
-            "e2e_all scenario=QS.{short}.full status=PASS seconds={elapsed:.3} evidence=mode=seeded"
-        ));
-    }
+    // `.full` has no BLOCKED status: a blocked entry is a FAIL there, named by its cause.
+    let (status, cause) = match tally.entry.verdict() {
+        ("PASS", _) => ("PASS", String::new()),
+        ("SKIPPED", cause) => ("SKIPPED", format!(" cause={cause}")),
+        (_, cause) => ("FAIL", format!(" cause={cause}")),
+    };
+    evidence(&format!(
+        "e2e_all scenario=QS.{short}.full status={status} seconds={elapsed:.3} evidence=mode=seeded{cause}"
+    ));
     Ok(())
 }
 
@@ -3120,7 +3483,7 @@ mod tests {
         let quest = Quest {
             stages: vec![stage("b")?, stage("a")?],
             recipe_stages: vec!["a".into(), "b".into(), "c".into()],
-            claims: vec![],
+            ..Quest::default()
         };
         let missing: Vec<_> = plan(&quest, &BTreeMap::new(), lowered.catalogue())
             .into_iter()
@@ -3241,7 +3604,7 @@ mod tests {
 
     #[test]
     fn census_keeps_authored_and_classic_entries() -> TestResult {
-        let entries = census(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"))?;
+        let (entries, _) = census(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"))?;
         assert!(matches!(
             entries.get("oteryn:reply.mr_morris.line-79"),
             Some(Entry::ClassicReply { .. })
@@ -3265,7 +3628,7 @@ mod tests {
     }
 
     fn served_entries() -> TestResult<BTreeMap<String, Entry>> {
-        census(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"))
+        Ok(census(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"))?.0)
     }
 
     /// The quest, the stage index and the alternative callback whose key ends with `suffix`.
@@ -3527,6 +3890,36 @@ mod tests {
             .ok_or("missing run_entry")?;
         assert!(entry.contains("bounded_within(RESTORE_WINDOW, journey.restore_foreign_tracks())"));
         Ok(())
+    }
+
+    #[test]
+    fn a_harness_gap_is_blocked_and_never_passes_an_entry() {
+        let mut tally = Tally::default();
+        tally.begin_entry();
+        tally.row("q", "one", Ok(()), 0.0);
+        tally.row("q", "two", Err("unsupported-wire-trigger"), 0.0);
+        assert_eq!(
+            tally.entry.verdict(),
+            ("BLOCKED", "harness-gap.unsupported-wire-trigger")
+        );
+        tally.row("q", "three", Err("expected-stage-receipt-missing"), 0.0);
+        assert_eq!(
+            tally.entry.verdict(),
+            ("FAIL", "expected-stage-receipt-missing")
+        );
+        tally.close_entry("q");
+        tally.begin_entry();
+        tally.skipped("r", "journal", "no-quest-log-entry");
+        tally.close_entry("r");
+        assert_eq!(
+            (
+                tally.entries_pass,
+                tally.entries_fail,
+                tally.entries_blocked,
+                tally.entries_skipped
+            ),
+            (0, 1, 0, 1)
+        );
     }
 
     #[test]

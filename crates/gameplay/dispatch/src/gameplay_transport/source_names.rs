@@ -61,7 +61,7 @@ pub(super) struct ReadSourceNames {
 impl ComposedFreshAdmission<'_, '_, '_> {
     fn source_other_names(&self, runtime: &ChannelRuntimeV1) -> Result<Vec<SourceNamedActor>, ()> {
         let mut result = Vec::new();
-        for npc in runtime.visible_entities().npcs {
+        for npc in runtime.visible_players_and_npcs().npcs {
             let key = runtime.npc_key(npc.actor).ok_or(())?;
             let name = self
                 .states
@@ -307,7 +307,7 @@ impl NativeHealthNamesData {
             if cohort != self.player_cohort {
                 return Err(());
             }
-            let npcs = runtime.visible_entities().npcs;
+            let npcs = runtime.visible_players_and_npcs().npcs;
             if npcs.len() != self.npcs.len()
                 || self.npcs.iter().any(|(actor, key)| {
                     !npcs.iter().any(|npc| npc.actor == *actor)

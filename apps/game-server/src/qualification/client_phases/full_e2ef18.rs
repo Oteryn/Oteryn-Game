@@ -1,6 +1,6 @@
 //! E2EF18 C14: ordinary combat progression, skill training, spell learning and reload.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind};
+use oteryn_dev_client::{DevClientSession, EntityDetail};
 use oteryn_protocol_oteryn::{
     attack::AttackIntentDisposition,
     cyclopedia_character::{self as character, CharacterTab, GeneralStats},
@@ -75,6 +75,44 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     row.finish(&result);
 }
 
+/// The total the server publishes after admission, in hundredths of an ounce. It is refreshed every
+/// five seconds and can wait for the durability holder.
+async fn admitted_capacity(client: &mut DevClientSession) -> TestResult<u32> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        for event in client.take_events() {
+            if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
+                return Ok(delta.value.capacity);
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("step=level-and-maxima observed=no-capacity-frame need=admission-capacity".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+}
+
+/// The accepted vocation table the server derives its capacity from, in hundredths of an ounce.
+fn source_capacity(vocation: crate::spell::Vocation, level: u32) -> TestResult<u32> {
+    let table: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/content-schema/spell-authoring/samples/vocation-vitals-candidate-2026-09-28.json"
+    )))?;
+    let profile = table["vocations"]
+        .as_object()
+        .and_then(|vocations| {
+            vocations.iter().find(|(key, _)| crate::spell::Vocation::from_key(key) == Some(vocation))
+        })
+        .map(|(_, profile)| profile)
+        .ok_or("source capacity vocation missing")?;
+    let rookie = profile["rookie_until_level"].as_u64().ok_or("source rookie level missing")?;
+    let curve = &profile["capacity"][if u64::from(level) < rookie { "rookie_total" } else { "total" }];
+    let (Some(factor), Some(offset)) = (curve["level_factor"].as_i64(), curve["offset"].as_i64()) else {
+        return Err("source capacity curve missing".into());
+    };
+    Ok(u32::try_from((factor * i64::from(level) + offset) * 100)?)
+}
+
 async fn stats(client: &mut DevClientSession) -> TestResult<GeneralStats> {
     let reply = client
         .session_mut()
@@ -146,7 +184,7 @@ async fn progress(client: &mut DevClientSession) -> TestResult<Progress> {
 
 fn rat_spawns() -> TestResult<Vec<TilePos>> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
     let mut positions: Vec<_> = metadata
         .spawns
         .sources
@@ -202,7 +240,8 @@ async fn approach_rat(
         let here = client.world_spatial().actor_position;
         if let Some(target) = client.world_entities().and_then(|entities| {
             entities.iter().find(|entry| {
-                entry.kind == EntityKind::Creature
+                // The experience award is read as a Rat's, so no other creature counts.
+                creature_sweep::creature_named(entry, "rat")
                     && entry.position.floor == here.floor
                     && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
             })
@@ -225,7 +264,7 @@ async fn kill(
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("step=melee-attack observed={reply:?} need=accepted-adjacent-attack").into());
     }
-    let before_health = match target.detail {
+    let mut health = match target.detail {
         EntityDetail::Actor { health_percent, .. } => health_percent,
         _ => return Err("step=melee-attack observed=target-without-health need=actor-frame".into()),
     };
@@ -235,10 +274,18 @@ async fn kill(
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event {
-                damaged |= delta.value.update.iter().any(|entry| {
-                    entry.entity == target.entity
-                        && matches!(entry.detail, EntityDetail::Actor { health_percent, .. } if health_percent < before_health)
-                });
+                for entry in &delta.value.update {
+                    if let EntityDetail::Actor { health_percent, .. } = entry.detail
+                        && entry.entity == target.entity
+                        && health_percent < health
+                    {
+                        // Each lost share of health is progress: two slow kills in a row are
+                        // longer than the watchdog allows a silent row.
+                        health = health_percent;
+                        damaged = true;
+                        verdict::Harness::global().progress("melee-damage");
+                    }
+                }
             }
         }
         if client.world_entities().is_some_and(|entities| entities.get(&target.entity).is_none()) {
@@ -275,6 +322,7 @@ fn learned(
 
 async fn ordinary_logout(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+    verdict::Harness::global().bounded_wait(deadline, "in-fight-logout");
     loop {
         let reply = client.session_mut().logout().await?;
         match reply.result {
@@ -295,6 +343,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let positions = rat_spawns()?;
     let mut client = connect_character(clients, 0xe2, 0).await?;
     let old_session = client.join_snapshot().game_session_id;
+    let capacity_before = admitted_capacity(&mut client).await?;
+    let vocation = full_e2ef5::current_vocation(&mut client).await?;
     let baseline = progress(&mut client).await?;
     let spells_before = learned(&mut client)?;
 
@@ -350,8 +400,6 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step=level-and-maxima observed=before-{baseline:?}/after-{reached:?} need=level+1-and-vital-maxima").into());
     }
-    evidence(&format!("E2EF18_OBSERVATION C14 level-and-vitals level={}=>{} health={}=>{} mana={}=>{} capacity=absent-from-server-frame", baseline.stats.level, reached.stats.level, baseline.vitals.max_health, reached.vitals.max_health, baseline.vitals.max_mana, reached.vitals.max_mana));
-
     let spells_after = learned(&mut client)?;
     let eligible: Vec<_> = spells_after
         .iter()
@@ -372,11 +420,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step=automatic-spell-learning observed=no-learned-level-{}-spell need=catalog-delta", reached.stats.level).into());
     }
-    row.pass("automatic-spell-learning", if eligible.is_empty() { format!("no-unlock-at-level-{} next-required-level={next:?}", reached.stats.level) } else { format!("new-level-spells={eligible:?}") });
+    // A level that unlocks nothing observes no learning, so the action stays unproven.
+    if eligible.is_empty() {
+        evidence(&format!("E2EF18_GAP C14 needed: a level-up that unlocks a spell; level={} next-required-level={next:?}", reached.stats.level));
+    } else {
+        row.pass("automatic-spell-learning", format!("new-level-spells={eligible:?}"));
+    }
 
     ordinary_logout(&mut client).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xe3, 0).await?;
+    let capacity_after = admitted_capacity(&mut fresh).await?;
     let persisted = progress(&mut fresh).await?;
     if fresh.join_snapshot().game_session_id == old_session
         || persisted.stats.experience != reached.stats.experience
@@ -392,14 +446,29 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("fresh-admission-persistence", format!("xp={} level={} skill-progress-retained", persisted.stats.experience, persisted.stats.level));
     ordinary_logout(&mut fresh).await?;
 
-    // Capacity has no field in ActorVitalsV1 or either native progression reply. Do not
-    // silently claim it: this failure is reached only after the complete live lifecycle.
-    Err("step=level-and-maxima observed=capacity-field-absent-in-server-frames need=server-reported-carry-capacity-delta;source:crates/protocol-oteryn/src/actor_spell.rs:128".into())
+    let gained = source_capacity(vocation, reached.stats.level)?
+        .checked_sub(source_capacity(vocation, baseline.stats.level)?)
+        .ok_or("step=level-and-maxima observed=source-capacity-shrinks")?;
+    if capacity_after.checked_sub(capacity_before) != Some(gained) {
+        return Err(format!("step=level-and-maxima observed=capacity-{capacity_before}=>{capacity_after} need=source-gain-{gained}").into());
+    }
+    row.pass("level-and-maxima", format!("level={}=>{} health={}=>{} mana={}=>{} capacity={capacity_before}=>{capacity_after}", baseline.stats.level, reached.stats.level, baseline.vitals.max_health, reached.vitals.max_health, baseline.vitals.max_mana, reached.vitals.max_mana));
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_capacity_grows_by_the_vocation_gain() -> TestResult {
+        use crate::spell::Vocation;
+        assert_eq!(source_capacity(Vocation::Sorcerer, 8)?, 47_000);
+        assert_eq!(source_capacity(Vocation::Sorcerer, 9)? - source_capacity(Vocation::Sorcerer, 8)?, 1_000);
+        assert_eq!(source_capacity(Vocation::Knight, 8)? - source_capacity(Vocation::Knight, 7)?, 1_000);
+        assert_eq!(source_capacity(Vocation::Knight, 9)? - source_capacity(Vocation::Knight, 8)?, 2_500);
+        Ok(())
+    }
 
     #[test]
     fn melee_progress_accepts_only_melee_family_growth() {

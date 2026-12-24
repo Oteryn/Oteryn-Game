@@ -189,7 +189,7 @@ async fn wait_for_lever_arrival(
 }
 
 const CORRIDOR_Y: u16 = 31659;
-const WEAPON_ID: u32 = 7384; // Mystic Blade has a fully specified one-hand policy.
+pub(super) const WEAPON_ID: u32 = 7384; // Mystic Blade has a fully specified one-hand policy.
 const POTION_ID: u32 = 7643;
 const REWARD_ID: u32 = 3388;
 
@@ -211,7 +211,7 @@ pub(super) fn inventory_count(
     )
 }
 
-async fn equip_corridor_weapon(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn equip_corridor_weapon(client: &mut DevClientSession) -> TestResult {
     use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
     let definition = provisioning::item_reference(&provisioning::item_index()?, WEAPON_ID)?;
@@ -795,8 +795,32 @@ async fn operate_lever(
             TestResult::Ok(())
         }
     );
-    combat?;
+    // Log the companions out; a dropped socket would leave them in the fight.
+    let left = std::cell::Cell::new(false);
+    let ((), leader_live) = tokio::join!(
+        async {
+            for member in &mut companions {
+                if let Err(error) = full_row_p05::logout_after_combat(member).await {
+                    evidence(&format!("P11_ROUTE companion logout failed: {error}"));
+                }
+            }
+            left.set(true);
+        },
+        async {
+            while !left.get() {
+                client.service_liveness(Duration::from_millis(100)).await?;
+            }
+            TestResult::Ok(())
+        }
+    );
+    if let Err(error) = combat {
+        if let Err(logout) = full_row_p05::logout_after_combat(client).await {
+            evidence(&format!("P11_ROUTE leader logout failed: {logout}"));
+        }
+        return Err(error);
+    }
     liveness?;
+    leader_live?;
     Ok(())
 }
 
@@ -986,20 +1010,15 @@ async fn prepare_knight(clients: &SeamClients<'_>, index: usize, leader: bool) -
     let session = uuid_text(initial.join_snapshot().game_session_id.as_bytes());
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
-        session.clone(),
+        session,
         "--profile",
         profile.to_owned(),
     )
     .await?;
     if leader {
-        for (id, count) in [(WEAPON_ID, 1), (POTION_ID, 20)] {
-            request_fixture_control_at(
-                "NODE_BOOT_CONTROL_SOCKET",
-                session.clone(),
-                "--profile",
-                format!("item-{id}-{count}"),
-            )
-            .await?;
+        let items = [(WEAPON_ID, 1), (POTION_ID, 20)];
+        character_prep::grant_items(&initial, &items).await?;
+        for (id, count) in items {
             evidence(&format!(
                 "FIXTURE_P11 character={} item={id} count={count}",
                 uuid_text(&clients.characters[index])
@@ -1022,13 +1041,15 @@ async fn connect_knight(
     let mut fresh = connect_character(clients, 0xc1, index).await?;
     use oteryn_dev_client::client_ui::cyclopedia_character as panel;
     use oteryn_protocol_oteryn::cyclopedia_character::CharacterTab;
+    let selection = general_stats::selected(&fresh);
     let mut view = panel::CyclopediaCharacterPanel {
         selected: true,
         limit: 50,
         extensions: panel::TabExtensions {
-            vocation: general_stats::selected(&fresh),
+            vocation: selection.vocation,
             death_details: false,
         },
+        movement_speed_selected: selection.movement_speed,
         ..Default::default()
     };
     let command = panel::request(
