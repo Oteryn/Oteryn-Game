@@ -1803,6 +1803,18 @@ async fn service_talk(
     npc: oteryn_dev_client::EntityRef,
     text: &str,
 ) -> TestResult<Vec<String>> {
+    service_answer(client, npc, text).await?.ok_or_else(|| {
+        format!("service talk {text}: accepted without a conversation change").into()
+    })
+}
+
+/// The NPC's lines for an accepted talk, or `None` when it stays silent: an NPC without a reply
+/// to a word only drops the open offer.
+async fn service_answer(
+    client: &mut DevClientSession,
+    npc: oteryn_dev_client::EntityRef,
+    text: &str,
+) -> TestResult<Option<Vec<String>>> {
     use oteryn_protocol_oteryn::npc_service as wire;
     let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
         npc_actor: npc,
@@ -1841,16 +1853,18 @@ async fn service_talk(
         break reply;
     };
     loop {
-        let delta = tokio::time::timeout(
+        let Ok(delta) = tokio::time::timeout(
             Duration::from_secs(5),
             client
                 .session_mut()
                 .read_gated_delta(wire::STATE_DOMAIN_NPC_CONVERSATION, 1),
         )
         .await
-        .map_err(|_| {
-            format!("service talk {text}: accepted without a conversation change: {reply:?}")
-        })??;
+        else {
+            evidence(&format!("E2EF6_SERVICE silent text={text} reply={reply:?}"));
+            return Ok(None);
+        };
+        let delta = delta?;
         if delta.server_sequence <= sent_after {
             continue;
         }
@@ -1862,7 +1876,7 @@ async fn service_talk(
         if rate_limited && conversation.lines == [SERVICE_BUSY] {
             continue;
         }
-        return Ok(conversation.lines);
+        return Ok(Some(conversation.lines));
     }
 }
 
@@ -1878,7 +1892,10 @@ async fn service_confirm(
     request: &str,
 ) -> TestResult<(Vec<String>, Vec<String>)> {
     use oteryn_protocol_oteryn::npc_service as wire;
-    for attempt in 1..=5 {
+    let until = tokio::time::Instant::now() + Duration::from_secs(30);
+    let mut attempt = 0;
+    while attempt == 0 || tokio::time::Instant::now() < until {
+        attempt += 1;
         let offer = service_talk(client, npc, request).await?;
         let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
             npc_actor: npc,
@@ -1935,7 +1952,7 @@ async fn service_confirm(
         ));
         client.service_liveness(Duration::from_millis(500)).await?;
     }
-    Err(format!("service {request} confirmation stayed busy for five offers").into())
+    Err(format!("service {request} confirmation stayed busy for {attempt} offers in 30 s").into())
 }
 
 async fn purchase_service(
@@ -2424,9 +2441,16 @@ async fn item_loss(
         let destination = tile(encounter)?;
         reach(&mut client, slot, world, Some(destination), "death-ground", |at| at == destination).await?;
         let ground = ground_entries(&mut client, encounter).await?;
+        // The server answers an open Stale while it cannot read the corpse, so ask again for a
+        // short while.
+        let until = tokio::time::Instant::now() + Duration::from_secs(10);
         let mut dropped = None;
         for entry in &ground {
-            let held = opened_container(&mut client, entry.handle).await?;
+            let held = loop {
+                let held = opened_container(&mut client, entry.handle).await?;
+                if held.is_some() || tokio::time::Instant::now() >= until { break held; }
+                client.service_liveness(Duration::from_millis(500)).await?;
+            };
             evidence(&format!("E2EF6_GROUND C20b entry={entry:?} opened={held:?}"));
             dropped = held.unwrap_or_default().into_iter().find(|item| item.item_definition_ref == original.item_definition_ref && item.count == original.count && item.sub_type == original.sub_type);
             if dropped.is_some() { break; }
@@ -3068,7 +3092,7 @@ async fn blessing_services(
         let quote = service_talk(&mut client, npc, WISDOM.1).await?;
         if quote != [expected_quote] { return Err(format!("blessing quote unavailable: {quote:?}").into()); }
         for text in ["no", "yes"] {
-            let lines = service_talk(&mut client, npc, text).await?;
+            let lines = service_answer(&mut client, npc, text).await?.unwrap_or_default();
             if lines.iter().any(|line| line == "You have received the blessing.") || blessings(&mut client).await? != baseline {
                 return Err(format!("declined/unquoted blessing confirmation changed ownership: {text} {lines:?}").into());
             }

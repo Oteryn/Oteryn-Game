@@ -325,7 +325,8 @@ async fn say(
         .await?)
 }
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let (result, logout, attempts, busy_timed_out) = super::logout_once(client).await?;
+    let (result, logout, attempts, busy_timed_out) =
+        super::fixture_logout_retrying_busy(client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!(
             "C17c logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}"
@@ -1346,7 +1347,12 @@ async fn admit_with_runes(
 }
 
 /// The carried rune of a fixture grant, as the served inventory shows it.
-fn granted_rune(client: &DevClientSession, id: u32) -> TestResult<(std::num::NonZeroU32, u64)> {
+async fn granted_rune(
+    client: &mut DevClientSession,
+    id: u32,
+) -> TestResult<(std::num::NonZeroU32, u64)> {
+    // The admission snapshot itself has sequence zero; a query gives an observed server frame.
+    level(client).await?;
     let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
     let carried = rune_quantity(client, reference)?;
     if carried < u64::from(GRANTED_RUNES) {
@@ -1527,9 +1533,17 @@ pub(super) async fn acquire_rune(
 ) -> TestResult<(std::num::NonZeroU32, u64)> {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
-    let index = provisioning::item_index()?;
-    let reference = provisioning::item_reference(&index, id)?;
-    let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
+    // Parsing the pinned content takes longer than the server waits for liveness.
+    let (reference, trades) = off_session_task(client, move || {
+        let load = || -> TestResult<_> {
+            let index = provisioning::item_index()?;
+            let reference = provisioning::item_reference(&index, id)?;
+            let trades: serde_json::Value = crate::qualification::authored_trade_catalogue()?;
+            Ok((reference, trades))
+        };
+        load().map_err(|error| error.to_string())
+    })
+    .await??;
     let item_key = format!("oteryn:item.tibia.i{id}");
     let sellers: BTreeSet<_> = trades["records"]
         .as_array()
@@ -1549,24 +1563,37 @@ pub(super) async fn acquire_rune(
                 .map(|name| format!("oteryn:npc.{name}"))
         })
         .collect();
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = crate::qualification::client_world::served_walk(&bytes)?;
+    let bundle = required("NODE_BOOT_WORLD_BUNDLE")?;
+    let metadata = off_session_task(client, move || {
+        let load = || -> TestResult<_> {
+            Ok(crate::qualification::client_world::served_walk(
+                &std::fs::read(bundle)?,
+            )?)
+        };
+        load().map_err(|error| error.to_string())
+    })
+    .await??;
     let here = tile(client.world_spatial().actor_position)?;
-    let selected = metadata
+    // One search for the nearest seller: a search per seller walks the whole town window again
+    // for every one out of reach, and that outlasts server liveness.
+    let near = |npc: &oteryn_world_bundle::npc::Npc, at: TilePos| {
+        npc.placements
+            .iter()
+            .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
+    };
+    let offered: Vec<_> = metadata
         .npcs
         .npcs
         .iter()
         .filter(|npc| sellers.contains(&npc.key))
-        .filter_map(|npc| {
-            route(world, here, |at| {
-                npc.placements
-                    .iter()
-                    .any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)
-            })
-            .map(|path| (npc, path))
-        })
-        .min_by_key(|(_, path)| path.len());
-    let Some((npc, _)) = selected else {
+        .collect();
+    let found = std::cell::Cell::new(None);
+    let reached = route(world, here, |at| {
+        found.set(offered.iter().copied().find(|npc| near(npc, at)));
+        found.get().is_some()
+    });
+    let selected = reached.and_then(|_| found.get());
+    let Some(npc) = selected else {
         let balances = runtime::balances(client.session_mut()).await?;
         return Err(format!("rune {id} acquisition blocked: no player-walk route within the admitted town window to a compiled-world seller; eligible_sellers={sellers:?}; observed_balances={balances:?}; carried_quantity={}; no item mint or remote vendor interaction; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", rune_quantity(client, reference)?).into());
     };
@@ -1963,6 +1990,41 @@ fn actor_position(at: TilePos, basis: spatial_basis::Basis) -> ActorPosition {
     basis.position(at)
 }
 
+/// The tiles where this client sees another player. One who stays connected beside the temple
+/// door closes it for good, unlike a creature, which moves on.
+fn seen_players(client: &DevClientSession) -> BTreeSet<TilePos> {
+    client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.others())
+        .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Player)
+        .filter_map(|entry| tile(entry.position).ok())
+        .collect()
+}
+
+/// The caster's way to a tile beside the corridor that does not step on it: the target stands
+/// there, and a corridor in the only doorway would close the way.
+fn beside_corridor(
+    world: &BundleWorld,
+    from: TilePos,
+    cells: &[TilePos],
+) -> Option<Vec<StepDirection>> {
+    route_avoiding(
+        world,
+        from,
+        |at| {
+            at.floor == cells[0].floor
+                && !cells.contains(&at)
+                && at.x.abs_diff(cells[0].x).max(at.y.abs_diff(cells[0].y)) <= 3
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+        },
+        |at| !cells.contains(&at),
+    )
+}
+
 async fn paralyze(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -1974,7 +2036,7 @@ async fn paralyze(
     let spell = book
         .rune(3165)
         .ok_or("C16b Paralyze rune not in pinned spell book")?;
-    let (reference, sequence) = granted_rune(client, 3165)?;
+    let (reference, sequence) = granted_rune(client, 3165).await?;
     row.pass("acquire-paralyze", sequence);
     row.pass(
         "illegal-floor-no-cost",
@@ -1983,15 +2045,16 @@ async fn paralyze(
     // The target in slot 0 is a real player of the same Open PvP World.
     let mut peer = admit_row(clients, 0xb1, 0).await?;
     let result: TestResult = tokio::time::timeout(Duration::from_secs(140), async {
-        let path = route(world, tile(peer.world_spatial().actor_position)?, |at| rune_corridor(world, at).is_some())
+        let caster_at = tile(client.world_spatial().actor_position)?;
+        let players = seen_players(&peer);
+        let path = route(world, tile(peer.world_spatial().actor_position)?, |at| rune_corridor(world, at)
+            .is_some_and(|cells| !cells.iter().any(|cell| players.contains(cell))
+                && beside_corridor(world, caster_at, &cells).is_some()))
             .ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
         with_idle_observer(client, walk(&mut peer, world, &path)).await?;
         let cells = rune_corridor(world, tile(peer.world_spatial().actor_position)?)
             .ok_or("C16b target corridor vanished")?;
-        let caster_path = route(world, tile(client.world_spatial().actor_position)?, |at|
-            at.floor == cells[0].floor && !cells.contains(&at)
-                && at.x.abs_diff(cells[0].x).max(at.y.abs_diff(cells[0].y)) <= 3
-                && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone()))
+        let caster_path = beside_corridor(world, tile(client.world_spatial().actor_position)?, &cells)
             .ok_or("C16b caster cannot approach the independent target")?;
         with_idle_observer(&mut peer, walk(client, world, &caster_path)).await?;
         let target_level = level(&mut peer).await?;
@@ -2154,11 +2217,13 @@ async fn barriers(
             provisioning::item_reference(&index, ids[0])?,
             provisioning::item_reference(&index, ids[1])?,
         ];
-        let (reference, sequence) = granted_rune(client, id)?;
+        let (reference, sequence) = granted_rune(client, id).await?;
         row.pass(acquire, sequence);
         row.pass(refusal, illegal_floor(client, reference).await?);
+        let players = seen_players(client);
         let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            rune_corridor(world, at).is_some()
+            rune_corridor(world, at)
+                .is_some_and(|cells| !cells.iter().any(|cell| players.contains(cell)))
         })
         .ok_or("C16a no reachable non-PZ barrier traversal site")?;
         walk(client, world, &path).await?;
@@ -4628,7 +4693,7 @@ async fn acquired_companions(
     let mana = companion_mana(input, "Rat")?;
     let (convince_ref, sequence) = acquire_rune(client, world, 3177).await?;
     row.pass("buy-convince", sequence);
-    let (animate_ref, sequence) = granted_rune(client, 3203)?;
+    let (animate_ref, sequence) = granted_rune(client, 3203).await?;
     row.pass("carried-animate", sequence);
     non_pz(client, world).await?;
     row.pass(
@@ -5116,7 +5181,7 @@ async fn tile_items(
     let baseline = own_binding(client)?.look;
     let (chameleon_ref, sequence) = acquire_rune(client, world, 3178).await?;
     row.pass("buy-chameleon", sequence);
-    let (disintegrate_ref, sequence) = granted_rune(client, 3197)?;
+    let (disintegrate_ref, sequence) = granted_rune(client, 3197).await?;
     row.pass("carried-disintegrate", sequence);
     // Ordinary shop purchase, never a provisioned object or a pre-existing map
     // item whose disappearance could be decay. Backpacks have no decay clock.
