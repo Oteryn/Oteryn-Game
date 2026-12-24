@@ -543,6 +543,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         stock,
     )
     .await?;
+    // A podium shows only a creature whose Bestiary entry the owner has completed.
+    super::full_row_p01::charm_fixture::complete(clients, FIXTURE_CHARACTER, DISPLAY_KEY).await?;
     place_fixture_at_entrance(clients, entrance).await?;
     let mut client = connect_character(clients, 0xc8, FIXTURE_CHARACTER).await?;
     let admitted = tile(client.world_spatial().actor_position)?;

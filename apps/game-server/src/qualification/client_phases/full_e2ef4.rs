@@ -1425,6 +1425,10 @@ async fn fund_market(
     if backpack_coins(client, refs)?[0] < needed {
         return Err(format!("market-funding: rat loot did not supply {needed} backpack gold for the Market fee and escrow").into());
     }
+    // The rat hunt ends in the sewer, which only a ladder connects to the bank.
+    town(client, world)
+        .await
+        .map_err(|error| format!("market-funding: {error}"))?;
     let actor = approach(client, world, banker).await?;
     super::client_row_e01::talk(client, actor, "hi", None).await?;
     let text = format!("deposit {needed} gold");
@@ -3010,6 +3014,9 @@ async fn logout(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
+    // A death in an earlier row leaves this peer in its hometown, far from the Thais rats.
+    let entry = spatial_basis::current(client)?.position(TOWN);
+    keep_alive(client, reset_fixture_position(clients, 0, entry)).await?;
     keep_alive(client, logout_peer(row, clients, world, spawns)).await
 }
 
