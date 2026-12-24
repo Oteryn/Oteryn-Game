@@ -402,7 +402,19 @@ async fn daily_claim(client: &mut DevClientSession, disposition: u8) -> TestResu
     use oteryn_dev_client::client_runtime::daily_reward::{
         DailyRewardCommand, DailyRewardReply, send,
     };
-    let reply = send(client.session_mut(), &DailyRewardCommand::Claim).await?;
+    // Five is "try again": the durable holder was busy and the claim wrote nothing.
+    const TRY_AGAIN: u8 = 5;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let reply = loop {
+        let reply = send(client.session_mut(), &DailyRewardCommand::Claim).await?;
+        if !matches!(reply.reply,
+            Some(DailyRewardReply::Result(result)) if result.disposition == TRY_AGAIN)
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     let expected_status = if disposition <= 2 {
         CommandStatus::Accepted
     } else {
