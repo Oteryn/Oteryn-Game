@@ -217,7 +217,8 @@ impl DurabilityRoot {
         let record = creature_item_recovery_record(recovery, self)?;
         let node = node.clone();
         let mut context = (permit, callback);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
