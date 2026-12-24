@@ -360,16 +360,20 @@ async fn fresh(
     own_binding(client)
 }
 
-pub(super) fn own_reference(client: &DevClientSession) -> TestResult<u32> {
-    let entities = client.world_entities().ok_or("C17c entities absent")?;
-    let own = entities
-        .iter()
-        .find(|entity| &entity.entity.identity == entities.own_identity())
-        .ok_or("C17c own entity absent")?;
-    match own.detail {
-        oteryn_dev_client::EntityDetail::Actor { appearance_ref, .. } => Ok(appearance_ref),
-        _ => Err("C17c own actor appearance reference absent".into()),
-    }
+/// The look this client shows for its own actor. The server keeps one appearance reference per
+/// actor and sends a changed look under it, so the reference alone proves nothing.
+pub(super) fn own_look(client: &mut DevClientSession) -> TestResult<Look> {
+    let own = *client
+        .world_entities()
+        .ok_or("C17c entities absent")?
+        .own_identity();
+    client
+        .session_mut()
+        .visible_appearances()
+        .into_iter()
+        .find(|visible| visible.entity.entity.identity == own)
+        .and_then(|visible| visible.look)
+        .ok_or_else(|| "C17c own actor look absent".into())
 }
 
 // Consume validated pushed frames, retaining only this connection's exact own actor.
@@ -526,7 +530,7 @@ async fn illusion(
             Some(&mut debit),
         )?;
         if debit.seen
-            && own_reference(client)? != binding.appearance_ref
+            && own_look(client)? == expected
             && appearance_sequence > cast.result_server_sequence
         {
             break;
@@ -547,7 +551,6 @@ async fn illusion(
         .await?;
     }
     row.pass("cast-rat", cast.result_server_sequence);
-    let active_reference = own_reference(client)?;
 
     // Wait for the authored own/group cooldowns, servicing real liveness throughout.
     let cooldown = spell
@@ -573,7 +576,7 @@ async fn illusion(
         book,
         "E2EF5 nonexistent creature",
         "A creature with this name does not exist.",
-        active_reference,
+        &expected,
     )
     .await?;
     row.pass("unknown-creature-refusal", sequence);
@@ -594,7 +597,7 @@ async fn illusion(
         book,
         denied_name,
         "Sorry, not possible.",
-        active_reference,
+        &expected,
     )
     .await?;
     row.pass("nonillusionable-creature-refusal", sequence);
@@ -610,9 +613,8 @@ async fn illusion(
     row.pass("fresh-admission-condition", client.last_server_sequence());
     let expiry_deadline =
         tokio::time::Instant::now() + Duration::from_millis(duration_ms) + Duration::from_secs(10);
-    let active_reference = own_reference(client)?;
     appearance_sequence = 0;
-    while own_reference(client)? == active_reference || appearance_sequence == 0 {
+    while own_look(client)? != baseline || appearance_sequence == 0 {
         verdict::Harness::global().bounded_wait(expiry_deadline, "c17c-illusion-expiry");
         if tokio::time::Instant::now() >= expiry_deadline {
             return Err("C17c illusion never expired on real server clock".into());
@@ -624,7 +626,7 @@ async fn illusion(
     {
         return Err("C17c expiry was early or did not restore original outfit".into());
     }
-    // The next snapshot verifies that the changed reference resolves to the original outfit.
+    // The next snapshot verifies that the original outfit is durable.
     let expiry_sequence = appearance_sequence;
     binding = fresh(client, clients, 0xa3).await?;
     if binding.look != baseline {
@@ -640,7 +642,7 @@ async fn refuse_illusion(
     book: &crate::spell::SpellBook,
     name: &str,
     expected_feedback: &str,
-    active_reference: u32,
+    active_look: &Look,
 ) -> TestResult<u64> {
     if name.contains('"') {
         return Err("C17c creature name cannot be encoded as player speech".into());
@@ -673,8 +675,7 @@ async fn refuse_illusion(
         }
         pump(client, &mut appearance_sequence, &mut messages).await?;
     }
-    if client.actor_vitals().copied() != Some(before) || own_reference(client)? != active_reference
-    {
+    if client.actor_vitals().copied() != Some(before) || own_look(client)? != *active_look {
         return Err("C17c refused creature changed vitals or active illusion".into());
     }
     Ok(refused.result_server_sequence)
@@ -725,11 +726,15 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
     if tile(client.world_spatial().actor_position)? != from {
         return Err("C17a speed trial starts on wrong tile".into());
     }
-    let own = *client
-        .world_entities()
-        .ok_or("C17a entities absent")?
-        .own_identity();
     client.take_events();
+    let entities = client.world_entities().ok_or("C17a entities absent")?;
+    let own = *entities.own_identity();
+    // A speed change can resend the actor with the step it took before this leg.
+    let earlier = entities
+        .iter()
+        .find(|entity| entity.entity.identity == own)
+        .and_then(|entity| entity.motion)
+        .map(|motion| motion.translation_revision);
     let started = tokio::time::Instant::now();
     let result = client
         .session_mut()
@@ -745,7 +750,7 @@ async fn cadence_leg(client: &mut DevClientSession, cells: &[TilePos]) -> TestRe
     let mut positions = rest.iter();
     let mut previous = from;
     let mut durations = Vec::new();
-    let mut translation = None;
+    let mut translation = earlier;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         for event in client.take_events() {
@@ -2775,6 +2780,10 @@ struct AimCast {
     expect_hit: bool,
 }
 
+fn dead_or_gone(client: &DevClientSession, target: oteryn_dev_client::EntityRef) -> bool {
+    creature(client, target).map_or(true, |entry| hp(&entry).is_ok_and(|health| health == 0))
+}
+
 /// One directional cast against a target that stands still. A target that walked away while the
 /// cast was watched compares nothing, so the same cast is made again; a hit or a miss that
 /// contradicts the expectation is never repeated.
@@ -2791,7 +2800,7 @@ async fn aim_comparison(
     loop {
         spell_ready(client, spell).await?;
         // A killed target is replaced through the same real spawn/player route.
-        if creature(client, *target).is_err() {
+        if dead_or_gone(client, *target) {
             select_monster(client, None).await?;
             *target = rat(client, world).await?.entity;
         }
@@ -2801,8 +2810,11 @@ async fn aim_comparison(
         {
             // The held attack can kill the target between two casts, just before the client
             // sees it leave. Only then is the comparison made again, on the next target.
-            client.service_liveness(Duration::from_millis(500)).await?;
-            if moves < 5 && creature(client, *target).is_err() {
+            let until = tokio::time::Instant::now() + Duration::from_secs(5);
+            while !dead_or_gone(client, *target) && tokio::time::Instant::now() < until {
+                client.service_liveness(Duration::from_millis(50)).await?;
+            }
+            if moves < 5 && dead_or_gone(client, *target) {
                 moves += 1;
                 evidence(&format!(
                     "C18a comparison repeated: target died attempt={moves}"
@@ -4960,7 +4972,7 @@ async fn tile_item_refusal(
 ) -> TestResult<u64> {
     let inventory = client.inventory().cloned().ok_or("C16d inventory absent")?;
     let vitals = client.actor_vitals().copied().ok_or("C16d vitals absent")?;
-    let appearance = own_reference(client)?;
+    let appearance = own_look(client)?;
     let (reply, sequence) = rune_use(client, reference, Some(own_entity(client)?), None).await?;
     if reply != oteryn_protocol_oteryn::world_object::UseDisposition::TargetIllegal {
         return Err(
@@ -4970,7 +4982,7 @@ async fn tile_item_refusal(
     level(client).await?;
     if client.inventory() != Some(&inventory)
         || client.actor_vitals().copied() != Some(vitals)
-        || own_reference(client)? != appearance
+        || own_look(client)? != appearance
     {
         return Err("C16d creature-target refusal changed inventory/vitals/appearance".into());
     }
@@ -5095,14 +5107,16 @@ async fn tile_items(
         .actor_vitals()
         .copied()
         .ok_or("C16d Chameleon vitals absent")?;
-    let original_reference = own_reference(client)?;
     let started = tokio::time::Instant::now();
     let (cast_sequence, chameleon_left) =
         cast_rune(client, chameleon, chameleon_ref, None, Some(at)).await?;
+    let expected = Look::Item {
+        definition_ref: target_ref.get(),
+    };
     let mut appearance_sequence = 0;
     let mut messages = Vec::new();
     let until = tokio::time::Instant::now() + Duration::from_secs(5);
-    while appearance_sequence <= cast_sequence || own_reference(client)? == original_reference {
+    while appearance_sequence <= cast_sequence || own_look(client)? != expected {
         pump(client, &mut appearance_sequence, &mut messages).await?;
         if tokio::time::Instant::now() >= until {
             return Err("C16d Chameleon cast lacks changed own-actor appearance frame".into());
@@ -5115,9 +5129,6 @@ async fn tile_items(
         (target_ref, target_count - 1),
     ];
     tile_item_rejoin(client, clients, 0xe1, &quantities).await?;
-    let expected = Look::Item {
-        definition_ref: target_ref.get(),
-    };
     let binding = own_binding(client)?;
     if binding.look != expected
         || binding.condition_revision == 0
@@ -5166,9 +5177,8 @@ async fn tile_items(
     }
     row.pass("empty-tile-success", empty_sequence);
     row.pass("removal-fresh-admission", client.last_server_sequence());
-    let active_reference = own_reference(client)?;
     appearance_sequence = 0;
-    while own_reference(client)? == active_reference || appearance_sequence == 0 {
+    while own_look(client)? != baseline || appearance_sequence == 0 {
         let expiry = started + duration + Duration::from_secs(10);
         verdict::Harness::global().bounded_wait(expiry, "c16d-illusion-expiry");
         if tokio::time::Instant::now() >= expiry {

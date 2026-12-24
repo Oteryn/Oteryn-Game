@@ -133,6 +133,29 @@ pub(super) async fn await_state<T>(
     }
 }
 
+/// A typed Busy refusal changed nothing, so the same command is sent again, within the bound
+/// that fixture logout gives a Busy reply. Any other reply is returned as it came.
+pub(super) async fn command_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    capability: u32,
+    command_type: u32,
+    payload: &[u8],
+) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let reply = client
+            .session_mut()
+            .gated_command(capability, command_type, payload)
+            .await?;
+        let busy = reply.status == CommandStatus::Rejected
+            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        if !busy || tokio::time::Instant::now() >= deadline {
+            return Ok(reply);
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
+}
+
 pub(super) async fn grant_item(
     client: &oteryn_dev_client::DevClientSession,
     id: u32,

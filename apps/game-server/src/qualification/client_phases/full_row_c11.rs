@@ -209,17 +209,39 @@ async fn select_melee_target(
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
     use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
-    travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
-    let here = client.world_spatial().actor_position;
-    let target = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
-        entry.kind == oteryn_dev_client::EntityKind::Creature && entry.position.floor == here.floor
-            && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
-    })).map(|entry| entry.entity).ok_or("no adjacent living creature for targeted Monk spell")?;
-    let attack = client.session_mut().attack_target(Some(&target)).await?;
-    if attack.disposition != AttackIntentDisposition::Ok {
-        return Err(format!("targeted Monk spell could not select attack target: {attack:?}").into());
+    const TARGETS: usize = 5;
+    for attempt in 1..=TARGETS {
+        travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
+        let here = client.world_spatial().actor_position;
+        let target = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
+            entry.kind == oteryn_dev_client::EntityKind::Creature && entry.position.floor == here.floor
+                && entry.position.x.abs_diff(here.x).max(entry.position.y.abs_diff(here.y)) <= 1
+        })).map(|entry| entry.entity).ok_or("no adjacent living creature for targeted Monk spell")?;
+        let attack = client.session_mut().attack_target(Some(&target)).await?;
+        if attack.disposition == AttackIntentDisposition::Ok {
+            return Ok(());
+        }
+        // The last hit can kill the rat just before the client sees it leave. Only then does
+        // the player pick the next one.
+        let until = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !gone(client, target) && tokio::time::Instant::now() < until {
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+        if attempt == TARGETS
+            || attack.disposition != AttackIntentDisposition::TargetNotVisible
+            || !gone(client, target)
+        {
+            return Err(format!("targeted Monk spell could not select attack target: {attack:?}").into());
+        }
+        evidence(&format!("row=C11.full target-lost attempt={attempt} command=select"));
     }
-    Ok(())
+    Err("C11 selection has no attempt left".into())
+}
+
+fn gone(client: &DevClientSession, target: oteryn_dev_client::EntityRef) -> bool {
+    !client
+        .world_entities()
+        .is_some_and(|entities| entities.iter().any(|entry| entry.entity == target))
 }
 
 /// Cast at a rat in melee range. A rat that dies or walks off before the cast answers
