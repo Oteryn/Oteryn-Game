@@ -4658,7 +4658,12 @@ async fn expert(
     {
         return Err(format!("expert mode refused: {reply:?}").into());
     }
-    let observed = served_expert_modes(client, reply.server_sequence).await?;
+    let delta = client
+        .session_mut()
+        .read_gated_delta(native::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES, 1)
+        .await?;
+    let observed = native::pvp_expert::decode_expert_fight_modes(&delta.payload)
+        .map_err(|e| format!("expert state:{e:?}"))?;
     if observed != expected {
         return Err(format!("Open-PvP prerequisite:requested={expected:?};served={observed:?};world may fix expert controls").into());
     }
