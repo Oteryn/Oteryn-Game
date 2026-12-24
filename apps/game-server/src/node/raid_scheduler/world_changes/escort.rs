@@ -30,7 +30,7 @@ fn reconcile(
     enterable: &impl Fn(MovementLocalPosition) -> bool,
     prefer_current: bool,
 ) -> Result<(), NpcPlacementError> {
-    let visible = runtime.visible_players_and_npcs();
+    let visible = runtime.visible_entities();
     let current = visible
         .npcs
         .iter()
