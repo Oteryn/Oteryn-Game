@@ -80,29 +80,30 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
         for path in (*kept, extra):
             path.write_text("")
         full = (*kept, extra)
-        return full, kept, checker.primary_support_closure(owner, full)
+        return full, kept, checker.support_closure((owner,), full)
 
-    def test_units_shard_accepts_exact_support_closure(self):
+    def test_shard_accepts_exact_support_closure(self):
         full, kept, closure = self.support_closure_fixture()
         self.assertEqual(closure, kept)
-        checker.verify_support_mounts(1, kept, full, closure)
+        checker.verify_support_mounts(2, kept, closure)
 
-    def test_family_shard_rejects_incomplete_full_support(self):
-        full, kept, closure = self.support_closure_fixture()
-        for shard, expected in ((2, closure), (1, None)):
-            with self.subTest(shard=shard, separate=expected is not None):
-                with self.assertRaisesRegex(ValueError, f"support mounts changed for shard {shard}"):
-                    checker.verify_support_mounts(shard, kept, full, expected)
+    def test_family_test_adds_its_support_to_the_owner_closure(self):
+        full, _, _ = self.support_closure_fixture()
+        root = full[0].parent.parent
+        family = root / "family.rs"
+        family.write_text("use super::unused::run;\n")
+        owner = root / "monk_save_postgres_tests.rs"
+        self.assertEqual(checker.support_closure((owner, family), full), full)
 
-    def test_units_shard_rejects_missing_referenced_support(self):
+    def test_shard_rejects_missing_referenced_support(self):
         full, kept, closure = self.support_closure_fixture()
         with self.assertRaisesRegex(ValueError, r"missing=\['second'\]"):
-            checker.verify_support_mounts(1, kept[:-1], full, closure)
+            checker.verify_support_mounts(2, kept[:-1], closure)
 
-    def test_units_shard_rejects_extra_unreferenced_support(self):
+    def test_shard_rejects_extra_unreferenced_support(self):
         full, _, closure = self.support_closure_fixture()
         with self.assertRaisesRegex(ValueError, r"extra=\['unused'\]"):
-            checker.verify_support_mounts(1, full, full, closure)
+            checker.verify_support_mounts(2, full, closure)
 
     def test_legacy_layouts_keep_partition_checks_without_budget(self):
         mounted = DISPATCH / "src/gameplay_transport/postgres_tests/boss_activity.rs"
@@ -111,7 +112,7 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
         def oversized_stat(path, *args, **kwargs):
             stat = original_stat(path, *args, **kwargs)
             if path == mounted:
-                return type(stat)([*stat[:6], 5_500_001, *stat[7:]])
+                return type(stat)([*stat[:6], checker.SHARD_SOURCE_BUDGET + 1, *stat[7:]])
             return stat
 
         for count, separate in ((3, False), (4, False), (4, True), (5, True)):
@@ -126,13 +127,13 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
         def oversized_stat(path, *args, **kwargs):
             stat = original_stat(path, *args, **kwargs)
             if path == mounted:
-                return type(stat)([*stat[:6], 5_500_001, *stat[7:]])
+                return type(stat)([*stat[:6], checker.SHARD_SOURCE_BUDGET + 1, *stat[7:]])
             return stat
 
         for count, separate in ((6, False), (7, True)):
             with self.subTest(count=count, separate=separate):
                 with patch.object(Path, "stat", oversized_stat):
-                    with self.assertRaisesRegex(ValueError, "exceeds the 5.5 MB test source budget"):
+                    with self.assertRaisesRegex(ValueError, "exceeds the 13.0 MB source budget"):
                         check(count, units_separate=separate)
 
     def test_units_separate_requires_a_family_shard(self):
