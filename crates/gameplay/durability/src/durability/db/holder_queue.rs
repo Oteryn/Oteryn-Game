@@ -106,6 +106,8 @@ struct Waiter {
     refused_at: Option<Instant>,
     /// The owner's last refusal, kept across its served passes: its place in the queue.
     last_refused: Option<Instant>,
+    /// The refused pass can run beside others, so it does not end a running group of them.
+    shared: bool,
 }
 
 impl Waiter {
@@ -215,7 +217,23 @@ impl HolderQueue {
         if let Some(waiter) = self.waiter_mut(owner) {
             waiter.refused_at.get_or_insert(now);
             waiter.last_refused = Some(now);
+            waiter.shared = false;
         }
+    }
+
+    /// The pass for which the owner was refused last can run beside others.
+    pub(super) fn mark_shared(&mut self, owner: OwnerKey) {
+        if let Some(waiter) = self.waiter_mut(owner) {
+            waiter.shared = true;
+        }
+    }
+
+    /// Whether an older owner waits for a pass that has to run alone.
+    pub(super) fn alone_ahead(&self, owner: OwnerKey, now: Instant) -> bool {
+        let mine = self.find(owner).map(|waiter| waiter.ticket);
+        self.waiters.iter().any(|waiter| {
+            waiter.refused(now) && !waiter.shared && mine.is_none_or(|mine| waiter.ticket < mine)
+        })
     }
 
     /// A served checkout: the owner keeps its place for the rest of its step, but a later
@@ -256,6 +274,7 @@ impl HolderQueue {
             suspended: 0,
             refused_at: Some(now),
             last_refused: Some(now),
+            shared: false,
         });
         true
     }
@@ -381,6 +400,30 @@ mod tests {
         let second = tokio::spawn(async { current_owner() }).await?;
         // Outside any task: the thread driving `block_on`.
         Ok((first, second, current_owner()))
+    }
+
+    #[test]
+    fn only_an_older_pass_that_runs_alone_stops_a_shared_one() {
+        let mut queue = HolderQueue::default();
+        let now = Instant::now();
+        let [first, alone, last] = [1, 2, 3].map(OwnerKey::Scoped);
+        for owner in [first, alone, last] {
+            assert!(queue.enqueue(owner, now, now + OPERATION_WINDOW));
+        }
+        queue.mark_shared(first);
+        queue.mark_shared(last);
+        assert!(!queue.alone_ahead(first, now));
+        assert!(queue.alone_ahead(last, now));
+        assert!(
+            queue.alone_ahead(OwnerKey::Scoped(9), now),
+            "an owner without a ticket comes last"
+        );
+        // The next pass of an owner can be of the other kind.
+        queue.refused(first, now);
+        queue.served(alone);
+        assert!(queue.alone_ahead(last, now));
+        queue.mark_shared(first);
+        assert!(!queue.alone_ahead(last, now));
     }
 
     #[test]

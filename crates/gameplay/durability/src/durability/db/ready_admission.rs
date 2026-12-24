@@ -155,7 +155,7 @@ impl DurabilityRoot {
         self.issue_ready_semantic_pass_at(Location::caller(), None, Some(started), None)
     }
 
-    async fn issue_ready_semantic_pass_at(
+    pub(super) async fn issue_ready_semantic_pass_at(
         &self,
         caller: Site,
         budget: Option<Instant>,

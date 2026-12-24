@@ -5,10 +5,10 @@
 
 use super::{DurabilityError, DurabilityRoot};
 use super::character_authority::{
-    CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
-    current_gameplay_fence_in_transaction, observe_recovery_fence,
+    CharacterAuthorityError, ReconciledCharacterAuthority, current_gameplay_fence_in_transaction,
+    observe_recovery_fence,
 };
-use super::db::{begin_observation_transaction, begin_semantic_transaction, commit_semantic_read};
+use super::db::{begin_observation_transaction, commit_semantic_read};
 use crate::domain::CharacterId;
 use crate::domain::character_name::CharacterName;
 use crate::foundation::GameSessionId;
@@ -110,17 +110,16 @@ impl DurabilityRoot {
     ) -> Result<Option<CharacterName>, CharacterAuthorityError> {
         let character = *character_id.as_bytes();
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let name = read_active_character_name(&mut tx, character).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(name))
-                })
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| {
+            Box::pin(async move {
+                let mut tx = begin_observation_transaction(connection, deadline).await?;
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                let name = read_active_character_name(&mut tx, character).await?;
+                commit_semantic_read(tx, deadline).await?;
+                Ok(Ok(name))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Entity visibility needs the current name of the bound session. Observe both in one pass.
