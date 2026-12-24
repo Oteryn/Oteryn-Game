@@ -4192,7 +4192,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             parked,
         );
         drop(states);
-        let _ = self.drain_native_quest_hits().await;
+        // Quest credit for the hits of this cast settles behind its result, with its kills.
         match result {
             Ok(result) => result,
             Err(error) => caller.keep_pending(
