@@ -115,9 +115,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok((note, read))
         };
         let (note, read) = if patient {
-            crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
-                .retry_unavailable(read)
-                .await
+            // The combat tick is background work, which waits without a place in the queue.
+            // A swing has nothing to work with before this read, so the read waits in turn.
+            crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async {
+                crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
+                    .retry_unavailable(read)
+                    .await
+            }))
+            .await
         } else {
             read().await
         }

@@ -113,18 +113,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::super::owner_copy::Whose::Session(session),
                 super::super::owner_copy::Part::Worn,
             );
-            let result = self
-                .root
-                .commit_world_item_spell(
-                    window,
-                    self.character,
-                    self.holder,
-                    fence,
-                    request,
-                    None,
-                    SpellFieldOrigin::System,
+            let passes = crate::durability::track_holder_use(async {
+                let result = self
+                    .root
+                    .commit_world_item_spell(
+                        window,
+                        self.character,
+                        self.holder,
+                        fence,
+                        request,
+                        None,
+                        SpellFieldOrigin::System,
+                    )
+                    .await;
+                (
+                    result,
+                    crate::durability::checkout_refusal_ended_attempt(false),
                 )
-                .await;
+            });
+            let (result, refused) = passes.await;
             match result {
                 Ok(_) => {
                     #[cfg(test)]
@@ -143,6 +150,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ShotPayment::Paid
                 }
                 Err(_) if window.commit_called() => ShotPayment::Unknown,
+                Err(_) if refused.is_some() => {
+                    writing.never_ran();
+                    ShotPayment::Refused
+                }
                 Err(_) => ShotPayment::Refused,
             }
         })

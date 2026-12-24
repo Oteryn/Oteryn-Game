@@ -282,6 +282,11 @@ pub(super) struct Writing<'a> {
 }
 
 impl Writing<'_> {
+    /// The write was refused before any SQL, so the copy still states what is stored.
+    pub(super) fn never_ran(mut self) {
+        self.armed = false;
+    }
+
     /// Takes the committed imbuement times instead of dropping the worn copy, when they
     /// follow exactly from the times the copy holds.
     pub(super) fn imbuements_debited(mut self, debits: &[ImbuementElapsed]) {

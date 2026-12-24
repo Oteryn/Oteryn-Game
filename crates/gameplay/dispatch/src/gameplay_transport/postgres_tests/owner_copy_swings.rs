@@ -2,11 +2,13 @@
 //! input through its writer is used by the next swing.
 use super::full_world_support::*;
 use super::kill_reward_e2e_fixtures::scenario_thread;
+use crate::durability::DurabilityRoot;
 use crate::durability::character_equipment::EquippedItem;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::observe_passes;
 use crate::gameplay_transport::actor_spell::TrainingSave;
 use crate::gameplay_transport::equipment_move::move_equipment;
+use crate::gameplay_transport::fixture_checkout;
 use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
 use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
 use oteryn_gameplay_quests::quest::task_board::{
@@ -27,6 +29,7 @@ const RAT_HEALTH: i64 = 1_000_000;
 enum Case {
     Melee,
     Quiver,
+    Crowded,
     Wand,
 }
 
@@ -48,6 +51,11 @@ fn owner_copy_melee_swings_follow_every_writer_postgres() -> TestResult {
 #[test]
 fn owner_copy_quiver_shots_follow_the_stored_count_postgres() -> TestResult {
     run_case("owner-copy-quiver", Case::Quiver)
+}
+
+#[test]
+fn ranged_shots_leave_the_bow_behind_eight_waiting_owners_postgres() -> TestResult {
+    run_case("owner-copy-crowded", Case::Crowded)
 }
 
 #[test]
@@ -123,6 +131,7 @@ fn scenario(case: Case) -> TestResult {
             let outcome = match case {
                 Case::Melee => melee(&h, &mut owner, fight).await,
                 Case::Quiver => quiver(&h, &mut owner, fight).await,
+                Case::Crowded => crowded(&h, &mut owner, fight).await,
                 Case::Wand => wand(&mut owner, fight).await,
             };
             drop(owner);
@@ -145,7 +154,7 @@ async fn seed_items(h: &Harness, case: Case) -> TestResult {
         .await?;
     let items: &[(u8, &str, u32)] = match case {
         Case::Melee => &[(90, SWORD, 1)],
-        Case::Quiver => &[(70, BOW, 1), (72, QUIVER, 1), (74, ARROW, 100)],
+        Case::Quiver | Case::Crowded => &[(70, BOW, 1), (72, QUIVER, 1), (74, ARROW, 100)],
         Case::Wand => &[(70, WAND, 1)],
     };
     for &(seed, key, quantity) in items {
@@ -169,7 +178,7 @@ async fn seed_items(h: &Harness, case: Case) -> TestResult {
                     .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?
             }
             (_, case) => {
-                let slot = if seed == 70 && matches!(case, Case::Quiver) { 5_i16 } else { 6 };
+                let slot = if seed == 70 && matches!(case, Case::Quiver | Case::Crowded) { 5_i16 } else { 6 };
                 sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
                     .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(slot).bind(id(seed).as_slice()).execute(&mut *tx).await?
             }
@@ -456,5 +465,79 @@ async fn quiver(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Tes
     assert!(swing(owner, fight).await?.0 > 0);
     assert_eq!(stored_arrows(h).await?, 82);
     assert_eq!(copied_arrows(owner, session), Some(82));
+    Ok(())
+}
+
+/// One owner that always waits for the write connection with a place in its queue.
+async fn keep_busy(root: &DurabilityRoot, served: &std::sync::atomic::AtomicU32) -> TestResult {
+    loop {
+        let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+        let place = root.holder_waiter_by(deadline).ok_or("a queue place")?;
+        loop {
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return Err("a waiting owner was never served".into());
+            }
+            root.wait_holder_turn(now, deadline).await;
+            if let Ok(pass) = fixture_checkout(root.checkout_semantic_pass()) {
+                pass.run(|_, _| {
+                    Box::pin(async {
+                        tokio::time::sleep(Duration::from_millis(2)).await;
+                        Ok(())
+                    })
+                })
+                .await?;
+                served.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        drop(place);
+    }
+}
+
+/// The combat tick is background work. Its shots must still be paid and hit while eight
+/// owners with a place in the queue keep the write connection busy without a gap.
+async fn crowded(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+    cold(owner, fight).await?;
+    let stored = stored_arrows(h).await?;
+    let before = health(owner, fight).await?;
+    let served = std::sync::atomic::AtomicU32::new(0);
+    let busy = || DurabilityRoot::with_holder_owner(keep_busy(&h.root, &served));
+    let shots = async {
+        while served.load(std::sync::atomic::Ordering::Relaxed) < 8 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        for shot in 1..=8 {
+            let others = served.load(std::sync::atomic::Ordering::Relaxed);
+            DurabilityRoot::with_background_holder(swing(owner, fight)).await?;
+            assert_eq!(stored_arrows(h).await?, stored - shot, "shot {shot}");
+            assert!(
+                served.load(std::sync::atomic::Ordering::Relaxed) > others,
+                "the connection was not contended"
+            );
+        }
+        TestResult::Ok(())
+    };
+    let crowd = async {
+        tokio::try_join!(
+            busy(),
+            busy(),
+            busy(),
+            busy(),
+            busy(),
+            busy(),
+            busy(),
+            busy()
+        )
+    };
+    tokio::select! {
+        shots = shots => shots?,
+        ended = crowd => {
+            ended?;
+            return Err("the waiting owners ended".into());
+        }
+    }
+    assert!(health(owner, fight).await? < before, "the shots hit");
     Ok(())
 }

@@ -251,6 +251,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn drain_auto_attacks_at_time(&self, now: Option<SemanticTimeMicros>) {
+        let mut starved = false;
+        let ((), busy) = crate::gameplay_transport::observe_parking(Box::pin(
+            self.auto_attack_turn(now, &mut starved),
+        ))
+        .await;
+        let served = starved && self.fire_starved_swings(now).await;
+        if !served && let Some(busy) = busy {
+            crate::gameplay_transport::flag_busy(busy);
+        }
+    }
+
+    /// Repeats the pass for the swings that found the write connection busy, now with a place
+    /// in its queue. The combat tick is background work and may take none, so on a busy channel
+    /// its single attempt loses to the waiting owners every time and an arrow never leaves the
+    /// bow. The wait holds neither the lane nor a guard and is bounded by the command window.
+    /// One waiter serves the whole Channel: a pass runs every attacker that is due.
+    async fn fire_starved_swings(&self, now: Option<SemanticTimeMicros>) -> bool {
+        use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_RETRY_FLOOR};
+        let waiting = Arc::clone(&self.states.attack.lock().await.starved_turn);
+        let Ok(_waiting) = waiting.try_lock_owned() else {
+            return false;
+        };
+        crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async move {
+            let deadline = Instant::now() + COMMAND_HOLDER_WINDOW;
+            let Some(_place) = self.root.holder_waiter_by(deadline) else {
+                return false;
+            };
+            loop {
+                let earliest = Instant::now() + HOLDER_RETRY_FLOOR;
+                if !self.root.wait_holder_turn(earliest, deadline).await
+                    || Instant::now() >= deadline
+                {
+                    return false;
+                }
+                let mut starved = false;
+                crate::gameplay_transport::observe_parking(Box::pin(
+                    self.auto_attack_turn(now, &mut starved),
+                ))
+                .await;
+                if !starved {
+                    return true;
+                }
+            }
+        }))
+        .await
+    }
+
+    /// One pass. `starved` tells that a due swing was not made because the write connection was
+    /// busy; that swing kept its clock, its ordinal and its ammunition.
+    async fn auto_attack_turn(&self, now: Option<SemanticTimeMicros>, starved: &mut bool) {
         let Some(room) = self.rooms().gate_auto_attack() else {
             return;
         };
@@ -394,7 +444,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
-        let Some(mut pvp_permit) = self.optional_spell_lane_permit().await else {
+        let (permit, refused) =
+            crate::durability::observe_checkout_refusal(self.optional_spell_lane_permit()).await;
+        let Some(mut pvp_permit) = permit else {
+            // The lane can hold a parked shot whose receipt needs the write connection.
+            *starved |= refused.is_some();
             return;
         };
         // A failed native health callback retains its original occurrence.
@@ -702,8 +756,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 drop(objects);
                 drop(states);
                 drop(runtime);
-                let legality = self
-                    .read_pvp_target(
+                let (legality, refused) =
+                    crate::durability::observe_checkout_refusal(self.read_pvp_target(
                         &pvp_permit,
                         room,
                         selected.swing.lineage,
@@ -712,8 +766,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         staged_equipment,
                         #[cfg(test)]
                         super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
-                    )
+                    ))
                     .await;
+                *starved |= refused.is_some() && legality.is_err();
                 (runtime, states, objects, attack) = self.lock_attack_owners().await;
                 let Some(index) = attack.index(actor, session) else {
                     continue;
@@ -777,35 +832,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 drop(objects);
                 drop(states);
                 drop(runtime);
-                let prepared = self
-                    .prepare_ranged_shot(
-                        &pvp_permit,
-                        room,
-                        content,
-                        actor,
-                        session,
-                        &selected,
-                        &staged,
-                    )
+                let ((prepared, players_read), refused) =
+                    crate::durability::observe_checkout_refusal(async {
+                        let prepared = self
+                            .prepare_ranged_shot(
+                                &pvp_permit,
+                                room,
+                                content,
+                                actor,
+                                session,
+                                &selected,
+                                &staged,
+                            )
+                            .await;
+                        let players_read = match &prepared {
+                            Some(attempt) => {
+                                self.read_shot_players(
+                                    &pvp_permit,
+                                    room,
+                                    selected.swing.lineage,
+                                    oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+                                        modes: modes.0,
+                                        expert: modes.1,
+                                    },
+                                    attempt,
+                                    &mut players,
+                                    &equipment,
+                                )
+                                .await
+                            }
+                            None => false,
+                        };
+                        (prepared, players_read)
+                    })
                     .await;
-                let players_read = match &prepared {
-                    Some(attempt) => {
-                        self.read_shot_players(
-                            &pvp_permit,
-                            room,
-                            selected.swing.lineage,
-                            oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                                modes: modes.0,
-                                expert: modes.1,
-                            },
-                            attempt,
-                            &mut players,
-                            &equipment,
-                        )
-                        .await
-                    }
-                    None => false,
-                };
+                *starved |= refused.is_some() && !players_read;
                 (runtime, states, objects, attack) = self.lock_attack_owners().await;
                 let Some(mut attempt) = prepared.filter(|_| players_read) else {
                     continue;
@@ -876,7 +937,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     drop(objects);
                     drop(states);
                     drop(runtime);
-                    let payment = self.commit_ranged_shot(&mut window).await;
+                    let (payment, refused) = crate::durability::observe_checkout_refusal(
+                        self.commit_ranged_shot(&mut window),
+                    )
+                    .await;
+                    *starved |=
+                        refused.is_some() && matches!(payment, ranged::ShotPayment::Refused);
                     (runtime, states, objects, attack) = self.lock_attack_owners().await;
                     match payment {
                         ranged::ShotPayment::Paid => {
