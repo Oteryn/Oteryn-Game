@@ -405,9 +405,18 @@ async fn fetch_real(
         native_admission_source::http1_mtls::exchange(descriptor, operation, &encoded, &mut permit)
             .await
             .map_err(|error| format!("S1 exchange: {error:?}"))?;
-    let Ok(Response::Observed(observation)) = decode_response(&request, &source_authority(), &raw)
-    else {
-        return Err("Platform did not return an authoritative observation".into());
+    let observation = match decode_response(&request, &source_authority(), &raw) {
+        Ok(Response::Observed(observation)) => observation,
+        Ok(Response::Failure(failure)) => {
+            return Err(format!("Platform refused the observation: {failure:?}").into());
+        }
+        Err(error) => {
+            return Err(format!(
+                "Platform did not return an authoritative observation: {error:?} bytes={}",
+                raw.len()
+            )
+            .into());
+        }
     };
     Ok((observation, raw))
 }
