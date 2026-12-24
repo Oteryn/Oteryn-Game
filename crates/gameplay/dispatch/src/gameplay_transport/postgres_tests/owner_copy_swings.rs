@@ -283,6 +283,12 @@ async fn melee(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Test
         assert!(owner.states.owner_copies.access(session).is_some());
     }
 
+    // Party bonuses: the projection of this second says that the player has no party, so the
+    // evaluation after it reads nothing.
+    assert!(owner.refresh_source_party_presence(actor, session).await);
+    let (_, passes) = observe_passes(owner.refresh_source_party_serene(actor, session)).await;
+    assert_eq!(passes, 0, "Serene without a party");
+
     // Worn equipment: a sword from the backpack replaces the bare fists.
     let equipped = move_equipment(
         owner,

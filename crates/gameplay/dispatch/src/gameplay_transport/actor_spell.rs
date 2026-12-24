@@ -209,6 +209,7 @@ pub struct ChannelSpellStates {
         Option<crate::durability::native_map_items_abi::NativeMapOwnerBinding>,
     pub(in crate::gameplay_transport) next_map_initialization_pass_us: u64,
     pub(in crate::gameplay_transport) next_party_deadline_pass_us: u64,
+    pub(in crate::gameplay_transport) next_splash_expiry_pass_us: u64,
     pub(in crate::gameplay_transport) monster_summons: crate::monster_summon::NativeSummonOwner,
     pub(super) quest_combat_gates: super::quest_callbacks::personal_encounter::CombatGates,
     pub(super) soul_war_callbacks: super::soul_war_callbacks::SoulWarCallbacks,
@@ -402,6 +403,7 @@ impl Default for ChannelSpellStates {
             source_map_initialized: Default::default(),
             next_map_initialization_pass_us: Default::default(),
             next_party_deadline_pass_us: Default::default(),
+            next_splash_expiry_pass_us: Default::default(),
             monster_melee: Default::default(),
             monster_spells: Default::default(),
             monster_chains: None,
@@ -495,6 +497,16 @@ impl ChannelSpellStates {
         });
         self.charm_states.push((actor, session, state));
         true
+    }
+
+    /// One splash expiry pass per second for the whole Channel: the caller that gets `true`
+    /// makes it.
+    pub(in crate::gameplay_transport) fn claim_splash_expiry_pass(&mut self, now_us: u64) -> bool {
+        let due = now_us >= self.next_splash_expiry_pass_us;
+        if due {
+            self.next_splash_expiry_pass_us = now_us.saturating_add(1_000_000);
+        }
+        due
     }
 
     pub(in crate::gameplay_transport) fn charm_state(

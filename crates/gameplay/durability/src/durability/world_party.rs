@@ -136,7 +136,9 @@ pub async fn read_world_party_for_scope_actor_in_transaction(
     read_world_party_for_presence_in_transaction(tx, root, scope, &presence).await
 }
 
-async fn read_world_party_for_presence_in_transaction(
+/// Physical presence was sampled from the Channel owner before this transaction; the caller
+/// proves it again (`CurrentPartyPresence::matches_current`) before it uses the membership.
+pub async fn read_world_party_for_presence_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &super::DurabilityRoot,
     scope: &super::spell_item_transaction::SpellItemScopeAuthority,

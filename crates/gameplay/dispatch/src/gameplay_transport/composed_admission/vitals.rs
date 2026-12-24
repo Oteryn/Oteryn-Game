@@ -297,15 +297,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         // I10a: the real one-second Channel cadence owns splash expiry, independently of
-        // another fluid use or a map/object read.
-        let _ = self
-            .root
-            .expire_item_fluid_splashes(
-                self.character,
-                *self.world_id.as_bytes(),
-                *self.channel_id.as_bytes(),
-            )
-            .await;
+        // another fluid use or a map/object read. The first player of each second makes the
+        // pass for the whole Channel.
+        if self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .claim_splash_expiry_pass(self.owner_now().get())
+        {
+            let _ = self
+                .root
+                .expire_item_fluid_splashes(
+                    self.character,
+                    *self.world_id.as_bytes(),
+                    *self.channel_id.as_bytes(),
+                )
+                .await;
+        }
         self.load_wheel_gift(actor, game_session_id).await;
         // Creature work belongs to the shared source-owner cycle. A connection's
         // vitals refresh must not census or qualify the world's monster population.

@@ -182,7 +182,7 @@ impl CurrentPartyPresence {
         (self.actor, self.session)
     }
 
-    pub(in crate::durability) fn binding(&self) -> oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding {
+    pub fn binding(&self) -> oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding {
         self.binding
     }
 
@@ -192,7 +192,7 @@ impl CurrentPartyPresence {
             && runtime.player_control_facts(self.actor, self.session) == Ok(self.control)
     }
 
-    pub(in crate::durability) async fn current_character_in_transaction(
+    pub async fn current_character_in_transaction(
         &self,
         tx: &mut Transaction<'_, Postgres>,
         root: &DurabilityRoot,
