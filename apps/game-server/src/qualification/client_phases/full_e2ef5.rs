@@ -1768,11 +1768,25 @@ async fn rune_use(
         }),
     })
     .map_err(|error| format!("rune USE encode: {error:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
-    let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
-        .map_err(|error| format!("rune refusal decode: {error:?}"))?;
-    let disposition =
-        wire::decode_use_result(payload).map_err(|error| format!("rune USE decode: {error:?}"))?;
+    let before = rune_quantity(client, reference)?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    // A busy server refuses the USE without spending the rune: press it again, as a player does.
+    let (reply, disposition) = loop {
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        let (result, _) =
+            oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
+                .map_err(|error| format!("rune refusal decode: {error:?}"))?;
+        let disposition = wire::decode_use_result(result)
+            .map_err(|error| format!("rune USE decode: {error:?}"))?;
+        if disposition != wire::UseDisposition::Rejected
+            || rune_quantity(client, reference)? != before
+            || tokio::time::Instant::now() >= deadline
+        {
+            break (reply, disposition);
+        }
+        evidence(&format!("busy rune USE repeated: definition={reference}"));
+        client.service_liveness(Duration::from_millis(100)).await?;
+    };
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
             "native rune command status={:?} disposition={disposition:?}",
