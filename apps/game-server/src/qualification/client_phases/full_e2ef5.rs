@@ -1337,9 +1337,29 @@ pub(super) async fn with_observer_liveness<T>(
     observer: &mut DevClientSession,
     operation: impl std::future::Future<Output = TestResult<T>>,
 ) -> TestResult<T> {
+    observe_liveness(observer, true, operation).await
+}
+
+// The same for a player whose pushed evidence nobody reads: a long walk in a busy street
+// pushes more deltas than the session queues, and an undrained queue ends that session.
+pub(super) async fn with_idle_observer<T>(
+    observer: &mut DevClientSession,
+    operation: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
+    observe_liveness(observer, false, operation).await
+}
+
+async fn observe_liveness<T>(
+    observer: &mut DevClientSession,
+    keep_events: bool,
+    operation: impl std::future::Future<Output = TestResult<T>>,
+) -> TestResult<T> {
     let mut operation = std::pin::pin!(operation);
     let mut completed = None;
     loop {
+        if !keep_events {
+            observer.take_events();
+        }
         let mut service = std::pin::pin!(observer.service_liveness(Duration::from_millis(50)));
         let serviced = std::future::poll_fn(|context| {
             if completed.is_none()
@@ -1897,7 +1917,7 @@ async fn paralyze(
     let result: TestResult = tokio::time::timeout(Duration::from_secs(140), async {
         let path = route(world, tile(peer.world_spatial().actor_position)?, |at| rune_corridor(world, at).is_some())
             .ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
-        with_observer_liveness(client, walk(&mut peer, world, &path)).await?;
+        with_idle_observer(client, walk(&mut peer, world, &path)).await?;
         let cells = rune_corridor(world, tile(peer.world_spatial().actor_position)?)
             .ok_or("C16b target corridor vanished")?;
         let caster_path = route(world, tile(client.world_spatial().actor_position)?, |at|
@@ -1905,7 +1925,7 @@ async fn paralyze(
                 && at.x.abs_diff(cells[0].x).max(at.y.abs_diff(cells[0].y)) <= 3
                 && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone()))
             .ok_or("C16b caster cannot approach the independent target")?;
-        with_observer_liveness(&mut peer, walk(client, world, &caster_path)).await?;
+        with_idle_observer(&mut peer, walk(client, world, &caster_path)).await?;
         let target_level = level(&mut peer).await?;
         let ground = world.ground_speed(cells[0]);
         let baseline = with_observer_liveness(client, cadence_leg(&mut peer, &cells)).await?;
@@ -1914,7 +1934,7 @@ async fn paralyze(
         }
         let back = route(world, tile(peer.world_spatial().actor_position)?, |at| at == cells[0])
             .ok_or("C16b target cannot return to speed trial start")?;
-        with_observer_liveness(client, walk(&mut peer, world, &back)).await?;
+        with_idle_observer(client, walk(&mut peer, world, &back)).await?;
         row.pass("target-baseline", peer.last_server_sequence());
         client.service_liveness(Duration::from_millis(50)).await?;
         let target = peer.world_entities().and_then(|entities|
@@ -1947,7 +1967,7 @@ async fn paralyze(
             return Err("C16b paralysis failed to expire to the original target speed".into());
         }
         row.pass("target-expiry", peer.last_server_sequence());
-        row.pass("fresh-admission-rune-custody", with_observer_liveness(&mut peer,
+        row.pass("fresh-admission-rune-custody", with_idle_observer(&mut peer,
             rune_rejoin(client, clients, 0xb2, &[(reference, remaining)])).await?);
         Ok(())
     }).await.map_err(|_| {
@@ -1955,7 +1975,7 @@ async fn paralyze(
         "C16b independent-target journey exceeded 140s"
     })?;
     // The second character is restored/closed even when a positive cast fails.
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut peer, world)).await;
+    let cleanup = with_idle_observer(client, rune_cleanup(&mut peer, world)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP C16b peer cleanup: {error}"));
     }
@@ -3028,9 +3048,9 @@ async fn challenge(
     let mut peer = admit_row(clients, 0xc5, 1).await?;
     let result = tokio::time::timeout(Duration::from_secs(130), async {
         // A shield, a weapon or armor blocks most swings of a rat; the row needs hits that land.
-        with_observer_liveness(&mut peer, unequip(client, &BLOCKING)).await?;
-        with_observer_liveness(client, unequip(&mut peer, &BLOCKING)).await?;
-        let monster = with_observer_liveness(client, rat(&mut peer, world))
+        with_idle_observer(&mut peer, unequip(client, &BLOCKING)).await?;
+        with_idle_observer(client, unequip(&mut peer, &BLOCKING)).await?;
+        let monster = with_idle_observer(client, rat(&mut peer, world))
             .await?
             .entity;
         row.pass(
@@ -3060,8 +3080,8 @@ async fn challenge(
         .ok_or_else(|| format!(
             "C17d no player route to Challenge range from={from:?} rat={target_at:?} victim={victim_at:?}"
         ))?;
-        with_observer_liveness(&mut peer, walk_town_actions(client, world, &path)).await?;
-        with_observer_liveness(&mut peer, spell_ready(client, spell)).await?;
+        with_idle_observer(&mut peer, walk_town_actions(client, world, &path)).await?;
+        with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
         monster_hit(&mut peer, client, monster, 10).await?;
@@ -3146,7 +3166,7 @@ async fn challenge(
                     .is_some_and(|tile| !tile.protection_zone())
         })
         .ok_or("C17d no ordinary same-floor retreat within monster perception after expiry")?;
-        with_observer_liveness(&mut peer, walk(client, world, &retreat)).await?;
+        with_idle_observer(&mut peer, walk(client, world, &retreat)).await?;
         let expiry = monster_hit(&mut peer, client, monster, 30).await?;
         let monster_at = creature(client, monster)?.position;
         let caster_at = client.world_spatial().actor_position;
@@ -3169,14 +3189,14 @@ async fn challenge(
             );
         }
         row.pass("expiry-normal-targeting", expiry);
-        with_observer_liveness(&mut peer, combat_rejoin(row, client, clients, world, 0xc6)).await
+        with_idle_observer(&mut peer, combat_rejoin(row, client, clients, world, 0xc6)).await
     })
     .await
     .map_err(|_| {
         *peer_cancelled = true;
         "C17d 130s peer journey deadline; required actions unproven"
     })?;
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut peer, world)).await;
+    let cleanup = with_idle_observer(client, rune_cleanup(&mut peer, world)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP C17d peer cleanup: {error}"));
     }
@@ -3861,7 +3881,7 @@ async fn companion_logout(
             },
         )
         .ok_or("companion observer cannot reach logout site")?;
-        with_observer_liveness(client, walk(&mut observer, world, &path)).await?;
+        with_idle_observer(client, walk(&mut observer, world, &path)).await?;
         for entity in owned {
             creature(&observer, *entity)?;
         }
@@ -3923,7 +3943,7 @@ async fn companion_logout(
         Ok((returned, removal))
     }
     .await;
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut observer, world)).await;
+    let cleanup = with_idle_observer(client, rune_cleanup(&mut observer, world)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP companion observer cleanup: {error}"));
     }
@@ -4213,7 +4233,7 @@ async fn companion_owner_death(
             }
         }
     }.await;
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut observer, world)).await;
+    let cleanup = with_idle_observer(client, rune_cleanup(&mut observer, world)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP death observer cleanup: {error}"));
     }
