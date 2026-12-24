@@ -1,4 +1,4 @@
-//! Doors, ladders, holes and rope spots used from the memory of the Channel (channel memory save
+//! Doors, keys, ladders, holes and rope spots used from the memory of the Channel (channel memory save
 //! design 8.3, step 9).
 //!
 //! Such a use reads and changes only what the Channel holds: the map, the position, the level
@@ -15,7 +15,7 @@ use crate::foundation::ExactActorRef;
 use crate::map::boot::BundleMap;
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
 };
 
 pub(super) fn answered(disposition: UseDisposition) -> UseOutcome {
@@ -71,8 +71,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await?
             }
             None => {
-                self.climb_from_memory(actor, command, fence, intent, (source, target))
-                    .await?
+                let key = match (&intent.use_with_map_item, source) {
+                    (Some(MapUseTarget::Object(door)), Some(ItemKey::Instance(key))) => {
+                        self.use_bundle_key_from_memory(actor, command, key, door)
+                            .await
+                    }
+                    _ => None,
+                };
+                match key {
+                    Some(outcome) => outcome,
+                    None => {
+                        self.climb_from_memory(actor, command, fence, intent, (source, target))
+                            .await?
+                    }
+                }
             }
         };
         if outcome.disposition == UseDisposition::Committed {
