@@ -91,11 +91,11 @@ fn carried() -> ItemUseInventory {
                 entry(4, "rune", 10, 2),
             ],
             fluids: BTreeMap::new(),
-            bound: Default::default(),
         }),
         nested: vec![(id(2), entry(5, "arrow", 70, 1))],
         keys: Vec::new(),
         fluids: BTreeMap::new(),
+        bound: Default::default(),
     }
 }
 
@@ -310,9 +310,9 @@ fn a_drop_with_a_rule_of_its_own_is_left_to_the_transaction() {
     }
     left(&before, 3, Some(0));
     let mut bound = carried();
-    bound.bound.insert(id(3));
-    left(&bound, 3, None);
+    bound.bound.insert(id(4));
+    left(&bound, 4, None);
     // The part that is split off a bound stack may be bound as well.
-    let split = planned(&bound, &into(3, Some(5), 1), None);
+    let split = planned(&bound, &into(4, Some(5), 2), None);
     left(&split.after, 202, None);
 }

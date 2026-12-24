@@ -88,11 +88,11 @@ fn carried() -> ItemUseInventory {
             backpack: entry(1, "bag", 1, 0).item,
             entries: vec![entry(2, "arrow", 60, 5)],
             fluids: BTreeMap::new(),
-            bound: Default::default(),
         }),
         nested: Vec::new(),
         keys: Vec::new(),
         fluids: BTreeMap::new(),
+        bound: Default::default(),
     }
 }
 
@@ -113,7 +113,7 @@ fn request(item: u8, key: &str) -> ItemTransferRequest {
     ItemTransferRequest {
         weight_generation_digest: [1; 32],
         command: CommandRef::new(
-            GameSessionId::from_bytes(id(150)).expect("a session"),
+            GameSessionId::decode(&id(150)).expect("a session"),
             CommandId::new(1).expect("a command"),
         ),
         source_item_instance_id: id(item),
