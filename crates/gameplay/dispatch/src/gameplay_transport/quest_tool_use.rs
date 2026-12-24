@@ -652,9 +652,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         // Some of these tools take the corpse with what is in it. The lane is held, so the use is
-        // refused while loot from it is unsaved.
+        // tried again while loot from it is unsaved.
         let used: Vec<_> = corpse.into_iter().collect();
         let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&used)) else {
+            super::command_write::park_unsaved_corpse();
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         // Reserve only the participants during the Character commit.

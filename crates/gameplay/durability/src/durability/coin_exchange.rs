@@ -235,10 +235,13 @@ impl DurabilityRoot {
         let diagnostic_root = self.root_identity();
         let result = self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, (content, issued, retained_item_use)| Box::pin(async move {
             macro_rules! commit_exchange {
-                ($transaction:expr, $phase:literal) => {{
+                ($transaction:expr, $phase:literal) => {
+                    commit_exchange!($transaction, $phase, commit)
+                };
+                ($transaction:expr, $phase:literal, $end:ident) => {{
                     #[cfg(any(test, feature = "test-support"))]
                     let probe = audit_commit_probe::CommitProbe::start(diagnostic_root, command, $phase, deadline);
-                    let commit = $transaction.commit(deadline);
+                    let commit = $transaction.$end(deadline);
                     #[cfg(any(test, feature = "test-support"))]
                     let commit = async {
                         if $phase == "finalization"
@@ -274,13 +277,13 @@ impl DurabilityRoot {
                 let stored: Option<Vec<u8>> = row.try_get("item_source")?;
                 if stored.as_deref() != source.as_ref().map(|id| id.as_slice()) {
                     // NPC resume must never execute or acknowledge an item-use receipt.
-                    if source.is_none() { commit_exchange!(tx, "retained_read")?; return Ok(None); }
+                    if source.is_none() { commit_exchange!(tx, "retained_read", commit_read)?; return Ok(None); }
                     return Err(DurabilityError::InvalidStoredState);
                 }
                 *retained_item_use = source.is_some();
             }
             if existing.is_none() {
-                let Some(request) = request.as_ref() else { commit_exchange!(tx, "retained_read")?; return Ok(None); };
+                let Some(request) = request.as_ref() else { commit_exchange!(tx, "retained_read", commit_read)?; return Ok(None); };
                 let content = content.ok_or(DurabilityError::Unavailable)?;
                 if request.npc_generation == 0 || request.catalogue_revision == 0 || request.conversation_revision == 0 || request.npc_key.is_empty() || request.npc_key.len() > 512 {
                     return Err(DurabilityError::InvalidStoredState);

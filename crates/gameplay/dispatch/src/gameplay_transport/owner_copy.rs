@@ -285,6 +285,8 @@ struct World {
     drops: u64,
     publication: Option<String>,
     optional_pvp: Option<bool>,
+    /// The city of the World's robbery, as the last proof read found it.
+    robbed_city: Option<String>,
 }
 
 #[derive(Default)]
@@ -719,6 +721,15 @@ impl OwnerCopies {
         copies.world.optional_pvp
     }
 
+    /// Whether the World's current robbery concerns `city`. `None` while nothing is proven: the
+    /// caller then reads the occurrence. Any Channel of the World can write it, so the answer
+    /// may be as old as the last proof read and decides no money: a settlement proves the bank
+    /// open again.
+    pub(super) fn robbery_in(&self, city: &str) -> Option<bool> {
+        let copies = self.proven()?;
+        Some(copies.world.robbed_city.as_deref() == Some(city))
+    }
+
     /// Arm before a write of `part`.
     pub(super) fn writing(&self, whose: Whose, part: Part) -> Writing<'_> {
         Writing {
@@ -788,11 +799,13 @@ impl OwnerCopies {
             }
             copies.world.drops = copies.drops;
             copies.world.optional_pvp = None;
+            copies.world.robbed_city = None;
             copies.proven = None;
             copies.replaced |= watch.standing == OwnerStanding::Replaced;
             return copies.replaced;
         }
         copies.proven = Some(round.started);
+        copies.world.robbed_city.clone_from(&watch.robbed_city);
         if copies.world.publication != watch.publication {
             copies.world.drops = copies.next_drop();
             copies.world.optional_pvp = None;

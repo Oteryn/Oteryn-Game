@@ -701,9 +701,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             transition_key: callback.key.clone(),
             cause: QuestCause::Use(command_ref),
         };
-        // The corpse changes under the lane, so the use is refused while loot from it is unsaved.
+        // The corpse changes under the lane, so the use is tried again while loot from it is unsaved.
         let used = [corpse.item.item_instance_id];
         let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&used)) else {
+            crate::gameplay_transport::command_write::park_unsaved_corpse();
             return result(UseDisposition::Rejected);
         };
         let retained = self.states.command_ingress.pending(command_ref);

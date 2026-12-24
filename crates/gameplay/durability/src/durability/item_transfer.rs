@@ -677,23 +677,39 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let backpack = match load_slot(&mut tx, character_id).await? {
-                        Some(slot) => {
-                            let entries = load_entries(&mut tx, slot.item_instance_id).await?;
-                            let fluids = load_fluids(&mut tx, &entries).await?;
-                            Some(CharacterBackpack {
-                                backpack: slot,
-                                entries,
-                                fluids,
-                            })
-                        }
-                        None => None,
-                    };
+                    let backpack = load_backpack(&mut tx, character_id).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(backpack))
                 })
             })
             .await?
+    }
+
+    /// The same backpack as of one snapshot, on a read connection when the root has one. For
+    /// an owner whose own commit proves the backpack again.
+    pub async fn observe_character_backpack(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<Option<CharacterBackpack>> {
+        if !self.has_read_connections() {
+            return self.read_character_backpack(authority, character_id).await;
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ItemTransferError::AuthorityRejected)?;
+        Ok(self
+            .run_pooled_read(&mut (), move |connection, deadline, ()| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::db::begin_observation_transaction(connection, deadline).await?;
+                    super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
+                    let backpack = load_backpack(&mut tx, character_id).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(backpack)
+                })
+            })
+            .await?)
     }
 
     /// D3-5: where the live item `item_instance_id` is as a TRANSFER source,
@@ -1781,6 +1797,22 @@ pub async fn load_slot(
         })
     })
     .transpose()
+}
+
+async fn load_backpack(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+) -> std::result::Result<Option<CharacterBackpack>, DurabilityError> {
+    let Some(backpack) = load_slot(tx, character_id).await? else {
+        return Ok(None);
+    };
+    let entries = load_entries(tx, backpack.item_instance_id).await?;
+    let fluids = load_fluids(tx, &entries).await?;
+    Ok(Some(CharacterBackpack {
+        backpack,
+        entries,
+        fluids,
+    }))
 }
 
 /// Direct entries of `parent`, newest first; bounded by the registered

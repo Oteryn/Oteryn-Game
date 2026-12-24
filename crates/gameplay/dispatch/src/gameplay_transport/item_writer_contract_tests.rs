@@ -144,7 +144,7 @@ const CORPSE_WRITERS: &[(&str, &[&str], &str)] = &[
     ("item_transfer.rs", &["item_ref_admission.rs"], "from memory it is an entry of the list"),
     ("player_death_items.rs", &[], "a new corpse of a player, which is never looted from memory"),
     ("quest_world_callback.rs", &["quest_callbacks/definition_target.rs"], ""),
-    ("raid_runner/feroxa_ground.rs", &[], "patch request to the raids lane"),
+    ("raid_runner/feroxa_ground.rs", &["raid_live_world/feroxa_map.rs"], ""),
     ("reward_claim_mint/quest_corpse.rs", &["cosmetic_item_use.rs", "quest_tool_use.rs"], ""),
     ("server_save_sweep.rs", &["server_save_countdown.rs"], ""),
     ("spell_item_temporal.rs", &[], "an item with a set end is not looted from memory"),

@@ -228,6 +228,16 @@ fn what_the_copy_does_not_hold_is_left_to_the_transaction() {
             CarriedMove::NotFromMemory
         ));
     }
+    // A swing takes its weapon and its ammunition from what is worn. No plan reaches the worn
+    // quiver or what lies in it, so an unsaved move never leaves the stored ones behind.
+    let mut armed = carried();
+    armed.equipment.push(item(6, "bag", 1));
+    for request in [into(3, None, 6), into(6, None, 2)] {
+        assert!(matches!(
+            plan(&armed, &request, None),
+            CarriedMove::NotFromMemory
+        ));
+    }
     // A corpse in the backpack.
     assert!(matches!(
         plan_carried_move(

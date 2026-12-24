@@ -150,7 +150,7 @@ impl crate::durability::DurabilityRoot {
             .bind(world_id.as_bytes().as_slice())
             .bind(channel_id.as_bytes().as_slice())
             .fetch_optional(&mut *tx).await?;
-            super::super::db::commit_semantic_transaction(tx, deadline).await?;
+            super::super::db::commit_semantic_read(tx, deadline).await?;
             Ok(target)
         })).await
     }
@@ -231,7 +231,7 @@ impl crate::durability::DurabilityRoot {
                     .bind(fence.scope_ownership_generation.get().to_string())
                     .fetch_optional(&mut *tx)
                     .await?;
-                    super::super::db::commit_semantic_transaction(tx, deadline).await?;
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
                     Ok(millis
                         .and_then(|ms| u64::try_from(ms).ok())
                         .and_then(|ms| observed.checked_add(std::time::Duration::from_millis(ms))))

@@ -105,6 +105,7 @@ fn watch(standing: OwnerStanding, sessions: Vec<WatchedSession>) -> OwnerWatch {
     OwnerWatch {
         standing,
         publication: Some("1".into()),
+        robbed_city: None,
         sessions,
     }
 }
@@ -985,6 +986,29 @@ async fn the_swing_equipment_moves_with_a_change_and_not_with_a_drop() {
     assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
     copies.forget(tag);
     assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+}
+
+/// A banker's words read the robbery from the one proof read of the Channel.
+#[tokio::test(start_paused = true)]
+async fn a_banker_knows_the_robbery_only_from_a_current_proof() {
+    let copies = OwnerCopies::default();
+    assert_eq!(copies.robbery_in("thais"), None);
+    let round = copies.begin_round();
+    let robbed = |standing, city: Option<&str>| OwnerWatch {
+        robbed_city: city.map(str::to_owned),
+        ..watch(standing, Vec::new())
+    };
+    copies.settle(&round, &robbed(OwnerStanding::Held, Some("thais")));
+    assert_eq!(copies.robbery_in("thais"), Some(true));
+    assert_eq!(copies.robbery_in("carlin"), Some(false));
+    copies.settle(&round, &robbed(OwnerStanding::Held, None));
+    assert_eq!(copies.robbery_in("thais"), Some(false));
+    tokio::time::advance(HOLD_AFTER).await;
+    assert_eq!(copies.robbery_in("thais"), None, "the proof is too old");
+    let round = copies.begin_round();
+    copies.settle(&round, &robbed(OwnerStanding::Held, None));
+    copies.settle(&round, &robbed(OwnerStanding::Suspended, Some("thais")));
+    assert_eq!(copies.robbery_in("thais"), None, "the scope is not held");
 }
 
 /// Without a proof nothing watches the equipment, but a writer of this channel still ends it.

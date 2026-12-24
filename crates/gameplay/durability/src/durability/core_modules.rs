@@ -204,7 +204,7 @@ pub use db::{
     HolderCommitError, begin_semantic_transaction, begin_transaction as begin_holder_transaction,
     commit_holder_transaction, commit_holder_transaction_with_peer,
 };
-pub use db::{MAX_WRITE_CONNECTIONS, WriteSettings};
+pub use db::{MAX_WRITE_CONNECTIONS, SlotMember, WriteSettings};
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
 #[must_use]

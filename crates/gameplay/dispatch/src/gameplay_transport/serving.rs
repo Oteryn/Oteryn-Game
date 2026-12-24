@@ -398,7 +398,10 @@ pub async fn serve_gameplay(
     // CHAT-2B: the World chat relay, when its key file is configured.
     if let Some(relay) = chat_relay::configured(
         *owners.world_id.as_bytes(),
-        owners.root.chat_relay_connect_options(),
+        (
+            owners.root.chat_relay_connect_options(),
+            owners.root.slot_member(),
+        ),
         owners.chat_relay_keys_file,
     ) {
         authority

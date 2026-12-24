@@ -973,7 +973,7 @@ mod writer {
                         } else {
                             None
                         };
-                        commit_semantic_transaction(tx, deadline).await?;
+                        crate::durability::db::commit_semantic_read(tx, deadline).await?;
                         Ok(Ok(result))
                     })
                 })

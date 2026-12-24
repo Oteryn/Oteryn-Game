@@ -48,6 +48,7 @@ pub use owner_places::OwnerPlace;
 use owner_places::OwnerPlaces;
 pub use read_pool::MAX_READ_CONNECTIONS;
 use slot_fence::SlotFence;
+pub use slot_fence::SlotMember;
 pub(super) use write_lanes::LaneUse;
 pub use write_lanes::MAX_WRITE_CONNECTIONS;
 use write_lanes::{LanePass, WriteLanes};
@@ -2044,6 +2045,12 @@ impl DurabilityRoot {
     /// holder and carries no durability work.
     pub fn chat_relay_connect_options(&self) -> Option<PgConnectOptions> {
         self.relay_options.as_deref().cloned()
+    }
+
+    /// What a connection opened with [`Self::chat_relay_connect_options`] has to join before it
+    /// writes. It does nothing while the root has no member lock.
+    pub fn slot_member(&self) -> SlotMember {
+        SlotMember::of(&self.recovery.fence)
     }
 
     /// The same verified endpoint and WP3 resource budget as the ordinary holder.

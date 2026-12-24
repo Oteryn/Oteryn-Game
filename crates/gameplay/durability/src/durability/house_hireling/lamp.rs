@@ -1,6 +1,6 @@
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
+    begin_semantic_transaction, begin_type2_transaction, commit_semantic_read,
     lock_admission_relations,
 };
 use super::super::item_transfer::CurrentCharacterItemFence;
@@ -49,7 +49,7 @@ impl DurabilityRoot {
                 .bind(current.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
             let inventory = item_use::read_use_inventory(&mut tx, &current, row.try_get("content_revision")?, row.try_get("ruleset_revision")?)
                 .await.map_err(item_error)?;
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(inventory)
         })).await
     }
@@ -78,7 +78,7 @@ impl DurabilityRoot {
                 .bind(current.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
             let inventory = item_use::read_use_inventory(&mut tx, &current, row.try_get("content_revision")?, row.try_get("ruleset_revision")?)
                 .await.map_err(item_error)?;
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(inventory)
         })).await
     }

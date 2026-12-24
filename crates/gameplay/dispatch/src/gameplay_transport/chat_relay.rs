@@ -43,6 +43,7 @@ use crate::chat::relay::{
     seal,
 };
 use crate::domain::character_name::CharacterName;
+use crate::durability::SlotMember;
 
 /// The environment variable naming the relay key file: one key per line,
 /// `<key_id> <activate_at_micros> <base64 of 32 bytes>`. Unset means no relay.
@@ -123,7 +124,7 @@ fn uuid_text(bytes: &[u8; 16]) -> String {
 /// Unusable configuration is reported once, by reason only.
 pub fn configured(
     world: [u8; 16],
-    options: Option<PgConnectOptions>,
+    (options, member): (Option<PgConnectOptions>, SlotMember),
     keys_file: Option<&std::path::Path>,
 ) -> Option<ChatRelay> {
     let env_path;
@@ -142,7 +143,10 @@ pub fn configured(
     )
     .map_err(|_| RelayConfigError::File)
     .and_then(|content| parse_keys(&content))
-    .and_then(|ring| ChatRelay::new(ring, world, options.ok_or(RelayConfigError::Endpoint)?));
+    .and_then(|ring| {
+        let options = options.ok_or(RelayConfigError::Endpoint)?;
+        ChatRelay::of_member(ring, world, options, member)
+    });
     match relay {
         Ok(relay) => Some(relay),
         Err(error) => {
@@ -173,23 +177,25 @@ macro_rules! logging_pinned_off {
 }
 
 /// The pool of the relay: every connection it opens pins logging off first, and a refused pin
-/// marks the relay `refused` for good.
-fn relay_pool(options: PgConnectOptions, refused: Arc<AtomicBool>) -> PgPool {
+/// marks the relay `refused` for good. After that it joins the slot of the root.
+fn relay_pool(options: PgConnectOptions, refused: Arc<AtomicBool>, member: &SlotMember) -> PgPool {
     // PostgreSQL can keep a lock wait queued after the client disconnects.
     let timeout_ms = TICK_TIMEOUT.as_millis();
     let options = options.options([
         ("lock_timeout", timeout_ms),
         ("statement_timeout", timeout_ms),
     ]);
-    PgPoolOptions::new()
+    let joining = member.clone();
+    let pool = PgPoolOptions::new()
         .max_connections(POOL_CONNECTIONS)
         .min_connections(0)
         .acquire_timeout(ACQUIRE_TIMEOUT)
         .after_connect(move |connection, _meta| {
             let refused = Arc::clone(&refused);
+            let member = joining.clone();
             Box::pin(async move {
                 match pin_logging_off(connection).await {
-                    Ok(true) => Ok(()),
+                    Ok(true) => member.join(connection).await,
                     // The server refused a `SET`, or the session does not hold what was pinned:
                     // the relay refuses to start. Only a fixed reason leaves this function, never
                     // the server's error text.
@@ -205,7 +211,9 @@ fn relay_pool(options: PgConnectOptions, refused: Arc<AtomicBool>) -> PgPool {
                 }
             })
         })
-        .connect_lazy_with(options)
+        .connect_lazy_with(options);
+    member.register(&pool);
+    pool
 }
 
 /// Pins logging off on `connection` and reads back that the session holds the pinned values.
@@ -268,6 +276,7 @@ pub struct ChatRelay {
     channel: String,
     world: [u8; 16],
     pool: PgPool,
+    member: SlotMember,
     /// While the relay is ready (listening, the notification queue at most half full and the
     /// replay window admitting what it stamps): the clock a send stamps, microseconds, and when it
     /// was read. One value, so a send never pairs a ready state with a clock it would drop.
@@ -281,10 +290,20 @@ pub struct ChatRelay {
 }
 
 impl ChatRelay {
+    #[cfg(test)]
     pub fn new(
         ring: RelayKeyRing,
         world: [u8; 16],
         options: PgConnectOptions,
+    ) -> Result<Self, RelayConfigError> {
+        Self::of_member(ring, world, options, SlotMember::default())
+    }
+
+    fn of_member(
+        ring: RelayKeyRing,
+        world: [u8; 16],
+        options: PgConnectOptions,
+        member: SlotMember,
     ) -> Result<Self, RelayConfigError> {
         let channel = channel_name(&uuid_text(&world)).map_err(|_| RelayConfigError::World)?;
         let refused = Arc::new(AtomicBool::new(false));
@@ -292,7 +311,8 @@ impl ChatRelay {
             ring,
             channel,
             world,
-            pool: relay_pool(options, Arc::clone(&refused)),
+            pool: relay_pool(options, Arc::clone(&refused), &member),
+            member,
             clock: Mutex::new(None),
             dropped: AtomicU64::new(0),
             refused,
@@ -484,8 +504,9 @@ impl ChatRelay {
         window: &mut Option<ReplayWindow>,
         reconnect: bool,
     ) -> Result<(), Lost> {
-        // A pool connection that refused the logging pin stops the listener too.
-        if self.pin_refused() {
+        // A pool connection that refused the logging pin stops the listener too. So does the next
+        // owner of the slot, which waits until this connection has ended.
+        if self.pin_refused() || self.member.must_end() {
             return Err(Lost);
         }
         let row = sqlx::query(concat!(
