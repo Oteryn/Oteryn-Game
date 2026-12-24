@@ -136,6 +136,19 @@ pub(super) async fn logout_retrying_busy(
     mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
 }
 
+/// Logout of a session that only provisions its character: a transient Busy reply is no verdict
+/// on the row, so it is repeated within the fixture bound. The final reply must be Accepted.
+pub(super) async fn seed_logout(client: &mut DevClientSession) -> TestResult {
+    let (result, reply, attempts, timeout) = super::fixture_logout_retrying_busy(client).await?;
+    if result != Some(LogoutResult::Accepted) {
+        return Err(format!(
+            "seed logout refused: {reply}; attempts={attempts}; busy_timed_out={timeout}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// Assert the first logout, read the release once, and finish the TLS exchange.
 pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
