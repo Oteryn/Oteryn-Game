@@ -2,6 +2,7 @@ use super::super::killing_in_the_name_of_journey_fixtures::{journal_at, relog};
 use super::*;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use std::cell::Cell;
+use std::time::Duration;
 
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
 
