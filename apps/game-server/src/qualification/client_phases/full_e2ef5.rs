@@ -433,8 +433,18 @@ async fn pump(
     appearance_sequence: &mut u64,
     messages: &mut Vec<String>,
 ) -> TestResult {
+    pump_watching(client, appearance_sequence, messages, None).await
+}
+
+/// [`pump`] that also shows every vitals frame it consumes to `debit`.
+async fn pump_watching(
+    client: &mut DevClientSession,
+    appearance_sequence: &mut u64,
+    messages: &mut Vec<String>,
+    debit: Option<&mut ManaDebit>,
+) -> TestResult {
     client.service_liveness(Duration::from_millis(50)).await?;
-    observe(client, appearance_sequence, messages, None)
+    observe(client, appearance_sequence, messages, debit)
 }
 
 async fn illusion(
@@ -528,7 +538,13 @@ async fn illusion(
             )
             .into());
         }
-        pump(client, &mut appearance_sequence, &mut messages).await?;
+        pump_watching(
+            client,
+            &mut appearance_sequence,
+            &mut messages,
+            Some(&mut debit),
+        )
+        .await?;
     }
     row.pass("cast-rat", cast.result_server_sequence);
     let active_reference = own_reference(client)?;
@@ -2460,20 +2476,13 @@ async fn select_monster(
         chase: ChaseMode::Stand,
         secure: true,
     };
-    if client
-        .session_mut()
-        .set_fight_modes(&modes)
-        .await?
-        .disposition
-        != AttackIntentDisposition::Ok
-        || client
-            .session_mut()
-            .attack_target(target.as_ref())
-            .await?
-            .disposition
-            != AttackIntentDisposition::Ok
-    {
-        return Err("ordinary attack target/modes refused".into());
+    let set = client.session_mut().set_fight_modes(&modes).await?;
+    if set.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("ordinary attack modes refused: {set:?}").into());
+    }
+    let attack = client.session_mut().attack_target(target.as_ref()).await?;
+    if attack.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("ordinary attack target refused: {attack:?}").into());
     }
     client.service_liveness(Duration::from_millis(25)).await?;
     if client
@@ -2734,8 +2743,20 @@ async fn aim_comparison(
             *target = rat(client, world).await?.entity;
         }
         let position = orient(client, world, *target, cast.toward).await?;
-        if cast.selected {
-            select_monster(client, Some(*target)).await?;
+        if cast.selected
+            && let Err(error) = select_monster(client, Some(*target)).await
+        {
+            // The held attack can kill the target between two casts, just before the client
+            // sees it leave. Only then is the comparison made again, on the next target.
+            client.service_liveness(Duration::from_millis(500)).await?;
+            if moves < 5 && creature(client, *target).is_err() {
+                moves += 1;
+                evidence(&format!(
+                    "C18a comparison repeated: target died attempt={moves}"
+                ));
+                continue;
+            }
+            return Err(error);
         }
         let health = hp(&creature(client, *target)?)?;
         client.take_events();
