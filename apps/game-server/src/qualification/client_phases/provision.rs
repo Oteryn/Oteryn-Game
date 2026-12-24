@@ -31,6 +31,7 @@ pub(in crate::qualification) async fn provision_profile(
         "explorer" | "gem-use" | "knight-level8" | "p04-task-board" => "knight",
         "c10-soul" | "c16c-sorcerer" | "death-sorcerer" | "g23" | "levitate" | "w09-aid-audit"
         | "w20b-sorcerer" => "sorcerer",
+        "rune-druid" => "druid",
         crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile,
     };
