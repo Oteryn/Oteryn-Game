@@ -120,11 +120,17 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
     rune_rows(clients, world).await;
     character_prep::declare_seeded(
         "E2EF5",
-        "level-100-sorcerer,level-100-knight,bank-gold",
-        "level, vocation and opening gold are fixtures; every rune is bought and cast by the player",
+        "level-100-sorcerer-magic-level-5,level-100-knight,bank-gold",
+        "level, vocation, magic level and opening gold are fixtures; every rune is bought and cast by the player",
     );
     let prepared = async {
-        let slots = prepared_slot(clients, "NODE_BOOT_E2EF5_CASTER_ACCOUNT", 1, "sorcerer").await?;
+        let slots = prepared_slot(
+            clients,
+            "NODE_BOOT_E2EF5_CASTER_ACCOUNT",
+            1,
+            "rune-sorcerer",
+        )
+        .await?;
         let scoped = SeamClients {
             accounts: &slots.0,
             characters: &slots.1,
@@ -1280,8 +1286,8 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
     for (id, _, _) in rows {
         character_prep::declare_seeded(
             id,
-            "open-pvp-world,level-100-sorcerer,bank-gold,carried-runes",
-            "level, vocation, gold and the runes are fixtures: no reachable vendor sells them; the player casts every rune",
+            "open-pvp-world,level-100-druid-magic-level-18,bank-gold,carried-runes",
+            "level, vocation, magic level, gold and the runes are fixtures: no reachable vendor sells them; the player casts every rune",
         );
     }
     let fixture = match PvpWorld::prepared(clients, "E2EF5", &[ADVENTURER, RUNE_CASTER]).await {
@@ -2534,7 +2540,11 @@ async fn player_spell(
             || Some(delta.value.mana) != before.mana.checked_sub(cost)
             || Some(delta.value.soul) != before.soul.checked_sub(spell.soul)
     }) {
-        return Err(format!("{words}: cast reply lacks exact mana/soul payment frame").into());
+        return Err(format!(
+            "{words}: cast reply lacks exact mana/soul payment frame: before={before:?} mana_cost={cost} soul_cost={} delta={:?}",
+            spell.soul, result.actor_vitals_delta
+        )
+        .into());
     }
     Ok(result)
 }
