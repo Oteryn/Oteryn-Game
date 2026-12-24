@@ -12,7 +12,7 @@
 //! 2. `baseline`: attack a live monster with the starter axe; require attributed player hits and
 //!    monster hits on the player.
 //! 3. `critical`: a hit whose tile the server marks with the critical effect while the equipped
-//!    axe projects a critical chance and extra damage.
+//!    axe (its Critical Hit imbuement is seeded) projects a critical chance and extra damage.
 //! 4. `leech`: attacker health and mana rise beyond the rate observed without attacking, with
 //!    the health attributed by the server.
 //! 5. `reflect`: a monster hits the player, who does not attack, and takes the projected damage.
@@ -67,7 +67,6 @@ const BRAWLER: &str = "oteryn:creature.fleshslicer";
 /// A million health and no speed: it stays on the tile the geometry steps need.
 const STATIONARY: &str = "oteryn:creature.training_machine";
 
-const AXE_OF_MAYHEM: u32 = 23_255;
 const SOULBITER: u32 = 34_084;
 const ELDRITCH_GREATAXE: u32 = 36_661;
 const ELDRITCH_WAND: u32 = 36_668;
@@ -823,7 +822,6 @@ async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestRe
     let (accounts, characters) =
         character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_C03_KNIGHT_ACCOUNT")]).await?;
     let gear = [
-        (AXE_OF_MAYHEM, 1),
         (SOULBITER, 1),
         (ELDRITCH_GREATAXE, 1),
         (SPIRITTHORN_ARMOR, 1),
@@ -843,6 +841,12 @@ async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestRe
         "C03.full",
         "forge-tier-10-axes",
         "a tier-10 forge needs ten tiers of class-4 items, dust and slivers",
+    );
+    character_prep::seed_released_strike(&clients, 1, ELDRITCH_GREATAXE).await?;
+    character_prep::declare_seeded(
+        "C03.full",
+        "powerful-strike-on-the-greataxe",
+        "no knight weapon with an own critical bonus has a native profile",
     );
     let mut client = connect_world(&clients, 0xc3).await?;
     let first_session = client.join_snapshot().game_session_id;
@@ -1069,7 +1073,7 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
     }
 
     // critical: the player's innate chance exists without gear, so the equipment part must show.
-    equip(client, AXE_OF_MAYHEM).await?;
+    // The greataxe worn for the cleave carries the Critical Hit imbuement.
     let worn = projected(client, |stats| stats.off(Stat::CriticalChanceEquipment) > 0).await?;
     let (chance, damage) = (
         worn.off(Stat::CriticalChanceEquipment),

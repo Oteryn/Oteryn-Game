@@ -258,6 +258,44 @@ pub(super) async fn seed_released_tier(
     Ok(())
 }
 
+/// Give one Item in the backpack of a released character a fresh Powerful Strike (Critical Hit)
+/// imbuement, as [`seed_released_tier`] does for a forge tier. The caller declares it.
+pub(super) async fn seed_released_strike(
+    clients: &SeamClients<'_>,
+    index: usize,
+    id: u32,
+) -> TestResult {
+    wait_character_released(clients, index).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let seeded = sqlx::query(
+        "INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,
+             imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id)
+         SELECT i.item_instance_id,0,0,'oteryn:imbuement.strike',$4,3,72000000,
+             game_character_uuid_v7(),game_character_uuid_v7()
+         FROM game_item_container_slots s
+         JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND i.definition_production_key=$3",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(format!("oteryn:item.tibia.i{id}"))
+    .bind(oteryn_gameplay_items::imbuement::IMBUEMENT_CATALOGUE_REVISION)
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() != 1 {
+        return Err(format!("strike seeded on {} of item {id}", seeded.rows_affected()).into());
+    }
+    tx.commit().await?;
+    database.close().await?;
+    Ok(())
+}
+
 /// Grant declared Items to the row character, then re-admit it so that the served snapshot
 /// carries them.
 pub(super) async fn connect_world_with_items(
