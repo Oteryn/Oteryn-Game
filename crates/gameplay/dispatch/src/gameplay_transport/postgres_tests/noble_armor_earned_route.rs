@@ -569,7 +569,8 @@ async fn enter_at_level_35(
                     level: 35,
                     ..crate::gameplay_transport::actor_spell::tests::FACTS
                 },
-                (3, 7_000_000),
+                // Harmony and forced Serene are Monk state; the Druid loads none.
+                (0, 0),
                 owner.owner_now(),
             )
             .ok_or("level 35 projection")?;

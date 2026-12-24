@@ -31,7 +31,7 @@ enum Case {
     Present,
     DefinitionWatch(u32),
     DefinitionWatchReadFailure,
-    DefinitionWatchBusyWrite,
+    DefinitionLanternBusyWrite,
     CarriedLanternClue { has_key: bool },
     GroundDice,
     GroundLanternOff,
@@ -55,13 +55,16 @@ impl Case {
         match self {
             Self::SecretServiceKit => "oteryn:item.tibia.i397",
             Self::Costume | Self::NestedCostume | Self::GroundCostume => "oteryn:item.tibia.i653",
-            Self::GroundLanternOff | Self::DefinitionLanternOff => "oteryn:item.tibia.i23738",
+            // A watch writes nothing; the lantern is the carried item whose USE has a write.
+            Self::GroundLanternOff
+            | Self::DefinitionLanternOff
+            | Self::DefinitionLanternBusyWrite => "oteryn:item.tibia.i23738",
             Self::GroundLanternOn | Self::DefinitionLanternOn | Self::EquippedLantern => {
                 "oteryn:item.tibia.i23734"
             }
-            Self::DefinitionWatch(2906)
-            | Self::DefinitionWatchReadFailure
-            | Self::DefinitionWatchBusyWrite => "oteryn:item.tibia.i2906",
+            Self::DefinitionWatch(2906) | Self::DefinitionWatchReadFailure => {
+                "oteryn:item.tibia.i2906"
+            }
             Self::DefinitionWatch(_) => "oteryn:item.tibia.i6091",
             Self::CarriedLanternClue { .. } => "oteryn:item.tibia.i23734",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
@@ -194,7 +197,7 @@ fn novelty_definition_probe_commit_loss_is_a_sequenced_read_refusal() -> TestRes
 }
 #[test]
 fn novelty_definition_write_waits_for_a_busy_holder() -> TestResult {
-    run_case(Case::DefinitionWatchBusyWrite)
+    run_case(Case::DefinitionLanternBusyWrite)
 }
 
 async fn definition_watch_refusal(
@@ -239,7 +242,7 @@ async fn definition_watch_refusal(
     .map_err(debug)?;
 
     let first = admitted.continuity.next_command_id;
-    if case == Case::DefinitionWatchBusyWrite {
+    if case == Case::DefinitionLanternBusyWrite {
         let write = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
         let queued = Arc::new(tokio::sync::Notify::new());
         let using = crate::durability::DurabilityRoot::with_holder_owner(

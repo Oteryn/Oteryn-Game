@@ -107,7 +107,7 @@ fn release_with_busy_holder(exhaust: bool) -> TestResult {
                 assert!(deps.runtime.try_lock().is_ok());
                 if exhaust {
                     // The settlement meets the busy holder only after the conditions read
-                    // spent its window. The release's own window opened before the hold.
+                    // spent the time that the release leaves to the settlement.
                     timeout_at(watchdog, async {
                         tokio::select! {
                             reply = logout.as_mut() => {

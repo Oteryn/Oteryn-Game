@@ -2694,7 +2694,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             polled
         })
         .await
-        .map_err(|end| format!("login while the saved House place is blocked: {end:?}"))?;
+        .map_err(|end| format!("login while the saved House place is blocked: {end:?} {lines:?}"))?;
         drop(login);
         assert_eq!(
             lines

@@ -778,10 +778,16 @@ pub(super) async fn consume(
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
         return Ok(false);
     }
-    if let Some(change) = &callback.world_change
-        && !super::world_event::change_active(tx, world_id, change).await?
-    {
-        return Ok(false);
+    if let Some(change) = &callback.world_change {
+        // A raid occurrence lives with its Channel run, not with the World's daily changes.
+        let active = if change.starts_with("raid:") {
+            super::raid_runner::quest_raid_is_active(tx, &fence, change).await?
+        } else {
+            super::world_event::change_active(tx, world_id, change).await?
+        };
+        if !active {
+            return Ok(false);
+        }
     }
     if !super::world_event::changes::callbacks::require(
         tx,
