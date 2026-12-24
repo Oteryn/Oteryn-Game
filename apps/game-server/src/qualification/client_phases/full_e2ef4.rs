@@ -217,11 +217,9 @@ pub(super) async fn run(
     row!(travel locker, "S03", S03, guild, clients, world, npcs, spawns);
     row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
-    if crate::node::qualification_operator_uid().is_some() {
-        recover_primary(client, clients, &mut previous_session, "lifecycle")
-            .await
-            .map_err(|error| format!("lifecycle recovery admission: {error}"))?;
-    }
+    recover_primary(client, clients, &mut previous_session, "lifecycle")
+        .await
+        .map_err(|error| format!("lifecycle recovery admission: {error}"))?;
     let client = client
         .as_mut()
         .ok_or("journey deadline closed the connection; final logout unproven")?;
@@ -239,9 +237,6 @@ async fn recover_primary(
     row: &str,
 ) -> TestResult {
     if client.is_none() {
-        if crate::node::qualification_operator_uid().is_none() {
-            return Err("F4 recovery needs the node's operator control socket".into());
-        }
         let predecessor = previous.ok_or("F4 recovery has no predecessor session")?;
         let fresh = connect_world(clients, 0x89).await?;
         let session = fresh.join_snapshot().game_session_id;
