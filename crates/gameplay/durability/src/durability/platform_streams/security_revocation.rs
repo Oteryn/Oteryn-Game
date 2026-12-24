@@ -50,7 +50,7 @@ pub(super) async fn receipted(
     root: &DurabilityRoot,
     item: SecurityRevocation,
 ) -> Result<bool, DurabilityError> {
-    root.try_issue_semantic_pass()?
+    root.issue_semantic_pass_in_turn().await?
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -103,7 +103,7 @@ pub(super) async fn apply_page(
         PagePositions::Gap(gap) => return Ok(PageOutcome::SecurityRevocationGap(gap)),
     }
 
-    let Ok(pass) = root.try_issue_semantic_pass() else {
+    let Ok(pass) = root.issue_semantic_pass_in_turn().await else {
         return Ok(PageOutcome::SecurityRevocationNotIssued);
     };
     pass.run_before_pool_return(&mut (), move |holder, deadline, _| {
