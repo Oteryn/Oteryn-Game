@@ -426,7 +426,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         self.transport.post("heartbeat", json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?})).await?;
         Ok(())
     }
-    fn response(
+    pub(crate) fn response(
         &self,
         request: &Request,
         result: Result<Option<OperationResult>, E>,
@@ -440,6 +440,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         result: Result<Option<OperationResult>, E>,
         completed_at: OffsetDateTime,
     ) -> Result<Response, E> {
+        let result = result.map_err(|code| {
+            if self.config.event_error_codes_enabled {
+                code
+            } else {
+                code.event_fallback()
+            }
+        });
         let (status, error, result) = match result {
             Ok(value) => (Status::Succeeded, None, value),
             Err(code) => (

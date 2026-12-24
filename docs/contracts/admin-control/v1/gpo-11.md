@@ -116,6 +116,26 @@ also needs a bounded authoritative asset manifest and a fenced cleanup owner.
 The command must keep unissued attempts, failed reads, unknown issued
 outcomes, and committed effects distinct.
 
+### Event refusal codes
+
+The closed `ErrorCode` of this contract holds five event codes. A Platform whose
+pinned schema does not hold them would refuse the whole answer, so the agent
+sends the fallback code until the operator sets `event_error_codes_enabled = true`
+at the top level of the agent configuration. The switch is off by default. Turn it
+on only after Platform confirms that its new pin is deployed. It applies to every
+error the agent writes, so the retained answer and the agent ledger hold the code
+that was sent. The Game socket and database always use the event code. Turning the
+switch off again does not rewrite answers and ledger rows that were stored with an
+event code.
+
+| Code | Retry | Fallback |
+| --- | --- | --- |
+| `EVENT_CLEANUP_UNSAFE` | no | `ADM_PRECONDITION_FAILED` |
+| `EVENT_DEFINITION_UNAPPROVED` | no | `ADM_PRECONDITION_FAILED` |
+| `EVENT_SCHEDULE_CONFLICT` | no | `ADM_PRECONDITION_FAILED` |
+| `EVENT_TRANSITION_INVALID` | no | `ADM_PRECONDITION_FAILED` |
+| `WORLD_NOT_READY` | yes | `ADM_TARGET_UNAVAILABLE` |
+
 ## 10.3 Game effect for a reserved raid cancellation
 
 Migration 3647 adds the Game database owner functions

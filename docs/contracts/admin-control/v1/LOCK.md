@@ -22,9 +22,9 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
-| `admin.ledger.query.result.schema.json` | `99ef81ee9b94ac99b62dea2c2cc40d6014b8de621a5083e6ea51589abb673763` |
+| `admin.ledger.query.result.schema.json` | `6d00dc25d58c588b39aa288c79295d7f9600969f6c67dc097928a5e53152ed47` |
 | `admin.ledger.query.v2.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
-| `admin.ledger.query.v2.result.schema.json` | `88f24d21f7ebe9ddbda20df36d17b3e41c739855ccfcdf1692762e26e9610ba7` |
+| `admin.ledger.query.v2.result.schema.json` | `316b26e0f56e8821fba074eb71394b87c077410fea4a8e4f73e667b2aaff5263` |
 | `admin.policy.get.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `admin.policy.get.result.schema.json` | `221fad7498807d1805feffa372b8695bd3528cd8b9578a6eab1b4b0c99f537f2` |
 | `agent.example.toml` | `f529b59112ae4da0f5324a2365afed0741209cd3b331ec340c4a50d6953a34a5` |
@@ -391,7 +391,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `gpo-0.md` | `81a056f0fff223e03757f701b4740d20ba79c885df851f267dc160c6edb98c3e` |
 | `gpo-1.md` | `9c8619d745502b53c16774d894b1e5f90cf2c440e39c8c2cea5349504298bc35` |
 | `gpo-10.md` | `76071c24b33d2e70bc41029b871ac112b13024eaab826c6822f5912502f409d9` |
-| `gpo-11.md` | `a6b2aa0559e8d8634461fac353c52efea492a92d6300be0728be07c0f97071bb` |
+| `gpo-11.md` | `4701e2d6b7c71e0d9f3c601b1316ad21c32d72597c7ab38e2e0cafc99a3f6c86` |
 | `gpo-12.md` | `4913857793f723e2f3b821e03bcc45f32a1c6bdde80da21a4479f897564ef7ef` |
 | `gpo-13.md` | `840759d12eeefa55c822c2c7f071de4c150e4d2e315395f1c71090258e454ad1` |
 | `gpo-14-a.md` | `3dafbbf3d6c9683509fbb956ad2eba8862f7c7a9a3ba39c5189a89b20b64728e` |
@@ -425,7 +425,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `market.offer.cancel.params.schema.json` | `5c7b709d55e5164115c15dbe3bbe08740b96a57ec710fae3ad19426069c64f61` |
 | `market.offer.cancel.result.schema.json` | `186e9f3fb8ef13bd47aac74d24f5fdbedf0b10a5719e66578eb9617809f5396a` |
 | `node-admin.command.schema.json` | `a0cbda401e103619d25f5f2d3e5dc827a5eefc1bae81c6f02e64e71c005ebed3` |
-| `node-admin.reply.schema.json` | `3e891455fed6748013751ca70306e706b72c842791b67a9377481086b6b5f250` |
+| `node-admin.reply.schema.json` | `ee666e89e4ed247c2583e3e6f4fa26bafa4764aa2b3b0aba0f541a8de37322ff` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
 | `node.drain.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `node.drain.result.schema.json` | `444dae05a11d19e8f1aaeeb12dcfbbd4c0be7e96049ece1d52d5fb6acb5270b9` |
@@ -473,8 +473,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `proposal-17-event-controls-and-activity-timeline.md` | `ffcfa9d22f95e7387f273b7d3ec38287f8f3addef16995edeb74655ffed59abc` |
 | `proposal-18-account-session-revocation.md` | `3c0861fcc2f5ac186d4c5deb105ba8b4b60db3cc0916aafd982a3d9d66f88869` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
-| `result.schema.json` | `4a96fea8a1bd07b68b6ece775d72a588894d1a352fff326497f285cafe648e03` |
-| `revisions/2/result.schema.json` | `480e867ba94bcbe7a1064b142ed160d0d01c4cc226171dcd6616aa916f80f1ab` |
+| `result.schema.json` | `ad2fc06e335821733a37abf0d985c7430fe97a629d635a9b28c475f073b5b0b6` |
+| `revisions/2/result.schema.json` | `c9c71d1f1ffa77b70b73e6e62630fd4a80f02ee8b0f4c24fbf49d394dd10a916` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
