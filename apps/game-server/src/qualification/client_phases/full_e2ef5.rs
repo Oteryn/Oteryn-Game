@@ -1951,9 +1951,13 @@ async fn paid_rune(
                 || before.soul.checked_sub(spell.soul) != Some(after.soul)
         })
     {
-        return Err(
-            "rune cast lacks exact one-item and mana/soul debit in applied server frames".into(),
-        );
+        return Err(format!(
+            "rune cast lacks exact one-item and mana/soul debit in applied server frames: runes={}/{remaining} mana={mana} soul={} before={before:?} after={:?}",
+            rune_quantity(client, reference)?,
+            spell.soul,
+            client.actor_vitals()
+        )
+        .into());
     }
     Ok(client.last_server_sequence())
 }
@@ -2117,6 +2121,8 @@ async fn paralyze(
         }).await?;
         let started = tokio::time::Instant::now();
         let (_, remaining) = cast_rune(client, spell, reference, Some(target), None).await?;
+        // The server starts the paralysis when it commits the cast, no later than this reply.
+        let paralyzed_by = tokio::time::Instant::now();
         // This is the server's automatic walking path. Both intermediate own
         // position deltas are required; elapsed client sleeps are not evidence.
         let slowed = with_observer_liveness(client, cadence_leg(&mut peer, &cells)).await?;
@@ -2129,7 +2135,7 @@ async fn paralyze(
         }
         row.pass("target-paralyzed-speed", peer.last_server_sequence());
         row.pass("paralyze-cast-and-debit", paid_rune(client, reference, remaining, vitals, spell).await?);
-        while tokio::time::Instant::now() < started + Duration::from_millis(6200) {
+        while tokio::time::Instant::now() < paralyzed_by + Duration::from_millis(6200) {
             peer.service_liveness(Duration::from_millis(25)).await?;
             client.service_liveness(Duration::from_millis(25)).await?;
         }
