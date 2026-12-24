@@ -1,11 +1,11 @@
 {
   "fixture_set": "character-bootstrap-intent-v5",
-  "status": "Proposed, not implemented",
+  "status": "Proposed; Game reader drafted, off by World policy",
   "contract": "docs/contracts/OTERYN_GAME_CHARACTER_VOCATIONLESS_CREATION_V1_PROPOSAL.md",
   "contract_version": 5,
   "consumer": {
     "path": "crates/gameplay/durability/src/character_bootstrap_intent.rs",
-    "accepts_this_version": false
+    "accepts_this_version": true
   },
   "members": [
     "contract_version",

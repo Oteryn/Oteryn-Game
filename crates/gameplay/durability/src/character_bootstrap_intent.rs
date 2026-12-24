@@ -1,6 +1,8 @@
-//! `CHARACTER_AUTHENTICATED_BOOTSTRAP_INTENT_V1` consumer data, contract version 4.
+//! `CHARACTER_AUTHENTICATED_BOOTSTRAP_INTENT_V1` consumer data, contract versions 4 and 5.
 //!
-//! Version 4 adds required creation vocation, bound together with sex in tag 4.
+//! Version 4 requires the creation vocation, bound together with sex in tag 4. Version 5 is
+//! version 4 without `requested_vocation`, for a World whose players choose in the game; its
+//! binding is the tag 3 layout, so the receipt stores the version beside the binding.
 //! The requested name follows naming policy revision 1 ([`CharacterName`]).
 //! Versions 1 through 3 are retired and refused.
 //!
@@ -20,7 +22,25 @@ use crate::native_admission_source::{
 };
 use serde::Deserialize;
 
-pub const CONTRACT_VERSION: u8 = 4;
+/// The contract version of one bootstrap operation, chosen by whoever reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootstrapVersion {
+    /// Version 4.
+    WithVocation,
+    /// Version 5.
+    WithoutVocation,
+}
+
+impl BootstrapVersion {
+    #[must_use]
+    pub const fn number(self) -> u8 {
+        match self {
+            Self::WithVocation => 4,
+            Self::WithoutVocation => 5,
+        }
+    }
+}
+
 pub const VARIANT: &str = "OPERATOR_CONTROL_PLANE_BOOTSTRAP";
 pub const ISSUER_AUTHORITY: &str = "OTERYN_PLATFORM_CHARACTER_AUTHORITY";
 pub const OPERATION: &str = "INITIAL_CHARACTER_BOOTSTRAP";
@@ -29,10 +49,13 @@ pub const MAX_RESPONSE_BYTES: usize = 4096;
 /// Technical transport/reconciliation bound of the producer contract.
 pub const MAX_TTL_SECONDS: i64 = 300;
 const MAX_REVISION_BYTES: usize = 128;
-/// Binding format tag: contract version 4 operator variant of the Platform
-/// Character authority for the Game Character audience. The constant fields are
-/// implied by the tag. Tags 2 and 3 are historical bindings without vocation.
-const BINDING_TAG_V4_OPERATOR: u8 = 4;
+/// Binding format tag of the operator variant of the Platform Character authority
+/// for the Game Character audience. The constant fields are implied by the tag.
+/// Tag 2 is historical. Tag 3 is the layout without a vocation, shared by the
+/// retired version 3 and by version 5: the startup integrity check expects it
+/// for every root without a creation vocation.
+const BINDING_TAG_WITH_VOCATION: u8 = 4;
+const BINDING_TAG_WITHOUT_VOCATION: u8 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidIntent;
@@ -47,7 +70,8 @@ pub struct CharacterBootstrapIntentV1 {
     target_world_id: WorldId,
     requested_name: CharacterName,
     requested_sex: Sex,
-    requested_vocation: String,
+    /// `None` exactly for contract version 5.
+    requested_vocation: Option<String>,
     profile_revision: String,
     ruleset_revision: String,
     content_revision: String,
@@ -79,11 +103,17 @@ struct Wire {
     target_world_id: String,
     requested_name: String,
     requested_sex: String,
-    requested_vocation: String,
+    #[serde(default, deserialize_with = "present")]
+    requested_vocation: Option<String>,
     interpretation_context: WireContext,
     issued_at_source: String,
     expires_at_source: String,
     audience: String,
+}
+
+/// A member that is there is a string: `null` is not a spelling of absence.
+fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(value).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -125,8 +155,15 @@ impl CharacterBootstrapIntentV1 {
         self.requested_sex
     }
     #[must_use]
-    pub fn requested_vocation(&self) -> &str {
-        &self.requested_vocation
+    pub fn requested_vocation(&self) -> Option<&str> {
+        self.requested_vocation.as_deref()
+    }
+    #[must_use]
+    pub const fn version(&self) -> BootstrapVersion {
+        match self.requested_vocation {
+            Some(_) => BootstrapVersion::WithVocation,
+            None => BootstrapVersion::WithoutVocation,
+        }
     }
     #[must_use]
     pub fn interpretation(&self) -> [&str; 4] {
@@ -151,7 +188,10 @@ impl CharacterBootstrapIntentV1 {
     #[must_use]
     pub fn binding(&self) -> Vec<u8> {
         let mut value = Vec::with_capacity(1 + 16 * 4 + 8 * 3 + 5 * (2 + MAX_REVISION_BYTES));
-        value.push(BINDING_TAG_V4_OPERATOR);
+        value.push(match self.requested_vocation {
+            Some(_) => BINDING_TAG_WITH_VOCATION,
+            None => BINDING_TAG_WITHOUT_VOCATION,
+        });
         value.extend_from_slice(&self.issuer_decision_id);
         value.extend_from_slice(&self.source_revision.to_be_bytes());
         value.extend_from_slice(&self.operation_id);
@@ -172,8 +212,10 @@ impl CharacterBootstrapIntentV1 {
             Sex::Female => 1,
             Sex::Male => 2,
         });
-        value.push(self.requested_vocation.len() as u8);
-        value.extend_from_slice(self.requested_vocation.as_bytes());
+        if let Some(vocation) = &self.requested_vocation {
+            value.push(vocation.len() as u8);
+            value.extend_from_slice(vocation.as_bytes());
+        }
         value
     }
 }
@@ -238,19 +280,29 @@ fn revision(value: String) -> Result<String, InvalidIntent> {
     Ok(value)
 }
 
-/// Strictly decode one producer response for the exact requested operation.
-/// Unknown, duplicate or missing members, any other variant, issuer, operation
-/// or audience, non-canonical identities or numbers and an out-of-bound source
-/// validity window are rejected.
+/// [`decode_producer_response_version`] for contract version 4.
 pub fn decode_producer_response(
     raw: &[u8],
     expected_operation_id: [u8; 16],
+) -> Result<CharacterBootstrapIntentV1, InvalidIntent> {
+    decode_producer_response_version(raw, expected_operation_id, BootstrapVersion::WithVocation)
+}
+
+/// Strictly decode one producer response for the exact requested operation and
+/// contract version.
+/// Unknown, duplicate or missing members, any other variant, issuer, operation
+/// or audience, non-canonical identities or numbers and an out-of-bound source
+/// validity window are rejected.
+pub fn decode_producer_response_version(
+    raw: &[u8],
+    expected_operation_id: [u8; 16],
+    version: BootstrapVersion,
 ) -> Result<CharacterBootstrapIntentV1, InvalidIntent> {
     if raw.is_empty() || raw.len() > MAX_RESPONSE_BYTES {
         return Err(InvalidIntent);
     }
     let wire: Wire = serde_json::from_slice(raw).map_err(|_| InvalidIntent)?;
-    if wire.contract_version != CONTRACT_VERSION
+    if wire.contract_version != version.number()
         || wire.variant != VARIANT
         || wire.issuer_authority != ISSUER_AUTHORITY
         || wire.operation != OPERATION
@@ -286,8 +338,12 @@ pub fn decode_producer_response(
             "Male" => Sex::Male,
             _ => return Err(InvalidIntent),
         },
-        requested_vocation: match wire.requested_vocation.as_str() {
-            "Knight" | "Paladin" | "Sorcerer" | "Druid" | "Monk" => wire.requested_vocation,
+        requested_vocation: match (version, wire.requested_vocation.as_deref()) {
+            (
+                BootstrapVersion::WithVocation,
+                Some("Knight" | "Paladin" | "Sorcerer" | "Druid" | "Monk"),
+            )
+            | (BootstrapVersion::WithoutVocation, None) => wire.requested_vocation,
             _ => return Err(InvalidIntent),
         },
         profile_revision: revision(wire.interpretation_context.profile_revision)?,
@@ -304,7 +360,7 @@ pub fn decode_producer_response(
 pub enum IntentReadError {
     /// Transport, peer authentication or producer outcome (bounded unavailable).
     Source(SourceError),
-    /// The authenticated producer body is not an exact version 4 decision.
+    /// The authenticated producer body is not an exact decision of the requested version.
     Invalid(InvalidIntent),
 }
 
@@ -314,13 +370,14 @@ pub enum IntentReadError {
 pub async fn read_authenticated_intent(
     descriptor: &ProducerDescriptor,
     operation_id: [u8; 16],
+    version: BootstrapVersion,
     permit: &mut QueuePermit<'_>,
 ) -> Result<CharacterBootstrapIntentV1, IntentReadError> {
-    let raw =
-        read_character_bootstrap_intent(descriptor, &encode_read_request(operation_id), permit)
-            .await
-            .map_err(IntentReadError::Source)?;
-    decode_producer_response(&raw, operation_id).map_err(IntentReadError::Invalid)
+    let request = encode_read_request(operation_id, version);
+    let raw = read_character_bootstrap_intent(descriptor, &request, permit)
+        .await
+        .map_err(IntentReadError::Source)?;
+    decode_producer_response_version(&raw, operation_id, version).map_err(IntentReadError::Invalid)
 }
 
 /// Game-owned Character interpretation context. The current value is durable
@@ -370,10 +427,11 @@ impl CharacterInterpretationV1 {
 
 /// Exact bounded reconciliation request body for one operation.
 #[must_use]
-pub fn encode_read_request(operation_id: [u8; 16]) -> String {
+pub fn encode_read_request(operation_id: [u8; 16], version: BootstrapVersion) -> String {
     let hex: String = operation_id.iter().map(|b| format!("{b:02x}")).collect();
     format!(
-        "{{\"contract_version\":4,\"operation_id\":\"{}-{}-{}-{}-{}\"}}",
+        "{{\"contract_version\":{},\"operation_id\":\"{}-{}-{}-{}-{}\"}}",
+        version.number(),
         &hex[0..8],
         &hex[8..12],
         &hex[12..16],

@@ -9,7 +9,7 @@
 //! This is Server Seam integration evidence, not ADR-0007 QA Tier 1/Tier 2.
 
 use crate::admission_evidence::{self, Facts, Request, Response, decode_response, encode_request};
-use crate::character_bootstrap_intent::read_authenticated_intent;
+use crate::character_bootstrap_intent::{BootstrapVersion, read_authenticated_intent};
 use crate::character_recovery_fence::CharacterRecoveryStore;
 use crate::durability::DurabilityRoot;
 use crate::durability::admission_authority_guards::GuardPublicationDisposition;
@@ -2052,11 +2052,16 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
         ingest(&root, &holder, &descriptor, account, key_id).await?;
         let mut permit = capacity.try_queue()?;
         permit.try_activate()?;
-        let intent = read_authenticated_intent(&intents, v7(tag, 0x04), &mut permit)
-            .await
-            .map_err(|e| format!("intent read {tag}: {e:?}"))?;
+        let intent = read_authenticated_intent(
+            &intents,
+            v7(tag, 0x04),
+            BootstrapVersion::WithVocation,
+            &mut permit,
+        )
+        .await
+        .map_err(|e| format!("intent read {tag}: {e:?}"))?;
         drop(permit);
-        assert_eq!(intent.requested_vocation(), "Sorcerer");
+        assert_eq!(intent.requested_vocation(), Some("Sorcerer"));
         let record = root
             .bootstrap_character(&authority, &holder, &intent)
             .await

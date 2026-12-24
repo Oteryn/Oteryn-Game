@@ -47,7 +47,9 @@ use super::operator_files::{
 };
 use super::secure_file::{self, FileClass, FileError, effective_uid};
 use super::{StartupError, connect_root, read_file, uuid_text};
-use crate::character_bootstrap_intent::{IntentReadError, read_authenticated_intent};
+use crate::character_bootstrap_intent::{
+    BootstrapVersion, IntentReadError, read_authenticated_intent,
+};
 use crate::character_recovery_fence::CharacterRecoveryStore;
 use crate::content::native_gameplay::NativeGameplayInput;
 use crate::content::{
@@ -3296,18 +3298,22 @@ async fn bootstrap_one(
     evidence: &FreshEvidenceSource,
     intents: &ProducerDescriptor,
     capacity: &TransientCapacity,
-    operation_id: [u8; 16],
+    (operation_id, version): ([u8; 16], BootstrapVersion),
 ) -> &'static str {
     let budget = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
     // A committed result is answered without any external read.
     match retry_busy(Some(root), budget, holder_busy, async || {
-        root.reconcile_character_bootstrap(authority, operation_id)
+        root.reconcile_character_bootstrap_version(authority, operation_id, version)
             .await
     })
     .await
     {
         Ok(Some(_)) => return "committed",
         Ok(None) => {}
+        // The operation is already committed in the other contract version.
+        Err(crate::durability::character_authority::CharacterAuthorityError::Conflict) => {
+            return "rejected";
+        }
         Err(_) => return bootstrap_unavailable("reconcile", "durability"),
     }
     let mut attempt = 0;
@@ -3321,7 +3327,7 @@ async fn bootstrap_one(
             }
             tokio::time::timeout_at(
                 budget,
-                read_authenticated_intent(intents, operation_id, &mut permit),
+                read_authenticated_intent(intents, operation_id, version, &mut permit),
             )
             .await
         };
@@ -3489,6 +3495,16 @@ fn parse_operation_id(request: &[u8]) -> Option<[u8; 16]> {
     let text = std::str::from_utf8(request).ok()?.trim_end_matches('\n');
     let bytes = super::uuid_bytes(text)?;
     (bytes[6] >> 4 == 7 && bytes[8] & 0xc0 == 0x80).then_some(bytes)
+}
+
+/// A bootstrap request: the operation id alone reads the version 4 intent, and
+/// `vocationless <operation id>` the version 5 one.
+fn parse_bootstrap(request: &[u8]) -> Option<([u8; 16], BootstrapVersion)> {
+    let (operation, version) = match request.strip_prefix(b"vocationless ") {
+        Some(operation) => (operation, BootstrapVersion::WithoutVocation),
+        None => (request, BootstrapVersion::WithVocation),
+    };
+    Some((parse_operation_id(operation)?, version))
 }
 
 async fn handle_control(stream: &mut UnixStream) -> Option<Vec<u8>> {
@@ -3660,8 +3676,8 @@ async fn control_loop(
                     .await,
                     "character_bootstrap",
                 ),
-                (_, Some(request)) if parse_operation_id(&request).is_some() => {
-                    let Some(operation) = parse_operation_id(&request) else {
+                (_, Some(request)) if parse_bootstrap(&request).is_some() => {
+                    let Some(operation) = parse_bootstrap(&request) else {
                         return;
                     };
                     (
@@ -6620,6 +6636,16 @@ source_authority = "OTERYN_GAME_JOURNAL"
         assert!(parse_operation_id(b"01890f4c-3b2a-4c01-8d11-9a321b7c0004").is_none());
         assert!(parse_operation_id(b"bootstrap everything").is_none());
         assert!(parse_operation_id(b"01890F4C-3B2A-7C01-8D11-9A321B7C0004").is_none());
+        let version = |request: &[u8]| parse_bootstrap(request).map(|(_, version)| version);
+        assert_eq!(
+            version(b"01890f4c-3b2a-7c01-8d11-9a321b7c0004\n"),
+            Some(BootstrapVersion::WithVocation)
+        );
+        assert_eq!(
+            version(b"vocationless 01890f4c-3b2a-7c01-8d11-9a321b7c0004\n"),
+            Some(BootstrapVersion::WithoutVocation)
+        );
+        assert_eq!(version(b"vocationless everything"), None);
     }
 
     #[test]

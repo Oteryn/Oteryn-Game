@@ -10,7 +10,7 @@
 
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, Security, account_security,
-    assert_recovery_fence, current_interpretation, uuid_text,
+    assert_recovery_fence, creation_policy::lock_creation_policy, current_interpretation, uuid_text,
 };
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
@@ -59,6 +59,13 @@ pub const INTENT_EXPIRED: &str = "CHAR_CMD_INTENT_EXPIRED";
 pub const INTENT_INVALID: &str = "CHAR_CMD_INTENT_INVALID";
 pub const OPERATION_CONFLICT: &str = "CHAR_CMD_OPERATION_CONFLICT";
 pub const UNSUPPORTED: &str = "CHAR_CMD_UNSUPPORTED";
+/// The intent states a vocation on a World that takes none at creation, or the reverse.
+pub const VOCATION_MODE_MISMATCH: &str = "CHAR_CMD_VOCATION_MODE_MISMATCH";
+
+/// Create contract version whose intent states the vocation, and the one whose intent has no
+/// `requested_vocation` member. The World's policy says which one applies.
+const CREATE_WITH_VOCATION: u8 = 2;
+const CREATE_WITHOUT_VOCATION: u8 = 3;
 
 /// The exact §4.2 `CreateCharacter` intent, in wire member order.
 #[derive(Deserialize, Serialize)]
@@ -75,7 +82,9 @@ struct CreateWire {
     target_world_id: String,
     requested_name: String,
     requested_sex: String,
-    requested_vocation: String,
+    // `null` is not a spelling of absence: it fails the canonical re-encoding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    requested_vocation: Option<String>,
     issued_at_source: String,
     expires_at_source: String,
     audience: String,
@@ -98,7 +107,8 @@ pub struct CreateIntent {
     pub target_world_id: [u8; 16],
     pub requested_name: String,
     pub requested_sex: String,
-    pub requested_vocation: String,
+    /// `None` exactly for contract version 3.
+    pub requested_vocation: Option<String>,
     pub issued_at_source: u64,
     pub expires_at_source: u64,
 }
@@ -128,7 +138,10 @@ pub fn classify_intent(raw: &[u8], command: &str, operation_id: &str) -> Classif
         Some(serde_json::Value::String(_)) => return Rejected(OPERATION_CONFLICT),
         _ => return Rejected(INTENT_INVALID),
     }
-    if head.contract_version != Some(serde_json::Value::from(2))
+    let version = head.contract_version;
+    if ![CREATE_WITH_VOCATION, CREATE_WITHOUT_VOCATION]
+        .iter()
+        .any(|accepted| version == Some(serde_json::Value::from(*accepted)))
         || head.variant != Some(serde_json::Value::from(CREATE_VARIANT))
         || command != CREATE_COMMAND
     {
@@ -143,7 +156,13 @@ fn decode_create(raw: &[u8], operation_id: &str) -> Option<CreateIntent> {
     // re-encoding is the received body.
     if serde_json::to_vec(&wire).ok()? != raw
         || !matches!(wire.requested_sex.as_str(), "Female" | "Male")
-        || !matches!(wire.requested_vocation.as_str(), "Knight" | "Paladin" | "Sorcerer" | "Druid" | "Monk")
+        || !matches!(
+            (wire.contract_version, wire.requested_vocation.as_deref()),
+            (
+                CREATE_WITH_VOCATION,
+                Some("Knight" | "Paladin" | "Sorcerer" | "Druid" | "Monk")
+            ) | (CREATE_WITHOUT_VOCATION, None)
+        )
         || wire.issuer_authority != ISSUER_AUTHORITY
         || wire.audience != AUDIENCE
         || wire.operation_id != operation_id
@@ -617,6 +636,11 @@ async fn check_create(
             .bind(intent.target_world_id.as_slice()).fetch_optional(&mut **tx).await?.is_some();
         return Ok(if known { Check::Transient } else { Check::Rejected(WORLD_NOT_ACCEPTED) });
     }
+    match lock_creation_policy(tx, &intent.target_world_id).await? {
+        Some(policy) if policy.admits(intent.requested_vocation.is_some()) => {}
+        Some(_) => return Ok(Check::Rejected(VOCATION_MODE_MISMATCH)),
+        None => return Ok(Check::Transient),
+    }
     let listed: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_roots WHERE account_id = encode($1, 'hex')::uuid AND lifecycle<>4",
     )
@@ -702,7 +726,7 @@ async fn commit_create(
     sqlx::query("INSERT INTO game_character_roots(character_id, account_id, world_id, lifecycle, character_revision, profile_revision, ruleset_revision, content_revision, starter_template_revision, name, sex, creation_vocation) VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, encode($3,'hex')::uuid, 1, 1, $4, $5, $6, $7, $8, $9, $10)")
         .bind(character.as_slice()).bind(account.as_slice()).bind(world.as_slice()).bind(profile).bind(ruleset).bind(content).bind(starter).bind(&intent.requested_name)
         .bind(if intent.requested_sex == "Female" { 1_i16 } else { 2_i16 })
-        .bind(intent.requested_vocation.to_ascii_lowercase()).execute(&mut **tx).await?;
+        .bind(intent.requested_vocation.as_deref().map(str::to_ascii_lowercase)).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO game_character_audit_outbox(event_id, transaction_id, transaction_ordinal, transaction_count, event_type_id, schema_revision, retention_profile_id, character_id, occurred_at, expires_at, payload, payload_sha256, server_build_id, publication_state) VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, 1, $3, $4, $5, encode($6,'hex')::uuid, $9, $9 + $10, $7, sha256($7), $8, 1)")
         .bind(event.as_slice()).bind(transaction.as_slice()).bind(i64::from(EVENT_TYPE_CHARACTER_AUTHORITY_BOOTSTRAPPED)).bind(i64::from(EVENT_SCHEMA_REVISION)).bind(RETENTION_PROFILE).bind(character.as_slice()).bind(&payload).bind(SERVER_BUILD_ID).bind(occurred_at).bind(AUDIT_RETENTION_MS).execute(&mut **tx).await?;
     let projection = sqlx::query("SELECT p.projection_revision, e.projection_epoch FROM game_character_account_projections p, game_character_account_projection_epoch e WHERE p.account_id = encode($1,'hex')::uuid AND e.epoch_scope = 1")

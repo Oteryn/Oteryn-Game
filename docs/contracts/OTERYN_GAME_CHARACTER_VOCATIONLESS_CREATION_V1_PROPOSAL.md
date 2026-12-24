@@ -1,13 +1,16 @@
 # Character creation without a vocation, V1 proposal
 
-**Status: Proposed, not implemented.** Nothing here is accepted, coded or active. No Game or
-Platform code reads create contract version 3, bootstrap contract version 5 or the World policy
-below. The contracts in force stay create version 2 and bootstrap version 4.
+**Status: Proposed. The Game readers and the World policy are drafted and off.** Every World is
+`REQUIRED` until the Game control role changes it, so create version 2 and bootstrap version 4 stay
+the only forms a World takes. Not written yet: the publication to Platform (section 4.2) and the entry
+refusal of an old client (question Q6). Until both exist, no World may be set to `FORBIDDEN`. The
+draft has not been compiled or tested.
 
 Owner decision, as relayed by the Platform line: on Worlds that use the in-game start, the player
 chooses the vocation only in the game. Existing contract versions stay valid.
 
-All `path:line` references are to Game commit `9d078f6924e3d619a6472b2a53b2d2fedb3da4d6`. Short names:
+All `path:line` references are to Game commit `9d078f6924e3d619a6472b2a53b2d2fedb3da4d6`, before the
+draft. Short names:
 `DU` = `crates/gameplay/durability/src/durability`, `GT` =
 `crates/gameplay/dispatch/src/gameplay_transport`.
 
@@ -51,7 +54,9 @@ are unchanged (`crates/gameplay/durability/src/character_bootstrap_intent.rs`). 
 absence are those of section 2.
 
 The reconciliation read says which version it asks for. Version 4 is hard-coded today (`encode_read_request`,
-same file, near line 373). A version 5 operation is read with:
+same file, near line 373). The draft takes the version from the operator, who starts a version 5
+operation with the ops command option `--intent-version 5` or the node control line
+`vocationless <operation_id>`. A version 5 operation is read with:
 
 ```json
 {"contract_version":5,"operation_id":"01890f4e-7c00-7000-8000-000000000011"}
@@ -114,11 +119,16 @@ Game keeps one durable policy per `world_id`, with a strictly increasing `policy
 - A World without a row is a fault, not a default: Game answers as in section 5, "policy cannot be
   read". On Platform, which may not have received a policy yet, no policy means `REQUIRED`.
 - There is no "optional" value. Exactly one form is valid per World at any time.
-- Only the Game control role writes it. The runtime role reads it.
+- Only the Game control role sets the value (`game_world_set_creation_policy`, or
+  `oteryn-game-ops character world-policy`). The runtime role reads and locks the row, and can only raise
+  the revision above one that Platform holds (`game_world_creation_policy_raise`, section 4.2).
 - Game refuses to set `FORBIDDEN` unless that World can finish the choice: the current starter
   revision is `newhaven-starter-r1`, the start position is the Newhaven islet temple
   (32534, 32513, 7; `crates/gameplay/quests/src/tutorial/steps.rs:4`), and capabilities 31 and 504
-  are served.
+  are served. The database checks the starter revision; the ops command checks the start position from
+  the node configuration. The build that knows the policy serves both capabilities.
+- While any World is `FORBIDDEN`, the database refuses a new interpretation with another starter
+  revision.
 
 ### 4.2 Publication to Platform
 
@@ -207,8 +217,9 @@ offer a vocation change for such a character.
 
 ## 7. Does the Newhaven start work without a vocation today?
 
-**The in-game half does, by reading the code. The creation half does not: no accepted wire can
-create such a character.** The tests named here were not run for this draft.
+**The in-game half does, by reading the code. The creation half did not at the commit above; items
+1 to 5 below are drafted since, except the publication.** The tests named here were not run for this
+draft.
 
 Already present:
 
@@ -217,14 +228,14 @@ Already present:
 - A login with vocation `none` places a non-access character on the islet and offers the hint; death
   returns there (`crates/gameplay/quests/src/tutorial/steps.rs:56-94`).
 - First entry accepts a character without a vocation and gives the main backpack but no vocation kit
-  (`GT/first_entry.rs:199-222`, `GT/first_entry/starter.rs`).
+  (`GT/composed_admission/first_entry.rs:199-222`, `first_entry/starter.rs` beside it).
 - The choice is offered only to a vocationless character in the tutorial area, needs capabilities 31
   and 504 (`GT/tutorial_vocation.rs:95`, `:139`, `:212`), and commits build and kit together.
 - The client supports capability 504 (`crates/session/src/capability_support.rs:194`).
 - The PostgreSQL case `GT/postgres_tests/tutorial_vocation.rs` drives the choice from a root with a
   `NULL` creation vocation.
 
-Missing in Game:
+Missing in Game at that commit:
 
 1. create version 3 beside 2: `CreateWire` requires the member and the version must be 2
    (`DU/character_command.rs:65-82`, `:131`);
@@ -233,11 +244,12 @@ Missing in Game:
    request is fixed to version 4;
 3. an optional vocation in both intents, bound as `NULL` in both root inserts
    (`DU/character_command.rs:702`, `DU/character_authority/bootstrap_character.rs:138`);
-4. the World policy: migration, control command, check, publication;
+4. the World policy: migration, control command, check (drafted, migration 5239), publication (open);
 5. the refusal of a Bazaar listing and a World transfer before the choice (section 5.1);
 6. an end-to-end case that creates through version 3, enters, chooses and logs in again, plus one
    through version 5, plus an older client without capability 504, which today can enter but cannot
-   choose.
+   choose. Drafted: the durable half, `apps/game-server/tests/support/authority_cases/character_vocationless_creation.rs`.
+   Open: entry, choice, second login and the old client.
 
 The in-game choice itself needs no change.
 
@@ -274,7 +286,7 @@ amendment. This proposal changes neither.
 ## 9. Questions and answers
 
 Platform gave its positions on 2026-12-24. The coordinator read the character-authority side on the
-same day without a blocking finding. The contract is still proposed: neither side has implemented it.
+same day without a blocking finding. The contract is still proposed: neither side has finished it.
 
 | # | Question | Platform position | Still open |
 |---|---|---|---|
@@ -291,4 +303,4 @@ same day without a blocking finding. The contract is still proposed: neither sid
 `docs/contracts/fixtures/character-bootstrap-intent-v5/` hold accepted and rejected bodies. Each
 `manifest.json` lists size, sha256, expected result, and the expected binding of the accepted bodies.
 Files have no trailing newline. "Accepted" means well formed; the World policy is judged separately.
-No test reads these files yet.
+The unit tests of the two consumers named in the manifests read these files.
