@@ -9,6 +9,9 @@ impl<'db> CurrentMonsterMap<'_, 'db> {
     }
 
     pub fn transaction_for_test(&mut self) -> &mut sqlx::Transaction<'db, sqlx::Postgres> {
-        self.tx
+        match &mut self.source {
+            MapSource::Transaction { tx, .. } => tx,
+            MapSource::Memory(_) => panic!("this map reads the facts in memory"),
+        }
     }
 }

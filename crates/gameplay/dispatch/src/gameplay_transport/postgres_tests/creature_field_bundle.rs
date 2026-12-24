@@ -961,7 +961,9 @@ async fn assert_scope_read_matches_cell_read(
         })
         .collect::<Vec<_>>();
     let refused = |_| DurabilityError::Unavailable;
-    let (tx, authority) = map.scope_transaction();
+    let (tx, authority) = map
+        .scope_transaction()
+        .ok_or(DurabilityError::Unavailable)?;
     let whole = scope(tx, authority, &keys, 4096).await.map_err(refused)?;
     let whole = whole.ok_or(DurabilityError::Unavailable)?;
     assert!(!whole.is_empty(), "the live Ground field must be found");

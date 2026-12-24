@@ -44,6 +44,23 @@ impl Drop for NativeAiLastPhase<'_> {
     }
 }
 
+/// Whether a turn has work of its own, apart from the think interval and a due
+/// source death.
+fn native_work_due(runtime: &ChannelRuntimeV1, states: &ChannelSpellStates, now: u64) -> bool {
+    states
+        .monster_melee
+        .creature_ai
+        .has_movement_melee_retry(runtime)
+        || states.primal_callbacks.has_native_due(now)
+        || states.soul_war_callbacks.has_native_due(now)
+        || states.native_callbacks.has_native_due(now)
+        || states.rotten_blood_callbacks.has_native_due(now)
+        || states.native_profile_pass.has_pending()
+        || states.spite_steps.creatures.is_pending()
+        || states.rotten_area.pending()
+        || runtime.has_pending_source_creature_deaths()
+}
+
 fn spite_step_allows_cycle(result: Result<bool, KillDrainError>) -> bool {
     match result {
         Ok(drained) => drained,
@@ -215,6 +232,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(KillOutcome::Idle)
     }
 
+    /// The fields that turns from memory left to write. Nothing queued: no pass.
+    async fn write_source_casts(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    ) {
+        let queued = self
+            .states
+            .spell_states
+            .try_lock()
+            .is_ok_and(|states| states.native_profile_pass.has_source_casts());
+        if queued
+            && let Some(room) = self.monster_ai_room()
+            && let Some(content) = self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+        {
+            self.flush_source_casts(permit, room, content).await;
+        }
+    }
+
     async fn drain_monster_melee_with_permit(
         &self,
         permit: crate::durability::spell_owner_commit::SpellLanePermit,
@@ -327,6 +364,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(());
         }
         #[cfg(test)]
+        trace.set("ai_source_casts");
+        self.write_source_casts(&permit).await;
+        #[cfg(test)]
         trace.set("ai_health_names");
         let health_names = self.read_native_health_names(&permit).await?;
         #[cfg(test)]
@@ -342,22 +382,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         trace.set("ai_arbiter");
         let mut runtime = self.runtime.lock().await;
-        let (retained_work, source_due) = {
-            let Ok(states) = self.states.spell_states.try_lock() else {
+        let (retained_work, source_due, facts_due) = {
+            let Ok(mut states) = self.states.spell_states.try_lock() else {
                 return Ok(());
             };
             let Ok(next) = super::source_death::next_source_work(&runtime, &states, content) else {
                 return Ok(());
             };
             let source_due = next.is_some_and(|(_, due)| due <= now.get());
-            (
-                source_due
-                    || runtime.has_pending_source_creature_deaths()
-                    || states.native_profile_pass.has_pending()
-                    || states.spite_steps.creatures.is_pending(),
-                source_due,
-            )
+            let retained = source_due
+                || runtime.has_pending_source_creature_deaths()
+                || states.native_profile_pass.has_pending()
+                || states.spite_steps.creatures.is_pending();
+            // Nothing below has changed the runtime yet, so a stale copy is read
+            // again here, before this turn, with no guard held.
+            let turn_due = retained
+                || native_work_due(&runtime, &states, now.get())
+                || (now.get() >= states.next_monster_ai_pass_us
+                    && !states.monster_melee.creature_ai.is_empty());
+            let facts_due = self
+                .monster_ai_room()
+                .filter(|_| turn_due)
+                .and_then(|room| self.monster_turn_facts_due(&runtime, &mut states, room, content));
+            (retained, source_due, facts_due)
         };
+        if let Some(request) = facts_due
+            && let Some(room) = self.monster_ai_room()
+        {
+            drop(runtime);
+            if self.load_monster_turn_facts(room, content, request).await {
+                Box::pin(self.drain_monster_melee_with_permit(permit, now)).await?;
+            }
+            return Ok(());
+        }
         // SPAWN-1a (CREATURE-AI-0 §6.3): the respawn occurrences due on this owner turn run
         // before the creature think pass, whether or not melee content is active.
         if !retained_work {
@@ -465,21 +522,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else if !retained_work {
             super::encounter_phases::tick_due_fire(&mut runtime, &states, now.get());
         }
-        if !periodic_pass
-            && !source_due
-            && !states
-                .monster_melee
-                .creature_ai
-                .has_movement_melee_retry(&runtime)
-            && !states.primal_callbacks.has_native_due(now.get())
-            && !states.soul_war_callbacks.has_native_due(now.get())
-            && !states.native_callbacks.has_native_due(now.get())
-            && !states.rotten_blood_callbacks.has_native_due(now.get())
-            && !states.native_profile_pass.has_pending()
-            && !states.spite_steps.creatures.is_pending()
-            && !states.rotten_area.pending()
-            && !runtime.has_pending_source_creature_deaths()
-        {
+        if !periodic_pass && !source_due && !native_work_due(&runtime, &states, now.get()) {
             return Ok(());
         }
         #[cfg(test)]
@@ -512,7 +555,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // think interval then, for admission and wake-up, not on every retry: the retries share
         // the serving task with the very join they wait for and used up its admission window.
         let swing_pass = swing_due
-            && (self.root.background_holder_ready()
+            && (super::monster_profile_cycle::memory_turn::reads_memory(&states, room)
+                || self.root.background_holder_ready()
                 || now.get() >= states.monster_melee.next_refused_census_us);
         if swing_pass {
             states.monster_melee.next_refused_census_us = due;
@@ -722,6 +766,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || states.rotten_area.pending()
             || runtime.has_pending_source_creature_deaths()
         {
+            // The first turn of this Channel, or one after creatures were just
+            // admitted: read its facts first. The pass stays due.
+            if states.native_profile_pass.turn_facts().is_none()
+                && let Some(request) =
+                    self.monster_turn_facts_due(&runtime, &mut states, room, content)
+            {
+                drop((attack, states, runtime));
+                self.load_monster_turn_facts(room, content, request).await;
+                return Ok(());
+            }
             #[cfg(test)]
             trace.set("ai_profile_call");
             match self
@@ -743,6 +797,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(super::monster_profile_cycle::ProfileTurnStop::MonsterPushCommitted) => {
                     // The same due movement can now read committed Ground.
                     states.next_monster_ai_pass_us = now.get();
+                    return Ok(());
+                }
+                Err(super::monster_profile_cycle::ProfileTurnStop::MonsterPushPlanned(plan)) => {
+                    // The retained step runs again over the Ground this write leaves.
+                    let facts = states.native_profile_pass.turn_facts();
+                    let binding = runtime.binding();
+                    drop((attack, states, runtime));
+                    let settled = match facts {
+                        Some(facts) => {
+                            self.write_planned_monster_push(
+                                &permit,
+                                room,
+                                content,
+                                (binding.runtime_scope(), binding.scope_generation().get()),
+                                &plan,
+                                &facts,
+                            )
+                            .await
+                        }
+                        None => false,
+                    };
+                    self.states
+                        .spell_states
+                        .lock()
+                        .await
+                        .next_monster_ai_pass_us = if settled {
+                        now.get()
+                    } else {
+                        // The holder serves another owner: ask again next window.
+                        now.get()
+                            .saturating_add(crate::ai_think::CREATUREAI0_THINK_WINDOW_MICROS)
+                    };
                     return Ok(());
                 }
                 Err(super::monster_profile_cycle::ProfileTurnStop::GhuloshBeam(returning)) => {
@@ -1378,6 +1464,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(attack);
         drop(states);
         drop(runtime);
+        self.write_source_casts(&permit).await;
         drop(permit);
         #[cfg(test)]
         trace.set("ai_save");
