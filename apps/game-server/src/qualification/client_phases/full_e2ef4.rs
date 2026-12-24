@@ -197,7 +197,7 @@ pub(super) async fn run(
             .evidence(EVIDENCE, EVIDENCE)
             .gap_lines();
         let result = if let Some(active) = client.as_mut() {
-            let (result, completed) = shop_row(&mut row, active, world, npcs).await;
+            let (result, completed) = shop_row(&mut row, active, clients, world, npcs).await;
             if !completed {
                 // An interrupted command or frame cannot be resumed by another row.
                 previous_session = Some(active.join_snapshot().game_session_id);
@@ -403,6 +403,7 @@ const SAM_WANDER_RADIUS: u32 = 2;
 async fn shop_row(
     row: &mut Row,
     client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> (TestResult, bool) {
@@ -448,6 +449,46 @@ async fn shop_row(
     if !completed {
         return (result, false);
     }
+    let result = match result {
+        Ok(()) => {
+            let mut arrived = false;
+            let banker = watch
+                .travel(
+                    "E01 walk to the bank stalled;remaining-assertions-unproven",
+                    async {
+                        let banker = approach_banker(client, world, npcs).await;
+                        arrived = true;
+                        banker
+                    },
+                )
+                .await;
+            if !arrived {
+                return (banker.map(|_| ()), false);
+            }
+            match banker {
+                Ok(banker) => {
+                    let mut completed = false;
+                    let result = watch
+                        .bound(
+                            Duration::from_secs(90),
+                            "native-journey-deadline;remaining-assertions-unproven",
+                            async {
+                                let result = bank(row, client, clients, banker).await;
+                                completed = true;
+                                result
+                            },
+                        )
+                        .await;
+                    if !completed {
+                        return (result, false);
+                    }
+                    result
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    };
     // The rows after E01 start on the entry tile, as they did before Sam was reachable.
     let back = watch
         .travel("E01 return walk stalled", async {
@@ -672,7 +713,139 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
     )
     .await?;
     row.pass("sell-all", "all-carried-units-sold-and-exact-gold-credit");
-    Err("deposit/withdraw/transfer/relog-inventory-bank: need a reachable Bank service; authored banker Paulie (32115,32188,8) is outside the reference starter regions; source:content/world/npc-placements/placements-00000-00055.json:1".into())
+    Ok(())
+}
+
+/// The Thais banker Naji is the authored Bank service a starter character can walk to.
+async fn approach_banker(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult<EntityRef> {
+    let banker = npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.naji")
+        .ok_or("content:oteryn:npc.naji absent")?;
+    super::client_row_e02::approach(client, world, banker).await
+}
+
+/// Asks the banker for one operation, checks his exact prompt and answer, and confirms it.
+async fn bank_dialogue(
+    client: &mut DevClientSession,
+    banker: EntityRef,
+    request: &str,
+    prompt: &str,
+    answer: &str,
+) -> TestResult {
+    for (text, expected) in [(request, prompt), ("yes", answer)] {
+        let reply = super::client_row_e01::talk(client, banker, text, None).await?;
+        if reply.lines != [expected] {
+            return Err(format!(
+                "bank said {:?} to {text:?}, expected {expected:?}",
+                reply.lines
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// Moves the earned gold through the Bank and checks purse, own balance and recipient balance.
+async fn bank(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    banker: EntityRef,
+) -> TestResult {
+    use super::full_row_e06::bank_balance;
+    use sqlx::Connection as _;
+    let friend: String = {
+        let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        sqlx::query_scalar(
+            "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut database)
+        .await?
+    };
+    let own_before = bank_balance(clients, 1).await?;
+    let friend_before = bank_balance(clients, 0).await?;
+    let purse = inventory_units(client)?;
+    super::client_row_e01::talk(client, banker, "hi", None).await?;
+    bank_dialogue(
+        client,
+        banker,
+        "deposit 10 gold",
+        "Do you want to deposit 10 gold?",
+        "You have deposited 10 gold.",
+    )
+    .await
+    .map_err(|error| format!("deposit: {error}"))?;
+    let purse = wait_shop_delta(client, &purse, 0, 0, -10).await?;
+    let balance = bank_balance(clients, 1).await?;
+    if balance != own_before + 10 {
+        return Err(format!("deposit: balance {own_before} -> {balance}, expected +10").into());
+    }
+    row.pass("deposit", "exact-purse-debit-and-balance-credit");
+    bank_dialogue(
+        client,
+        banker,
+        "withdraw 5 gold",
+        "Do you want to withdraw 5 gold?",
+        "You have withdrawn 5 gold.",
+    )
+    .await
+    .map_err(|error| format!("withdraw: {error}"))?;
+    let purse = wait_shop_delta(client, &purse, 0, 0, 5).await?;
+    let balance = bank_balance(clients, 1).await?;
+    if balance != own_before + 5 {
+        return Err(format!("withdraw: balance {balance}, expected {own_before} + 5").into());
+    }
+    row.pass("withdraw", "exact-balance-debit-and-purse-credit");
+    bank_dialogue(
+        client,
+        banker,
+        &format!("transfer 3 gold to {friend}"),
+        &format!("Do you want to transfer 3 gold to {friend}?"),
+        &format!("Very well. You have transferred 3 gold to {friend}."),
+    )
+    .await
+    .map_err(|error| format!("transfer: {error}"))?;
+    let balances = (
+        bank_balance(clients, 1).await?,
+        bank_balance(clients, 0).await?,
+    );
+    if balances != (own_before + 2, friend_before + 3) {
+        return Err(format!(
+            "transfer: balances {balances:?}, expected {:?}",
+            (own_before + 2, friend_before + 3)
+        )
+        .into());
+    }
+    row.pass("transfer", "exact-sender-debit-and-recipient-credit");
+    relog(client, clients)
+        .await
+        .map_err(|error| format!("relog-inventory-bank: {error}"))?;
+    wait_inventory(client, &purse)
+        .await
+        .map_err(|error| format!("relog-inventory-bank: {error}"))?;
+    // The banker, not only the store, must report the balance to the new session.
+    super::client_row_e01::talk(client, banker, "hi", None).await?;
+    let reply = super::client_row_e01::talk(client, banker, "balance", None).await?;
+    let expected = format!("Your account balance is {} gold.", own_before + 2);
+    if reply.lines != [expected.as_str()] {
+        return Err(format!(
+            "relog-inventory-bank: banker said {:?}, expected {expected:?}",
+            reply.lines
+        )
+        .into());
+    }
+    row.pass(
+        "relog-inventory-bank",
+        "fresh-session-same-purse-and-quoted-balance",
+    );
+    Ok(())
 }
 
 fn quantity_delta(before: u64, after: u64, expected: i64) -> bool {
