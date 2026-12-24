@@ -102,7 +102,7 @@ pub(super) async fn seed(clients: &SeamClients<'_>, full: bool) -> TestResult {
 
 /// Completes one Bestiary entry of a character that is not signed in, on top of the kills it
 /// already has.
-pub(super) async fn complete(clients: &SeamClients<'_>, index: usize, key: &str) -> TestResult {
+pub(crate) async fn complete(clients: &SeamClients<'_>, index: usize, key: &str) -> TestResult {
     let character = clients.characters[index].as_slice();
     let races = full_row_p05::canonical_races()?;
     let (race, _) = races
