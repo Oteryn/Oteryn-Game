@@ -288,7 +288,11 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
         character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
         || fail bootstrap_intent_transport_recovers
     else
-      ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+      # Exit 7 is an ambiguous outcome: the tool asks for the same operation id again, which the
+      # exact retry below does. That retry still has to succeed.
+      ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
+        || { [[ $? == 7 ]] && evidence "bootstrap_outcome=ambiguous retry=same_operation_id"; } \
+        || { failed=1; continue; }
     fi
     # An exact retry of the same operation id is idempotent.
     ops_within 60 character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
@@ -691,7 +695,11 @@ pvp_character_bootstrap() { # the arena pair and the prepared fixtures, from rea
       failed=1
       continue
     fi
-    pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    # Exit 7 is an ambiguous outcome: the tool asks for the same operation id again, which the
+    # exact retry below does. That retry still has to succeed.
+    pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" \
+      || { [[ $? == 7 ]] && evidence "bootstrap_outcome=ambiguous retry=same_operation_id"; } \
+      || { failed=1; continue; }
     pvp_ops_within 60 character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || pvp_fail "PvP Character bootstrap"
