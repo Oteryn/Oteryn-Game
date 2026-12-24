@@ -949,16 +949,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let retry = tickets
                     .preflight
                     .get_or_insert_with(|| AdmissionRetryBudget::for_command(self.root));
-                let settled = if kind == super::actor_spell::PENDING_TRAINING {
-                    Box::pin(self.settle_pending_training(actor, session, retry)).await
-                } else {
-                    retry.retries_observation().await
-                };
-                if settled {
-                    continue;
+                match Box::pin(self.await_pending_commit(actor, session, kind, retry)).await {
+                    Ok(()) => continue,
+                    Err(busy) => return super::park_step(busy),
                 }
-                operator_event(&format!("event=step_parked_pending_spell kind={kind}"));
-                return super::park_step(super::HolderBusy::deadline());
             }
             let objects = if needs_objects {
                 match self.door.try_lock() {

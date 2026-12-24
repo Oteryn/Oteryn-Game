@@ -572,6 +572,10 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
             }
             drop((states, runtime));
             if !stale {
+                // A step refuses an actor without its bound Character lease.
+                let fence =
+                    super::death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
+                dependencies.bind_lease(fence.item_fence()).await?;
                 a_step_settles_a_retained_checkpoint(&owner, &harness, actor, session).await?;
             }
         }

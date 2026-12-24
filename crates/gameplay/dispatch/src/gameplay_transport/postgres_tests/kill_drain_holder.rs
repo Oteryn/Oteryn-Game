@@ -85,7 +85,7 @@ async fn contended_refresh(h: &Harness) -> TestResult {
     let mut admitted = deps.admitted;
     owner.admit_progression_session(&mut admitted).await;
     let queue = owner.states.attack.lock().await.kills().clone();
-    super::qengine_kill_stories_fixtures::queue_death(
+    let first = super::qengine_kill_stories_fixtures::queue_death(
         &owner,
         &deps.admitted,
         "oteryn:creature.rat",
@@ -181,6 +181,13 @@ async fn contended_refresh(h: &Harness) -> TestResult {
             .await?;
     assert_eq!(receipts, 1, "the kill is rewarded once");
 
+    // The fixture's runtime has room for one creature.
+    owner
+        .runtime
+        .lock()
+        .await
+        .remove_encounter_actor(first)
+        .map_err(debug)?;
     // One round of the queue is now longer than one refresh: a place that ended with each
     // refresh would never reach its turn.
     super::qengine_kill_stories_fixtures::queue_death(
