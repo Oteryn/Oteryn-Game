@@ -390,9 +390,30 @@ pub(super) async fn look_item(
     views: &SessionItemView,
     target: ItemHandle,
 ) -> LookReply {
-    match observe_look_item(admission, actor, session, fence, views, target).await {
-        Ok(result) => result,
-        Err(refusal) => LookReply::plain(ItemLookResult::Refused(refusal)),
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    loop {
+        let (observed, busy) = super::observe_parking(Box::pin(observe_look_item(
+            admission, actor, session, fence, views, target,
+        )))
+        .await;
+        // A busy holder says nothing about the item: look again before answering.
+        let contended = match &observed {
+            Ok(_) => false,
+            Err(ItemObservationError::HolderBusy) => true,
+            Err(ItemObservationError::Refused(_)) => busy.is_some(),
+        };
+        if contended
+            && budget
+                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .await
+        {
+            continue;
+        }
+        if let Some(busy) = busy {
+            super::flag_busy(busy);
+        }
+        return observed
+            .unwrap_or_else(|error| LookReply::plain(ItemLookResult::Refused(error.into())));
     }
 }
 #[derive(Debug)]
@@ -559,7 +580,7 @@ async fn observe_look_item(
     fence: Option<CurrentCharacterItemFence>,
     views: &SessionItemView,
     target: ItemHandle,
-) -> Result<LookReply, ItemLookRefusal> {
+) -> Result<LookReply, ItemObservationError> {
     use super::item_ref_admission::definition_ref;
     let unavailable = ItemLookRefusal::NotAvailable;
     let key = views.resolve(target).ok_or(unavailable)?;
@@ -671,7 +692,7 @@ async fn observe_look_item(
                 &definition,
             )
             .await
-            .map_err(|_| unavailable)?;
+            .map_err(ItemObservationError::carried_read)?;
         let current = observe_item(admission, actor, session, fence, views, target).await?;
         let runtime = admission
             .root
@@ -681,7 +702,7 @@ async fn observe_look_item(
             || content_generation(&runtime) != pin
             || !owner_is_current(&runtime, item_fence)
         {
-            return Err(unavailable);
+            return Err(unavailable.into());
         }
         if let Some(inscription) = inscription {
             let description = if let Some(difficulty) = arena_difficulty
@@ -713,12 +734,12 @@ async fn observe_look_item(
                 instance,
             )
             .await
-            .map_err(|_| unavailable)?;
+            .map_err(ItemObservationError::carried_read)?;
         if let Some(inscription) = inscription {
             let (current, _, current_distance) =
                 observe_item(admission, actor, session, fence, views, target).await?;
             if current != definition || current_distance > 4 {
-                return Err(unavailable);
+                return Err(unavailable.into());
             }
             ordinary.append_private_text(&inscription);
         }
@@ -738,7 +759,7 @@ async fn observe_look_item(
                 },
                 result: ItemLookResult::Text(text),
             })
-            .ok_or(unavailable);
+            .ok_or(unavailable.into());
     }
     // A House resident's item fence names the House Instance while this runtime is bound to
     // its origin Channel; the live House custody proves that owner instead.

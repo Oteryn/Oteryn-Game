@@ -88,7 +88,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             resolved
         };
-        if !self.refresh_pvp_locks(actor, command.game_session_id).await {
+        if !self
+            .refresh_pvp_locks_for_use(actor, command.game_session_id)
+            .await
+        {
             return Some(result(UseDisposition::Rejected));
         }
         let mut runtime = self.runtime.lock().await;

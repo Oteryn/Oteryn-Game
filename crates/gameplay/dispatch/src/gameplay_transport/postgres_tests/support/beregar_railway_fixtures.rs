@@ -9,6 +9,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::{CharacterId, CharacterLease};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Offering, Position};
 use oteryn_gameplay_world::map::view::MapFacts;
 use oteryn_protocol_oteryn::npc_service::{
@@ -479,6 +480,13 @@ impl Journey<'_, '_, '_, '_> {
                 oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
             )
         );
+        // The death credits the quest view and World party captured before the lethal swing.
+        self.owner.refresh_quest_session(session, true).await;
+        assert!(
+            self.owner
+                .refresh_source_party_presence(actor, session)
+                .await
+        );
         for _ in 0..128 {
             self.owner.refresh_attack_weapon(actor, session).await;
             self.owner.drain_auto_attacks().await;
@@ -559,6 +567,14 @@ pub(super) async fn exercise(
     let catalogue = owner.quest_catalogue.as_ref().ok_or("Beregar quest catalogue")?;
     let rules = oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()?;
     assert!(rules.admitted_for_npc(keys[0], catalogue)?.is_some(), "Xorlosh's source programme");
+    // A Channel installs the native creature policies at boot. Without them the boss room
+    // cannot spawn Pythius and its entrance returns the challenger.
+    owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("Beregar creature policies")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
     let [xorlosh, nokmir, rehal, grombur, frafnar, bolfona, pythius] =
         super::classic_quests_fixtures::install_positions(
             owner,

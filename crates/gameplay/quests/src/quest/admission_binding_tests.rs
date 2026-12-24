@@ -345,6 +345,31 @@ fn collector_shared_world_operations_keep_their_canonical_owner() -> Result<(), 
     Ok(())
 }
 #[test]
+fn dialogue_stages_beside_world_bound_missions_keep_their_owner() -> Result<(), String> {
+    let source = super::super::loader::load_embedded_quest_state("dialogue-owner")
+        .map_err(|error| format!("{error:?}"))?;
+    let stages = super::super::dark_trails::transitions(&super::super::dark_trails::load()?)?
+        .into_iter()
+        .chain(super::super::isle_of_evil::transitions()?);
+    let mut shared = 0;
+    for stage in stages {
+        let live = source
+            .catalogue()
+            .transition(&stage.key)
+            .ok_or("dialogue stage")?;
+        validate_for_catalogue(source.catalogue(), live, false)
+            .map_err(|error| format!("{}: {error}", stage.key))?;
+        let mut alias = stage;
+        alias.key.push_str("-alias");
+        shared += u32::from(validate_for_catalogue(source.catalogue(), &alias, false).is_err());
+    }
+    assert!(
+        shared >= 7,
+        "{shared} stages share a World-bound mission track"
+    );
+    Ok(())
+}
+#[test]
 fn galthen_native_targets_stay_protected_without_owning_authored_predecessors() -> Result<(), String>
 {
     for stage in ["s5", "s8"] {

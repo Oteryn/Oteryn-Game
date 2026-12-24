@@ -626,14 +626,9 @@ async fn sample_slime(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
 ) -> TestResult {
-    let corpse = owner
-        .runtime
-        .lock()
-        .await
-        .visible_corpses()
-        .into_iter()
-        .find(|corpse| corpse.position == local(SLIME))
-        .ok_or("fresh Slime corpse")?;
+    // A Slime body holds nothing, so it lies on the Ground as a plain Item and the
+    // runtime corpse projection never lists it.
+    let corpse = instance(h, 2127).await?;
     let flask = instance(h, 135).await?;
     let outcome = owner
         .use_quest_tool(
@@ -648,7 +643,7 @@ async fn sample_slime(
                 use_with_position: None,
             },
             Some(ItemKey::Instance(flask)),
-            Some(ItemKey::Instance(corpse.item.item_instance_id)),
+            Some(ItemKey::Instance(corpse)),
             None,
         )
         .await

@@ -222,7 +222,7 @@ fn creature_illusion_empty_parameter_and_cast_gates_preserve_appearance_postgres
 }
 
 async fn cast_gates(
-    _h: &Harness,
+    h: &Harness,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     spell: NonZeroU32,
@@ -301,9 +301,17 @@ async fn cast_gates(
     assert_eq!(appearance(owner, admitted).await?.look, initial);
     assert_eq!(mana(owner, admitted).await?, 500);
     lane.release().await?;
+    // The client does not send a refused cast again, so the cast waits for a holder that
+    // another owner returns within the command window.
+    h.root.await_ready().await.map_err(debug)?;
+    let held = super::house_transfer_fixtures::hold_holder(
+        &h.root,
+        std::time::Duration::from_millis(500),
+    )?;
     let accepted = owner
         .cast_parameters(actor, session, 3, &intent, &access)
         .await;
+    held.await?.map_err(debug)?;
     assert_eq!(
         accepted
             .result

@@ -48,7 +48,7 @@ pub async fn answer_session_highscores(
         return HighscoresReply::Rejected;
     }
     let store = FreshAdmissionStore::from_root(root.clone());
-    let Ok((current, _)) = store.current_session_at(session).await else {
+    let Ok(current) = store.current_session(session).await else {
         return HighscoresReply::Rejected;
     };
     if current.session_state() == GameSessionState::Terminal || current.commit().world_id() != world

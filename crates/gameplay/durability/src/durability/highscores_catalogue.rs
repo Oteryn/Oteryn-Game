@@ -31,7 +31,8 @@ impl DurabilityRoot {
         include_battleye: bool,
     ) -> Result<Vec<BattlEyeEntry>, DurabilityError> {
         let root = self.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_ready_semantic_pass()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
@@ -185,7 +186,7 @@ async fn answer_session_inner(
         return HighscoresReply::Refused(RefusalDetail::AuthorityChanged);
     }
     let store = super::fresh_admission::FreshAdmissionStore::from_root(root.clone());
-    let pass = match root.try_issue_semantic_pass() {
+    let pass = match root.issue_ready_semantic_pass().await {
         Ok(pass) => pass,
         Err(error) => return read_refusal(error),
     };

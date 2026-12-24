@@ -5489,7 +5489,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     | oteryn_gameplay_quests::quest::make_believe::MOONSILVER_CUSTODIAN
                     | "oteryn:creature.glitterscale"
                     | "oteryn:creature.heoni"
-            ) {
+            ) || (row.race.is_none()
+                && oteryn_gameplay_quests::quest::reward_callbacks::reads_corpse_of(
+                    &entry.creature,
+                )) {
                 // Quest USE qualifies these remains through their original Creature identity.
                 admission.active_generation.and_then(|generation| {
                     generation

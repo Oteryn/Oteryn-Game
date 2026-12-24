@@ -56,6 +56,29 @@ const SCENARIO_LIVENESS: LivenessPolicy = LivenessPolicy {
     missed_limit: 3,
 };
 
+/// The connection repeats a move that ended before its commit, with the same command. A scenario
+/// that calls the owner directly does the same, within the holder's recovery window.
+async fn settled_loop_move(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    request: crate::gameplay_transport::item_move::LoopMove,
+) -> crate::gameplay_transport::item_move::LoopMoveResult {
+    use crate::gameplay_transport::item_move::LoopMoveResult;
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    loop {
+        let result = owner.move_loop_item(actor, command, request).await;
+        if !matches!(
+            result,
+            LoopMoveResult::Retry | LoopMoveResult::HolderBusy(_)
+        ) || tokio::time::Instant::now() >= deadline
+        {
+            return result;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
 #[test]
 fn depot_session_dispatch_opens_deposits_browses_withdraws_and_replays() -> TestResult {
     std::thread::Builder::new()

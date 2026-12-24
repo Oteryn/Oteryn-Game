@@ -5,6 +5,7 @@ use crate::foundation::{CommandId, CommandRef, GameSessionId, OwnerDamageCommand
 use crate::gameplay_transport::{
     encounter_phases,
     kill_reward::{DrainOutcome, KillSink, record_creature_kill},
+    spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
 };
 use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Position};
@@ -160,7 +161,27 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         capacity,
     )?;
     deps.combat_room = Some(arena_room.clone());
+    // The New Frontier is a Premium quest: the writer refuses the victory of a fighter whose
+    // account (40 and the observer's 100) holds no current entitlement.
+    let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+    let (_, _, _, peer_premium) = purchase_fixture::current(id(100));
+    consumer.prove_for_test(peer_premium);
+    h.root
+        .latch_premium_activation(
+            &activation.activation_id,
+            activation.switch_over_us,
+            activation.switch_over_us + 60_000_000,
+        )
+        .await
+        .map_err(debug)?;
+    let premium = SpellPremiumCoordinator::new(
+        consumer,
+        Some(clock),
+        Some(activation),
+        Some(h.root.clone()),
+    );
     let mut owner = deps.owner(&h, &authority);
+    owner.premium_coordinator = Some(&premium);
     owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&arena_room), Some(&arena_room));
     owner.movement_cells = (&cells).into();
     owner.active_generation = Some(generation);
@@ -277,6 +298,8 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             )
             .ok_or("first spell state")?;
     }
+    owner.admit_premium(id(40), session);
+    owner.admit_premium(id(100), peer);
     owner.refresh_quest_session(session, true).await;
     let trigger = |ordinal: u8, at: Position| -> TestResult<WorldObjectTarget> {
         let key = oteryn_world_bundle::bundle::placement_key(at.floor, at.x, at.y, ordinal)

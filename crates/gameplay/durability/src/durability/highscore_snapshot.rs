@@ -452,7 +452,7 @@ impl DurabilityRoot {
             .iter()
             .position(|f| *f == vocation)
             .ok_or(SnapshotError::InvalidQuery)?;
-        self.try_issue_semantic_pass()?
+        self.issue_ready_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_projection(holder, deadline).await?;
@@ -500,7 +500,7 @@ impl DurabilityRoot {
             .iter()
             .position(|candidate| *candidate == vocation)
             .ok_or(SnapshotError::InvalidQuery)? as i32;
-        self.try_issue_semantic_pass()?
+        self.issue_ready_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_projection(holder, deadline).await?;

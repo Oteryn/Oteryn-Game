@@ -225,7 +225,8 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
             let [fernlor_actor, lai_actor] = super::classic_quests_fixtures::install(
                 &owner, &admitted, [&fernlor.npc, &lai.npc],
             ).await?;
-            owner.refresh_quest_session(admitted.game_session_id, false).await;
+            // Nothing admitted a quest copy yet: NPC dialogue reads the one inserted here.
+            owner.refresh_quest_session(admitted.game_session_id, true).await;
             assert_eq!(
                 super::qengine_rewards_fixtures::wire_reward(
                     &mut owner, &mut admitted, fernlor_actor, fernlor, false,

@@ -2840,6 +2840,35 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             expected_character_revision: record.revision,
         }))
     }
+    /// [`Self::read_cast_fence`], repeated on a busy holder within one command window if the
+    /// caller `waits`.
+    pub(in crate::gameplay_transport) async fn read_cast_fence_in_turn(
+        &self,
+        session: GameSessionId,
+        waits: bool,
+    ) -> Result<
+        Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
+        CharacterAuthorityError,
+    > {
+        use super::super::{AdmissionRefusal, AdmissionRetryBudget};
+        let budget = waits.then(|| AdmissionRetryBudget::for_command(self.root));
+        loop {
+            let read = self.read_cast_fence(session).await;
+            let busy = matches!(&read, Err(CharacterAuthorityError::Unavailable(error))
+                if error.is_holder_unavailable());
+            let repeats = match &budget {
+                Some(budget) if busy => {
+                    budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                }
+                _ => false,
+            };
+            if !repeats {
+                return read;
+            }
+        }
+    }
     /// Answers a cast which could not reach its owner write. Contention refuses a fresh
     /// foreground cast. Any other error, and every retained original, keeps its command.
     pub(in crate::gameplay_transport) async fn settle_unreached_cast(
@@ -3106,28 +3135,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // client does not send a refused cast again, so a fresh cast waits here for its holder
         // turn within one command window. The other callers hold the lane or keep their original
         // pending.
-        let read = {
-            use super::super::{AdmissionRefusal, AdmissionRetryBudget};
-            let budget = (caller == CastCaller::Foreground && lane.is_none())
-                .then(|| AdmissionRetryBudget::for_command(self.root));
-            loop {
-                let read = self.read_cast_fence(session).await;
-                let busy = matches!(&read, Err(CharacterAuthorityError::Unavailable(error))
-                    if error.is_holder_unavailable());
-                let repeats = match &budget {
-                    Some(budget) if busy => {
-                        budget
-                            .retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await
-                    }
-                    _ => false,
-                };
-                if !repeats {
-                    break read;
-                }
-            }
-        };
-        let fence = match read {
+        let waits = caller == CastCaller::Foreground && lane.is_none();
+        let fence = match self.read_cast_fence_in_turn(session, waits).await {
             Ok(Some(fence)) => fence,
             Ok(None) => return rejected(),
             Err(error) => {

@@ -490,12 +490,19 @@ async fn scenario(
         // The test clock stores time + 1. Start the probe one microsecond before expiry.
         clock.store(expiry, Ordering::Relaxed);
         let access = AdvanceDuringAccess { clock, expiry };
+        // The probe also waits for a holder that another owner returns within the window.
+        h.root.await_ready().await.map_err(debug)?;
+        let held = super::house_transfer_fixtures::hold_holder(
+            &h.root,
+            std::time::Duration::from_millis(500),
+        )?;
         let NativeCastDispatch::Outcome(probe) = owner
             .cast_world_items(actor, session, 2, &intent, &access)
             .await
         else {
             return Err("cooldown probe did not settle".into());
         };
+        held.await?.map_err(debug)?;
         assert_eq!(owner.owner_now().get(), expiry);
         assert_eq!(
             probe.disposition,
