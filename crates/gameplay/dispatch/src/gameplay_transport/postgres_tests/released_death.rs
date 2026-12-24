@@ -1,11 +1,13 @@
 //! NBREL-1: offline death must not trap an expired session behind its release fence.
 use super::*;
 use crate::ability::creature_bite::CreatureBiteVitals;
+use crate::durability::DurabilityRoot;
 use crate::foundation::{CharacterId, CharacterLease, GameSessionState};
 use crate::gameplay_transport::actor_spell::{FamiliarActorEnd, FamiliarLogoutSave};
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, LogoutReply};
 use crate::gameplay_transport::{FenceHold, FenceStep, TransitionFence};
 use oteryn_protocol_oteryn::logout::LogoutResult;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 #[test]
 fn grace_expiry_after_released_death_reaches_terminal_release() -> TestResult {
@@ -27,8 +29,16 @@ fn logout_of_a_dead_player_reaches_terminal_release() -> TestResult {
     scenario(Case::Logout)
 }
 
+/// About ten single checkouts in a row end in one settlement while other owners wait for the
+/// write connection without a gap, also when the caller is background work.
+#[test]
+fn a_background_release_settles_a_death_behind_eight_waiting_owners_postgres() -> TestResult {
+    scenario(Case::Crowded)
+}
+
 #[derive(Clone, Copy)]
 enum Case {
+    Crowded,
     Release,
     Logout,
     AlreadyDurable,
@@ -193,6 +203,43 @@ fn scenario(case: Case) -> TestResult {
                 admit_and_consume(&h, &deps, &owner, &store).await?;
                 assert_eq!(pending(&h).await?, 0);
             }
+            Case::Crowded => {
+                let served = AtomicU32::new(0);
+                let busy = || DurabilityRoot::with_holder_owner(keep_busy(&h.root, &served));
+                let settle = async {
+                    while served.load(Ordering::Relaxed) < 8 {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                    let others = served.load(Ordering::Relaxed);
+                    let done = DurabilityRoot::with_background_holder(
+                        owner.settle_released_death(actor, session, &mut None),
+                    )
+                    .await;
+                    (done, served.load(Ordering::Relaxed) > others)
+                };
+                let crowd = async {
+                    tokio::try_join!(
+                        busy(),
+                        busy(),
+                        busy(),
+                        busy(),
+                        busy(),
+                        busy(),
+                        busy(),
+                        busy()
+                    )
+                };
+                let (done, contended) = tokio::select! {
+                    settled = settle => settled,
+                    ended = crowd => {
+                        ended?;
+                        return Err("the waiting owners ended".into());
+                    }
+                };
+                assert!(done, "one call settles the death");
+                assert!(contended, "the connection was not contended");
+                assert_eq!(pending(&h).await?, 1);
+            }
             Case::Release => {
                 let released = tokio::time::timeout(
                     Duration::from_secs(10),
@@ -332,7 +379,7 @@ fn scenario(case: Case) -> TestResult {
                             );
                         }
                     }
-                    Case::Release | Case::Logout => {
+                    Case::Release | Case::Logout | Case::Crowded => {
                         return Err("unexpected release case".into());
                     }
                 }
@@ -348,6 +395,36 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+/// One owner that always waits for the write connection with a place in its queue.
+async fn keep_busy(root: &DurabilityRoot, served: &AtomicU32) -> TestResult {
+    loop {
+        let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+        let place = root.holder_waiter_by(deadline).ok_or("a queue place")?;
+        loop {
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return Err("a waiting owner was never served".into());
+            }
+            root.wait_holder_turn(now, deadline).await;
+            if let Ok(pass) =
+                crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass())
+            {
+                pass.run(|_, _| {
+                    Box::pin(async {
+                        tokio::time::sleep(Duration::from_millis(2)).await;
+                        Ok(())
+                    })
+                })
+                .await?;
+                served.fetch_add(1, Ordering::Relaxed);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        drop(place);
+    }
 }
 
 async fn pending(h: &Harness) -> TestResult<i64> {

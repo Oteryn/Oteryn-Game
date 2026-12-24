@@ -47,6 +47,9 @@ pub struct ChannelSessionStates {
     /// S16c: sessions whose Dawnport trial build commit awaits live installation; their last
     /// position capture is held like a retained NPC vocation choice. A leaf lock.
     pub(super) dawnport_trials: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
+    /// Deaths whose settlement waits for the write connection, shared with the activity scopes.
+    pub(super) death_handovers:
+        std::sync::Arc<super::composed_admission::death_handover::DeathHandovers>,
     /// SESSION-INGRESS-1: the ordered command stream and latest terminal result per session.
     pub command_ingress: super::session_ingress::SessionCommands,
     /// The releases holding each write fence of the slot (CHARM-DESC-FENCE-LEASE step c).
@@ -250,6 +253,7 @@ impl ChannelSessionStates {
             boss_activity_handoff: self.boss_activity_handoff.clone(),
             game_reconnect_key: self.game_reconnect_key.clone(),
             gameplay_idle_policy: self.gameplay_idle_policy,
+            death_handovers: std::sync::Arc::clone(&self.death_handovers),
             input_gate: std::sync::Arc::clone(&self.input_gate),
             party_icon_updates: std::sync::Arc::clone(&self.party_icon_updates),
             server_messages: std::sync::Arc::clone(&self.server_messages),
@@ -275,6 +279,7 @@ impl ChannelSessionStates {
         self.player_trades.forget(session);
         self.inspection_permissions.forget(session);
         self.npc_conversations.forget(session);
+        self.death_handovers.forget(session);
         self.owner_copies.forget(session);
         self.take_rune_cast(session);
         self.grizzly_boss.forget(session);
