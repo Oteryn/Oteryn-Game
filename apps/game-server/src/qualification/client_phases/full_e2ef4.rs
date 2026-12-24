@@ -1848,9 +1848,19 @@ async fn storage(
         selected: true,
         ..Default::default()
     };
-    let command = ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash browse input")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
-    ui::apply_result(&mut panel, &reply);
+    // Opening the stash only reads, and a busy server answers Rejected: open it again.
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    let reply = loop {
+        let command = ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash browse input")?;
+        let reply = runtime::send(client.session_mut(), &command).await?;
+        ui::apply_result(&mut panel, &reply);
+        if reply.reply.outcome != ui::stash::StashOutcome::Rejected
+            || tokio::time::Instant::now() >= until
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if reply.reply.outcome != ui::stash::StashOutcome::Opened {
         return Err(format!("stash open: {:?}", reply.reply.outcome).into());
     }

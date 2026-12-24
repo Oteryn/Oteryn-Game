@@ -619,8 +619,22 @@ async fn illusion(
     if binding.look != expected || binding.condition_revision == 0 {
         return Err("C17c fresh admission lost active rat illusion".into());
     }
-    if client.actor_vitals().copied() != Some(before_negative) {
-        return Err("C17c refusal resource change survived fresh admission".into());
+    // Regeneration may raise health and mana meanwhile; a refused cast must not take anything.
+    let after = client
+        .actor_vitals()
+        .copied()
+        .ok_or("C17c fresh-admission vitals absent")?;
+    let mut regenerated = before_negative;
+    regenerated.health = after.health;
+    regenerated.mana = after.mana;
+    if after != regenerated
+        || after.health < before_negative.health
+        || after.mana < before_negative.mana
+    {
+        return Err(format!(
+            "C17c refusal resource change survived fresh admission: before={before_negative:?} after={after:?}"
+        )
+        .into());
     }
     let sequence = served_sequence(client).await?;
     row.pass("refusal-no-cost", sequence);
@@ -947,17 +961,12 @@ async fn expire_speed(
     client: &mut DevClientSession,
     cells: &[TilePos],
     baseline: Duration,
-    started: tokio::time::Instant,
+    online: Duration,
     duration: Duration,
 ) -> TestResult {
-    // A condition restored through admission can pause while offline. Allow one
-    // complete authored lifetime since the last active-speed observation, while
-    // keeping the total expiry bound tied to the actual cast.
-    let until = tokio::time::Instant::now() + duration;
-    let deadline = started + duration + Duration::from_secs(15);
-    if until > deadline {
-        return Err("C17a fresh-admission work exhausted expiry observation bound".into());
-    }
+    // A condition restored through admission can pause while offline. What was left of the
+    // authored lifetime at logout is the most that can remain now, however long the login took.
+    let until = tokio::time::Instant::now() + duration.saturating_sub(online);
     while tokio::time::Instant::now() < until {
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
@@ -1012,8 +1021,8 @@ async fn haste(
                 .into(),
         );
     }
-    let started = tokio::time::Instant::now();
     let sequence = cast_support(client, book, "utani hur").await?;
+    let started = tokio::time::Instant::now();
     row.pass("haste-cast", sequence);
     let before_retry = client.actor_vitals().copied();
     // Indexed retry distinguishes spell cooldown from speech flood control.
@@ -1045,12 +1054,13 @@ async fn haste(
         return Err("C17a haste did not shorten observed server movement cadence".into());
     }
     row.pass("haste-speed", client.last_server_sequence());
+    let online = started.elapsed();
     fresh(client, clients, 0xa5).await?;
     if !same_cadence(cadence(client, &cells).await?, hasted) {
         return Err("C17a fresh admission lost haste speed".into());
     }
     row.pass("haste-fresh-admission", served_sequence(client).await?);
-    expire_speed(client, &cells, baseline, started, haste_duration).await?;
+    expire_speed(client, &cells, baseline, online, haste_duration).await?;
     row.pass("haste-expiry", client.last_server_sequence());
     prepare_spell_access(client, strong)
         .await
@@ -1077,8 +1087,8 @@ async fn haste(
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
     }
-    let started = tokio::time::Instant::now();
     let sequence = cast_support(client, book, "utani gran hur").await?;
+    let started = tokio::time::Instant::now();
     row.pass("strong-cast", sequence);
     let stronger = cadence(client, &cells).await?;
     if !faster(stronger, hasted)
@@ -1090,12 +1100,13 @@ async fn haste(
         return Err("C17a strong haste did not replace haste with a faster condition".into());
     }
     row.pass("strong-speed-replacement", client.last_server_sequence());
+    let online = started.elapsed();
     fresh(client, clients, 0xa6).await?;
     if !same_cadence(cadence(client, &cells).await?, stronger) {
         return Err("C17a fresh admission lost strong haste speed".into());
     }
     row.pass("strong-fresh-admission", served_sequence(client).await?);
-    expire_speed(client, &cells, baseline, started, strong_duration).await?;
+    expire_speed(client, &cells, baseline, online, strong_duration).await?;
     row.pass("strong-expiry", client.last_server_sequence());
     fresh(client, clients, 0xa7).await?;
     if !same_cadence(cadence(client, &cells).await?, baseline) {
@@ -2242,8 +2253,18 @@ async fn barrier_frame(
     deadline: tokio::time::Instant,
 ) -> TestResult<(u64, Option<std::num::NonZeroU32>)> {
     use oteryn_protocol_oteryn::world_map::MapDefinition;
+    let mut seen = Vec::new();
     loop {
         for event in client.take_events() {
+            if let SessionEvent::WorldMap(delta) = &event {
+                for tile in &delta.value.tiles {
+                    if tile.items.iter().any(|item| {
+                        matches!(item.definition, MapDefinition::Item(reference) if references.contains(&reference))
+                    }) {
+                        seen.push((delta.server_sequence, tile.position));
+                    }
+                }
+            }
             if let SessionEvent::WorldMap(delta) = event
                 && delta.server_sequence > after
                 && let Some(tile) = delta.value.tiles.iter().find(|tile| tile.position == at)
@@ -2261,7 +2282,7 @@ async fn barrier_frame(
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "C16a missing exact barrier map frame: tile={at:?} present={present}"
+                "C16a missing exact barrier map frame: tile={at:?} present={present} after={after} barriers_seen={seen:?}"
             )
             .into());
         }
@@ -2342,15 +2363,22 @@ async fn barriers(
         client
             .service_liveness(Duration::from_micros(crate::spell::STAIRHOP_MICROS))
             .await?;
+        // The target was free a moment ago, so a barrier frame after this point is this cast's
+        // own, also when it arrives before the USE result.
+        let before = client.last_server_sequence();
         let started = tokio::time::Instant::now();
         let (sequence, remaining) = cast_rune(client, spell, reference, None, Some(target)).await?;
+        evidence(&format!(
+            "C16a rune cast: definition={id} from={from:?} target={target:?} before={before} result={sequence} took_ms={}",
+            started.elapsed().as_millis()
+        ));
         let (placed, definition) = barrier_frame(
             client,
             target,
             &references,
             true,
-            sequence,
-            started + Duration::from_secs(5),
+            before,
+            tokio::time::Instant::now() + Duration::from_secs(5),
         )
         .await?;
         row.pass(map, placed);
@@ -2936,10 +2964,13 @@ async fn aim_observation(
             }
         } else if expect_hit && damage > after_sequence {
             return Ok(damage); // Lethal hit: exact generation left after attributed damage.
+        } else if damage > after_sequence {
+            return Err("facing-away cast hit the monster".into());
         } else if fist {
             return Err("monster died of a bare-hand blow before the comparison ended".into());
-        } else {
-            return Err("monster left visibility without the required attributed spell hit".into());
+        } else if tokio::time::Instant::now() >= until {
+            // No spell hit arrived in the whole window: the target walked away, nothing compared.
+            return Err("monster moved out of view before the comparison ended".into());
         }
         if tokio::time::Instant::now() >= until {
             if !expect_hit && damage == 0 {
