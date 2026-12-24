@@ -455,7 +455,7 @@ fn vocation_scenario(case: Case) -> TestResult {
                         let mut trial = retained.clone();
                         trial.request.cause = BuildCause::VocationTrial;
                         let mut slot = owner.revision_sequencer.acquire(old.character_id).await;
-                        assert!(owner.commit_dawnport_trial(deps.actor, &mut slot, &trial, formula, 9).await);
+                        assert!(owner.commit_dawnport_trial(deps.actor, &mut slot, &trial, formula, 9).await.is_ok());
                         drop(slot);
                         let refill = saved_vitals(&h).await?;
                         assert!(refill.0 > 1);

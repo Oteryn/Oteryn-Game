@@ -398,7 +398,9 @@ impl ItemUseRequest {
         text(&mut hasher, &self.content_revision);
         text(&mut hasher, &self.ruleset_revision);
         text(&mut hasher, &self.sim_revision);
-        text(&mut hasher, &self.server_build_id);
+        // Not `server_build_id`: a replay after an upgrade is the same command. Every stored
+        // binding has this value, which all earlier builds sent.
+        text(&mut hasher, "oteryn-game-server/0.1.0");
         hasher.update(self.source_item_instance_id);
         definition(&mut hasher, &self.source_definition);
         hasher.update(self.source_quantity_before.to_be_bytes());

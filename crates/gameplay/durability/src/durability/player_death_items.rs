@@ -126,7 +126,7 @@ impl PlayerDeathItemRequest {
             content_revision: items.content_revision.clone(),
             ruleset_revision: items.ruleset_revision.clone(),
             sim_revision: items.simulation_revision.clone(),
-            server_build_id: "player-death-items-v1".into(),
+            server_build_id: crate::durability::character_authority::SERVER_BUILD_ID.into(),
         };
         request.validate(death.occurrence.as_bytes(), &item)?;
         Ok(request)
@@ -169,10 +169,12 @@ impl PlayerDeathItemRequest {
         }
         hash.update(self.occurred_at_unix_ms.to_be_bytes());
         for text in [
-            &self.content_revision,
-            &self.ruleset_revision,
-            &self.sim_revision,
-            &self.server_build_id,
+            self.content_revision.as_str(),
+            self.ruleset_revision.as_str(),
+            self.sim_revision.as_str(),
+            // Not `server_build_id`: recovery after an upgrade is the same operation. Every
+            // stored binding has this value, which all earlier builds sent.
+            "player-death-items-v1",
         ] {
             hash.update((text.len() as u64).to_be_bytes());
             hash.update(text.as_bytes());

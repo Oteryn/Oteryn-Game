@@ -23,6 +23,7 @@ mod overview;
 mod raid_warnings;
 #[path = "cyclopedia/respawn.rs"]
 mod respawn;
+pub(super) use respawn::RespawnInitRefusal;
 #[path = "cyclopedia/speed.rs"]
 mod speed;
 #[path = "cyclopedia/step.rs"]

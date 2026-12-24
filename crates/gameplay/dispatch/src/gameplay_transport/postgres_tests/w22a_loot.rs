@@ -168,6 +168,7 @@ const SHIPPED_OUTLIERS: &[&str] = &[
     "oteryn:creature.the_nightmare_beast",
     "oteryn:creature.the_percht_queen",
     "oteryn:creature.the_scourge_of_oblivion",
+    "oteryn:creature.the_source_of_corruption",
     "oteryn:creature.verminor",
     "oteryn:creature.weakened_arbaziloth",
 ];

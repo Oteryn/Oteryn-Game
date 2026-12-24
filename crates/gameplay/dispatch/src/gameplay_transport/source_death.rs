@@ -13,11 +13,13 @@ use oteryn_gameplay_entities::carrier::native_source_death::{
 };
 
 mod creature_step;
+mod death_scripts;
 mod heart;
 mod prepare_reward;
 mod rotten;
 mod soul_war;
 mod uncredited;
+pub(super) use death_scripts::DeathScripts;
 pub(super) use soul_war::SoulWarAction;
 pub(super) use uncredited::PendingSourceCorpse;
 
@@ -122,6 +124,15 @@ fn has_source_death_owner(
         "VemiathMechanicsDeath" => creature == "oteryn:creature.vemiath",
         "ChagorzMechanicsDeath" => creature == "oteryn:creature.chagorz",
         "BakragoreMechanicsDeath" => creature == "oteryn:creature.bakragore",
+        "ThornKnightDeath" => matches!(
+            creature,
+            "oteryn:creature.mounted_thorn_knight" | "oteryn:creature.the_shielded_thorn_knight"
+        ),
+        "ChargingOutDeath" => creature == "oteryn:creature.charging_outburst",
+        "ChargedAnomalyDeath" => creature == "oteryn:creature.charged_anomaly",
+        "DisgustingOozeDeath" => creature == "oteryn:creature.disgusting_ooze",
+        "BoneCapsule" => creature == "oteryn:creature.bone_capsule",
+        "PossessedTree" => creature == "oteryn:creature.possessed_tree",
         "MinionGazDeath" => creature == "oteryn:creature.minion_of_gaz_haragoth",
         "CorruptedSoul" => creature == "oteryn:creature.corrupted_soul",
         library::DEATH_CALLBACK => matches!(creature, library::BOOK | library::CONCENTRATED_DEATH),
@@ -864,6 +875,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::soul_war_callbacks::greed::consume_death(
                     runtime, states, room, native, &begin, event, action_now,
                 )?
+            } else if death_scripts::is_death_script(event.name()) {
+                // Outside its qualified room a fixed donor tile has no place on this map.
+                let fixed = death_scripts::donor_positions(begin.definition_key())
+                    .and_then(|(source, tiles)| {
+                        let context = self.active_generation?.qualify_callback_source_context(
+                            room,
+                            runtime.content_pin(),
+                            source,
+                        )?;
+                        tiles
+                            .iter()
+                            .map(|&tile| {
+                                let (x, y, floor) =
+                                    context.source_frame().physical_position(tile)?;
+                                Some(crate::foundation::MovementLocalPosition { x, y, floor })
+                            })
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .unwrap_or_default();
+                states
+                    .native_callbacks
+                    .run_death_script(runtime, room, native, &begin, &fixed, now)?
             } else {
                 let callbacks = states.native_callbacks.clone();
                 let action = states.source_death_action.as_ref().ok_or(())?;

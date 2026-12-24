@@ -6,15 +6,17 @@ use super::{AdmittedSession, Dependencies, TestResult, prepare_current_session};
 use crate::content::NativeEntryStart;
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{AuthenticatedTransportRefV1, ChannelId, MovementLocalPosition, WorldId};
-use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
 use crate::gameplay_transport::connection::{
     ConnectionEnd, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt,
 };
 use crate::gameplay_transport::tcp_tls::{FAIL_FRAME_WRITE, read_frame, write_frame};
+use crate::gameplay_transport::{ComposedFreshAdmission, detect_parked_command, fixture_checkout};
 use crate::map::boot::{BootPins, BundleWorld};
 use crate::map::overlay::{TilePos, map_revision};
-use oteryn_gameplay_quests::tutorial::{ISLET_TEMPLE, TutorialProgress, TutorialStep};
+use oteryn_gameplay_quests::tutorial::{
+    FORCEFIELD_ARRIVAL, ISLET_TEMPLE, TutorialProgress, TutorialStep,
+};
 use oteryn_protocol_oteryn::tutorial_notices::{
     CAPABILITY_TUTORIAL_NOTICES_V1, STATE_DOMAIN_TUTORIAL_NOTICES, TutorialNotice,
     decode_tutorial_notice,
@@ -47,6 +49,147 @@ fn lost_forcefield_step_ack_resumes_without_replaying_progress_kit_or_hint() -> 
         true,
         "lost_forcefield_step_ack_resumes_without_replaying_progress_kit_or_hint",
     )
+}
+
+/// The first step still owes the forcefield transition, so it reads its fence and progress. A
+/// holder that is busy for those reads used to refuse it in every direction, without an event.
+#[test]
+fn a_newhaven_step_waits_for_the_holder_and_settled_progress_is_not_read_again() -> TestResult {
+    const NAME: &str =
+        "a_newhaven_step_waits_for_the_holder_and_settled_progress_is_not_read_again";
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(NAME, || {
+        run(async |admin| {
+            let h = Harness::create_newhaven(admin, "tutorial_step_holder").await?;
+            let request = prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let world = WorldId::decode(&id(42)).map_err(debug)?;
+            let channel = ChannelId::decode(&id(43)).map_err(debug)?;
+            let (controller, pin) =
+                super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                    world,
+                    "content-1",
+                )?;
+            publish_native_activation(&h, &pin).await?;
+            let active = controller.active().ok_or("active generation")?;
+            native_asset_revisions(&h, active).await?;
+            let map = route_map(world, channel)?;
+            let cells = map.movement_cells(pin.qualified_room().movement_cells())?;
+            let (x, y, floor) = ISLET_TEMPLE;
+            let room = pin
+                .qualified_room()
+                .bundle_view(
+                    cells.clone(),
+                    pin.frame_binding().digest(),
+                    map.map_revision_digest(),
+                    NativeEntryStart { x, y, floor },
+                )
+                .ok_or("qualified Newhaven movement room")?;
+            let channel_pin = ChannelContentPin::from_activation(
+                world,
+                pin.activation_sequence(),
+                pin.identity().server_artifact_digest(),
+                pin.identity().client_artifact_digest(),
+                pin.frame_binding().digest(),
+                map.map_revision_digest(),
+                ISLET_TEMPLE,
+            );
+            let deps = Dependencies::with_content(
+                channel_pin,
+                room,
+                crate::spell::cast::v1_spell_book().map_err(debug)?,
+            )?;
+            let mut owner = deps.owner(&h, &authority);
+            owner.active_generation = Some(active);
+            owner.movement_cells = (&cells).into();
+            let mut admitted = deps.admitted;
+            Box::pin(owner.admit_progression_session(&mut admitted)).await;
+            admit(&owner, &deps, &request).await?;
+            let session = admitted.game_session_id;
+            // Stand behind the forcefield while the stored progress is still on the islet.
+            let (x, y, floor) = FORCEFIELD_ARRIVAL;
+            {
+                let mut runtime = deps.runtime.lock().await;
+                let mut movement = runtime.borrow_movement_position();
+                let mut at = movement.read(deps.actor).map_err(debug)?;
+                while (at.position().x, at.position().y) != (x, y) {
+                    let mut next = at.position();
+                    if next.x < x {
+                        next.x += 1;
+                    } else {
+                        next.y += 1;
+                    }
+                    at = movement.commit_cardinal(at, next).map_err(debug)?;
+                }
+            }
+            let north_of_arrival = |steps| MovementLocalPosition {
+                x,
+                y: y - steps,
+                floor,
+            };
+            let here = async || -> TestResult<MovementLocalPosition> {
+                let runtime = deps.runtime.lock().await;
+                Ok(runtime
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position())
+            };
+            let step = || {
+                detect_parked_command(owner.paced_step(deps.actor, session, StepDirection::North))
+            };
+
+            let held = fixture_checkout(h.root.checkout_semantic_pass())?;
+            let parked = tokio::time::timeout(Duration::from_secs(5), step()).await?;
+            assert!(parked.is_err(), "a busy holder must park: {parked:?}");
+            assert_eq!(here().await?, north_of_arrival(0));
+            assert!(owner.take_tutorial_notice(session).is_none());
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+
+            // The repeated step settles the forcefield and moves. The write drops what the
+            // session knew, so the step after it reads the settled progress once more.
+            for steps in 1..=2 {
+                let (outcome, _) = step().await.map_err(debug)?;
+                assert_eq!(outcome.disposition, StepDisposition::Moved);
+                assert_eq!(here().await?, north_of_arrival(steps));
+                assert!(owner.settle_step_publications(deps.actor, session).await);
+            }
+            let fence = owner
+                .current_quest_fence(session)
+                .await
+                .map_err(debug)?
+                .ok_or("gameplay fence")?;
+            let stored = owner.tutorial_progress(fence).await.map_err(debug)?;
+            assert_eq!(
+                stored.map(|row| row.progress.step),
+                Some(TutorialStep::Island)
+            );
+
+            // From here on a tutorial read would fail and refuse the step.
+            sqlx::query("ALTER TABLE game_character_tutorial RENAME TO hidden_tutorial_progress")
+                .execute(&h.pool)
+                .await?;
+            assert!(owner.tutorial_progress(fence).await.is_err());
+            let (outcome, _) = step().await.map_err(debug)?;
+            sqlx::query("ALTER TABLE hidden_tutorial_progress RENAME TO game_character_tutorial")
+                .execute(&h.pool)
+                .await?;
+            assert_eq!(outcome.disposition, StepDisposition::Moved);
+            assert_eq!(here().await?, north_of_arrival(3));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            println!("POSTGRES_CASE_COMPLETED {NAME}");
+            Ok(())
+        })
+    })
 }
 
 fn scenario(lost_ack: bool, name: &'static str) -> TestResult {

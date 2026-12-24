@@ -1207,7 +1207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .try_into()
                 .map_err(|_| Unavailable)?,
         };
-        let stored = recovered.placement;
+        let mut stored = recovered.placement;
         let mut origin = LocalPosition {
             x: stored.record.cell.x,
             y: stored.record.cell.y,
@@ -1234,6 +1234,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Legacy entry-only checkpoint encoded the Channel origin; no other
             // unscoped row can stand in for a current named-House position.
             return Err(Rejected);
+        }
+        // The handoff may have committed under earlier content. A tile this House no longer
+        // has keeps its old record, which the placement below refuses.
+        if let Some(key) = &recovered.ack.house
+            && let Some(record) = self.repinned_house_record(
+                &*self.runtime.lock().await,
+                key,
+                position,
+                stored.record,
+            )
+        {
+            stored.record = record;
         }
         let house = recovered
             .ack
@@ -1371,7 +1383,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .is_some_and(|(_, held)| held.position == position),
                 })
                 .validates(
-                    crate::durability::house_transfer::HouseAdmissionRead {
+                    &crate::durability::house_transfer::HouseAdmissionRead {
                         interior: read.interior,
                         hirelings: read.hirelings,
                         door_access: read.door_access,
@@ -1635,7 +1647,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } => (facts, character_revision),
             super::spell_character_facts::CastFactsLoad::Unavailable => return None,
         };
-        let monk = self.load_monk_state(character).await?;
+        let monk = super::monk_save::monk_values_of(
+            facts.vocation,
+            self.load_monk_state(character).await?,
+        );
         let combat_build = self
             .load_admission_combat_build(budget, fence, None)
             .await

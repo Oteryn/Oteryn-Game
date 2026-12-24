@@ -230,6 +230,10 @@ def admit(root, generated, destination, manifest_path, order, canonical):
         seen.add(item)
         if key in existing:
             previous = existing[key]
+            if item in EXTRA_IDS:
+                # The packet pins the source loot tables, so a corrected table moves
+                # it; the published record names the packet that qualifies it now.
+                previous['production_binding_qualification'] = copy.deepcopy(packet)
             if item in weights:
                 item_details.apply_weight(previous, item, weights)
             if item == 3583:

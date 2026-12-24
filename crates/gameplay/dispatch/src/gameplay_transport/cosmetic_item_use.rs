@@ -651,7 +651,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 })
                 .await
-                .map_err(|_| super::command_write::record_read_failed())?
+                .map_err(|error| super::command_write::record_prewrite_read_error(&error))?
                 .map_err(|_| ())?;
             if let Some(matches) = receipt {
                 if matches {

@@ -76,8 +76,15 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
     let mut seed = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
     // The detector writes the mission track again, so it needs a revision after the seeded one.
-    sqlx::query("UPDATE game_character_roots SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1")
+    // Character integrity wants the root, the progression row and one receipt per revision.
+    let advanced = sqlx::query("WITH prior AS (UPDATE game_character_roots SET character_revision=2 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1 RETURNING character_id,character_revision) UPDATE game_character_progression_state p SET character_revision=prior.character_revision FROM prior WHERE p.character_id=prior.character_id AND p.character_revision=1")
         .bind(f::id(f::CHARACTER).as_slice()).execute(&mut *seed).await?;
+    assert_eq!(advanced.rows_affected(), 1);
+    let receipt = sqlx::query("INSERT INTO game_character_quest_receipts(character_id,cause_kind,cause_id,cause_ordinal,transition_key,quest_key,request_binding,pinned_content_revision,definition_hash,completes,track_keys,values_before,values_after,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at) SELECT character_id,'command',encode($2,'hex')::uuid,1,'oteryn:test/oramond-seed',$3,sha256(uuid_send(character_id)),'content-1',sha256(uuid_send(character_id)),false,$4,$5,$6,1,2,level,level,total_experience,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,1 FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
+        .bind(f::id(f::CHARACTER).as_slice()).bind(f::id(95).as_slice()).bind(&probe.quest)
+        .bind([mission.track.as_str()].as_slice()).bind([0_i64].as_slice()).bind([mission.minimum].as_slice())
+        .execute(&mut *seed).await?;
+    assert_eq!(receipt.rows_affected(), 1);
     sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,$4,2)")
         .bind(f::id(f::CHARACTER).as_slice()).bind(&mission.track).bind(&probe.quest).bind(mission.minimum)
         .execute(&mut *seed).await?;

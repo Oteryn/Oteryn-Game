@@ -648,6 +648,8 @@ async fn producer_scenario(harness: &Harness, proofs: ProducerProofs) -> TestRes
                         complete = true;
                         break;
                     }
+                    // A pass that hit its limit retires the holder; the raid clock retries later.
+                    harness.root.await_ready().await.map_err(debug)?;
                     let batches: i64 = sqlx::query_scalar("SELECT count(*) FROM game_spell_item_receipts WHERE cause_kind=5 AND feroxa_firing_id=encode($1,'hex')::uuid")
                         .bind(firing.as_slice()).fetch_one(&harness.pool).await?;
                     assert!(batches > 0, "oversized trees must commit bounded progress");

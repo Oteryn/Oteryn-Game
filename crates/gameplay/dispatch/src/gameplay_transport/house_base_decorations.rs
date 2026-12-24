@@ -333,18 +333,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let reference = index
                 .definition_ref("Item", &state.definition_key, "definition-r1")
                 .ok_or(DurabilityError::InvalidStoredState)?;
-            let policy = native
-                .item_policy(&state.definition_key, "definition-r1")
-                .ok_or(DurabilityError::InvalidStoredState)?
-                .record();
             result.push(HouseBaseMapEntry {
                 placement_key: state.placement_key,
                 definition: MapDefinition::Item(reference),
                 appearance_id: view::appearance_id(&state.definition_key, None),
-                blocks_projectile: policy
-                    .attributes
-                    .blocks_projectile
-                    .ok_or(DurabilityError::InvalidStoredState)?,
+                blocks_projectile: super::house_item_use::house_item_blocks_projectile(
+                    native,
+                    &state.definition_key,
+                ),
                 revision: state.revision,
             });
         }

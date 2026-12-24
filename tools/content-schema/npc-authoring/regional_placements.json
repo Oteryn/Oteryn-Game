@@ -311,6 +311,7 @@
     {"npc": "pukosch", "cell": [32550, 31929, 7], "xml_line": 1718},
     {"npc": "pyromental", "cell": [32657, 31359, 11], "xml_line": 2886},
     {"npc": "pythius_the_rotten", "cell": [32589, 31407, 15], "xml_line": 3264},
+    {"npc": "quill", "cell": [32541, 32519, 8], "xml_line": 2585},
     {"npc": "ra_clette", "cell": [33030, 32139, 5], "xml_line": 415},
     {"npc": "raffael", "cell": [32096, 31989, 7], "xml_line": 1763},
     {"npc": "rapanaio_boat", "cell": [32700, 31992, 14], "xml_line": 3189},

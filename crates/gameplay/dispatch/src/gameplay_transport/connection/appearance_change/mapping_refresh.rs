@@ -94,6 +94,15 @@ impl SessionAppearance {
         } else {
             observation.await
         };
+        let observation = match observation {
+            Err(ObservationError::SlowReads) => Err(self.defer_slow_refresh()),
+            Ok(observation) => {
+                self.slow_refreshes = 0;
+                candidate.slow_refreshes = 0;
+                Ok(observation)
+            }
+            other => other,
+        };
         let mut observation = match observation {
             Err(HolderBusy | ObservationError::Changed { .. }) if moved => {
                 // The movement already committed. Publish the new position using the

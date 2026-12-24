@@ -19,6 +19,19 @@ def repair_palimuth_job_line(line):
     return line.replace(old, old.removeprefix("not ").replace("== 54", "~= 54"))
 
 
+def take_palimuth_crest(rules):
+    # Crystal 86818a48fac716203cdbb86d7eb117f6a7af56bc palimuth.lua:323-333 also
+    # takes the crest and grants the side's achievement; the pinned donor only
+    # checks the crest. The matching reward callbacks do the same.
+    names = {"1": "Yalahari of Wisdom", "4": "Yalahari of Power"}
+    for part, name in names.items():
+        [rule] = [r for r in rules if r["key"].endswith("/palimuth/conversation-323-38-1-" + part)]
+        rule["effects"][:0] = [
+            {"kind": "take_item", "item": "oteryn:item.tibia.i9041", "count": 1},
+            {"kind": "achievement", "name": name},
+        ]
+
+
 def capture(donor):
     c = Capture(donor, "in_service_of_yalahar", "quest/u8_4/in_service_of_yalahar")
     storage = "Storage.Quest.U8_4.InServiceOfYalahar"
@@ -53,6 +66,7 @@ def capture(donor):
            replies=c.strings("mr._west", 58, 58), trigger="greet")
     c.rule("mr._west", "greet-violent-entry", 59, guards=[c.guard("MrWestDoor", "eq", 2)],
            replies=c.strings("mr._west", 60, 60), trigger="greet")
+    take_palimuth_crest(c.rules)
     c.save()
 
 

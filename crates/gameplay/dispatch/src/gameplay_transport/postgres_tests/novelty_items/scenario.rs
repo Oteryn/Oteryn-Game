@@ -192,13 +192,13 @@ pub(super) fn scenario(case: Case) -> TestResult {
         } else {
             super::super::item_look_fixtures::seed_main_backpack(&harness, &[(key, 1)]).await?;
         }
-        if case == Case::DefinitionWatchReadFailure {
+        if matches!(case, Case::DefinitionWatchReadFailure | Case::DefinitionLanternBusyWrite) {
             let mut admitted = deps.admitted;
             admitted.runtime_actor = Some(deps.actor);
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.item_fence = Some(fence);
             let reference = reference(key).ok_or("watch definition")?;
-            let result = definition_watch_probe_commit_loss(&owner, admitted, reference).await;
+            let result = definition_watch_refusal(&owner, admitted, reference, case).await;
             drop(owner);
             drop(authority);
             drop(seal);

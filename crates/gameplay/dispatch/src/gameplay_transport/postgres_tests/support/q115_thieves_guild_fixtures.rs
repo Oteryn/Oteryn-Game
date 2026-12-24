@@ -250,7 +250,9 @@ const OTHER_REWARDS: [Position; 2] = [at(32309, 32209, -8), at(32309, 32213, -8)
 const OASIS: Position = at(33131, 32661, -7);
 const LETTER: Position = at(32902, 32143, -4);
 
-pub(super) fn world() -> TestResult<crate::map::boot::BundleWorld> {
+pub(super) fn world(
+    native: Option<&crate::content::native_gameplay::NativeGameplayState>,
+) -> TestResult<crate::map::boot::BundleWorld> {
     let chests = super::quest_catalogue_chests_fixtures::cases()?
         .into_iter()
         .filter(|case| (6271..=6277).contains(&case.unique))
@@ -300,7 +302,11 @@ pub(super) fn world() -> TestResult<crate::map::boot::BundleWorld> {
         cells.extend(callback.teleport);
     }
     cells.push(TUSK_LOOT);
-    super::quest_catalogue_chests_fixtures::catalogue_source_worlds(&chests, &props, &cells, false)
+    // The key shares the exit's door but lands on its own tile inside the room.
+    cells.extend(callbacks::callback("thieves-guild-fish-room-key")?.teleport);
+    super::quest_catalogue_chests_fixtures::catalogue_source_worlds_with_items(
+        &chests, &props, &cells, false, native,
+    )
 }
 
 async fn install(

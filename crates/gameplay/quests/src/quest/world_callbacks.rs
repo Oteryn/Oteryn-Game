@@ -108,6 +108,10 @@ mod paid_step_tests;
 mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
+mod puzzle;
+pub use puzzle::{EjectPlayers, MAX_SWAP_ITEMS, MAX_SWAP_TILES, SwapTile, TimedSwap};
+#[cfg(test)]
+mod puzzle_tests;
 #[cfg(test)]
 mod quarry_survey_tests;
 mod questpc7_compat;
@@ -139,14 +143,14 @@ mod treasure_source;
 mod treasure_source_tests;
 pub use effects::{
     ActorRelativeSpawn, AnnualWindow, CallbackEffectSet, CallbackEffects, CarriedTargetTransform,
-    ClearedEncounterWave, Encounter, EncounterCreatureMorph, EncounterDeployment,
+    ClearedEncounterWave, CracklerVortex, Encounter, EncounterCreatureMorph, EncounterDeployment,
     EncounterGroupLease, EncounterMonster, EncounterPhase, EncounterPlayer, EncounterRecovery,
     EncounterSequence, EncounterSex, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing,
-    ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform,
-    PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion, RebirthPhase, RewardDoor,
-    SharedLatch, Skirmish, StartupTransform, StepInTransition, TBI_TECHNOMANCER_LEVER, TargetDecay,
-    TargetTransform, TimedEncounterWave, TimedInteraction, TimedItemPlacement, TimedMechanic,
-    TimedObstruction, TransientSpawn, WardWaves,
+    GraveDanger, GraveFight, ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect,
+    MountReward, PairedTransform, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
+    RebirthPhase, RewardDoor, SharedLatch, Skirmish, StartupTransform, StepInTransition,
+    TBI_TECHNOMANCER_LEVER, TargetDecay, TargetTransform, TimedEncounterWave, TimedInteraction,
+    TimedItemPlacement, TimedMechanic, TimedObstruction, TransientSpawn, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -2240,6 +2244,7 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !puzzle::valid(callback)
             || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
             || !state_operations::valid(callback)
             || callback.step_requirements.as_ref().is_some_and(|guard| !guard.valid(callback))
@@ -2353,6 +2358,7 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !puzzle::valid(callback)
             || callback
                 .facing
                 .is_some_and(|facing| facing > 3 || callback.teleport.is_none())
@@ -4784,6 +4790,41 @@ mod tests {
         let mut bounded = source;
         bounded["callbacks"][0]["failure_message"] = "x".repeat(256).into();
         assert!(parse(&bounded.to_string()).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn dream_courts_nexus_gateways_need_all_three_cleansed() -> Result<(), String> {
+        let callbacks = load()?;
+        let lowered = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|e| format!("{e:?}"))?;
+        for (name, from, to) in [
+            ("entry", (33618, 32546, -13), (32723, 32270, -8)),
+            ("return", (32720, 32270, -8), (33618, 32544, -13)),
+        ] {
+            let key = format!("oteryn:quest-callback/dream-courts/nexus-gateway-{name}");
+            let gate = callbacks
+                .iter()
+                .find(|callback| callback.key == key)
+                .ok_or("nexus gateway")?;
+            let source = gate.selector.native.as_ref().ok_or("native source")?;
+            let position = |(x, y, floor)| Position { x, y, floor };
+            assert_eq!(source.position, position(from));
+            assert_eq!(gate.teleport, Some(position(to)));
+            assert!(gate.is_read_only() && gate.return_on_failure);
+            let [storage] = gate.storage.as_slice() else {
+                return Err("one questline guard".into());
+            };
+            assert_eq!(storage.minimum, 2);
+            assert_eq!(
+                lowered
+                    .catalogue()
+                    .track(&storage.track)
+                    .ok_or("questline track")?
+                    .quest,
+                gate.quest
+            );
+        }
         Ok(())
     }
 

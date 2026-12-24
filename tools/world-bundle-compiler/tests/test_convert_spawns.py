@@ -33,15 +33,20 @@ class ConvertSpawnsTest(unittest.TestCase):
         released = json.loads(self.files[cs.HELD_FIXED_SHARD])["records"]
         warrens = json.loads(self.files[cs.WARRENS_SHARD])["records"]
         quarry = json.loads(self.files[cs.QUARRY_SHARD])["records"]
-        supplemental = weighted + released + warrens + quarry
+        # Marapur wedding (1 source, 1 point), q115 spectral scum (1, 5) and Crystal
+        # a9d2094 Yalahar Cemetery (2, 2) are authored shards.
+        wedding = json.loads(self.files[cs.MARAPUR_WEDDING_SHARD])["records"]
+        scum = json.loads(self.files["spawns-q115-spectral-scum.json"])["records"]
+        yalahar = json.loads(self.files[cs.YALAHAR_SHARD])["records"]
+        supplemental = weighted + released + warrens + quarry + wedding + scum + yalahar
         self.assertEqual(len(self.records) - len(supplemental), 55092)
         self.assertEqual(
             sum(len(r["declaration"]["points"]) for r in self.records)
             - sum(len(r["declaration"]["points"]) for r in supplemental),
             88494,
         )
-        self.assertEqual(len(self.records), 55141)
-        self.assertEqual(self.index["point_count"], 88896)
+        self.assertEqual(len(self.records), 55145)
+        self.assertEqual(self.index["point_count"], 88904)
         self.assertEqual(self.index["record_count"], len(self.records))
         self.assertEqual(
             self.index["point_count"],

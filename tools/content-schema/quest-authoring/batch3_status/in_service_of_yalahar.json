@@ -39,7 +39,7 @@
   "content_inputs": [
     {
       "path": "content/dialogues/quest-rules/quest-batch3-a-in_service_of_yalahar.json",
-      "sha256": "422b08d1a301a94ef46099a106ad5070e5a9261acc70742ff88f95ea286e77ec",
+      "sha256": "3f11d416265a812d403408c4f8feba730b38053794d4fc757ac74af5c80be0ef",
       "count": 259,
       "category": "npc_rules_source_only"
     },

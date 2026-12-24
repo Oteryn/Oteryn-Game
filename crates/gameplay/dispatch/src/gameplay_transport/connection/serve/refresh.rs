@@ -798,16 +798,38 @@ where
             Ok(()) => {}
             Err(
                 ObservationError::HolderBusy
+                | ObservationError::SlowReads
                 | ObservationError::Changed { .. }
                 | ObservationError::RespawnPending,
             ) => return Ok(()),
             Err(ObservationError::Unavailable) => {
+                if step == "entity_names"
+                    && retired_by_activity_switch(authority, session.admitted).await
+                {
+                    return Ok(());
+                }
                 operator_event(&format!("event=visibility_refresh_refused step={step}"));
                 return Err(ServeEnd::Disconnected);
             }
         }
     }
     combat_state(stream, session, state).await
+}
+
+/// An activity return can retire the source actor while a refresh reads it. The read then
+/// refuses, but the session goes on: settle the handoff and let the serve loop write the
+/// barrier for the exact pending successor.
+async fn retired_by_activity_switch<A: FreshAdmissionAuthority>(
+    authority: &A,
+    source: AdmittedSession,
+) -> bool {
+    Box::pin(authority.settle_activity_connection(source))
+        .await
+        .is_ok_and(|current| current.game_session_id != source.game_session_id)
+        && authority
+            .pending_activity_switch(source)
+            .await
+            .is_ok_and(|switch| switch.is_some())
 }
 
 async fn combat_state<S: AsyncWrite + Unpin>(
@@ -974,25 +996,15 @@ where
     )
     .await
     .unwrap_or(Err(ServeEnd::Disconnected));
-    // A return can retire the source during its map read. Release the
-    // background grant before settling that handoff and let the serve loop
-    // write the barrier for the exact pending successor.
+    // The background grant is released here, before the handoff settles. Neither step has
+    // written a frame when its read refuses.
     if matches!(
         &result,
         Err(ServeEnd::Disconnected | ServeEnd::CommandFailure(_))
-    ) && step == "world_map"
+    ) && matches!(step, "world_map" | "entity_names")
+        && retired_by_activity_switch(authority, session.admitted).await
     {
-        let source = session.admitted;
-        if Box::pin(authority.settle_activity_connection(source))
-            .await
-            .is_ok_and(|current| current.game_session_id != source.game_session_id)
-            && authority
-                .pending_activity_switch(source)
-                .await
-                .is_ok_and(|switch| switch.is_some())
-        {
-            return Ok(());
-        }
+        return Ok(());
     }
     if result.is_err() {
         operator_event(&format!("event=visibility_refresh_refused step={step}"));
@@ -1159,7 +1171,7 @@ where
             *step = "cyclopedia_tracker_write";
             cyclopedia_tracker::emit(stream, session).await?;
         }
-        Err(ObservationError::HolderBusy) => {
+        Err(ObservationError::HolderBusy | ObservationError::SlowReads) => {
             // The last published interest set still identifies the client's visible peers.
             *step = "party_skull";
             party_skull::refresh(stream, authority, session, false).await?;

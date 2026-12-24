@@ -187,7 +187,6 @@ fn review_all_marble_tiers_keep_the_sculptor_inscription() -> TestResult {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SculptureSetup {
     AuthoredDesert,
-    RiverTerrain,
     RiverRetired,
     SewerMiss,
     SewerShock,

@@ -1040,6 +1040,12 @@ pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> 
         "oteryn:quest-callback/q115-feaster-fear-feaster" => Some(SourceBossLever::FearFeaster),
         "oteryn:quest-callback/q115-feaster-pale-worm" => Some(SourceBossLever::PaleWorm),
         "oteryn:quest-callback/q115-feaster-unwelcome" => Some(SourceBossLever::Unwelcome),
+        "oteryn:quest-callback/questpc7-grave-krule-lever" => Some(SourceBossLever::DukeKrule),
+        "oteryn:quest-callback/questpc7-grave-osam-lever" => Some(SourceBossLever::EarlOsam),
+        "oteryn:quest-callback/questpc7-grave-azaram-lever" => Some(SourceBossLever::LordAzaram),
+        "oteryn:quest-callback/questpc7-grave-scarlett-lever" => {
+            Some(SourceBossLever::ScarlettEtzel)
+        }
         _ => None,
     }
 }

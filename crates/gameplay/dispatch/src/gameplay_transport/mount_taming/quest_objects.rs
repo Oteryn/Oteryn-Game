@@ -33,6 +33,8 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 && (callback.effects.startup_transform.is_some()
                     || callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
                     || (callback.requires_world_admission
+                        && callback.quest == "oteryn:quest.blood_brothers_quest")
+                    || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
                     || matches!(
                         callback.key.as_str(),
@@ -490,6 +492,32 @@ mod tests {
         assert!(
             unrouted.is_empty(),
             "unrouted Explorer Society tools: {unrouted:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn blood_brothers_tear_and_plants_reach_the_selected_tool_owner() -> Result<(), String> {
+        let callbacks = world_callbacks::load()?;
+        let tools: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.quest == "oteryn:quest.blood_brothers_quest")
+            .filter(|callback| callback.item_on_target.is_some())
+            .collect();
+        for key in [
+            "oteryn:quest-callback/blood-brothers-arthei-tear",
+            "oteryn:quest-callback/blood-brothers-boreth-plant-1-last",
+        ] {
+            assert!(tools.iter().any(|callback| callback.key == key), "{key}");
+        }
+        let unrouted: Vec<_> = tools
+            .iter()
+            .filter(|callback| !accepts(callback))
+            .map(|callback| callback.key.as_str())
+            .collect();
+        assert!(
+            unrouted.is_empty(),
+            "unrouted Blood Brothers tools: {unrouted:?}"
         );
         Ok(())
     }

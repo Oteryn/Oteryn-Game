@@ -30,10 +30,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         // A character outside this year's world event may still work the mould for the quest.
-        if let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id).await
+        // A busy holder is not an answer: both reads wait for it within the command window.
+        let budget = super::super::AdmissionRetryBudget::for_command(self.root);
+        if let Ok(Some(fence)) = self
+            .current_quest_fence_within(&budget, command.game_session_id)
+            .await
             && matches!(
-                self.root
-                    .vintage_cellar_admitted(fence, self.reset_epoch)
+                budget
+                    .retry_durability("vintage_cellar_admitted", || self
+                        .root
+                        .vintage_cellar_admitted(fence, self.reset_epoch))
                     .await,
                 Ok(false)
             )
@@ -88,12 +94,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let to = match (at.x, at.y, at.floor) {
             (32359, 32183, -7) => {
-                let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+                let budget = super::super::AdmissionRetryBudget::for_command(self.root);
+                let Ok(Some(fence)) = self.current_quest_fence_within(&budget, session).await
+                else {
                     return entered;
                 };
-                if !self
-                    .root
-                    .vintage_cellar_admitted(fence, self.reset_epoch)
+                if !budget
+                    .retry_durability("vintage_cellar_admitted", || {
+                        self.root.vintage_cellar_admitted(fence, self.reset_epoch)
+                    })
                     .await
                     .unwrap_or(false)
                 {

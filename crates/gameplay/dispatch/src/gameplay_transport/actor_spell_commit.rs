@@ -748,7 +748,13 @@ impl PlayerBatchPreflight {
                         u32::try_from(direct).map_err(|_| SpellCastDisposition::Rejected)?,
                     ));
                 }
-                let phase_percent = runtime.encounter_reflection(effect.target);
+                // Crystal's Condensed Sins give a player's death damage back in full.
+                let phase_percent =
+                    if key == Some("death") && definition == b"oteryn:creature.condensed_sins" {
+                        100
+                    } else {
+                        runtime.encounter_reflection(effect.target)
+                    };
                 if !healing && amount > 0 && phase_percent != 0 {
                     let reflected_amount = amount
                         .checked_mul(u64::from(phase_percent))

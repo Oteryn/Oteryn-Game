@@ -23,7 +23,7 @@ impl ConnectionIdentifiers for RelogIds {
 
 pub(super) async fn expire_saved_cooldowns(h: &Harness) -> TestResult {
     let entries: serde_json::Value = sqlx::query_scalar(
-        "SELECT snapshot->'spell_cooldowns_unix_us'
+        "SELECT snapshot->'spell_cooldowns_remaining_us'
          FROM game_character_condition_snapshots WHERE character_id=encode($1,'hex')::uuid",
     )
     .bind(id(41).as_slice())
@@ -33,13 +33,14 @@ pub(super) async fn expire_saved_cooldowns(h: &Harness) -> TestResult {
         .as_array()
         .ok_or("saved spell and group deadlines")?;
     assert_eq!(entries.len(), 2);
+    // Each entry holds the time that was left at `saved_at`: one microsecond is over by now.
     let expired: Vec<_> = entries
         .iter()
         .map(|row| serde_json::json!([row[0], 1]))
         .collect();
     let updated = sqlx::query(
         "UPDATE game_character_condition_snapshots
-         SET snapshot=jsonb_set(snapshot, '{spell_cooldowns_unix_us}', $1)
+         SET snapshot=jsonb_set(snapshot, '{spell_cooldowns_remaining_us}', $1)
          WHERE character_id=encode($2,'hex')::uuid",
     )
     .bind(serde_json::Value::Array(expired))
@@ -246,6 +247,8 @@ async fn read_and_cast(
     )
     .await?;
     client.shutdown().await?;
+    // A committed Cast writes its cooldown delta before the result, in the same batch.
+    let result_sequence = if expired { 2 } else { 1 };
     let mut result_seen = false;
     let mut paid_vitals = None;
     loop {
@@ -266,7 +269,7 @@ async fn read_and_cast(
         match envelope.message_type() {
             MessageType::CommandResult => {
                 assert!(!result_seen);
-                assert_eq!(sequence, 1);
+                assert_eq!(sequence, result_sequence);
                 let result = wire::decode_command_result(envelope.payload())?;
                 assert_eq!(result.command_id, command_id);
                 assert_eq!(result.status, CommandStatus::Accepted);
@@ -291,7 +294,7 @@ async fn read_and_cast(
                 match delta.domain_id {
                     actor_spell::STATE_DOMAIN_ACTOR_VITALS => {
                         assert!(result_seen);
-                        assert_eq!(sequence, 2);
+                        assert_eq!(sequence, result_sequence + 1);
                         assert_eq!(delta.delta_type, actor_spell::DELTA_TYPE_ACTOR_VITALS_V1);
                         assert!(
                             paid_vitals

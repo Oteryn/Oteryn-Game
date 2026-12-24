@@ -206,6 +206,17 @@
       "note": "A raid scheduler pass ran out of its deadline and is retried on the next tick. Candidates counts the schedules the pass had read."
     },
     {
+      "event": "reward_mint_invalid",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "error"
+      ],
+      "codes": [],
+      "note": "A quest reward mint stopped on an invalid stored state: stage is the reward key or the mint step. The error text is present in test builds only."
+    },
+    {
       "event": "wheel_reset_refused",
       "level": "warn",
       "span": false,

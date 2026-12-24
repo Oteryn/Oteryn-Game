@@ -597,7 +597,8 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             &equipment, native,
         )
         .ok_or_else(|| ClockCheckpointError::rejected("worn regeneration"))?;
-        for item in equipment.items {
+        let mut items = std::collections::VecDeque::from(equipment.items);
+        while let Some(item) = items.pop_front() {
             let Some((definition, target)) = facts(native, &item.definition) else {
                 continue;
             };
@@ -612,7 +613,8 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             if lane.retired {
                 continue;
             }
-            if lane.pending.is_none() {
+            let replayed = lane.pending.is_some();
+            if !replayed {
                 let elapsed = now.saturating_sub(lane.at_ms);
                 if elapsed == 0 {
                     continue;
@@ -706,6 +708,11 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     }
                     lane.at_ms = at;
                     lane.clear_pending();
+                    // A replay settles only the wear up to its own mark. A forced stop is the
+                    // last checkpoint of this wear, so the time after that mark is debited too.
+                    if force && replayed && !lane.retired {
+                        items.push_front(item);
+                    }
                 }
                 // A distinct command changed the revision. No old elapsed time may be applied
                 // to its successor lifetime; reload from that committed row.
@@ -880,6 +887,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         drop(runtime);
         if let Some(error) = reread_error {
             return Err(error);
+        }
+        // The installs above cover only part of the Channel's equipment projection. A committed
+        // move that could not refresh still owes the rest; a busy holder here keeps the debt.
+        if refresh_move
+            && !self
+                .refresh_clock_equipment_effects(actor, session, item_fence, false)
+                .await?
+        {
+            return Err(ClockCheckpointError::rejected("moved equipment effects"));
         }
         if (retired_equipment || refresh_move)
             && let Some(clock) = self

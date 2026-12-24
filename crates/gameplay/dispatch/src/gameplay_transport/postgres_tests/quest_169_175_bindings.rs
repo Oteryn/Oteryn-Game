@@ -165,7 +165,7 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
         let h = super::fixture::Harness::create_with_admission_seed(
             admin,
             "q175_fernlor_lai",
-            false,
+            true,
             false,
         )
         .await?;
@@ -175,16 +175,16 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
             // The player and both NPCs hold one actor slot each.
             let world_id = WorldId::decode(&id(42)).map_err(debug)?;
+            let (controller, pin) =
+                super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                    world_id, "content-1",
+                )?;
             let deps = super::Dependencies::with_content_and_capacity(
-                super::ChannelContentPin::test(world_id),
+                pin.into_channel_pin(),
                 crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
                 crate::spell::cast::v1_spell_book().map_err(debug)?,
                 3,
             )?;
-            let (controller, _) =
-                super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-                    deps.admitted.world_id, "content-1",
-                )?;
             let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
             let callbacks = offered_for(loaded.catalogue())?;
             let fernlor = callbacks.iter().find(|row| row.key.ends_with("/nrwicked-fernlor-investigation"))
@@ -195,12 +195,32 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
             owner.active_generation = controller.active();
             owner.quest_catalogue = Some(std::sync::Arc::new(loaded.catalogue().clone()));
             let mut admitted = deps.admitted;
-            crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(), &[3, 4, 6, 11, 15, 18])
+            // The NPC wire connections join a session that has already entered the world.
+            admitted.first_entry = super::FirstEntryOutcome::Positioned;
+            // This room has no Bundle map, so its own offer has no NPC service. The talk needs
+            // no map view: select only what it uses from the production offer.
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &[3, 4, 6],
+            )
                 .map(|capabilities| admitted.continuity.selected_capabilities = capabilities)
                 .ok_or("NPC capabilities")?;
+            let fence = owner.current_quest_fence(admitted.game_session_id).await
+                .map_err(|()| "initial quest fence")?.ok_or("initial quest fence")?;
+            admitted.item_fence = Some(fence.item_fence());
             owner.runtime.lock().await
                 .initialize_first_entry_position(deps.actor)
                 .map_err(debug)?;
+            // Lai takes the essences from the Character's own backpack.
+            let essence = &lai.take[0];
+            super::item_look_fixtures::seed_main_backpack(
+                &h, &[(essence.item.as_str(), i64::from(essence.count))],
+            ).await?;
+            let content_pin = owner.runtime.lock().await.content_pin().clone();
+            super::e2e_mkt_rows::record_activation(&h, &content_pin).await?;
+            super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+                &h, &owner, admitted.game_session_id,
+            ).await?;
             owner.admit_progression_session(&mut admitted).await;
             let [fernlor_actor, lai_actor] = super::classic_quests_fixtures::install(
                 &owner, &admitted, [&fernlor.npc, &lai.npc],
@@ -219,13 +239,8 @@ fn q175_fernlor_opens_journal_and_lai_consumes_first_essences() -> TestResult {
             };
             assert_eq!(progress(&fernlor.storage[0].track).await?, 1);
 
-            let essence = &lai.take[0];
             let item = essence.item.strip_prefix("oteryn:item.tibia.i")
                 .ok_or("essence item key")?.parse()?;
-            let mut ordinal = 800;
-            super::qengine_voucher_stories_fixtures::mint(
-                &owner, &admitted, item, essence.count, &mut ordinal,
-            ).await?;
             assert_eq!(
                 super::qengine_rewards_fixtures::wire_reward(
                     &mut owner, &mut admitted, lai_actor, lai, false,

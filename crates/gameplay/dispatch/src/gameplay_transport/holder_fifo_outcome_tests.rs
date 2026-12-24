@@ -187,3 +187,17 @@ fn gameplay_fence_uses_one_holder_pass() {
     assert!(!source.contains(".current_session_at("));
     assert!(!source.contains(".read_current_character("));
 }
+
+#[test]
+fn a_training_result_reads_its_revision_without_the_holder() {
+    let source = include_str!("loop_training/exercise.rs");
+    assert!(source.contains(".observe_current_character("));
+    assert!(!source.contains(".read_current_character("));
+}
+
+#[test]
+fn vintage_admission_reads_wait_for_a_busy_holder() {
+    let source = include_str!("quest_callbacks/vintage.rs");
+    assert_eq!(source.matches("\"vintage_cellar_admitted\"").count(), 2);
+    assert_eq!(source.matches(".vintage_cellar_admitted(").count(), 2);
+}

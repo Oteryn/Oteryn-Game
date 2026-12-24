@@ -1791,6 +1791,41 @@ fn native_yalahar_outfit_branch_has_a_durable_source_plan() -> Result<(), NpcRul
 }
 
 #[test]
+fn native_yalahar_addon_branch_takes_the_crest_and_grants_the_side_achievement()
+-> Result<(), NpcRuleError> {
+    const TRACKS: &str = "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar";
+    const CREST: &str = "oteryn:item.tibia.i9041";
+    for (side, title) in [(1, "Yalahari of Wisdom"), (2, "Yalahari of Power")] {
+        let mut facts = Facts::empty();
+        facts.tracks.insert(format!("{TRACKS}/questline"), 54);
+        facts.tracks.insert(format!("{TRACKS}/side_decision"), side);
+        facts.inventory.items.insert(
+            NpcItemKey {
+                item: CREST.into(),
+                subtype: None,
+            },
+            1,
+        );
+        let plan = NpcRuleCatalog::runtime()?
+            .plan_outfit_exchange(&facts.input("oteryn:npc.palimuth", "yes", 6))?
+            .ok_or_else(|| NpcRuleError::Invalid("missing native addon branch".into()))?;
+        assert_eq!(
+            plan.effects
+                .iter()
+                .filter(|effect| matches!(effect, NpcRuleEffect::TakeItem { item, count: 1, .. } if item == CREST))
+                .count(),
+            1
+        );
+        assert!(
+            plan.effects.iter().any(
+                |effect| matches!(effect, NpcRuleEffect::Achievement { name } if name == title)
+            )
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn live_eligibility_guards_refuse_below_level_wrong_vocation_and_expired_premium()
 -> Result<(), NpcRuleError> {
     let mut rule = fixture_rule(
@@ -3076,9 +3111,22 @@ fn dangerous_depths_escort_turn_in_points_bonus_and_repeat_boundary() -> Result<
             plan.track_changes
                 .iter()
                 .any(|change| change.key == format!("{prefix}points")
-                    && change.after - change.before == i64::from(count))
+                    && change.after - change.before == i64::try_from(count).unwrap_or(i64::MAX))
         );
-        assert!(plan.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::GiveItem { item, count: grants, .. } if item == "oteryn:item.tibia.i27654" && *grants == count)));
+        // The jar does not stack: the bonus is a second single jar.
+        let jars: Vec<_> = plan
+            .effects
+            .iter()
+            .filter_map(|effect| match effect {
+                NpcRuleEffect::GiveItem { item, count, .. }
+                    if item == "oteryn:item.tibia.i27654" =>
+                {
+                    Some(*count)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(jars, vec![1; count]);
     }
     facts.tracks.insert(mission, 3);
     let now = facts

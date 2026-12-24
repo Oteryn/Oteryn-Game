@@ -48,6 +48,57 @@ class WeaponEquipRequirements(unittest.TestCase):
                              ({'state': 'KNOWN', 'value': 0}, {'state': 'KNOWN', 'value': []}))
 
 
+class EnchantedElementalWeapons(unittest.TestCase):
+    """Source: TibiaWiki hands/levelrequired/vocrequired (items-stats.json)."""
+
+    def test_every_enchanted_weapon_is_wearable_and_two_handed_ones_stay_so(self):
+        overlay = json.loads((weapons.ROOT / 'tools/content-schema/native-gameplay/enchanting-item-profiles.json').read_bytes())
+        by_id = {int(r['production_binding']['external_id']): r['semantics'] for r in overlay['records']}
+        wiki = json.loads((weapons.ROOT / 'imports/tibiawiki/facts/items-stats.json').read_bytes())['records']
+        ids = [*range(660, 675), *range(679, 694), *range(779, 799), *range(801, 811)]
+        two_handed = []
+        for item in ids:
+            fields = wiki[f'oteryn:item.tibia.i{item}']['observations'][-1]['fields']
+            pattern = by_id[item]['equipment']['value']['patterns']['value'][0]
+            self.assertEqual(pattern['primary_slot']['value'], 'WEAPON', item)
+            self.assertEqual(pattern['level']['value'], int(fields.get('levelrequired') or 0), item)
+            self.assertEqual(pattern['vocations']['value'],
+                             ['KNIGHT'] if fields.get('vocrequired') == 'knights' else [], item)
+            self.assertEqual(pattern['additional_reserved_slots']['value'],
+                             ['SHIELD'] if fields['hands'] == 'Two' else [], item)
+            if fields['hands'] == 'Two':
+                two_handed.append(item)
+            self.assertEqual(by_id[item]['charges']['value']['count']['value'], 1000, item)
+        self.assertEqual((len(ids), len(two_handed)), (60, 24))
+
+
+class CarriedCharmedAmulets(unittest.TestCase):
+    """Source: client cyclopedia capture item-cyclopedia-capture-1, ids 53197-53206."""
+
+    def test_the_five_carried_amulets_are_wearable_with_their_mantra(self):
+        import cloot3_item_profiles as cloot3
+
+        facts = json.loads((weapons.ROOT / weapons.SLOT_FACTS).read_bytes())
+        keys = {f'oteryn:item.tibia.i{i}' for i in cloot3.AMULET_DISCHARGE}
+        facts['records'] = [f for f in facts['records'] if f['key'] in keys]
+        profiles = json.loads((weapons.ROOT / weapons.PROFILE).read_bytes())
+        rows = {'records': [r for r in profiles['records']
+                            if r['production_definition']['production_key'] in keys]}
+        done = {r['production_definition']['production_key']: r
+                for r in weapons.complete(rows, facts)['records']}
+        self.assertEqual((len(facts['records']), len(done)), (5, 5))
+        for row in done.values():
+            pattern = row['semantics']['equipment']['value']['patterns']['value'][0]
+            self.assertEqual(pattern['mutually_exclusive_groups'], {'state': 'KNOWN', 'value': []})
+            self.assertEqual(pattern['level']['value'], 270)
+        packet = json.loads((weapons.ROOT / cloot3.CAPTURE).read_bytes())
+        lowered = {r['production_definition']['production_key']: r for r in packet['records']}
+        cloot3.add_amulet_mantra(lowered)
+        cloot3.add_amulet_mantra(lowered)
+        modifiers = lowered['oteryn:item.tibia.i53205']['semantics']['skill_modifiers']['value']['modifiers']['value']
+        self.assertEqual([m['parameter']['value']['value'] for m in modifiers if m['kind'] == 'MANTRA'], [4])
+
+
 class SweepEquipmentRequirements(unittest.TestCase):
     def test_zaoan_helmet_keeps_its_vocations_with_no_minimum_level(self):
         profiles = json.loads((weapons.ROOT / weapons.PROFILE).read_bytes())

@@ -139,6 +139,17 @@ impl ChannelRuntimeV1 {
     /// Creature(name) sees registered actors until the death dispatcher removes
     /// them (Crystal game.cpp1150-1175), including a queued zero-HP successor.
     pub fn soul_war_megalomania_name_present(&self) -> Result<bool, CarrierError> {
+        self.soul_war_boss_name_present(&[
+            "oteryn:creature.goshnar_s_megalomania_purple",
+            "oteryn:creature.goshnar_s_megalomania_green",
+            "oteryn:creature.goshnar_s_megalomania_blue",
+        ])
+    }
+    /// The Symbol of Hatred's own boss (Crystal e4b2ee1f `lib/quests/soul_war.lua:1418`).
+    pub fn soul_war_hatred_name_present(&self) -> Result<bool, CarrierError> {
+        self.soul_war_boss_name_present(&[HATRED])
+    }
+    fn soul_war_boss_name_present(&self, keys: &[&str]) -> Result<bool, CarrierError> {
         self.owner_fence()?;
         Ok(self
             .carrier
@@ -150,22 +161,18 @@ impl ChannelRuntimeV1 {
                     spell_combat,
                     ..
                 } => {
-                    matches!(
-                        companion.policy.definition_key.as_str(),
-                        "oteryn:creature.goshnar_s_megalomania_purple"
-                            | "oteryn:creature.goshnar_s_megalomania_green"
-                            | "oteryn:creature.goshnar_s_megalomania_blue"
-                    ) && spell_combat
-                        .soul_war_health
-                        .as_deref()
-                        .is_some_and(|policy| {
-                            policy.is_empowered_boss()
-                                && policy.matches(
-                                    self.content_pin().server_artifact_digest(),
-                                    &companion.policy.definition_key,
-                                    &companion.policy.definition_revision,
-                                )
-                        })
+                    keys.contains(&companion.policy.definition_key.as_str())
+                        && spell_combat
+                            .soul_war_health
+                            .as_deref()
+                            .is_some_and(|policy| {
+                                policy.is_empowered_boss()
+                                    && policy.matches(
+                                        self.content_pin().server_artifact_digest(),
+                                        &companion.policy.definition_key,
+                                        &companion.policy.definition_revision,
+                                    )
+                            })
                 }
                 _ => false,
             }))

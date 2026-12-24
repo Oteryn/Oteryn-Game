@@ -2191,7 +2191,12 @@ mod tests {
             {
                 let mut runtime = channel.lock().await;
                 runtime.drive_spawn_respawns(0, |_, _| true)?;
-                assert_eq!(runtime.take_spawn_drive_visits().0, 0);
+                // Each killed creature's spawn point is read once in its owner window, and
+                // the drive stops at the first deadline that is not due yet.
+                assert_eq!(
+                    runtime.take_spawn_drive_visits(),
+                    (usize::from(repetitions) + 1, true)
+                );
             }
             bounty.assert_credited(repetitions).await?;
         }

@@ -30,6 +30,17 @@
       "note": "Native client: a connected admission ended without a server refusal; stage, server code, connection trace and session error text only, no grant, ticket or character material."
     },
     {
+      "event": "admission_permanent_failure",
+      "level": "error",
+      "span": false,
+      "fields": [
+        "step",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A step before the session failed for a reason no retry can change, so it is refused at once instead of after the retry window. step is character_read, staff_ban, namelock, cyclopedia_respawn, channel_capacity or world_respawns (monster spawns of the Channel wait, reported once per reason); reason is world_epoch_mismatch, cyclopedia_area_mismatch, native_content_missing, cyclopedia_legacy_area_missing, invalid_stored_state, schema_incompatible or invalid_configuration. No player identity."
+    },
+    {
       "event": "admission_refused",
       "level": "warn",
       "span": false,

@@ -158,10 +158,10 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         achievements: &achievements, imported_charms: &charms,
     }.build();
     owner.active_generation = Some(active);
-    if action_bar {
-        // This fixture provisions item custody and admission without offline training.
+    if action_bar || logout {
+        // These fixtures provision item custody and admission without offline training.
         std::sync::Arc::get_mut(&mut owner.states)
-            .ok_or("isolated action-bar owner state")?
+            .ok_or("isolated owner state")?
             .training
             .config = None;
     }

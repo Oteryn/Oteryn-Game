@@ -33,6 +33,33 @@ impl Profile {
 }
 
 #[tokio::test]
+async fn provision_node_opens_a_directory_an_interrupted_run_left_closed() -> Result<(), WireError>
+{
+    let profile = Profile::new()?;
+    let nodespecs = profile.root.path("nodespecs");
+    files::create_dir(&nodespecs)?;
+    fs::set_permissions(&nodespecs, fs::Permissions::from_mode(0o700))?;
+    let bench = Bench::new()?;
+    let mut state = bench.open()?;
+    let host = Host::stopped(profile.store()?);
+    let wire = bench
+        .previewed(
+            &mut state,
+            &host,
+            "provision-node",
+            profile.arguments.clone(),
+        )
+        .await?;
+    let receipt = result(bench.send(&mut state, &host, &wire).await)?;
+    assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
+    assert_eq!(
+        fs::metadata(&nodespecs)?.permissions().mode() & 0o777,
+        0o755
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn provision_node_creates_the_layout_from_an_installed_profile_once() -> Result<(), WireError>
 {
     let profile = Profile::new()?;

@@ -2386,6 +2386,36 @@ async fn run_maximum_nested_death_reset(admin: String) -> TestResult {
             ))
         );
         if remaining > 0 && retryable {
+            // PostgreSQL can finish a COMMIT whose answer came too late. Wait until that
+            // backend has no transaction left, so both outcomes below are final.
+            let settled = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_xid IS NOT NULL)")
+                .fetch_one(&h.pool)
+                .await?
+            {
+                assert!(
+                    std::time::Instant::now() < settled,
+                    "the unanswered retirement must end"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            if matches!(
+                &retired,
+                Err(DecayRetireError::Unavailable(
+                    DurabilityError::CommitOutcomeUnknown
+                ))
+            ) && h.count("game_item_decay_retire_receipts").await? == 501
+            {
+                // The whole tree retired in that commit; the next pass confirms it.
+                h.root.await_ready().await?;
+                assert!(
+                    h.root
+                        .retire_world_reset_ground(&authority, &h.node, &reset)
+                        .await
+                        .map_err(debug)?
+                );
+                break retirement_elapsed;
+            }
             // A failed attempt cannot retire any part of this tree or publish an audit.
             assert_eq!(nested_death_snapshot(&h, selected).await?, before_drop);
             assert_eq!(h.count("game_item_decay_retire_receipts").await?, 0);

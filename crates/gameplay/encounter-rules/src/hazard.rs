@@ -177,8 +177,9 @@ impl HazardAreaEffects {
     pub fn creature_dodges(self, draw_ppm: u32) -> bool {
         draw_ppm < self.coefficients.creature_dodge_chance_ppm
     }
-    #[cfg(test)]
-    fn spawns_primal_pod(self, draw_ppm: u32) -> bool {
+    /// Crystal hazard_primal.lua:118-119: `math.random(1, 10000) <= points * 87`, here in
+    /// parts per million.
+    pub fn spawns_primal_pod(self, draw_ppm: u32) -> bool {
         draw_ppm < self.coefficients.primal_pod_spawn_chance_ppm
     }
 }
@@ -259,11 +260,28 @@ impl HazardAreaEffects {
         let chance = 4 * u32::from(self.level);
         chance / 100 + u32::from(draw_percent < chance % 100)
     }
+
+    /// Crystal hazard_primal.lua:127-128: `math.random(1, 100000) <= points * 25`.
+    pub fn raises_plunder_patriarch(self, draw_of_100_000: u32) -> bool {
+        draw_of_100_000 <= 25 * u32::from(self.level)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hazard_death_chances_keep_the_donor_boundaries() -> Result<(), HazardError> {
+        for level in 1..=12 {
+            let effects = provisional_effects(level)?;
+            assert!(effects.spawns_primal_pod(u32::from(level) * 8_700 - 1));
+            assert!(!effects.spawns_primal_pod(u32::from(level) * 8_700));
+            assert!(effects.raises_plunder_patriarch(u32::from(level) * 25));
+            assert!(!effects.raises_plunder_patriarch(u32::from(level) * 25 + 1));
+        }
+        Ok(())
+    }
 
     #[test]
     fn hazard_canary_defaults_boundaries_and_extra_rolls() -> Result<(), HazardError> {

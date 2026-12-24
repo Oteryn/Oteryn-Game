@@ -49625,7 +49625,7 @@
             }
           },
           "experience": 400000,
-          "health": 350000,
+          "health": 340000,
           "mitigation": {
             "denominator": 5,
             "numerator": 11

@@ -1340,7 +1340,8 @@ fn scenario_with_creature_observed(
             for _ in 0..30 {
                 assert!(owner.tick_combat(actor, session).await.is_some());
                 let health = owner.runtime.lock().await.live_creature_health(target_actor);
-                damaged |= health.is_some_and(|hp| Some(hp) < initial_health);
+                // The swing draws follow the content digest: one hit can take the whole health.
+                damaged |= health.is_none_or(|hp| Some(hp) < initial_health);
                 dead = health.is_none();
                 if dead {
                     break;
@@ -1453,6 +1454,31 @@ fn scenario_with_creature_observed(
                         .get_mut(&runtime, actor, session)
                         .ok_or("player state")?;
                     state.restore_saved_vitals(state.facts.max_health, state.facts.max_mana);
+                    // A stronger hit may drop the rat to its flee health. Hold it in every
+                    // arm, so that each arm attacks the same adjacent target on each turn.
+                    if states.monster_melee.creature_ai.state(rat_actor).is_none() {
+                        let policy = runtime
+                            .companion_snapshot(rat_actor)
+                            .map_err(debug)?
+                            .state
+                            .policy;
+                        let creature = crate::content::ProjectV2DefinitionRef {
+                            family: crate::content::ProjectV2Family::Creature,
+                            key: policy.definition_key.clone(),
+                            revision: policy.definition_revision.clone(),
+                        };
+                        states
+                            .monster_melee
+                            .creature_ai
+                            .admit_native_creature(&runtime, native, rat_actor, &creature, now.get())
+                            .map_err(debug)?;
+                    }
+                    assert!(
+                        states
+                            .monster_melee
+                            .creature_ai
+                            .apply_fatal_hold(rat_actor, now.get() + 3_000_000)
+                    );
                 }
                 owner.refresh_attack_weapon_at(actor, session, now).await;
                 owner.drain_auto_attacks_at(now).await;

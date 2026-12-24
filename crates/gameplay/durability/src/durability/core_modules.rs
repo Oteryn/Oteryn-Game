@@ -12,6 +12,7 @@ pub mod activity_handoff;
 pub mod admission_authority_guards;
 pub mod admission_journal;
 pub mod animus_mastery;
+mod backpack_tree;
 pub mod bank;
 pub mod bank_audit;
 mod bank_credit_headroom;
@@ -445,6 +446,18 @@ impl DurabilityError {
     #[must_use]
     pub const fn is_holder_unavailable(&self) -> bool {
         matches!(self, Self::RootNotReady | Self::HolderBusy(_))
+    }
+
+    /// The fixed log token of a failure that repeating the same work cannot change. Busy, lock,
+    /// timeout, connection and unknown-outcome failures are `None`: they can pass on a retry.
+    #[must_use]
+    pub const fn permanent_reason(&self) -> Option<&'static str> {
+        match self {
+            Self::InvalidStoredState => Some("invalid_stored_state"),
+            Self::SchemaIncompatible(_) => Some("schema_incompatible"),
+            Self::InvalidConfiguration => Some("invalid_configuration"),
+            _ => None,
+        }
     }
 
     #[must_use]

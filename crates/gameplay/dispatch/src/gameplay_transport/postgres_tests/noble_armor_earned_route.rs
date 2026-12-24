@@ -242,7 +242,9 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
             )
             .await
             .map_err(debug)?;
-        let mut entries = vec![("oteryn:item.tibia.i3035", 9)];
+        // The reconnect closes the paid conversation, so that variant pays for the quiz twice.
+        let platinum = if reconnect { 19 } else { 9 };
+        let mut entries = vec![("oteryn:item.tibia.i3035", platinum)];
         if refusals {
             let bag = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
@@ -286,7 +288,11 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
             .ok_or("item USE capabilities")?;
         owner.admit_progression_session(&mut admitted).await;
         owner.admit_quest_session(&admitted).await;
-        deps.initialize(&owner).await;
+        if refusals {
+            deps.initialize(&owner).await;
+        } else {
+            enter_at_level_35(&owner, &admitted, &authority).await?;
+        }
         let [npc] = super::classic_quests_fixtures::install_with_offsets(
             &owner,
             &admitted,
@@ -310,7 +316,10 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
         say(&mut owner, "hi", "Why are you disturbing me?").await?;
         say(&mut owner, "key", "Would you like me to test you?").await?;
         say(&mut owner, "yes", "Are you willing to pay 1000 gold coins").await?;
-        assert_eq!(payment(&h).await?, (0, 9, if refusals { 0 } else { 150 }));
+        assert_eq!(
+            payment(&h).await?,
+            (0, platinum, if refusals { 0 } else { 150 })
+        );
         if refusals {
             // Missing payment refuses the command with the source line and closes the offer.
             let refusal = talk_expecting(
@@ -348,7 +357,13 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
             say(&mut owner, "yes", "Dago's favourite pet").await?;
             command
         };
-        let paid = if refusals { (1, 1, 0) } else { (1, 0, 50) };
+        let mut paid = if refusals {
+            (1, 1, 0)
+        } else if reconnect {
+            (1, 9, 150)
+        } else {
+            (1, 0, 50)
+        };
         assert_eq!(payment(&h).await?, paid);
         let atomic_donation: bool = sqlx::query_scalar(
             "SELECT q.created_xact_id=f.created_xact_id
@@ -366,7 +381,37 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert!(atomic_donation, "the quiz response requires an atomic paid receipt");
-        let dialogue_id = pay_id + if reconnect { 1000 } else { 0 };
+        let dialogue_id = if reconnect {
+            // NPC-0: a reconnect closes the conversation. The payment stays, its question does not,
+            // so the answer finds no conversation and a new greeting starts the quiz again.
+            let restart = 2000;
+            let _ = talk_expecting(
+                &mut owner,
+                &admitted,
+                npc,
+                restart,
+                "spider",
+                NpcIntentDisposition::NoConversation,
+            )
+            .await?;
+            for (offset, input, expected) in [
+                (1, "hi", "Why are you disturbing me?"),
+                (2, "key", "Would you like me to test you?"),
+                (3, "yes", "Are you willing to pay 1000 gold coins"),
+                (4, "yes", "Dago's favourite pet"),
+            ] {
+                let lines = talk(&mut owner, &admitted, npc, restart + offset, input).await?;
+                assert!(
+                    lines.iter().any(|line| line.contains(expected)),
+                    "{input}: {lines:?}"
+                );
+            }
+            paid = (2, 0, 50);
+            assert_eq!(payment(&h).await?, paid);
+            restart + 4
+        } else {
+            pay_id
+        };
         let answer = talk(&mut owner, &admitted, npc, dialogue_id + 1, "spider").await?;
         assert!(answer.iter().all(|line| !line.contains("how many fingers")));
         assert_eq!(
@@ -401,8 +446,14 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
             assert_eq!(lines.iter().any(|line| line == "Here you are"), !refusals);
             grant_id
         };
-        // Crystal skjaar.lua:78-83 leaves the topic open and hands over another key.
-        let _ = talk_expecting(&mut owner, &admitted, npc, dialogue_id + 6, "yes", granted).await?;
+        // Crystal skjaar.lua:78-83 leaves the topic open and hands over another key. The reconnect
+        // closed that topic with its conversation.
+        let again = if reconnect {
+            NpcIntentDisposition::NoConversation
+        } else {
+            granted
+        };
+        let _ = talk_expecting(&mut owner, &admitted, npc, dialogue_id + 6, "yes", again).await?;
         for (id, key, expected) in [(pay_id, DONATION, true), (grant_id, KEY, !refusals)] {
             let receipt = h
                 .root
@@ -422,16 +473,24 @@ fn scenario(refusals: bool, reconnect: bool) -> TestResult {
             assert_eq!(receipt.is_some(), expected, "{key}");
         }
         assert_eq!(payment(&h).await?, paid);
+        // The reconnect variant holds a newer connection generation than the first fence.
+        let current = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "current fence")?
+            .ok_or("current fence")?
+            .item_fence();
         let carried = h
             .root
-            .read_item_use_inventory(&authority, &h.node, fence)
+            .read_item_use_inventory(&authority, &h.node, current)
             .await
             .map_err(debug)?;
         if refusals {
             assert!(carried.keys.is_empty());
         } else {
-            assert!(matches!(carried.keys.as_slice(), [(_, 3142), (_, 3142)]));
-            enter_and_claim(&mut owner, &mut admitted, native, &authority).await?;
+            let keys: Vec<_> = carried.keys.iter().map(|&(_, number)| number).collect();
+            assert_eq!(keys, vec![3142; if reconnect { 1 } else { 2 }]);
+            enter_and_claim(&mut owner, &mut admitted, native).await?;
             let rewards: Vec<(String, i64)> = sqlx::query_as("SELECT definition_production_key,quantity FROM game_item_instances WHERE definition_production_key IN ('oteryn:item.tibia.i3380','oteryn:item.tibia.i3385') AND lifecycle=1 ORDER BY definition_production_key")
                 .fetch_all(&h.pool).await?;
             assert_eq!(
@@ -493,15 +552,13 @@ async fn seed_wallet(h: &Harness) -> TestResult {
     Ok(())
 }
 
-async fn enter_and_claim(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    native: &crate::content::native_gameplay::NativeGameplayState,
+/// The crypt gate needs level 35. The live projection keeps the level of the actor's first
+/// `initialize`, so the level is earned before the actor becomes playable.
+async fn enter_at_level_35(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::world_object::{
-        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
-    };
     super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, authority, 35).await?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     {
@@ -519,11 +576,23 @@ async fn enter_and_claim(
                     level: 35,
                     ..crate::gameplay_transport::actor_spell::tests::FACTS
                 },
-                (3, 7_000_000),
+                // Harmony and forced Serene are Monk state; the Druid loads none.
+                (0, 0),
                 owner.owner_now(),
             )
             .ok_or("level 35 projection")?;
     }
+    Ok(())
+}
+
+async fn enter_and_claim(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
     assert_eq!(
         use_object(owner, admitted, GATE).await?,
         UseDisposition::Committed
@@ -579,6 +648,11 @@ async fn enter_and_claim(
             use_object(owner, admitted, chest).await?,
             UseDisposition::Committed
         );
+        // The second use waits out the shared world-action cooldown.
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN)
+            .ok_or("chest replay clock")?;
         assert_eq!(
             use_object(owner, admitted, chest).await?,
             UseDisposition::NothingToUse

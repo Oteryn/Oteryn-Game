@@ -130,6 +130,10 @@ fn foolish_guards_confiscate_only_a_carried_pie_box() -> Result<(), String> {
             (input.item.as_str(), input.count, input.on_step),
             ("oteryn:item.tibia.i119", 1, true)
         );
+        assert!(
+            input.alternatives.is_empty() && input.ingredients.is_empty(),
+            "{key}"
+        );
         let reward = guard.effects.item_reward.as_ref().ok_or("empty box")?;
         assert_eq!(
             (reward.item.as_str(), reward.count),

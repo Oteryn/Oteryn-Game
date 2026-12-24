@@ -21,6 +21,7 @@ use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::foundation::{ExactActorRef, GameSessionId, MovementPositionSnapshot};
 use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
+use crate::spell::mana_training::CompiledTrainingFormula;
 
 /// Trial tile action id and the vocation key it switches to.
 const TRIALS: [(u16, &str); 5] = [
@@ -44,6 +45,7 @@ fn trial_vocation(action: u16) -> Option<&'static str> {
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static TRIAL_TRAINING_UNRESOLVED: std::cell::Cell<bool>;
+    pub(super) static TRIAL_INSTALL_UNRESOLVED: std::cell::Cell<bool>;
 }
 
 /// Releases the last-position hold however the trial ends.
@@ -62,21 +64,47 @@ impl Drop for TrialHold<'_> {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The ordinary step already committed onto `entered`; a refusal leaves the actor there.
-    /// Returns `None` while the training flush remains unresolved.
+    /// Returns `None` while the training flush, a read or the live install remains
+    /// unresolved; `retained` is the trial an earlier drain of this STEP submitted.
     pub(super) async fn dawnport_trial_step(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         entered: MovementPositionSnapshot,
+        retained: Option<Box<RetainedNpcVocation>>,
     ) -> Option<()> {
-        let Some(vocation) = self.entered_trial(entered) else {
-            return Some(());
-        };
         let Some(formula) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
             .and_then(|native| native.training_formula())
         else {
+            return Some(());
+        };
+        if let Some(retained) = retained {
+            let _slot = self
+                .revision_sequencer
+                .acquire(retained.fence.character_id)
+                .await;
+            match self
+                .root
+                .reconcile_character_build(self.character, retained.request.occurrence)
+                .await
+            {
+                Ok(Some(_)) => {
+                    let Some(_hold) = self.hold_trial(session) else {
+                        return Some(());
+                    };
+                    return self
+                        .install_dawnport_trial(actor, session, &retained, formula)
+                        .await;
+                }
+                // Nothing committed: the tile is judged afresh below.
+                Ok(None) => self.set_trial_refill(session, actor, None),
+                Err(CharacterProgressionError::Unavailable(_)) => return None,
+                Err(_) => return Some(()),
+            }
+        }
+        let Some(vocation) = self.entered_trial(entered) else {
             return Some(());
         };
         let training = async {
@@ -95,27 +123,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             TrainingSave::Unknown => return None,
             TrainingSave::FencedOut => return Some(()),
         }
-        let Some(fence) = self.npc_vocation_fence(session).await else {
-            return Some(());
-        };
+        // An ended session drops the STEP; any other missing fence is a read to repeat.
+        let fence = self.npc_vocation_fence(session).await?;
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let Ok(before) = self
+        let before = match self
             .root
             .read_character_build_state(self.character, fence.character_id)
             .await
-        else {
-            return Some(());
+        {
+            Ok(before) => before,
+            Err(CharacterProgressionError::Unavailable(_)) => return None,
+            Err(_) => return Some(()),
         };
-        let Ok(Some(progress)) = self
+        let progress = match self
             .root
             .read_character_progression(self.character, fence.character_id)
             .await
-        else {
-            return Some(());
+        {
+            Ok(Some(progress)) => progress,
+            Err(CharacterProgressionError::Unavailable(_)) => return None,
+            Ok(None) | Err(_) => return Some(()),
         };
-        let Some(current) = self.npc_vocation_fence(session).await else {
-            return Some(());
-        };
+        let current = self.npc_vocation_fence(session).await?;
         if !same_authority(&fence, &current)
             || current.expected_character_revision != fence.expected_character_revision
             || progress.character_revision > current.expected_character_revision
@@ -160,15 +189,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             formula_digest: formula.digest(),
         };
-        if !self
-            .states
-            .dawnport_trials
-            .lock()
-            .is_ok_and(|mut held| held.insert(session))
-        {
+        let Some(_hold) = self.hold_trial(session) else {
             return Some(());
-        }
-        let _hold = TrialHold(&self.states.dawnport_trials, session);
+        };
         if !self
             .save_first_vocation_vitals(actor, session, current, &retained.request.before)
             .await
@@ -176,17 +199,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         if !self
-            .commit_dawnport_trial(actor, &mut slot, &retained, formula, progress.level)
-            .await
+            .states
+            .step_publications
+            .retain_trial(actor, session, &retained)
         {
             return Some(());
         }
+        match self
+            .commit_dawnport_trial(actor, &mut slot, &retained, formula, progress.level)
+            .await
+        {
+            Ok(()) => {}
+            Err(CharacterProgressionError::Unavailable(_)) => return None,
+            Err(_) => return Some(()),
+        }
+        self.install_dawnport_trial(actor, session, &retained, formula)
+            .await
+    }
+
+    fn hold_trial(&self, session: GameSessionId) -> Option<TrialHold<'_>> {
+        self.states
+            .dawnport_trials
+            .lock()
+            .is_ok_and(|mut held| held.insert(session))
+            .then(|| TrialHold(&self.states.dawnport_trials, session))
+    }
+
+    /// Install the committed conversion in the live actor, under the revision slot the caller
+    /// holds. `None` keeps the STEP pending: the durable build already changed.
+    async fn install_dawnport_trial(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        retained: &RetainedNpcVocation,
+        formula: &CompiledTrainingFormula,
+    ) -> Option<()> {
+        #[cfg(test)]
+        if TRIAL_INSTALL_UNRESOLVED
+            .try_with(|pending| pending.replace(false))
+            .unwrap_or(false)
+        {
+            return None;
+        }
+        let current = retained.fence;
         let CastFactsLoad::Ready {
             facts,
             character_revision,
         } = load_character_cast_facts(self.root, self.character, current.character_id).await
         else {
-            return Some(());
+            return None;
         };
         let (Ok(build), Ok(stance)) = (
             self.root
@@ -196,21 +257,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .read_character_stance(self.character, current.character_id)
                 .await,
         ) else {
-            return Some(());
+            return None;
         };
-        let Some(latest) = self.npc_vocation_fence(session).await else {
+        let latest = self.npc_vocation_fence(session).await?;
+        if !same_authority(&current, &latest) || build != retained.request.after {
             return Some(());
-        };
-        if !same_authority(&current, &latest)
-            || latest.expected_character_revision != character_revision
-            || build != retained.request.after
-        {
-            return Some(());
+        }
+        if latest.expected_character_revision != character_revision {
+            return None;
         }
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if states.has_pending_spell_commit(actor, session) {
-            return Some(());
+            return None;
         }
         let Some(next) = states.get(&runtime, actor, session).and_then(|state| {
             state.after_vocation_trial(
@@ -246,7 +305,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         retained: &RetainedNpcVocation,
         formula: &dyn BuildFormula,
         level: u32,
-    ) -> bool {
+    ) -> Result<(), CharacterProgressionError> {
         let session = retained.fence.game_session_id;
         if level > 8 {
             self.set_trial_refill(session, actor, Some(retained.request.occurrence));
@@ -261,12 +320,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
         {
-            Ok(_) => true,
+            Ok(_) => Ok(()),
             Err(error) => {
                 if !matches!(error, CharacterProgressionError::Unavailable(_)) {
                     self.set_trial_refill(session, actor, None);
                 }
-                false
+                Err(error)
             }
         }
     }

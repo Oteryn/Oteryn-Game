@@ -24,6 +24,25 @@ fn koshei_tomb_seal_shares_the_active_reward_door_track_with_its_exact_owner() -
 }
 
 #[test]
+fn makeshift_item_uses_share_the_track_the_reconciliation_npc_protects() -> Result<(), String> {
+    let source = super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = source.catalogue();
+    for key in [
+        reward_callbacks::MAKESHIFT_BASE_USE,
+        reward_callbacks::MAKESHIFT_FINAL_USE,
+    ] {
+        let used = catalogue.transition(key).ok_or(key)?;
+        validate_for_catalogue(catalogue, used, false)?;
+
+        let mut alias = used.clone();
+        alias.key.push_str("-alias");
+        assert!(validate_for_catalogue(catalogue, &alias, false).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn podzilla_stages_share_the_journey_opened_by_gunthers_acceptance() -> Result<(), String> {
     let source = super::super::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;

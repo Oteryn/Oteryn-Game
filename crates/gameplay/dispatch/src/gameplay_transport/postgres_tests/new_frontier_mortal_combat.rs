@@ -243,10 +243,14 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         import.commit().await?;
     }
     let mut admitted = deps.admitted;
+    // The wire connections below join a session that has already entered the world.
+    admitted.first_entry = super::FirstEntryOutcome::Positioned;
+    admitted.item_fence = Some(first_fence.item_fence());
     owner.admit_progression_session(&mut admitted).await;
     let mut observer = super::AdmittedSession {
         game_session_id: peer,
         runtime_actor: None,
+        item_fence: Some(peer_fence.item_fence()),
         ..admitted
     };
     owner.admit_progression_session(&mut observer).await;

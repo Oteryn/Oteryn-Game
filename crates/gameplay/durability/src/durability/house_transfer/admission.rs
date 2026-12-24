@@ -1,11 +1,16 @@
 //! Q16: fresh authenticated admission restores the existing LastPosition through
 //! the native House handoff, with explicit admission provenance (no client command).
-use super::super::character_last_position::load_scoped_last_position;
+use super::super::character_last_position::{
+    LastPositionCell, StoredLastPosition, load_scoped_last_position,
+};
 use super::super::house_interior::{
     HouseDoorAccess, HouseInteriorSnapshot, load_house_interior_in_transaction,
     read_house_door_access,
 };
 use super::*;
+
+/// CHAR-POSITION-0 §3.3: the placement fallback stays within this distance of the saved tile.
+const SAVED_HOUSE_TILE_DISTANCE: u32 = 3;
 
 #[derive(Debug)]
 pub struct HouseAdmissionRead {
@@ -19,6 +24,8 @@ impl DurabilityRoot {
     /// The callback proves current content and collision while the native House
     /// item/ACL locks and the caller's runtime owner remain held. False rolls
     /// back the handoff; uncertain COMMIT keeps recovery on the existing receipt.
+    /// The requested tile is the saved one or one within the placement fallback's
+    /// distance of it. `Refused` is the House's own answer for that tile.
     #[allow(
         clippy::too_many_arguments,
         reason = "the existing transfer plus exact saved predecessor and borrowed placement owner"
@@ -28,12 +35,12 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         mut request: HouseTransferRequest,
-        saved: ScopedLastPosition,
+        mut saved: ScopedLastPosition,
         bundle: Option<[u8; 32]>,
         capabilities: CurrentCapabilityCheck,
         owner: &mut C,
         validate: F,
-    ) -> Result<(HouseTransferAck, Vec<u8>), DurabilityError>
+    ) -> Result<HouseTransferOutcome, DurabilityError>
     where
         C: Send,
         F: FnOnce(HouseAdmissionRead, &mut C) -> bool + Send + 'static,
@@ -41,18 +48,22 @@ impl DurabilityRoot {
         let Some(house) = &saved.house else {
             return Err(DurabilityError::Unavailable);
         };
+        let stood = saved.position.record.cell;
+        let placed = LastPositionCell {
+            x: request.ack.position[0],
+            y: request.ack.position[1],
+            floor: i16::try_from(request.ack.position[2])
+                .map_err(|_| DurabilityError::Unavailable)?,
+        };
         if request.command != 0
             || request.ack.house.as_deref() != Some(house.house.house_key())
             || request.house != house.house
             || request.origin != house.origin_channel
             || request.last_position.cell != house.origin
             || request.last_position.world_id != saved.position.record.world_id
-            || request.ack.position
-                != [
-                    saved.position.record.cell.x,
-                    saved.position.record.cell.y,
-                    i32::from(saved.position.record.cell.floor),
-                ]
+            || placed.floor != stood.floor
+            || placed.x.abs_diff(stood.x) > SAVED_HOUSE_TILE_DISTANCE
+            || placed.y.abs_diff(stood.y) > SAVED_HOUSE_TILE_DISTANCE
         {
             return Err(DurabilityError::Unavailable);
         }
@@ -78,8 +89,32 @@ impl DurabilityRoot {
                 if load_scoped_last_position(&mut tx, request.fence.character_id).await? != Some(saved.clone()) {
                     return Err(DurabilityError::Unavailable);
                 }
-                if prepare(&mut tx, &node, &mut request).await?.is_some() {
-                    return Err(DurabilityError::Unavailable);
+                if let Some(refusal) = prepare(&mut tx, &node, &mut request).await? {
+                    return Ok(HouseTransferOutcome::Refused(refusal));
+                }
+                if placed != stood {
+                    let key = saved.position.key;
+                    // 0722 accepts a row of this admission's own lease only as bed
+                    // regeneration wrote it, so that row cannot name another tile.
+                    if key.character_lease_generation >= request.fence.character_lease_generation {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    // The receipt restores the saved row, so the row moves with it: the next
+                    // write of its own order key, in this same transaction.
+                    saved.position = StoredLastPosition {
+                        record: LastPositionRecord { cell: placed, ..request.last_position },
+                        key: LastPositionKey {
+                            write_sequence: key.write_sequence.checked_add(1)
+                                .ok_or(DurabilityError::InvalidStoredState)?,
+                            ..key
+                        },
+                    };
+                    if upsert_scoped_last_position(
+                        &mut tx, request.fence.character_id.as_bytes(), saved.position.key,
+                        &saved.position.record, saved.house.as_ref(),
+                    ).await? != LastPositionWrite::Written {
+                        return Err(DurabilityError::Unavailable);
+                    }
                 }
                 let payload = encode_house_transfer_ack(&request.ack).map_err(|_| DurabilityError::Unavailable)?;
                 // 0703 verifies the committed fresh receipt and exact old LastPosition key
@@ -113,7 +148,7 @@ impl DurabilityRoot {
                     return Err(DurabilityError::Unavailable);
                 }
                 commit_semantic_transaction(tx, deadline).await?;
-                Ok((request.ack, payload))
+                Ok(HouseTransferOutcome::Committed(request.ack, payload))
             })
         }).await
     }

@@ -1824,6 +1824,8 @@ fn assert_cr1_shop(key: &str, prices: &str, side: NpcTradeSide) {
     assert_eq!(actual.len(), expected.len());
     assert_eq!(actual, expected);
 }
+// Cael sells the dragon statue kit (10216) and the dragon throne kit (10288); the donor ids
+// 10212 and 10286 are the built furniture.
 #[test]
 fn cr1_cael_send_trade() {
     assert_cr1_shop(

@@ -54,7 +54,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         expected_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
     ) -> Result<CombatSnapshotReceipt, ()> {
-        if self.root.holder_contended() {
+        // The refresh after a swing is skipped rather than queued. A player command (with its
+        // fence) asks the holder, so the command owner sees the refusal and parks it.
+        if expected_fence.is_none() && self.root.holder_contended() {
             return Err(());
         }
         let content = self
@@ -70,6 +72,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or(())?;
         if expected_fence.is_some_and(|expected| expected != fence) {
             return Err(());
+        }
+        // A committed move whose refresh met a busy holder still owes its effects. The requested
+        // page settles that debt first, or the installed set could not match the durable one.
+        let owed = expected_fence.is_some()
+            && self
+                .states
+                .timed_items
+                .sessions
+                .lock()
+                .await
+                .get(&session)
+                .is_some_and(|clock| clock.equipment_move_refresh_pending);
+        if owed {
+            let _permit = match self.queued_spell_lane().await {
+                Ok(permit) => permit,
+                Err(error) => {
+                    crate::gameplay_transport::flag_checkout(error);
+                    return Err(());
+                }
+            };
+            if !Box::pin(self.checkpoint_timed_equipment(actor, session, false)).await {
+                return Err(());
+            }
         }
         let Some((effects, armor, defence, _, offence, equipment, _)) =
             self.read_admission_effects(session).await?

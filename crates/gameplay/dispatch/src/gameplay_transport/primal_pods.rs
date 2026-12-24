@@ -184,9 +184,6 @@ pub(super) fn spawn(
     let Some(pin) = Pin::current(runtime) else {
         return false;
     };
-    if !matches!(pin.scope, RuntimeScopeRefV1::Instance { .. }) {
-        return false;
-    }
     let scope = owner.movement_cells.scope();
     if scope.world_id != pin.scope.world_id()
         || scope.generation_digest != pin.content
