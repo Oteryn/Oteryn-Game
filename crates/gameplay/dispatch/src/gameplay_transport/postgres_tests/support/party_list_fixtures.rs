@@ -122,6 +122,7 @@ pub(super) async fn check(
             .filter(|row| row.distance <= 30 && !row.summon)
             .all(|row| row.mana_percent.is_some())
     );
+    only_the_two_lowest_companions(owner, &mut admitted, summon).await?;
     {
         let mut runtime = owner.runtime.lock().await;
         let snapshot = runtime.companion_snapshot(summon).map_err(debug)?;
@@ -210,5 +211,81 @@ pub(super) async fn check(
         decode_party_result(&stale).map_err(debug)?.disposition,
         PartyDisposition::Rejected
     );
+    Ok(())
+}
+
+/// With three live creatures of one master, the list shows the two with the lowest actor id, in
+/// that order, under their master and under nobody else.
+async fn only_the_two_lowest_companions(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    first: crate::foundation::ExactActorRef,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("party list actor")?;
+    let session = admitted.game_session_id;
+    let mut companions = vec![first];
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let mut at = runtime
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position();
+        at.x += 3;
+        at.y += 1;
+        for _ in 0..2 {
+            at.y += 1;
+            let prepared = runtime
+                .prepare_companion_spawn(
+                    actor,
+                    session,
+                    "oteryn:creature.rat",
+                    at,
+                    None,
+                    None,
+                    1,
+                    0,
+                    true,
+                )
+                .map_err(debug)?;
+            companions.push(runtime.install_companion_spawn(prepared).map_err(debug)?);
+        }
+    }
+    let results = super::party_membership_fixtures::roundtrip(
+        owner,
+        admitted,
+        &[super::party_membership_fixtures::Step::Query],
+    )
+    .await?;
+    let result = results.first().ok_or("companion list result")?;
+    companions.sort_unstable_by_key(|companion| companion.actor_local_id());
+    let expected: Vec<_> = companions[..2]
+        .iter()
+        .map(|companion| {
+            (
+                companion.placement_identity(),
+                companion.actor_local_generation(),
+            )
+        })
+        .collect();
+    for member in &result.members {
+        let shown: Vec<_> = member
+            .list
+            .iter()
+            .filter(|row| row.summon)
+            .map(|row| (row.entity.identity, row.entity.generation))
+            .collect();
+        let master = member
+            .list
+            .iter()
+            .any(|row| row.entity.identity == actor.placement_identity());
+        assert_eq!(shown, if master { expected.clone() } else { Vec::new() });
+    }
+    let mut runtime = owner.runtime.lock().await;
+    for companion in companions.into_iter().filter(|other| *other != first) {
+        let snapshot = runtime.companion_snapshot(companion).map_err(debug)?;
+        runtime
+            .despawn_companion(actor, session, &snapshot)
+            .map_err(debug)?;
+    }
     Ok(())
 }
