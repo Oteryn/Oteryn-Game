@@ -67,7 +67,8 @@ impl DurabilityRoot {
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
         let mut context = landing;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, landing| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;

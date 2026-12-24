@@ -625,7 +625,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut weights, move |holder, deadline, weights| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -828,7 +829,7 @@ async fn read_fenced_use<T: Send>(
         .record_for(root)
         .map_err(|_| ItemUseError::AuthorityRejected)?;
     let node = node.cloned();
-    root.try_issue_semantic_pass()?.run(move |holder, deadline| {
+    root.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
         Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
