@@ -1770,8 +1770,10 @@ async fn acquire_pema(
     let trade_before = client
         .session_mut()
         .gated_snapshot(npc::STATE_DOMAIN_NPC_TRADE_WINDOW)
-        .ok_or("Pema trade window pre-state absent")?;
-    if qualification_npc_trade_window(&trade_before.payload, client.selected_capabilities())
+        .ok_or("Pema trade window pre-state absent")?
+        .payload
+        .to_vec();
+    if qualification_npc_trade_window(&trade_before, client.selected_capabilities())
         .map_err(|error| format!("Pema trade window pre-state: {error:?}"))?
         .open
         .is_some()
