@@ -282,6 +282,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return ReleaseAttempt::Retry("release_item_effects");
         }
+        enter_logout_stage("release_list_save");
+        let Some(leaving) = self
+            .leave_list(admitted.item_fence, super::super::list_end::LEFT_WITHIN)
+            .await
+        else {
+            return ReleaseAttempt::Retry("release_list_save");
+        };
         enter_logout_stage("release_timed_equipment");
         if !self.stop_timed_actor(actor, session).await {
             return ReleaseAttempt::Retry("release_timed_equipment");
@@ -499,6 +506,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             Ok(ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal) => {
+                leaving.released();
                 kill_acknowledgement
                     .settle(self, ReleaseEnd::Committed)
                     .await;

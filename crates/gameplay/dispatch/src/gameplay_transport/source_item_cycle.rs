@@ -257,6 +257,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .await;
                             }
                         }
+                        // In a hold the creatures neither walk nor hit.
+                        8 | 9 if self.stands_still() => {}
                         8 => {
                             if self.ensure_source_map_initialized().await {
                                 let _ = self.drain_native_ai_timers().await;

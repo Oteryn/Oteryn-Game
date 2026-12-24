@@ -384,7 +384,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         for index in (start..count).chain(0..start) {
             self.background_unit("item-clock", index + 1, async {
                 match index {
-                    0 => self.drain_corpse_deadlines().await,
+                    0 => self.drain_due_corpses().await,
                     1 => self.refresh_terrain_tools().await,
                     index if index < 2 + sessions.len() * 2 => {
                         let (actor, session, house) = sessions[(index - 2) / 2];

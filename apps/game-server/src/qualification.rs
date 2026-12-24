@@ -2219,6 +2219,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             quest_catalogue: &quest_catalogue,
             quest_log_content: &quest_log_content,
             last_position_flush: None,
+            background_save: true,
         },
         &shutdown,
         None,

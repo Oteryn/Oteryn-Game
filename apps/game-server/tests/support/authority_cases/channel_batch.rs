@@ -17,8 +17,13 @@ use crate::durability::character_condition_snapshot::CharacterConditionSnapshot;
 use crate::durability::character_last_position::{
     LastPositionCell, LastPositionRecord, LastPositionWrite, LastVitals,
 };
-use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::character_progression::{
+    ExperienceCommitOutcome, ExperienceRewardOccurrence,
+};
 use crate::durability::hunting_xp::HuntingXpModifiers;
+use crate::durability::party_kill_xp::reconcile_in_transaction;
+use crate::durability::spell_item_transaction::assert_spell_item_scope_in_transaction;
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{GameSessionId, ScopeOwnershipGeneration, WorldId};
 use oteryn_simulation_determinism::{ExactI64, RoundingMode};
 use std::sync::Arc;
@@ -303,6 +308,45 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
             SaveOutcome::LostRight
         );
         assert_eq!(stored(h).await?, written);
+
+        // The two kills share one receipt of the save. Whoever settles one of them again gets
+        // what that kill paid and no second award.
+        let permit = SpellLanePermit::of_fresh_scope(scope()?).await?;
+        let mut tx = h.pool.begin().await?;
+        let owner = assert_spell_item_scope_in_transaction(
+            &mut tx,
+            &permit,
+            &h.root,
+            authority,
+            &h.node,
+            scope()?,
+            1,
+        )
+        .await
+        .map_err(debug)?;
+        for (kill, paid) in first.kills.iter().zip([100, 2_900]) {
+            let settled = reconcile_in_transaction(
+                &mut tx,
+                &owner,
+                &kill.death_key,
+                kill.principal,
+                &kill.creature,
+                kill.base_xp,
+                (1_700_000_000_123, 1_700_000_000_123_456),
+            )
+            .await
+            .map_err(debug)?
+            .ok_or("the kill has no receipt")?;
+            assert_eq!(settled.len(), 1);
+            assert_eq!(settled[0].character, kill.principal);
+            assert_eq!(settled[0].gained, paid);
+            assert!(matches!(
+                settled[0].xp,
+                Some(ExperienceCommitOutcome::AlreadyCommitted(_))
+            ));
+        }
+        tx.rollback().await?;
+        assert_eq!(stored(h).await?, written);
         Ok(())
     })
 }
@@ -419,6 +463,62 @@ fn an_ended_session_writes_nothing() -> TestResult {
             SaveOutcome::LostRight
         );
         assert_eq!(stored(h).await?, written);
+        Ok(())
+    })
+}
+
+/// PostgreSQL answers a COMMIT with a passing failure and rolls it back. The same save with the
+/// same ids is then sent again and is written once; it is never refused and never unknown.
+#[test]
+fn a_passing_failure_of_the_commit_repeats_the_same_save() -> TestResult {
+    run("channel_batch_commit_failure", async |h, authority| {
+        let store = DurableChannelStore::new(&h.root, authority, &h.node);
+        let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
+        store
+            .open(scope()?, generation, deadline())
+            .await
+            .map_err(debug)?;
+        // A sequence keeps its value over a rollback, so each failure is raised once.
+        sqlx::raw_sql(
+            "CREATE SEQUENCE probe_commit; \
+             CREATE FUNCTION probe_commit() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ \
+             DECLARE v_code TEXT := (ARRAY['40001', NULL, '40P01', NULL, '55P03', NULL])\
+                                    [nextval('probe_commit')]; \
+             BEGIN IF v_code IS NOT NULL THEN RAISE EXCEPTION 'probe' USING ERRCODE = v_code; \
+             END IF; RETURN NULL; END $$; \
+             CREATE CONSTRAINT TRIGGER probe_commit AFTER INSERT OR UPDATE \
+                 ON game_character_last_positions DEFERRABLE INITIALLY DEFERRED \
+                 FOR EACH ROW EXECUTE FUNCTION probe_commit()",
+        )
+        .execute(&h.pool)
+        .await?;
+        for (number, code) in [(1_u64, "40001"), (2, "40P01"), (3, "55P03")] {
+            let before = stored(h).await?;
+            let mut value = batch(number, 60 + u8::try_from(number)?)?;
+            value.characters[0].position = Some(position(number, 100 + i32::try_from(number)?)?);
+            let value = Arc::new(value);
+            assert_eq!(
+                store.save(&value.clone().into(), deadline()).await,
+                SaveOutcome::Retry,
+                "{code}"
+            );
+            assert_eq!(stored(h).await?, before, "{code} wrote nothing");
+            assert!(
+                matches!(
+                    store.save(&value.clone().into(), deadline()).await,
+                    SaveOutcome::Saved(_)
+                ),
+                "{code}"
+            );
+            assert!(
+                matches!(
+                    store.save(&value.into(), deadline()).await,
+                    SaveOutcome::AlreadySaved(_)
+                ),
+                "{code}"
+            );
+            assert!(stored(h).await?.ends_with(&format!("|{number}")));
+        }
         Ok(())
     })
 }

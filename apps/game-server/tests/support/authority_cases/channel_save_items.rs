@@ -57,7 +57,7 @@ use crate::foundation::{
     WorldId,
 };
 use crate::gameplay_transport::channel_journal::{
-    ChannelJournal, ChannelOwner, NotReady, NotRecorded, RunEnd, SaveReport, Timing,
+    ChannelJournal, ChannelOwner, NotReady, NotRecorded, Play, RunEnd, SaveReport, Timing,
 };
 use crate::item_transfer_postgres_cases::{
     BACKPACK, CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id,
@@ -265,7 +265,7 @@ fn journal_of(channel: u8, save: Duration) -> TestResult<ChannelJournal> {
         true,
         scope_of(channel)?,
         ScopeOwnershipGeneration::new(1).map_err(debug)?,
-        Arc::new(rules()?),
+        Some(Arc::new(rules()?)),
         Timing {
             save,
             ..Timing::default()
@@ -2108,6 +2108,80 @@ fn a_crash_between_two_saves_loses_steps_and_no_item() -> TestResult {
         stage.same(&memory, "after the crash").await?;
         assert_eq!(stage.common_step().await?, saved);
         Ok(())
+    })
+}
+
+/// The database ends every save for some seconds and then works again, under one saver. Play goes
+/// on, then brakes: nobody new may enter. Afterwards every move and step is written once, nothing
+/// was given up, and the brake is off.
+#[test]
+fn a_short_outage_delays_the_play_and_loses_nothing() -> TestResult {
+    run("channel_save_outage", async |stage| {
+        let bag = stage.carry(A, 2, BAG, 1).await?;
+        let stones = [
+            stage.carry(A, 3, STONE, 1).await?,
+            stage.carry(A, 4, STONE, 1).await?,
+        ];
+        let memory = stage.stored().await?;
+        let outage = [(
+            "game_channel_batches",
+            "TRIGGER channel_save_kill BEFORE UPDATE ON game_channel_batches \
+             FOR EACH ROW WHEN (NEW.batch_seq > OLD.batch_seq)",
+        )];
+        let journal = ChannelJournal::new(
+            true,
+            scope_of(CHANNEL)?,
+            ScopeOwnershipGeneration::new(1).map_err(debug)?,
+            None,
+            Timing {
+                save: OFTEN,
+                brake: Duration::from_secs(3),
+                hold: Duration::from_secs(40),
+                ..Timing::default()
+            },
+        );
+        let owner = Owner::new(&[A, B]);
+        stage.load(&journal, A).await?;
+        let end = stage
+            .to_the_end(&journal, &owner, async {
+                stage.saved_up_to(1).await?;
+                stage.arm(&outage).await?;
+                move_now(&journal, A, &into(stones[0], bag), 0)?;
+                until("a failed save", async || Ok(stage.kills().await? > 0)).await?;
+                let kept = stage.common_step().await?;
+                move_now(&journal, A, &into(stones[1], bag), 1)?;
+                until("the brake", async || Ok(journal.play() == Play::Brake)).await?;
+                assert!(!journal.accepts_sessions());
+                // The root of the saver connects again by itself.
+                until("a repeated save", async || Ok(stage.kills().await? > 1)).await?;
+                assert_eq!(stage.common_step().await?, kept);
+                assert_eq!(stage.h.count("game_item_loop_move_receipts").await?, 0);
+
+                stage.disarm(&outage).await?;
+                assert!(journal.items_saved(&[A.save()?], &[], soon()).await);
+                stage.saved_up_to(owner.step.get() + 1).await?;
+                until("the end of the brake", async || {
+                    Ok(journal.play() == Play::Normal)
+                })
+                .await?;
+                assert!(journal.accepts_sessions());
+                Ok(())
+            })
+            .await?;
+        assert_eq!(end, RunEnd::Saved);
+        assert_eq!(
+            owner.count(|report| {
+                !matches!(report, SaveReport::Saved { .. } | SaveReport::Again { .. })
+            }),
+            0,
+            "play was given up"
+        );
+        assert_eq!(stage.common_step().await?, owner.step.get());
+        assert_eq!(stage.h.count("game_item_loop_move_receipts").await?, 2);
+        stage
+            .same_tree(&journal, A, "after the short outage")
+            .await?;
+        stage.same(&memory, "after the short outage").await
     })
 }
 

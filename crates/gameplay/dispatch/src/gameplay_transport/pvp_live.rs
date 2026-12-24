@@ -463,6 +463,32 @@ pub struct PendingPvpHit {
     binding: [u8; 32],
 }
 
+/// See [`ComposedFreshAdmission::pvp_swing_copies`].
+#[must_use]
+pub(super) struct HitCopies<'a> {
+    _written: [super::owner_copy::Writing<'a>; 2],
+    /// The list of the target, which knows the charges of worn items too.
+    carried: Option<(
+        &'a super::channel_journal::ChannelJournal,
+        crate::domain::CharacterId,
+    )>,
+}
+
+impl HitCopies<'_> {
+    fn forget_carried(&self) {
+        if let Some((journal, target)) = self.carried {
+            journal.forget_carried(target);
+        }
+    }
+}
+
+impl Drop for HitCopies<'_> {
+    /// A read that began before the hit was settled may have found the charges as they were.
+    fn drop(&mut self) {
+        self.forget_carried();
+    }
+}
+
 impl PendingPvpHit {
     /// The HP the staged hit takes from its target. A mana shield absorbs its own part first.
     pub(super) fn target_health_loss(&self) -> Option<std::num::NonZeroU64> {
@@ -988,18 +1014,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// The copies a hit makes stale: it writes both PvP rows and may spend or expire the
     /// target's worn charges. Held from the staging until the hit is settled.
-    pub(super) fn pvp_swing_copies(
-        &self,
-        hit: &PendingPvpHit,
-    ) -> [super::owner_copy::Writing<'_>; 2] {
+    pub(super) fn pvp_swing_copies(&self, hit: &PendingPvpHit) -> HitCopies<'_> {
         let copies = &self.states.owner_copies;
-        [
-            copies.writing(
-                Whose::Session(hit.batch.command.game_session_id()),
-                Part::Pvp,
-            ),
-            copies.writing(Whose::Character(hit.target_character), Part::All),
-        ]
+        let target = crate::domain::CharacterId::from_bytes(hit.target_character).ok();
+        let copies = HitCopies {
+            _written: [
+                copies.writing(
+                    Whose::Session(hit.batch.command.game_session_id()),
+                    Part::Pvp,
+                ),
+                copies.writing(Whose::Character(hit.target_character), Part::All),
+            ],
+            carried: self
+                .states
+                .journal
+                .get()
+                .zip(target)
+                .map(|(journal, target)| (&**journal, target)),
+        };
+        copies.forget_carried();
+        copies
     }
 
     /// Drops the copies of both sides of a harm that the caller's open transaction records. A
@@ -1009,6 +1043,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states
                 .owner_copies
                 .drop_part(Whose::Session(session), Part::All);
+            self.worn_item_used_up(session);
         }
     }
 

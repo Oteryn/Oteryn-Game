@@ -244,3 +244,28 @@ fn training_never_loses_progress_or_gains_stamina() {
         "50 tries pay for level 11"
     );
 }
+
+/// A save repeats every 40001. The one that a repeat can never cure is raised for a stale loyalty
+/// revision, so nothing in this crate may call its function, and the runtime role may not either.
+#[test]
+fn no_save_meets_a_stale_loyalty_revision() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Built here, so that this file does not name it.
+    let call = format!("SELECT game_account_loyalty_project_{}", "premium_days");
+    let mut folders = vec![root.join("src")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("folder") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let source = std::fs::read_to_string(&path).expect("source");
+                assert!(!source.contains(&call), "{}", path.display());
+            }
+        }
+    }
+    let migration =
+        root.join("../../../apps/game-server/migrations/0925_loyalty_premium_day_projection.sql");
+    let migration = std::fs::read_to_string(migration).expect("migration");
+    assert!(migration.contains("FROM PUBLIC, oteryn_game_runtime;"));
+}

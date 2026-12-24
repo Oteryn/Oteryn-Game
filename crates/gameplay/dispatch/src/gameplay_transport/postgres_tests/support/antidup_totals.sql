@@ -10,6 +10,7 @@ WITH custody AS (
     UNION ALL SELECT item_instance_id FROM game_item_character_depot_locations
     UNION ALL SELECT item_instance_id FROM game_item_market_escrow_locations
     UNION ALL SELECT item_instance_id FROM game_bazaar_item_locations
+    UNION ALL SELECT item_instance_id FROM game_admin_item_confiscations
 ), duplicates AS (
     SELECT item_instance_id, count(*) AS locations
     FROM custody GROUP BY item_instance_id HAVING count(*) > 1

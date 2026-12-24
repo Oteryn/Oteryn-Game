@@ -179,6 +179,7 @@ fn a_save_after_a_lost_commit_waits_on_the_other_connection_too() -> TestResult 
                 tokio::time::Instant::now() + Duration::from_millis(600),
                 |tx| {
                     Box::pin(async move {
+                        super::lock_admission_relations(tx).await?;
                         // The server finishes this COMMIT whatever the client's deadline is.
                         sqlx::raw_sql(
                             "SET LOCAL transaction_timeout = 0; SET LOCAL statement_timeout = 0; \
@@ -217,6 +218,7 @@ fn a_save_after_a_lost_commit_waits_on_the_other_connection_too() -> TestResult 
                 tokio::time::Instant::now() + Duration::from_secs(2),
                 |tx| {
                     Box::pin(async move {
+                        super::lock_admission_relations(tx).await?;
                         let saved: bool = sqlx::query_scalar(
                             "SELECT EXISTS (SELECT FROM lane_probe WHERE id = 99)",
                         )
@@ -384,6 +386,7 @@ async fn counted_save(
 ) -> ChannelSaveOutcome<i64> {
     root.run_channel_save(keys, tokio::time::Instant::now() + wait, move |tx| {
         Box::pin(async move {
+            super::lock_admission_relations(tx).await?;
             let seen: i64 = sqlx::query_scalar("SELECT count(*) FROM lane_probe")
                 .fetch_one(&mut **tx)
                 .await?;

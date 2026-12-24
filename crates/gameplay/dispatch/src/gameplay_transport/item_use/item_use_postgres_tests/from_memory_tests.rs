@@ -1,24 +1,14 @@
 //! Food and potions through the real command loop while no save runs at all.
 use super::*;
-use crate::durability::channel_batch::DurableChannelStore;
 use crate::durability::channel_batch::SaveSession;
-use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
-use crate::gameplay_transport::channel_journal::{
-    ChannelJournal, ChannelOwner, SaveReport, Timing, tests::rules,
-};
+use crate::gameplay_transport::channel_journal::{ChannelJournal, RunEnd};
 use crate::gameplay_transport::container_view::ContainerObservation;
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
 use crate::gameplay_transport::item_view::{ItemViewContinuity, SessionItemView};
+use crate::gameplay_transport::last_position::AdmissionPosition;
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::item_look::ItemLookResult;
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
-
-struct Quiet;
-
-impl ChannelOwner for Quiet {
-    async fn collect(&self, _: &ChannelJournal) {}
-    fn report(&self, _: SaveReport) {}
-}
 
 async fn findings(harness: &Harness) -> TestResult<Vec<String>> {
     Ok(sqlx::query_scalar(
@@ -48,18 +38,23 @@ pub(super) async fn verify(
 ) -> TestResult {
     let fence = admitted.item_fence.ok_or("item fence")?;
     let session = SaveSession::of(&fence);
-    let journal = Arc::new(ChannelJournal::new(
-        true,
-        fence.runtime_scope,
-        fence.scope_ownership_generation,
-        rules(),
-        Timing::default(),
-    ));
     owner
-        .states
-        .journal
-        .set(Arc::clone(&journal))
-        .map_err(|_| "one list for one Channel")?;
+        .open_list(true)
+        .await
+        .ok_or("one list for one Channel")?;
+    let journal = Arc::clone(owner.states.journal.get().ok_or("the list is on")?);
+    let actor = admitted.runtime_actor.ok_or("wire actor")?;
+    let played = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "gameplay fence")?
+        .ok_or("current character")?;
+    assert!(owner.track_restored(
+        admitted.game_session_id,
+        actor,
+        &AdmissionPosition::FirstLogin,
+        played,
+    ));
     owner.refresh_potion_bonuses().await;
     let before = findings(harness).await?;
     let mut payloads = Vec::new();
@@ -109,7 +104,6 @@ pub(super) async fn verify(
     assert_eq!(left(&journal)?, [2, 1]);
 
     // The answer was lost and the same command comes again.
-    let actor = admitted.runtime_actor.ok_or("wire actor")?;
     let definition = match oteryn_protocol_oteryn::world_object::decode_use_intent_target(
         &admitted.continuity.selected_capabilities.to_vec(),
         payloads.last().ok_or("potion")?,
@@ -239,17 +233,40 @@ pub(super) async fn verify(
     );
     assert_eq!(harness.count("game_item_loop_move_receipts").await?, 0);
 
-    let store = DurableChannelStore::new(owner.root, owner.character, owner.holder);
-    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    // The saver of the node, and its planned stop.
+    assert_eq!(harness.count("game_character_last_positions").await?, 0);
+    let stop = CancellationToken::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
-    tokio::select! {
-        end = journal.run(&store, &Quiet, &sequencer, &shutdown) => {
-            return Err(format!("the saver ended with {end:?}").into());
-        }
-        saved = journal.items_saved(&[session], &[], deadline) => {
-            assert!(saved, "every action is saved");
-        }
-    }
+    let (end, saved) = tokio::join!(owner.run_list_saver(&stop), async {
+        let saved = journal.items_saved(&[session], &[], deadline).await;
+        stop.cancel();
+        saved
+    });
+    assert!(saved, "every action is saved");
+    assert_eq!(end, RunEnd::Saved);
+    assert!(
+        !owner.accepts_sessions(),
+        "nobody enters a Channel that stops"
+    );
+    let place = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    let stored: (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions \
+          WHERE character_id = encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(
+        stored,
+        (place.x, place.y, place.floor),
+        "the place goes with the items"
+    );
     assert_eq!(harness.count("game_item_use_records").await?, 2);
     let transactions: i64 =
         sqlx::query_scalar("SELECT count(DISTINCT created_xact_id) FROM game_item_use_records")

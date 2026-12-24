@@ -131,6 +131,8 @@ mod journal_logout;
 mod kill_reward;
 mod last_position;
 mod level_up_live;
+mod list_end;
+mod list_saver;
 mod listener;
 mod logout;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -299,6 +301,7 @@ pub use connection::join_recovery::UnpublishedJoin;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
 pub use item_move::CorpsePickupError;
 pub use last_position::LastPositionFlush;
+pub use list_saver::LIST_SAVED_AT_STOP;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
@@ -548,6 +551,9 @@ pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// CHAR-POSITION-1: the node's shutdown write of the tracked last positions; `None` when the
     /// caller never withdraws readiness through it.
     pub last_position_flush: Option<&'a LastPositionFlush>,
+    /// Whether item actions and positions wait in the list of the Channel and are saved in the
+    /// background. Without it every action is written at once.
+    pub background_save: bool,
 }
 
 /// Explicit listener configuration; nothing has a production default.

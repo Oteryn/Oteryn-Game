@@ -434,6 +434,77 @@ fn every_writer_that_the_server_starts_asks_the_list() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Every durable end of a session, and every move of one out of the list of its Channel, without
+/// spaces: the file and the calls.
+const ENDS: &[(&str, &[&str])] = &[
+    (
+        "composed_admission/grace_expiry.rs",
+        &[
+            ".release_expired_loss(session,",
+            ".release_expired_loss_if_out_of_combat(session,",
+        ],
+    ),
+    (
+        "composed_admission/release.rs",
+        &[
+            ".release_abandoned_session(session,",
+            ".release_capability_mismatch(session,",
+            ".release_logout_session(session,",
+            ".release_staff_lost_session(session,",
+        ],
+    ),
+    (
+        "house_transfer.rs",
+        &[".commit_house_transfer(self.character,"],
+    ),
+    (
+        "native_activity.rs",
+        &[
+            ".enter(self.character,",
+            ".enter_boss_room_with_premium(self.character,",
+            ".enter_soulpit(self.character,",
+        ],
+    ),
+];
+
+/// What a player was shown is saved before the lease of the session ends, so the next session of
+/// the Character never begins behind it. The guard is kept until the end is durable.
+#[test]
+fn every_end_of_a_session_saves_its_list_first() -> std::io::Result<()> {
+    let sources: Vec<_> = sources(&gameplay().join("dispatch/src/gameplay_transport"))?
+        .into_iter()
+        .map(|(path, code)| (path, code.replace(' ', "")))
+        .collect();
+    let calls: Vec<_> = ENDS.iter().flat_map(|(_, calls)| *calls).collect();
+    for (path, code) in &sources {
+        let known = ENDS.iter().find(|(file, _)| file == path);
+        for call in &calls {
+            assert_eq!(
+                code.contains(*call),
+                known.is_some_and(|(_, own)| own.contains(call)),
+                "{path} and {call}: an end of a session calls `leave_list` first"
+            );
+        }
+        let Some((_, calls)) = known else { continue };
+        let before = calls.iter().filter_map(|call| code.find(call)).min();
+        assert!(
+            code.find(".leave_list(")
+                .is_some_and(|left| before.is_some_and(|end| left < end)),
+            "{path} ends a session before its list is saved"
+        );
+        assert!(
+            code.rfind("leaving.released()") > before,
+            "{path} does not keep the list closed until the end is durable"
+        );
+    }
+    assert!(
+        ENDS.iter()
+            .all(|(file, _)| sources.iter().any(|(path, _)| path == file)),
+        "these entries are out of date"
+    );
+    Ok(())
+}
+
 /// A writer of the contents of corpses, by its own statement or through a function of the database,
 /// is in [`CORPSE_WRITERS`], and whoever starts one takes the guard of the copies.
 #[test]

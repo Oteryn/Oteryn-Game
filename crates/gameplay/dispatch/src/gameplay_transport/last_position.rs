@@ -69,6 +69,7 @@ use super::{ComposedFreshAdmission, operator_event, respawn_cell, respawn_cell_a
 use crate::domain::CharacterRevision;
 use crate::durability::DB_PASS_DEADLINE;
 use crate::durability::bed_regen::BedPremiumGate;
+use crate::durability::channel_batch::SaveSession;
 use crate::durability::character_build::BuildOccurrence;
 use crate::durability::character_death::ConsumedRespawn;
 use crate::durability::character_last_position::{
@@ -156,6 +157,11 @@ impl LastPositionFlush {
     /// Ask the seam for the shutdown write.
     pub fn request(&self) {
         self.requested.cancel();
+    }
+
+    /// Resolves once the node asked for the shutdown write.
+    pub(super) async fn requested(&self) {
+        self.requested.cancelled().await;
     }
 
     /// Resolves once the shutdown write is done.
@@ -291,6 +297,8 @@ struct Track {
     trial_refill: Option<BuildOccurrence>,
     /// When the cell and vitals the stored row holds (or unchanged ones) were last captured.
     checked: Instant,
+    /// The session as the list of the Channel names it, once a fence told its lease.
+    listed: Option<SaveSession>,
 }
 
 impl Track {
@@ -418,6 +426,7 @@ impl LastPositions {
                     written_at: now,
                     trial_refill: None,
                     checked: now,
+                    listed: None,
                 },
             );
         }
@@ -441,6 +450,7 @@ impl LastPositions {
             track.written = Some(Saved::of(record));
             track.checked = Instant::now();
             track.written_at = track.checked;
+            track.listed = None;
             tracks.insert(destination, track);
             return true;
         }
@@ -547,6 +557,8 @@ const fn position_of(cell: LastPositionCell) -> MovementLocalPosition {
     }
 }
 
+mod listed;
+
 include!("last_position/admission.rs");
 
 include!("last_position/capture.rs");
@@ -578,6 +590,7 @@ impl LastPositions {
             track.written = None;
             track.checked = Instant::now();
             track.written_at = track.checked;
+            track.listed = None;
             target.insert(new, track);
             return Ok(true);
         }

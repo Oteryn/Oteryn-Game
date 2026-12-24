@@ -57,13 +57,13 @@ fn generation() -> ScopeOwnershipGeneration {
 }
 
 /// Level 2 begins at 1000.
-pub(in crate::gameplay_transport) fn rules() -> Arc<dyn ExperienceRules> {
+pub(in crate::gameplay_transport) fn rules() -> Option<Arc<dyn ExperienceRules>> {
     let revision = |name: &str| format!("{name}-1");
     let level = |level, minimum| LevelThreshold {
         level,
         minimum_experience: ExactI64::new(minimum),
     };
-    Arc::new(FiniteProgressionPolicy {
+    Some(Arc::new(FiniteProgressionPolicy {
         context: ProgressionRevisionContext {
             profile: revision("profile"),
             ruleset: revision("ruleset"),
@@ -81,7 +81,7 @@ pub(in crate::gameplay_transport) fn rules() -> Arc<dyn ExperienceRules> {
         death_loss_numerator: 1,
         death_loss_denominator: 1,
         death_loss_rounding: RoundingMode::Floor,
-    })
+    }))
 }
 
 fn journal() -> ChannelJournal {
@@ -569,15 +569,6 @@ async fn seconds(count: u64) {
 
 fn soon() -> Instant {
     Instant::now() + Duration::from_secs(2)
-}
-
-#[test]
-fn the_background_save_is_on_unless_it_is_turned_off() {
-    assert!(switched_on(None), "on without any setting");
-    assert!(switched_on(Some("1".as_ref())));
-    for value in [Some(""), Some("0"), Some("true"), Some("1 ")] {
-        assert!(!switched_on(value.map(AsRef::as_ref)), "{value:?}");
-    }
 }
 
 /// Turned off: every change is refused with the order to write at once, an action that commits by

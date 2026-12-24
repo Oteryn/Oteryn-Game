@@ -309,7 +309,7 @@ pub enum SqlxFailureClass {
     /// The rows of the transaction are not at fault. The one exception is SQL of this repository
     /// that raises 40001 itself for a stale revision.
     /// As an error of a statement it proves that nothing was committed. The error of a COMMIT
-    /// never carries this class; see [`DurabilityError::from_commit_error`].
+    /// carries it only from `HolderCommitError::repeatable`, and then it proves the same.
     ServerCondition,
     /// A database-raised error, with its registered SQLSTATE kind when it has one; the payload
     /// itself is never kept.

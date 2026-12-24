@@ -6,18 +6,28 @@
 //! write connections all saves of one scope use one connection, in the order of their calls, and
 //! a scope with an unanswered COMMIT waits until the outcome is known. A save of one character
 //! without its scope cannot be expressed here.
+//!
+//! The operation takes its own locks, the recovery gate before the admission relations, so that a
+//! save has the one lock order of all writers (`channel_batch/store.rs`).
 use super::pass_locks::{PassKey, PassKeys};
 use super::{
-    DurabilityRoot, HolderCommitError, LaneUse, begin_semantic_transaction,
-    commit_holder_transaction, holder_wait_forbidden, lock_admission_relations,
+    DurabilityRoot, HolderCommitError, IssuedSemanticPass, LaneUse, begin_semantic_transaction,
+    begin_type2_transaction, commit_holder_transaction, holder_wait_forbidden,
 };
 use crate::domain::{CharacterId, ItemInstanceId};
-use crate::durability::{DurabilityError, HolderBusy};
+use crate::durability::item_mint_audit::Type2Transaction;
+use crate::durability::spell_owner_commit::{SpellLane, SpellLanePermit};
+use crate::durability::{DurabilityError, HolderBusy, SqlxFailureClass};
 use crate::foundation::RuntimeScopeRefV1;
 use sqlx::{Postgres, Transaction};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::time::Instant;
+
+/// Longest wait for a returned connection before the spell lane is asked for again.
+const RETURN_POLL: Duration = Duration::from_millis(20);
 
 /// The owners that one save writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,8 +109,10 @@ struct SaveRun<T, F> {
 }
 
 impl DurabilityRoot {
-    /// Run one save in one transaction: wait in turn, BEGIN, the locks of the scope and of its
-    /// characters, `operation`, COMMIT.
+    /// Run one save in one transaction: wait in turn, BEGIN, `operation`, COMMIT. The operation
+    /// begins with the recovery gate and [`super::lock_admission_relations`], which also takes the
+    /// locks of the scope and of its characters where there are several write connections. There a
+    /// save that forgets it cannot commit.
     ///
     /// `deadline` bounds the wait and the transaction together; the transaction is also bounded
     /// by the ordinary pass deadline. The save waits for its connection, so it is refused at
@@ -167,34 +179,206 @@ impl DurabilityRoot {
                 };
                 let mut transaction = begin_semantic_transaction(holder, deadline).await?;
                 if !run.synchronous_commit {
-                    // A later durable COMMIT also writes out everything before it, so a player's
-                    // action never outlives the save it builds on.
-                    sqlx::query("SET LOCAL synchronous_commit = off")
-                        .execute(&mut *transaction)
-                        .await?;
+                    commit_without_flush(&mut transaction).await?;
                 }
-                lock_admission_relations(&mut transaction).await?;
                 let value = operation(&mut transaction).await?;
                 run.commit_sent = true;
-                match commit_holder_transaction(transaction, deadline).await {
-                    Ok(()) => {
-                        run.committed = Some(value);
-                        Ok(())
-                    }
-                    Err(HolderCommitError::BeforeCommit(error)) => {
-                        run.commit_sent = false;
-                        Err(error)
-                    }
-                    Err(error) => Err(error.into()),
-                }
+                let answer = commit_holder_transaction(transaction, deadline).await;
+                run.answered(value, answer)
             })
         });
         let ended = ended.await;
         run.outcome(ended)
     }
+
+    /// As [`Self::run_channel_save`], for a save with item actions: BEGIN takes the audit fence
+    /// that every item writer takes before all other locks. With a `lane` its permit lives from
+    /// before BEGIN until the transaction has ended, and the operation gets it.
+    ///
+    /// The item writers name their owners themselves, so this save uses the connection on which
+    /// the admission relations are locked exclusively, however many write connections there are.
+    ///
+    /// Nobody waits for a connection while he has the lane, and nobody waits for the lane while he
+    /// has a connection: the players who hold the lane need one. So a busy root gives the lane
+    /// back, and both are tried again.
+    pub async fn run_channel_item_save<T, F>(
+        &self,
+        lane: Option<&SpellLane>,
+        deadline: Instant,
+        operation: F,
+    ) -> ChannelSaveOutcome<T>
+    where
+        T: Send + 'static,
+        F: for<'t, 'c> FnOnce(
+                &'t mut Type2Transaction<'c>,
+                Option<Arc<SpellLanePermit>>,
+            ) -> ChannelSaveFuture<'t, T>
+            + Send
+            + 'static,
+    {
+        if holder_wait_forbidden() {
+            return ChannelSaveOutcome::Refused(DurabilityError::HolderBusy(HolderBusy(())));
+        }
+        let save = Box::pin(self.items_once(lane, deadline, operation));
+        self.without_holder_reservation(Self::with_holder_owner(save))
+            .await
+    }
+
+    async fn items_once<T, F>(
+        &self,
+        lane: Option<&SpellLane>,
+        deadline: Instant,
+        operation: F,
+    ) -> ChannelSaveOutcome<T>
+    where
+        T: Send + 'static,
+        F: for<'t, 'c> FnOnce(
+                &'t mut Type2Transaction<'c>,
+                Option<Arc<SpellLanePermit>>,
+            ) -> ChannelSaveFuture<'t, T>
+            + Send
+            + 'static,
+    {
+        let issued = match lane {
+            None => self
+                .issue_ready_semantic_pass_by(deadline)
+                .await
+                .map(|pass| (pass, None)),
+            Some(lane) => self
+                .pass_under(lane, deadline)
+                .await
+                .map(|(pass, permit)| (pass, Some(Arc::new(permit)))),
+        };
+        let (pass, permit) = match issued {
+            Ok(issued) => issued,
+            Err(error) => return ChannelSaveOutcome::Refused(error),
+        };
+        let mut run = SaveRun {
+            operation: Some(operation),
+            commit_sent: false,
+            committed: None,
+            synchronous_commit: self.background_synchronous_commit,
+        };
+        let own = permit.clone();
+        let ended = pass
+            .run_with_context(&mut run, move |holder, deadline, run| {
+                Box::pin(async move {
+                    let Some(operation) = run.operation.take() else {
+                        return Err(DurabilityError::RootTaskFailed);
+                    };
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    if !run.synchronous_commit {
+                        commit_without_flush(&mut tx).await?;
+                    }
+                    let value = operation(&mut tx, own).await?;
+                    run.commit_sent = true;
+                    let answer = commit_holder_transaction(tx.into_inner(), deadline).await;
+                    run.answered(value, answer)
+                })
+            })
+            .await;
+        drop(permit);
+        run.outcome(ended)
+    }
+
+    /// The lane and then a free connection. An unresolved commit of a spell keeps the lane until
+    /// the next command or clock of the Channel has resolved it. Nothing was started then.
+    ///
+    /// The first refusal takes a place in the queue for the connection, and the save keeps it to
+    /// the end, so the place gets older while others come. It also keeps it while it waits for the
+    /// lane: whoever has the lane returns his connection before he lets the lane go, and that
+    /// connection is then still reserved for this save. Without it the connection would be given
+    /// to the next owner in the queue each time, and the save would have the lane or the
+    /// connection but never both.
+    ///
+    /// The price: while this waits for the lane, a returned connection stays idle for up to two
+    /// `IDLE_RESERVATION` (20 ms) before others get it, also he who has the lane. So there is no
+    /// circle, and those who wait for the lane before this save are the only ones who come first.
+    async fn pass_under(
+        &self,
+        lane: &SpellLane,
+        deadline: Instant,
+    ) -> Result<(IssuedSemanticPass, SpellLanePermit), DurabilityError> {
+        let _foreground = self.foreground_demand()?;
+        let mut place = None;
+        loop {
+            let Ok(Ok(permit)) = tokio::time::timeout_at(deadline, lane.acquire()).await else {
+                return Err(DurabilityError::HolderBusy(HolderBusy(())));
+            };
+            match self.try_issue_semantic_pass_by(deadline) {
+                Ok(pass) => return Ok((pass, permit)),
+                Err(error) if error.is_holder_unavailable() && Instant::now() < deadline => {}
+                Err(error) => return Err(error),
+            }
+            drop(permit);
+            if place.is_none() {
+                place = self.holder_waiter_by(deadline);
+            }
+            let now = Instant::now();
+            let poll = (now + RETURN_POLL).min(deadline);
+            if !self.wait_holder_turn(now, poll).await {
+                // No connection is open. The worker of the root opens one.
+                self.request_ready();
+                self.wait_holder_retry(now, poll).await;
+            }
+        }
+    }
+}
+
+/// A later durable COMMIT also writes out everything before it, so a player's action never
+/// outlives the save it builds on.
+async fn commit_without_flush(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<(), DurabilityError> {
+    sqlx::query("SET LOCAL synchronous_commit = off")
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
+impl HolderCommitError {
+    /// What a failed COMMIT says to an owner that keeps the same work and can send it again.
+    ///
+    /// PostgreSQL answers a COMMIT also with a lost snapshot (40001), a deadlock (40P01) or a
+    /// refused lock (55P03) of a deferred check. It rolled everything back, and the work itself is
+    /// not at fault, so the error keeps its class instead of [`DurabilityError::CommitRejected`],
+    /// which ends the work. A COMMIT without an answer stays
+    /// [`DurabilityError::CommitOutcomeUnknown`].
+    pub(in crate::durability) fn repeatable(self) -> DurabilityError {
+        let class = match &self {
+            Self::Commit(error) => Some(SqlxFailureClass::classify(error)),
+            Self::BeforeCommit(_) | Self::OutcomeUnknown => None,
+        };
+        match (DurabilityError::from(self), class) {
+            (
+                DurabilityError::CommitRejected,
+                Some(
+                    class @ (SqlxFailureClass::RetryableStatement
+                    | SqlxFailureClass::Deadlock
+                    | SqlxFailureClass::ServerCondition),
+                ),
+            ) => DurabilityError::Database(class),
+            (error, _) => error,
+        }
+    }
 }
 
 impl<T, F> SaveRun<T, F> {
+    /// Note how the COMMIT ended. Only one without an answer leaves it open.
+    fn answered(
+        &mut self,
+        value: T,
+        answer: Result<(), HolderCommitError>,
+    ) -> Result<(), DurabilityError> {
+        let Err(error) = answer else {
+            self.committed = Some(value);
+            return Ok(());
+        };
+        let error = error.repeatable();
+        self.commit_sent = matches!(error, DurabilityError::CommitOutcomeUnknown);
+        Err(error)
+    }
+
     fn outcome(self, ended: Result<(), DurabilityError>) -> ChannelSaveOutcome<T> {
         // An acknowledged COMMIT stays one when the return of the connection fails after it.
         if let Some(value) = self.committed {
@@ -288,5 +472,81 @@ mod tests {
             ended(true, Some(7), Err(DurabilityError::InvalidStoredState)),
             ChannelSaveOutcome::Committed(7)
         ));
+    }
+
+    /// PostgreSQL answered these COMMITs and wrote nothing. The save stays and is sent again.
+    #[test]
+    fn a_passing_failure_of_the_commit_keeps_its_class() {
+        let answered = |code| {
+            let mut run = SaveRun::<u8, ()> {
+                operation: None,
+                commit_sent: true,
+                committed: None,
+                synchronous_commit: true,
+            };
+            let error = sqlx::Error::Database(Box::new(Raised(code)));
+            let ended = run.answered(7, Err(HolderCommitError::Commit(error)));
+            run.outcome(ended)
+        };
+        for (code, class) in [
+            ("40001", SqlxFailureClass::ServerCondition),
+            ("40P01", SqlxFailureClass::Deadlock),
+            ("55P03", SqlxFailureClass::RetryableStatement),
+        ] {
+            assert!(
+                matches!(
+                    answered(code),
+                    ChannelSaveOutcome::Refused(DurabilityError::Database(kept)) if kept == class
+                ),
+                "{code}"
+            );
+        }
+        assert!(matches!(
+            answered("23514"),
+            ChannelSaveOutcome::Refused(DurabilityError::CommitRejected)
+        ));
+        for code in ["40003", "08006"] {
+            assert!(
+                matches!(answered(code), ChannelSaveOutcome::Unknown),
+                "{code}"
+            );
+        }
+    }
+
+    #[derive(Debug)]
+    struct Raised(&'static str);
+
+    impl std::fmt::Display for Raised {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("raised")
+        }
+    }
+
+    impl std::error::Error for Raised {}
+
+    impl sqlx::error::DatabaseError for Raised {
+        fn message(&self) -> &str {
+            "raised"
+        }
+
+        fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+            Some(self.0.into())
+        }
+
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            sqlx::error::ErrorKind::Other
+        }
     }
 }

@@ -5380,6 +5380,7 @@ async fn boot_and_serve(
         quest_catalogue: &quest_catalogue,
         quest_log_content: &quest_log_content,
         last_position_flush: Some(&last_position_flush),
+        background_save: config.database.background_save,
     };
     // The long-lived supervisor owns its child jobs on the heap. Keep its state out of
     // the boot future too; boxing only the outer node leaves stacked poll temporaries.
