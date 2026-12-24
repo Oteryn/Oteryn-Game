@@ -2980,11 +2980,13 @@ fn nothing_paid(before: casts::ActorVitals, after: casts::ActorVitals) -> bool {
         } == before
 }
 /// `charge` was paid once; a regeneration tick may have landed in the same interval.
+/// A charge no larger than that regeneration would prove nothing, so it never counts as paid.
 fn paid_once(before: u32, after: u32, charge: u32) -> bool {
-    before
-        .checked_sub(after)
-        .and_then(|spent| charge.checked_sub(spent))
-        .is_some_and(|regenerated| regenerated <= REGENERATED_AT_MOST)
+    charge > REGENERATED_AT_MOST
+        && before
+            .checked_sub(after)
+            .and_then(|spent| charge.checked_sub(spent))
+            .is_some_and(|regenerated| regenerated <= REGENERATED_AT_MOST)
 }
 fn verify_party_refusal(
     outcome: &oteryn_dev_client::CastOutcome,
@@ -3528,6 +3530,7 @@ mod continuation_tests {
         assert!(paid_once(200, 68, 140));
         assert!(!paid_once(200, 200, 140));
         assert!(!paid_once(200, 59, 140));
+        assert!(!paid_once(200, 184, REGENERATED_AT_MOST));
     }
     #[test]
     fn party_refusal_requires_observed_disposition_and_unchanged_resources() {
@@ -7163,6 +7166,11 @@ async fn grant_adventurers_stone(clients: &SeamClients<'_>) -> TestResult {
     let granted = if held {
         Ok(())
     } else {
+        character_prep::declare_seeded(
+            "P19",
+            "one Adventurer's Stone",
+            "the Thais forge is reached through the Adventurers' Guild; every step is walked",
+        );
         character_prep::grant_items_at(
             pvp_fixture::control_socket_env(clients.world),
             &seed,
