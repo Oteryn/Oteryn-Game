@@ -1931,7 +1931,7 @@ async fn observed_death(
     if latest.first() == history.first()
         || latest
             .first()
-            .is_none_or(|(_, cause)| cause != &format!("Died at Level {}", before.1))
+            .is_none_or(|(_, cause)| !cause.starts_with(&format!("Died at Level {} by ", before.1)))
     {
         return Err(format!("respawn lacks a new matching native death-history receipt: before={history:?} after={latest:?}").into());
     }
@@ -2799,7 +2799,7 @@ async fn observed_pvp_death(
     if latest.first() == history.first()
         || latest
             .first()
-            .is_none_or(|(_, cause)| cause != &format!("Died at Level {}", before.1))
+            .is_none_or(|(_, cause)| !cause.starts_with(&format!("Died at Level {} by ", before.1)))
     {
         return Err(format!(
             "PvP respawn lacks new matching native history: before={history:?} after={latest:?}"

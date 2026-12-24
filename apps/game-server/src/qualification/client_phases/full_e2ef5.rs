@@ -2561,11 +2561,16 @@ fn held_items(client: &DevClientSession) -> TestResult<Vec<oteryn_protocol_otery
         .collect())
 }
 
-/// Moves both hand items of the starter kit into the main backpack. The move result can arrive
-/// before the inventory delta, so each move waits until its item has left the hand.
+/// Moves the hand items of the starter kit into the main backpack. The move result can arrive
+/// before the inventory delta, and a move can give the other hand item a new handle. So each
+/// move waits until fewer items are held and then reads the handles again.
 async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
-    for source in held_items(client)? {
+    loop {
+        let held = held_items(client)?;
+        let Some(&source) = held.first() else {
+            return Ok(());
+        };
         let moved = client
             .move_item(&ItemMoveIntent { source, destination: ItemMoveDestination::MainBackpack })
             .await?;
@@ -2573,18 +2578,12 @@ async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
             return Err(format!("hand item could not be put into the backpack: {moved:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while held_items(client)?.contains(&source) {
+        while held_items(client)?.len() >= held.len() {
             if tokio::time::Instant::now() >= deadline {
                 return Err(format!("moved hand item is still held: {source:?}").into());
             }
             client.service_liveness(Duration::from_millis(20)).await?;
         }
-    }
-    let left = held_items(client)?;
-    if left.is_empty() {
-        Ok(())
-    } else {
-        Err(format!("hands are still occupied after both items were moved: {left:?}").into())
     }
 }
 
@@ -2834,10 +2833,12 @@ async fn challenge(
             monster_hit(&mut peer, client, monster, 15).await?,
         );
         let target_at = creature(&peer, monster)?.position;
-        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        let victim_at = peer.world_spatial().actor_position;
+        // The peer followed the rat below the town, so the caster can need the same ladder.
+        let from = tile(client.world_spatial().actor_position)?;
+        let path = town_action_route_avoiding(world, from, |at| {
             let at = actor_position(at, basis);
             at.floor == target_at.floor
-                && at != peer.world_spatial().actor_position
                 && at.x.abs_diff(target_at.x).max(at.y.abs_diff(target_at.y)) == 1
                 && world
                     .base()
@@ -2847,9 +2848,14 @@ async fn challenge(
                         -i8::try_from(at.floor).unwrap_or(0),
                     )
                     .is_some_and(|tile| !tile.protection_zone())
+        }, true, |at| {
+            let at = actor_position(at, basis);
+            at != victim_at && at != target_at
         })
-        .ok_or("C17d no player route to Challenge range beside competing victim")?;
-        with_observer_liveness(&mut peer, walk(client, world, &path)).await?;
+        .ok_or_else(|| format!(
+            "C17d no player route to Challenge range from={from:?} rat={target_at:?} victim={victim_at:?}"
+        ))?;
+        with_observer_liveness(&mut peer, walk_town_actions(client, world, &path)).await?;
         with_observer_liveness(&mut peer, spell_ready(client, spell)).await?;
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
