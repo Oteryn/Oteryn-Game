@@ -862,9 +862,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let destination = prepared.as_ref().map(|step| step.destination())
                 .or(planned_destination).ok_or(DurabilityError::Unavailable)?;
-            let target = step.target(room, destination).map_err(|_| DurabilityError::Unavailable)?;
+            let target = step.target(room, destination).map_err(|error| { eprintln!("STEPDIAG target {error:?}"); DurabilityError::Unavailable })?;
             let read = step.read_tile(&mut tx, &permit, owner.root, owner.character, owner.holder, &fence, &target)
-                .await.map_err(|_| DurabilityError::Unavailable)?;
+                .await.map_err(|error| { eprintln!("STEPDIAG read_tile {error:?}"); DurabilityError::Unavailable })?;
             let lane = permit.read_fence();
             let held = keep_lane.then_some(permit);
             let player_fields_current = if read.items().iter().any(|item| item.field_origin.is_some() && source.item_policy(&item.definition.production_key, &item.definition.revision_ref).is_none_or(|policy| {
