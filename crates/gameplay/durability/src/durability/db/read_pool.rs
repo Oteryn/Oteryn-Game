@@ -171,7 +171,7 @@ impl DurabilityRoot {
             // The answer of an earlier COMMIT may have been lost while this read waited.
             self.require_settled_writes()?;
             // Its read commit is counted too, so it must not pass for an unfinished holder pass.
-            note_holder_use(true);
+            note_holder_use(Some(caller));
             let deadline = self.semantic_deadline()?;
             let result =
                 tokio::time::timeout_at(deadline, operation(&mut connection, deadline, context))

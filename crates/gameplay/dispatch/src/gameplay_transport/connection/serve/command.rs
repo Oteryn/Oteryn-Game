@@ -648,7 +648,9 @@ where
             let selected = session.selected_capabilities;
             let route = crate::durability::track_holder_use(async {
                 let dispatch = route::execute(stream, authority, session, command, outcome).await;
-                park_refused_route(command, &selected, dispatch)
+                let dispatch = park_refused_route(command, &selected, dispatch);
+                log_unresolved_attempt(command, &dispatch);
+                dispatch
             });
             let dispatch = if let Some(deadline) = holder_deadline {
                 crate::durability::with_pass_issuance_deadline(
@@ -719,6 +721,25 @@ fn park_refused_route(
         Some(busy) => Ok(Dispatch::Retry(busy)),
         None => dispatch,
     }
+}
+
+/// An attempt without a result ends its session. Name the passes it made, so the owner that
+/// lost the result can be found.
+fn log_unresolved_attempt(command: ClientCommandView<'_>, dispatch: &Result<Dispatch, ServeEnd>) {
+    let state = match dispatch {
+        Err(ServeEnd::Disconnected) => "disconnected",
+        Err(ServeEnd::CommandRecovery(_)) => "recovery",
+        Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_))) => "issued_unknown",
+        Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(_))) => "receipt_read_failed",
+        _ => return,
+    };
+    let Some(passes) = crate::durability::holder_use_fields() else {
+        return;
+    };
+    operator_event(&format!(
+        "event=command_attempt_unresolved command={} command_id={} state={state} {passes}",
+        command.command_type, command.command_id,
+    ));
 }
 
 /// Speech, NPC dialogue and casts change runtime state before their durable pass, and NPC trades

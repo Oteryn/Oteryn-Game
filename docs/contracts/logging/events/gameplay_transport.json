@@ -248,6 +248,24 @@
       "note": "A qualified chest USE refused at the guard or mint stage."
     },
     {
+      "event": "command_attempt_unresolved",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "command",
+        "command_id",
+        "state",
+        "passes",
+        "commits",
+        "read_commits",
+        "refused_last",
+        "latest",
+        "unproven"
+      ],
+      "codes": [],
+      "note": "A command attempt ended without a result. Command is the command type. Unproven is the source place of the first database pass that did not end as a completed read."
+    },
+    {
       "event": "command_guard_deferred",
       "level": "info",
       "span": false,
