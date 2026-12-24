@@ -519,7 +519,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         })
         .collect::<TestResult<_>>()?;
     client.take_events();
-    let committed = client.use_item(bag_handle(&client)?).await?;
+    // A Rejected reply that left the inventory as it was is a busy owner, not an outcome.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let committed = loop {
+        let reply = client.use_item(bag_handle(&client)?).await?;
+        if reply.status != CommandStatus::Rejected
+            || reply.disposition != use_wire::UseDisposition::Rejected
+            || quantities(&client)? != before_refusal
+            || tokio::time::Instant::now() >= deadline
+        {
+            break reply;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if committed.status != CommandStatus::Accepted
         || committed.disposition != use_wire::UseDisposition::Committed
     {

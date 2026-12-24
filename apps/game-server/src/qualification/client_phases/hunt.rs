@@ -109,6 +109,7 @@ pub(super) async fn hunt_with_loot(
     };
     let mut last_position = target.position;
     let mut gone_since = None;
+    let mut next_step = tokio::time::Instant::now();
     let corpse = loop {
         verdict::Harness::global().bounded_wait(deadline, "hunt-corpse");
         client.service_liveness(Duration::from_millis(100)).await?;
@@ -184,7 +185,25 @@ pub(super) async fn hunt_with_loot(
             .into());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("hunt produced no corpse before deadline".into());
+            return Err(format!(
+                "hunt produced no corpse before deadline: actor={:?} last={last_position:?} lowest_health={lowest_health}",
+                client.world_spatial().actor_position
+            )
+            .into());
+        }
+        // A hurt monster can flee: follow it, as a player does. A blocked step is tried again,
+        // and a broken session shows at the next liveness call.
+        let at = client.world_spatial().actor_position;
+        let fled = client
+            .world_entities()
+            .and_then(|entities| entities.get(&target.entity))
+            .map(|entry| entry.position)
+            .filter(|to| to.floor == at.floor && to.x.abs_diff(at.x).max(to.y.abs_diff(at.y)) > 1);
+        if let Some(to) = fled
+            && tokio::time::Instant::now() >= next_step
+        {
+            let _ = step_towards(client, to).await;
+            next_step = tokio::time::Instant::now() + Duration::from_millis(300);
         }
     };
     if !damaged

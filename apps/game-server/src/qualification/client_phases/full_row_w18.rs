@@ -321,8 +321,7 @@ async fn enter_house(
         house: house.to_owned(),
     })
     .map_err(|error| format!("step-2 transfer encoding: {error:?}"))?;
-    let response = client.session_mut().gated_command(
-        transfer::CAPABILITY_HOUSE_TRANSFER_V1,
+    let response = super::character_prep::command_unless_busy(client, transfer::CAPABILITY_HOUSE_TRANSFER_V1,
         transfer::COMMAND_TYPE_HOUSE_TRANSFER,
         &payload,
     ).await?;
@@ -402,8 +401,7 @@ async fn furniture_action(
     use oteryn_protocol_oteryn::house_wrap as wrap;
     let handles = client.selected_capabilities().contains(&wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
     let query = wrap::encode_catalogue_query(0).ok_or("step-3 furniture catalogue request")?;
-    let response = client.session_mut()
-        .gated_command(wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &query)
+    let response = super::character_prep::command_unless_busy(client, wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &query)
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("step-3 furniture catalogue status={:?}", response.status).into());
@@ -426,8 +424,7 @@ async fn furniture_action(
     } else {
         request.encode()
     };
-    let response = client.session_mut()
-        .gated_command(wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &payload)
+    let response = super::character_prep::command_unless_busy(client, wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &payload)
         .await?;
     let outcome = wrap::Reply::decode(&response.payload);
     if response.status != CommandStatus::Accepted || outcome != Some(wrap::Reply::Committed(expected_revision)) {
@@ -442,8 +439,7 @@ async fn podium_command(
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
     use oteryn_protocol_oteryn::house_podium as podium;
-    let response = client.session_mut()
-        .gated_command(podium::CAPABILITY_HOUSE_PODIUM_V1, command, payload)
+    let response = super::character_prep::command_unless_busy(client, podium::CAPABILITY_HOUSE_PODIUM_V1, command, payload)
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!("podium command {command} status={:?}", response.status).into());

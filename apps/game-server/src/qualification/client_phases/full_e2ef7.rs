@@ -2841,25 +2841,38 @@ async fn party_request(
         ),
         None => (parties::COMMAND_TYPE_PARTY_QUERY, Vec::new()),
     };
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    // The combat lock refuses a leave for up to a minute after the last fight.
+    let leaving = matches!(intent, Some(parties::PartyIntent::Leave));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(if leaving { 70 } else { 8 });
     loop {
-        let reply = client
-            .session_mut()
-            .gated_command(parties::CAPABILITY_PARTY_V1, kind, &payload)
-            .await?;
+        let reply = super::character_prep::command_unless_busy(
+            client,
+            parties::CAPABILITY_PARTY_V1,
+            kind,
+            &payload,
+        )
+        .await?;
         if reply.status != CommandStatus::Accepted {
-            return Err(format!("party command refused: {:?}", reply.status).into());
+            return Err(format!(
+                "party command refused: {:?} payload={:?}",
+                reply.status,
+                String::from_utf8_lossy(&reply.payload)
+            )
+            .into());
         }
         let state = parties::decode_party_result(&reply.payload)
             .map_err(|e| format!("party result: {e:?}"))?;
         if state.disposition == parties::PartyDisposition::Ok {
             return Ok(state);
         }
-        // Retry only the read, never a mutating invitation or acceptance.
-        if intent.is_some()
-            || state.disposition != parties::PartyDisposition::Unavailable
-            || tokio::time::Instant::now() >= deadline
-        {
+        // Retry only the read and a leave the combat lock refused, never a mutating invitation
+        // or acceptance.
+        let retry = match state.disposition {
+            parties::PartyDisposition::Unavailable => intent.is_none(),
+            parties::PartyDisposition::LogoutBlocked => leaving,
+            _ => false,
+        };
+        if !retry || tokio::time::Instant::now() >= deadline {
             return Err(format!("party operation refused: {:?}", state.disposition).into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -3200,7 +3213,11 @@ async fn party_spell_journey(
     gate.pass("return-cast");
     cost.pass("return-same-charge");
     party_cooldown(caster, peer, spell).await?;
-    party_request(peer, Some(parties::PartyIntent::Leave)).await?;
+    super::full_e2ef4::keep_alive(
+        caster,
+        party_request(peer, Some(parties::PartyIntent::Leave)),
+    )
+    .await?;
     if party_request(caster, None).await?.members.len() > 1 {
         return Err("party leave retained a second member".into());
     }
@@ -3218,7 +3235,11 @@ async fn party_spell_journey(
         peer.join_snapshot().game_session_id,
     ];
     if !party_request(caster, None).await?.members.is_empty() {
-        party_request(caster, Some(parties::PartyIntent::Leave)).await?;
+        super::full_e2ef4::keep_alive(
+            peer,
+            party_request(caster, Some(parties::PartyIntent::Leave)),
+        )
+        .await?;
     }
     logout(peer).await?;
     let path = route(world, tile(caster.world_spatial().actor_position)?, |at| {
@@ -3238,6 +3259,7 @@ async fn party_spell_journey(
     pair[0] = Some(connect_character(clients, 0xe4, 1).await?);
     pair[1] = Some(connect_character(clients, 0xe5, 0).await?);
     let (caster, peer) = pair_mut(pair)?;
+    let peer_session = peer.join_snapshot().game_session_id;
     for (client, previous, expected, position) in [
         (caster, sessions[0], saved[0], caster_start),
         (peer, sessions[1], saved[1], peer_start),
@@ -3255,7 +3277,14 @@ async fn party_spell_journey(
                 && now.mana >= expected.mana
                 && now.mana - expected.mana < charge
         });
-        if !new_session || !kept || at != position || members != 0 {
+        // First entries may share the entry tile, but a saved position held by another actor
+        // gives the nearest free cell (CHAR-POSITION-0 §3.3), and the caster returned first.
+        let placed = at == position
+            || position == caster_start
+                && at.floor == position.floor
+                && client.join_snapshot().game_session_id == peer_session
+                && at.x.abs_diff(position.x).max(at.y.abs_diff(position.y)) == 1;
+        if !new_session || !kept || !placed || members != 0 {
             return Err(format!(
                 "party fresh admission lost paid mana/position or retained membership/session: new_session={new_session} vitals={vitals:?} saved={expected:?} at={at:?} start={position:?} members={members}"
             )
@@ -6229,7 +6258,9 @@ async fn pvp_walk(
             let result = a.step(direction).await?;
             if result.disposition == StepDisposition::Moved {
                 // The spatial delta that carries the new position can follow the result.
-                while tile(a.position)? == before && tokio::time::Instant::now() < deadline {
+                // The refused attempts before it do not count against that wait.
+                let delta = tokio::time::Instant::now() + Duration::from_secs(5);
+                while tile(a.position)? == before && tokio::time::Instant::now() < delta {
                     pvp_poll(a, b).await?;
                 }
                 let expected = destination(world, before, direction);

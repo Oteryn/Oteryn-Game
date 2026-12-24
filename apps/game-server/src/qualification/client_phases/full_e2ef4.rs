@@ -212,7 +212,7 @@ pub(super) async fn run(
     row!("E03", E03, coins, clients, world, spawns);
     row!(travel town, "E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
-    row!(travel locker, "E07", E07, storage, clients, world, npcs, spawns);
+    row!(travel stocked_locker, "E07", E07, storage, clients, world, npcs, spawns);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
     row!(travel locker, "S03", S03, guild, clients, world, npcs, spawns);
     row!("S09", S09, logout, clients, world, spawns);
@@ -390,6 +390,35 @@ async fn locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResul
         town(client, world).await?;
     }
     f4_walk_to(client, world, "depot locker", |at| near_locker(world, at)).await
+}
+
+/// The depot locker, with two units of a ware the stash takes: it refuses coins, and a rat
+/// leaves one cheese at most.
+async fn stocked_locker(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+    let meat = provisioning::item_reference(&provisioning::item_index()?, STASH_WARE)?;
+    if stash_stack(client, meat).is_none() {
+        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+        let metadata = crate::qualification::client_world::served_walk(&bytes)?;
+        // The pinned Frodo trade charges five gold per meat.
+        super::full_row_c02::earn_gold(client, world, &metadata.spawns, 10).await?;
+        super::full_row_c09::buy_meat(client, world, meat, 2).await?;
+    }
+    locker(client, world).await
+}
+
+const STASH_WARE: u32 = 3577;
+
+fn stash_stack(
+    client: &DevClientSession,
+    ware: std::num::NonZeroU32,
+) -> Option<oteryn_protocol_oteryn::item_view::ItemEntry> {
+    client.inventory().and_then(|inventory| {
+        inventory
+            .entries
+            .iter()
+            .find(|item| item.item_definition_ref == ware && item.count.get() >= 2)
+            .copied()
+    })
 }
 
 async fn f4_walk_to(
@@ -1816,10 +1845,8 @@ async fn storage(
     if reply.reply.outcome != ui::stash::StashOutcome::Opened {
         return Err(format!("stash open: {:?}", reply.reply.outcome).into());
     }
-    let item = client
-        .inventory()
-        .and_then(|i| i.entries.iter().find(|i| i.count.get() >= 2))
-        .copied()
+    let ware = provisioning::item_reference(&provisioning::item_index()?, STASH_WARE)?;
+    let item = stash_stack(client, ware)
         .ok_or("no carried stack of at least two units for chosen-count withdrawal")?;
     let carried = inventory_units(client)?;
     let before: u64 = panel.rows.iter().map(|r| u64::from(r.quantity)).sum();
@@ -2145,12 +2172,26 @@ async fn party(
             }
             None => runtime::PartyCommand::query(),
         };
-        let reply = runtime::send(client.session_mut(), &command).await?;
-        let operation = runtime::party::decode_party_result(&reply.operation)
-            .map_err(|e| format!("party operation: {e:?}"))?;
-        if operation.disposition != PartyDisposition::Ok {
-            return Err(format!("party refused: {:?}", operation.disposition).into());
-        }
+        // Busy changed nothing, and the combat lock refuses a leave for up to a minute.
+        let leaving = matches!(intent, Some(PartyIntent::Leave));
+        let started = tokio::time::Instant::now();
+        let reply = loop {
+            let reply = runtime::send(client.session_mut(), &command).await?;
+            let busy = reply.status == CommandStatus::Rejected
+                && reply.operation == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+            if !busy || started.elapsed() >= Duration::from_secs(15) {
+                let operation = runtime::party::decode_party_result(&reply.operation)
+                    .map_err(|e| format!("party operation: {:?} {e:?}", reply.status))?;
+                match operation.disposition {
+                    PartyDisposition::Ok => break reply,
+                    PartyDisposition::LogoutBlocked
+                        if leaving && started.elapsed() < Duration::from_secs(70) => {}
+                    refused => return Err(format!("party refused: {refused:?}").into()),
+                }
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+            client.take_events();
+        };
         runtime::party::decode_party_result(
             reply.view.as_deref().ok_or("party current view absent")?,
         )
@@ -2256,16 +2297,24 @@ async fn party(
             row.pass("shared-xp-split", format!("exact-rat-death-receipt-base={base}-both-raw-shares={expected}"));
             Ok(())
         }.await;
-        send(client, Some(PartyIntent::Leave)).await?;
-        if !send(client, None).await?.members.is_empty() {
-            return Err("party leave retained membership".into());
+        let left: TestResult = async {
+            // Wait out the combat lock where no monster renews it.
+            keep_alive(client, return_to_pz(&mut peer, world)).await?;
+            keep_alive(&mut peer, return_to_pz(client, world)).await?;
+            keep_alive(&mut peer, send(client, Some(PartyIntent::Leave))).await?;
+            if !send(client, None).await?.members.is_empty() {
+                return Err("party leave retained membership".into());
+            }
+            row.pass("leave", "leaver-current-query-empty");
+            Ok(())
         }
-        row.pass("leave", "leaver-current-query-empty");
-        split
+        .await;
+        split?;
+        left
     }
     .await;
     if result.is_err() {
-        let _ = send(client, Some(PartyIntent::Leave)).await;
+        let _ = keep_alive(&mut peer, send(client, Some(PartyIntent::Leave))).await;
     }
     // Log the peer out even when it could not get back; that error is reported after.
     let returned = keep_alive(client, return_to_pz(&mut peer, world)).await;
@@ -2923,7 +2972,17 @@ async fn logout_peer(
             return Err("fight-refusal: no adjacent live creature at authored rat route".into());
         }
         client_hunt::hunt(&mut peer).await?;
-        let response = peer.session_mut().logout().await?;
+        // Busy decides nothing; the kill that was just settled can hold the character's owner.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let response = loop {
+            let response = peer.session_mut().logout().await?;
+            if response.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Busy)
+                || tokio::time::Instant::now() >= deadline
+            {
+                break response;
+            }
+            peer.service_liveness(Duration::from_millis(250)).await?;
+        };
         if !matches!(response.result, Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) if retry_after_ms > 0) {
             return Err(format!("fight-refusal: expected InFight after real kill, observed {response:?}").into());
         }
@@ -2989,6 +3048,9 @@ async fn speech(
     world: &BundleWorld,
 ) -> TestResult {
     use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
+    // S09 leaves this peer at a NOLOGOUT tile of another town, where no town route leads.
+    let entry = spatial_basis::current(client)?.position(TOWN);
+    keep_alive(client, reset_fixture_position(clients, 0, entry)).await?;
     let mut peer = keep_alive(client, connect_character(clients, 0x86, 0)).await?;
     let journey: TestResult = async {
         let position = tile(peer.world_spatial().actor_position)?;
