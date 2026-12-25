@@ -867,7 +867,11 @@ fn step_of(
             super::flag_checkout(error);
             Err(Box::new(NpcTradeStep::Unknown))
         }
-        Err(_) => Err(Box::new(NpcTradeStep::rejected())),
+        Err(refusal) => {
+            // The client gets no cause here, so the log keeps it.
+            super::operator_event(&format!("event=npc_trade_refused cause={refusal:?}"));
+            Err(Box::new(NpcTradeStep::rejected()))
+        }
     }
 }
 
