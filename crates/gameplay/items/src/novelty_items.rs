@@ -126,6 +126,24 @@ pub struct NoveltyEffects {
     pub achievement_progress: Vec<AchievementProgress>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timed_output: Option<TimedOutput>,
+    /// Storage key of the blessing that the use grants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blessing: Option<String>,
+}
+
+impl NoveltyEffects {
+    /// Crystal data/libs/systems/blessing.lua:195-198: a charm for a blessing that the user
+    /// already holds only says so and stays. None for effects without a blessing.
+    pub fn blessing_already_held(&self) -> Option<Self> {
+        self.blessing.as_ref()?;
+        Some(Self {
+            blessing: None,
+            cues: Vec::new(),
+            speech: Some("You already possess this blessing.".into()),
+            private_speech: false,
+            ..self.clone()
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -328,6 +346,7 @@ pub fn select(
             .chain(rule.secondary_achievement_progress.iter().cloned())
             .collect(),
         timed_output: None,
+        blessing: None,
     };
     let output = match rule.kind {
         NoveltyKind::Reward | NoveltyKind::Cosmetic | NoveltyKind::HouseTransform => return None,
@@ -656,6 +675,7 @@ pub fn plan_ground(
                     achievement: None,
                     achievement_progress: Vec::new(),
                     timed_output: None,
+                    blessing: None,
                 },
             },
             format!("oteryn:house-item.i{id}.v1"),

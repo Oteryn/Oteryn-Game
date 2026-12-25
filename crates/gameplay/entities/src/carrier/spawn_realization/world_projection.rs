@@ -57,9 +57,13 @@ impl ChannelRuntimeV1 {
             source: source.0,
             ordinal: u8::try_from(ordinal).map_err(|_| CarrierError::UnknownSpawnCell)?,
         };
-        let successor =
-            self.carrier
-                .respawn_into_free_cell(&self.continuity, source, ordinal, context)?;
+        let successor = self.carrier.respawn_into_free_cell(
+            &self.continuity,
+            source,
+            ordinal,
+            context,
+            home,
+        )?;
         self.bind_spawned_creature_policy(successor);
         if let Some(pending) = self.spawn_schedule.cancel(spawn) {
             self.spawn_deadlines.remove(&(pending.due_micros, spawn));

@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 pub(super) type Cue = (&'static str, u16);
 
+const LOSE_ENERGY: Cue = ("canary.appearance:effect/loseenergy", 2);
 const POFF: Cue = ("canary.appearance:effect/poff", 3);
 const MAGIC_RED: Cue = ("canary.appearance:effect/magic-red", 14);
 const SOUND_YELLOW: Cue = ("canary.appearance:effect/sound-yellow", 22);
@@ -39,6 +40,7 @@ struct Outcome {
     speech: Option<&'static str>,
     achievement: Option<&'static str>,
     progress: Option<(&'static str, u32)>,
+    blessing: Option<&'static str>,
 }
 
 const NOTHING: Outcome = Outcome {
@@ -49,6 +51,7 @@ const NOTHING: Outcome = Outcome {
     speech: None,
     achievement: None,
     progress: None,
+    blessing: None,
 };
 
 struct ItemUse {
@@ -338,12 +341,68 @@ fn mana_keg() -> [ItemUse; 2] {
     ]
 }
 
+/// data/scripts/actions/items/blessing_charms.lua and data/libs/systems/blessing.lua:188-207.
+/// The durable owner keeps the charm when its blessing is already held.
+fn blessing_charms() -> impl Iterator<Item = ItemUse> {
+    [
+        (
+            10_341,
+            "oteryn:blessing.the_spark_of_the_phoenix",
+            "The Spark of the Phoenix protects you.",
+        ),
+        (
+            10_342,
+            "oteryn:blessing.the_embrace_of_tibia",
+            "The Embrace of Tibia protects you.",
+        ),
+        (
+            10_343,
+            "oteryn:blessing.the_spiritual_shielding",
+            "The Spiritual Shielding protects you.",
+        ),
+        (
+            10_344,
+            "oteryn:blessing.the_fire_of_the_suns",
+            "The Fire of the Suns protects you.",
+        ),
+        (
+            10_345,
+            "oteryn:blessing.the_wisdom_of_solitude",
+            "The Wisdom of Solitude protects you.",
+        ),
+        (
+            25_360,
+            "oteryn:blessing.heart_of_the_mountain",
+            "Heart of the Mountain protects you.",
+        ),
+        (
+            25_361,
+            "oteryn:blessing.blood_of_the_mountain",
+            "Blood of the Mountain protects you.",
+        ),
+    ]
+    .into_iter()
+    .map(|(id, blessing, speech)| ItemUse {
+        id,
+        donor: "data/libs/systems/blessing.lua:188-207",
+        private: true,
+        outcomes: vec![Outcome {
+            fate: Fate::Removed,
+            cue: Some(LOSE_ENERGY),
+            speech: Some(speech),
+            blessing: Some(blessing),
+            ..NOTHING
+        }],
+    })
+}
+
 fn uses() -> &'static [ItemUse] {
     static USES: OnceLock<Vec<ItemUse>> = OnceLock::new();
     USES.get_or_init(|| {
         let mut uses = dolls();
         uses.extend([clay_lump(), piggy_bank()]);
         uses.extend(mana_keg());
+        uses.extend(blessing_charms());
         // water_pipe.lua:3-8.
         uses.extend([2974, 2980, 21_323].map(|id| ItemUse {
             id,
@@ -466,6 +525,7 @@ pub(super) fn effects(
         achievement: None,
         achievement_progress: Vec::new(),
         timed_output: None,
+        blessing: None,
     }
 }
 
@@ -516,6 +576,7 @@ pub(super) fn plan(
                 })
                 .collect(),
             timed_output: decay,
+            blessing: outcome.blessing.map(str::to_owned),
             ..effects(kind, id, item.donor, ground, outcome.cue)
         };
         Some(NoveltyPlan {

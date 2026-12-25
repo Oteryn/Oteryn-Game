@@ -395,7 +395,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
             }
             tx.commit().await?;
         }
-        let expected = if case.feroxa() {
+        let mut expected = if case.feroxa() {
             let output = &native.item_policy_for_source_id(22059).ok_or("open trap policy")?.record().production_definition;
             novelty_items::NoveltyPlan {
                 recipe: "oteryn:feroxa-silvered-trap.v1".into(),
@@ -448,7 +448,19 @@ pub(super) fn scenario(case: Case) -> TestResult {
             )
             .ok_or("novelty source admitted")?
         };
-        let effects: NoveltyEffects = serde_json::from_value(expected.effects.clone())?;
+        let mut effects: NoveltyEffects = serde_json::from_value(expected.effects.clone())?;
+        if case == Case::CharmHeld {
+            effects = effects.blessing_already_held().ok_or("charm effects")?;
+            expected.effects = serde_json::to_value(&effects)?;
+            expected.consume_source = false;
+            let mut tx = harness.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO game_character_blessings(character_id,blessing_key,provenance) VALUES(encode($1,'hex')::uuid,'oteryn:blessing.the_wisdom_of_solitude','fixture')")
+                .bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
         let before_vitals = {
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -860,6 +872,22 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 .fetch_one(&harness.pool)
                 .await?,
                 1
+            );
+        }
+        if matches!(case, Case::Charm | Case::CharmHeld | Case::GroundCharm) {
+            let held: Vec<(String, bool)> = sqlx::query_as(
+                "SELECT b.blessing_key, EXISTS(SELECT 1 FROM game_item_consume_transform_records r WHERE r.event_id::text=b.provenance)
+                 FROM game_character_blessings b WHERE b.character_id=encode($1,'hex')::uuid",
+            )
+            .bind(fence.character_id.as_bytes().as_slice())
+            .fetch_all(&harness.pool)
+            .await?;
+            assert_eq!(
+                held,
+                [(
+                    "oteryn:blessing.the_wisdom_of_solitude".to_owned(),
+                    case != Case::CharmHeld
+                )]
             );
         }
         if case.trumpet() {

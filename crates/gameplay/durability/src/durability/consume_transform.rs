@@ -822,14 +822,15 @@ async fn write<C: ItemLoopContent>(
             command,
             request.source,
         ) {
-            ActionPlan {
+            let plan = ActionPlan {
                 recipe: plan.recipe,
                 outputs: plan.outputs,
                 consume_source: plan.consume_source,
                 source_count: u32::from(plan.consume_source),
                 effects: plan.effects,
                 extra_inputs: Vec::new(),
-            }
+            };
+            keep_held_charm(tx, fence, plan).await?
         } else {
             match cosmetics::prepare(tx, fence, request, &definition, native, premium).await? {
                 Preparation::Ready(plan) => plan,
@@ -1361,6 +1362,7 @@ async fn persist_action(
         .await?;
     }
     apply_achievements(tx, fence, &plan.effects, &event).await?;
+    grant_blessing(tx, fence, plan, &event).await?;
     if plan.recipe == carried_demand::RECIPE
         && plan.effects["quest"].as_str() == Some(carried_demand::DEMONS_LULLABY.quest)
         && plan.effects["returning"].as_bool() == Some(true)
@@ -1617,6 +1619,70 @@ async fn consume_count(
         {
             return Err(DurabilityError::InvalidStoredState);
         }
+    }
+    Ok(())
+}
+
+/// A charm whose blessing is held, or bought and still to be delivered, is not spent.
+pub(super) async fn keep_held_charm(
+    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
+    fence: CurrentCharacterItemFence,
+    mut plan: ActionPlan,
+) -> Result<ActionPlan, DurabilityError> {
+    let Some(key) = plan.effects.get("blessing").and_then(Value::as_str) else {
+        return Ok(plan);
+    };
+    let held: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_blessings
+             WHERE character_id=encode($1,'hex')::uuid AND blessing_key=$2)
+         OR EXISTS(SELECT 1 FROM game_store_service_purchases
+             WHERE character_id=encode($1,'hex')::uuid AND kind='BLESSINGS'
+               AND operation_id IS NULL AND $2=ANY(blessing_keys))",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(key)
+    .fetch_one(&mut ***tx)
+    .await?;
+    if held {
+        let kept = serde_json::from_value::<oteryn_gameplay_items::novelty_items::NoveltyEffects>(
+            plan.effects,
+        )
+        .ok()
+        .and_then(|effects| effects.blessing_already_held())
+        .ok_or(DurabilityError::InvalidStoredState)?;
+        plan.effects =
+            serde_json::to_value(kept).map_err(|_| DurabilityError::InvalidStoredState)?;
+        plan.consume_source = false;
+        plan.source_count = 0;
+    }
+    Ok(plan)
+}
+
+/// The receipt of this transaction proves the grant (migration 5289).
+async fn grant_blessing(
+    tx: &mut super::item_mint_audit::Type2Transaction<'_>,
+    fence: CurrentCharacterItemFence,
+    plan: &ActionPlan,
+    event: &str,
+) -> Result<(), DurabilityError> {
+    let Some(key) = plan.effects.get("blessing").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    if !plan.consume_source {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    let granted = sqlx::query(
+        "INSERT INTO game_character_blessings(character_id,blessing_key,provenance)
+         VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(key)
+    .bind(event)
+    .execute(&mut ***tx)
+    .await?
+    .rows_affected();
+    if granted != 1 {
+        return Err(DurabilityError::InvalidStoredState);
     }
     Ok(())
 }

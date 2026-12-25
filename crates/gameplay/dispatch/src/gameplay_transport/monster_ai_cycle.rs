@@ -426,7 +426,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // SPAWN-1a (CREATURE-AI-0 §6.3): the respawn occurrences due on this owner turn run
         // before the creature think pass, whether or not melee content is active.
         if !retained_work {
-            drive_owner_spawns(&mut runtime, now.get());
+            let _ = crate::monster_owner_cycle::respawn_job::drive_owner_spawns(
+                &mut runtime,
+                now.get(),
+                Some(self.movement_cells()),
+            );
             super::arena_match::tick(self, &mut runtime);
             super::tibiadrome::tick(self, &mut runtime);
         }
@@ -1675,7 +1679,7 @@ fn think_candidates(
 /// SPAWN-1a (CREATURE-AI-0 §6.3): runs the respawn occurrences due at `now` with the MOVE-RL-11
 /// reference view. It needs no melee content. A refusal leaves the occurrences pending.
 pub fn drive_owner_spawns(runtime: &mut ChannelRuntimeV1, now: u64) {
-    let _ = crate::monster_owner_cycle::respawn_job::drive_owner_spawns(runtime, now);
+    let _ = crate::monster_owner_cycle::respawn_job::drive_owner_spawns(runtime, now, None);
 }
 
 /// One monster the first playable melee dispatch serves: a wild hostile Creature whose bound

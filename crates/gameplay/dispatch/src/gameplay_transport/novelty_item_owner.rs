@@ -270,8 +270,13 @@ impl ChannelSpellStates {
             self.release_novelty_effect(actor, request);
             return Ok(None);
         }
+        // Only the durable owner knows whether the blessing of a charm is already held.
+        let held = memo
+            .effects
+            .blessing_already_held()
+            .filter(|held| serde_json::to_value(held).is_ok_and(|held| held == receipt.effects));
         let expected = serde_json::to_value(&memo.effects).map_err(|_| ())?;
-        if !effect_receipt_matches(&expected, &receipt.effects) {
+        if held.is_none() && !effect_receipt_matches(&expected, &receipt.effects) {
             return Err(());
         }
         let memo = self.pending_item_effects.remove(index);
@@ -285,7 +290,7 @@ impl ChannelSpellStates {
                 .push((actor, request.command.game_session_id(), death));
         }
         self.owner_wake.notify_one();
-        Ok(Some((memo.effects, memo.cue_position)))
+        Ok(Some((held.unwrap_or(memo.effects), memo.cue_position)))
     }
 }
 

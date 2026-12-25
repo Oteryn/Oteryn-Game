@@ -29,6 +29,9 @@ enum Case {
     VoodooWithoutTarget,
     VoodooFarTarget,
     Present,
+    Charm,
+    CharmHeld,
+    GroundCharm,
     DefinitionWatch(u32),
     DefinitionWatchReadFailure,
     DefinitionLanternBusyWrite,
@@ -77,6 +80,7 @@ impl Case {
             | Self::VoodooFarTarget
             | Self::GroundVoodoo => "oteryn:item.tibia.i3002",
             Self::Present | Self::GroundPresent => "oteryn:item.tibia.i906",
+            Self::Charm | Self::CharmHeld | Self::GroundCharm => "oteryn:item.tibia.i10345",
             Self::FeroxaTrap | Self::FeroxaTrapOutside => "oteryn:item.tibia.i22074",
         }
     }
@@ -90,6 +94,7 @@ impl Case {
                 | Self::GroundTrumpet
                 | Self::GroundCostume
                 | Self::GroundPresent
+                | Self::GroundCharm
                 | Self::GroundVoodoo
                 | Self::FeroxaTrap
                 | Self::FeroxaTrapOutside
@@ -347,6 +352,18 @@ fn novelty_ground_costume_changes_player_and_consumes_ground_bag() -> TestResult
 #[test]
 fn novelty_ground_present_retains_player_cue_position() -> TestResult {
     run_case(Case::GroundPresent)
+}
+#[test]
+fn a_blessing_charm_grants_its_blessing_once() -> TestResult {
+    run_case(Case::Charm)
+}
+#[test]
+fn a_blessing_charm_stays_when_its_blessing_is_held() -> TestResult {
+    run_case(Case::CharmHeld)
+}
+#[test]
+fn a_blessing_charm_on_the_floor_grants_its_blessing_once() -> TestResult {
+    run_case(Case::GroundCharm)
 }
 #[test]
 fn novelty_ground_voodoo_preserves_source_and_targets_player() -> TestResult {
