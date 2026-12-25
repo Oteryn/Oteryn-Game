@@ -23,7 +23,7 @@ mod execute;
 mod queued;
 mod repair;
 use execute::apply;
-pub use queued::WornTime;
+pub use queued::{SpentCharges, WornTime};
 
 #[derive(Debug, Clone)]
 pub enum TimedOperation {

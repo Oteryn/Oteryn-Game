@@ -7,6 +7,7 @@
 use super::targeting::{self, TargetCandidate};
 use super::*;
 use crate::foundation::ChannelRuntimeV1;
+use crate::movement::monster_map::{MonsterPass, ZonePass};
 
 const THINK_US: u64 = CREATURE_THINK_INTERVAL_MILLIS * 1_000;
 
@@ -17,6 +18,8 @@ pub struct CompanionOrder {
     pub follow: Option<ExactActorRef>,
     /// Wild creatures may attack it: it stands outside a protection zone.
     pub exposed: bool,
+    /// The protection zones it may walk into: a familiar's, while its master attacks nothing.
+    pub protection: Option<ZonePass>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -41,6 +44,16 @@ pub(super) struct Companions(BTreeMap<u32, CompanionRow>);
 impl Companions {
     pub(super) fn actors(&self) -> Vec<ExactActorRef> {
         self.0.values().map(|row| row.actor).collect()
+    }
+}
+
+impl CreatureAiState {
+    /// What the creature may walk on beyond open ground.
+    pub(super) fn pass(&self) -> MonsterPass {
+        MonsterPass {
+            push_items: self.profile.behavior().movement.push_items,
+            protection: self.companion.and_then(|walk| walk.order.protection),
+        }
     }
 }
 
@@ -173,7 +186,13 @@ impl CreatureAiTable {
             };
             walk.tried = None;
             let target = walk.order.attack.and_then(|target| {
-                let health = runtime.live_creature_health(target)?;
+                // The health of one candidate ranks nothing, so a player needs only to be there.
+                let health = runtime.live_creature_health(target).or_else(|| {
+                    runtime
+                        .positioned_player_session(target)
+                        .is_some()
+                        .then_some(1)
+                })?;
                 let position = runtime.read_actor_position(target).ok()?;
                 (position.context() == at.context()
                     && position.position().floor == at.position().floor)

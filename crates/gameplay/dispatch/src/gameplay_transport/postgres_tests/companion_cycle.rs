@@ -22,6 +22,8 @@ const SUMMON_AT: MovementLocalPosition = MovementLocalPosition {
 enum Case {
     /// The master attacks the wild rat.
     Attack,
+    /// As above, with a rat that survives: whose damage it was is told apart.
+    Shares,
     /// The master attacks nothing; the rat is left to the summon it bites.
     Bitten,
     /// The master is 31 tiles away.
@@ -31,6 +33,11 @@ enum Case {
 #[test]
 fn a_summon_kills_its_masters_target_and_the_master_gets_the_kill() -> TestResult {
     run_case(async |harness| scenario(harness, Case::Attack).await)
+}
+
+#[test]
+fn the_damage_of_a_summon_is_its_masters_and_marked() -> TestResult {
+    run_case(async |harness| scenario(harness, Case::Shares).await)
 }
 
 #[test]
@@ -73,7 +80,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
         let (wild_health, summon_health) = match case {
             Case::Attack => (2, STURDY),
             Case::Bitten => (STURDY, 1),
-            Case::Lost => (STURDY, STURDY),
+            Case::Shares | Case::Lost => (STURDY, STURDY),
         };
         for (creature, health) in [(rat, wild_health), (summon, summon_health)] {
             runtime
@@ -87,7 +94,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     owner.movement_cells = (deps.room.movement_cells()).into();
     owner.clock_origin -= Duration::from_secs(10);
     match case {
-        Case::Attack => {
+        Case::Attack | Case::Shares => {
             let runtime = deps.runtime.lock().await;
             assert_eq!(
                 owner.states.attack.lock().await.set_target(
@@ -124,7 +131,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             }
         }
     }
-    let ends = if matches!(case, Case::Attack) {
+    let ends = if matches!(case, Case::Attack | Case::Shares) {
         rat
     } else {
         summon
@@ -139,7 +146,11 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             .lock()
             .await
             .live_creature_health(ends)
-            .is_none_or(|health| health == 0)
+            .is_none_or(|health| {
+                health == 0
+                    || matches!(case, Case::Shares)
+                        && i64::try_from(health).is_ok_and(|health| health < STURDY)
+            })
         {
             ended = true;
             break;
@@ -147,6 +158,20 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     }
     assert!(ended, "{passes} passes left the creature alive");
 
+    if matches!(case, Case::Shares) {
+        let mut runtime = deps.runtime.lock().await;
+        let health = runtime.live_creature_health(rat).ok_or("rat")?;
+        let shares = runtime
+            .borrow_combat_death()
+            .reward_damage_shares(rat)
+            .map_err(debug)?;
+        let lost = u64::try_from(STURDY)? - health;
+        // Bare hands of the master may have hit as well; the rest is the summon's.
+        assert_eq!(shares.iter().map(|share| share.total).sum::<u64>(), lost);
+        assert!(shares.iter().any(|share| share.summon > 0));
+        println!("POSTGRES_CASE_COMPLETED companion_cycle");
+        return Ok(());
+    }
     let runtime = deps.runtime.lock().await;
     let states = owner.states.spell_states.lock().await;
     let attack = owner.states.attack.lock().await;

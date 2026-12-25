@@ -299,6 +299,66 @@ fn creature_move(
             .is_err(),
         "stale step cannot capture twice"
     );
+    if item == 12368 && !captures && !relocating {
+        familiar_enters_a_protection_zone(&mut map, &mut runtime, &cells, wolf)?;
+    }
+    Ok(())
+}
+
+/// Crystal tile.cpp:618-628: only the creature with the right walks back over a tile that has
+/// become a protection zone, and never over a teleport or a blocked one in it.
+fn familiar_enters_a_protection_zone(
+    map: &mut MonsterMap,
+    runtime: &mut ChannelRuntimeV1,
+    cells: &NativeEntryMovementCells,
+    creature: ExactActorRef,
+) -> TestResult {
+    let familiar = MonsterPass {
+        push_items: false,
+        protection: Some(ZonePass::default()),
+    };
+    let west = MovementLocalPosition {
+        x: 5,
+        y: 0,
+        floor: 7,
+    };
+    let mut zone = map
+        .tiles
+        .get(&(6, 0, 7))
+        .copied()
+        .flatten()
+        .ok_or("open tile")?;
+    zone.admits = false;
+    zone.admits_after_item_push = false;
+    zone.source_placement.protection_zone = true;
+    let mut teleport = zone;
+    teleport.source_placement.teleport = true;
+    let mut blocked = zone;
+    blocked.solid = true;
+    for (tile, enters) in [(teleport, false), (blocked, false), (zone, true)] {
+        map.tiles.insert((west.x, west.y, west.floor), Some(tile));
+        assert!(!map.admits_monster(west, MonsterPass::default()));
+        assert_eq!(map.admits_monster(west, familiar), enters);
+    }
+    let before = runtime
+        .read_actor_position(creature)
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        map.step(runtime, cells, creature, before, CardinalStep::West)
+            .is_err(),
+        "no other creature enters it"
+    );
+    let after = map
+        .step_with(
+            runtime,
+            cells,
+            creature,
+            before,
+            CardinalStep::West,
+            familiar,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(after.position(), west);
     Ok(())
 }
 

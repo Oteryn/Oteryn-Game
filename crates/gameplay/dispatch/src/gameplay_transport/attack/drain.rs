@@ -64,6 +64,9 @@ pub(super) struct SelectedSwing {
 #[derive(Debug, Clone)]
 pub(super) struct PvpSwing {
     primary: ExactActorRef,
+    /// The attacker's creature that dealt the hit, and the think it chose it in. Absent for a
+    /// swing of the attacker itself.
+    companion: Option<(ExactActorRef, u64)>,
     target_session: GameSessionId,
     leech: Option<crate::spell::delayed_execution::SpellLeechTarget>,
     pub(super) actor: ExactActorRef,
@@ -1622,6 +1625,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     due.settled();
                     pending_pvp.push_back(PvpSwing {
                         primary,
+                        companion: None,
                         target_session,
                         leech: (has_area && (offence.life_leech != 0 || offence.mana_leech != 0))
                             .then_some(crate::spell::delayed_execution::SpellLeechTarget {
@@ -1758,6 +1762,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 if selected.weapon.ranged.is_none() && !split_melee && physical_immune {
                     due.settled();
+                    self.spend_weapon_charge(entry.session);
                     continue;
                 }
                 if let Some(ranged) = &selected.weapon.ranged
@@ -1821,6 +1826,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
                 if physical_immune && secondary_immune {
                     due.settled();
+                    self.spend_weapon_charge(entry.session);
                     if train {
                         train_swing(
                             &mut states,
@@ -1993,6 +1999,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let landed = final_parts[0].saturating_add(final_parts[1]);
                 if landed <= 0 {
                     due.settled();
+                    if selected.weapon.ranged.is_none() {
+                        self.spend_weapon_charge(entry.session);
+                    }
                     if train {
                         train_swing(
                             &mut states,
@@ -2100,6 +2109,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 due.settled();
+                if selected.weapon.ranged.is_none() {
+                    self.spend_weapon_charge(entry.session);
+                }
                 if result.committed_health_loss().is_some() {
                     states.apply_received_damage_reflection(
                         &runtime,
@@ -2655,6 +2667,70 @@ fn battle_instinct_for_actor(
 }
 
 impl ChannelAttackStates {
+    /// Queues one hit of `master`'s creature on `target`, the player the master attacks. It is a
+    /// hit of the master in every way but its strength: the queue reads the master's right to hit
+    /// that player just before the hit, and the damage, the skull and the frag are the master's.
+    /// It takes the master's next swing ordinal, for a victim accepts one attacker's hits in order.
+    pub(in crate::gameplay_transport) fn queue_companion_hit(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        blow: &creature_blow::CreatureBlow,
+        (master, session): (ExactActorRef, GameSessionId),
+        target: ExactActorRef,
+    ) -> Option<()> {
+        let think = (blow.attacker, blow.sequence);
+        // A creature whose last hits still wait for their read hits nobody meanwhile.
+        if self.pending_pvp.iter().any(|hit| {
+            hit.companion
+                .is_some_and(|queued| queued.0 == think.0 && queued != think)
+        }) {
+            return None;
+        }
+        let index = self.index(master, session)?;
+        let (_, lineage) = self.entries[index]
+            .state
+            .held_target_lineage()
+            .filter(|(held, _)| *held == target)?;
+        let target_session = runtime.present_player_lease(target).ok()?.0;
+        let lease = runtime.bound_attacker_lease(master, session).ok()?;
+        self.pending_pvp.try_reserve(1).ok()?;
+        let ordinal = self.entries[index].next_ordinal;
+        // The last ordinal of the lineage is left to the master's own swing, which ends it.
+        self.entries[index].next_ordinal = ordinal.checked_add(1)?;
+        self.pending_pvp.push_back(PvpSwing {
+            primary: target,
+            companion: Some(think),
+            target_session,
+            leech: None,
+            actor: master,
+            session,
+            extension: true,
+            train: false,
+            target,
+            lineage,
+            ordinal,
+            components: (
+                i64::from(blow.damage),
+                0,
+                crate::content::ProjectV2RangedElement::Physical,
+            ),
+            outgoing_percent: 100,
+            modifiers: HitModifiers::default(),
+            committed_impact: None,
+            effect: None,
+            revision: "formula:creature-melee",
+            weapon: WeaponFacts {
+                weapon: SwingWeapon::Fists,
+                item_key: None,
+                ranged: None,
+                content_digest: runtime.content_pin().server_artifact_digest(),
+            },
+            attacker: lease.character_id(),
+            generation: lease.generation(),
+        });
+        Some(())
+    }
+
     pub(in crate::gameplay_transport) fn reconcile_pvp_impact(
         &mut self,
         command: CommandRef,
@@ -2826,6 +2902,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 (hit.target, block, now),
                                 trained,
                             );
+                            self.spend_pvp_charge(&hit);
                             finish_pvp_swing(
                                 &mut states,
                                 &runtime,
@@ -2895,6 +2972,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (hit.target, block, now),
                 trained,
             );
+            self.spend_pvp_charge(hit);
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return PvpLanding::Done(true);
         }
@@ -2917,10 +2995,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return PvpLanding::Done(true);
         }
-        if hit.weapon.ranged.is_none()
-            && !target_facts(runtime, room, hit.actor, hit.session, hit.target, now)
-                .is_ok_and(|facts| facts.same_floor && facts.distance <= 1)
-        {
+        let reaches = match hit.companion {
+            Some((companion, _)) => companion_reaches(runtime, room, companion, hit),
+            None => {
+                hit.weapon.ranged.is_some()
+                    || target_facts(runtime, room, hit.actor, hit.session, hit.target, now)
+                        .is_ok_and(|facts| facts.same_floor && facts.distance <= 1)
+            }
+        };
+        if !reaches {
             // No ammunition or mana was paid. Preserve the target for a later swing.
             return PvpLanding::Done(true);
         }
@@ -2945,11 +3028,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return PvpLanding::Done(false),
         };
-        let Some(components) = pvp_swing_components(
-            hit.components,
-            target_protection.black,
-            hit.outgoing_percent,
-        ) else {
+        // Crystal combat.cpp:790-803 halves the damage of an attacking player; a summon's stays.
+        let components = if hit.companion.is_some() {
+            Some(hit.components)
+        } else {
+            pvp_swing_components(
+                hit.components,
+                target_protection.black,
+                hit.outgoing_percent,
+            )
+        };
+        let Some(components) = components else {
             return PvpLanding::Done(true);
         };
         let Some(occurrence) =
@@ -2970,6 +3059,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                 })
         {
+            self.spend_pvp_charge(hit);
             finish_pvp_swing(states, runtime, content, hit, 0, now, trained);
             return PvpLanding::Done(true);
         }
@@ -3118,23 +3208,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             u32::try_from(magnitude).ok()
         };
-        let Some(damage) = crate::spell::cast::PreparedWheelAttackHit::prepare(
-            runtime,
-            crate::spell::cast::WheelAttackActor {
-                actor: hit.actor,
-                session: hit.session,
-                state: attacker,
-            },
-            crate::spell::cast::WheelAttackActor {
-                actor: hit.target,
-                session: target_session,
-                state: target,
-            },
-            parts,
-            perfect_damage,
-            now.get(),
-            &mut after_equipment,
-        ) else {
+        let source = crate::spell::cast::WheelAttackActor {
+            actor: hit.actor,
+            session: hit.session,
+            state: attacker,
+        };
+        let struck = crate::spell::cast::WheelAttackActor {
+            actor: hit.target,
+            session: target_session,
+            state: target,
+        };
+        let damage = if hit.companion.is_some() {
+            crate::spell::cast::PreparedWheelAttackHit::prepare_companion(
+                runtime,
+                source,
+                struck,
+                parts,
+                now.get(),
+                &mut after_equipment,
+            )
+        } else {
+            crate::spell::cast::PreparedWheelAttackHit::prepare(
+                runtime,
+                source,
+                struck,
+                parts,
+                perfect_damage,
+                now.get(),
+                &mut after_equipment,
+            )
+        };
+        let Some(damage) = damage else {
             return PvpLanding::Done(true);
         };
         let magnitude = i64::from(damage.magnitude());
@@ -3147,6 +3251,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (hit.target, block, now),
                 trained,
             );
+            self.spend_pvp_charge(hit);
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return PvpLanding::Done(true);
         }
@@ -3221,6 +3326,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A committed PvP swing shows the HP it took to the attacker and the struck player,
     /// and its critical or fatal hit effect to every observer of the target tile.
+    /// The weapon of the player pays for its own hit, not for one of its creature.
+    fn spend_pvp_charge(&self, hit: &PvpSwing) {
+        if hit.companion.is_none() && hit.weapon.ranged.is_none() {
+            self.spend_weapon_charge(hit.session);
+        }
+    }
+
     fn emit_pvp_swing_visuals(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -3258,6 +3370,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map.facts.emit_creature_visual(runtime, cue);
         }
     }
+}
+
+/// Whether the attacker's creature may still hit `hit`'s target: it is the attacker's, stands
+/// next to the target and outside a protection zone.
+fn companion_reaches(
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    companion: ExactActorRef,
+    hit: &PvpSwing,
+) -> bool {
+    let owned = runtime.companion_snapshot(companion).is_ok_and(|snapshot| {
+        snapshot
+            .state
+            .master
+            .is_some_and(|master| (master.actor, master.session) == (hit.actor, hit.session))
+    });
+    let (Ok(from), Ok(to)) = (
+        runtime.read_actor_position(companion),
+        runtime.read_actor_position(hit.target),
+    ) else {
+        return false;
+    };
+    let same_place = from.context() == to.context();
+    let (from, to) = (from.position(), to.position());
+    owned
+        && same_place
+        && from.floor == to.floor
+        && from.x.abs_diff(to.x) <= 1
+        && from.y.abs_diff(to.y) <= 1
+        && in_protection_zone(room, from) == Some(false)
 }
 
 /// The element of a swing's primary damage: a wand, rod or storm arrow deals its own.

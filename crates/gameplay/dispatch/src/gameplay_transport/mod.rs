@@ -285,6 +285,7 @@ mod value_command_inventory;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
+mod weapon_charge;
 pub mod weapon_proficiency;
 mod wire_position;
 mod world_event;
