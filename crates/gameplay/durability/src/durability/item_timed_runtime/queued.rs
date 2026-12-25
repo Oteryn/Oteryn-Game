@@ -56,13 +56,11 @@ fn refused(error: TimedWriteError) -> QueuedItemError {
 }
 
 impl WornTime {
-    /// The entry of the list. One physical transaction takes one time (migration 0058).
+    /// The entry of the list. Many of them share one transaction (migration 5283).
     #[must_use]
     pub fn into_queued(self, fence: &CurrentCharacterItemFence) -> QueuedItem {
         let (id, item) = (self.transaction, self.item);
-        QueuedItem::new(id, fence, vec![item], Arc::new(QueuedWornTime(self)))
-            .beside_the_carried()
-            .taking_time()
+        QueuedItem::new(id, fence, vec![item], Arc::new(QueuedWornTime(self))).beside_the_carried()
     }
 
     /// Take the time from the stored row. The caller has locked the root of `holder`, under which

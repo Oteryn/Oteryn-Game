@@ -19,7 +19,7 @@ use crate::durability::character_equipment::{
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::item_loop_move::queued::{
-    CarriedMove, MoveIds, PlannedMove, plan_carried_move,
+    CarriedMove, MoveIds, PlannedMove, plan_carried_move, plan_dropped_pickup,
 };
 use crate::durability::item_loop_move::{
     ItemLoopContent, LoopDestination, LoopGround, LoopMoveRequest,
@@ -1330,7 +1330,7 @@ fn loot_is_saved_behind_owners_who_always_wait_postgres() -> TestResult {
                     &lane,
                 );
             journal
-                .record_item(item.alone_under(lane.clone()), &from, after)
+                .record_item(item.under_lane(lane.clone()), &from, after)
                 .map_err(debug)?;
 
             let served = Cell::new(0);
@@ -2053,6 +2053,90 @@ fn a_kill_from_memory_is_minted_once_or_never_was_postgres() -> TestResult {
         assert!(saved.await?);
         put(&mut memory, second, 1, &B.place());
         stage.same(&memory, "after B").await
+    })
+}
+
+/// `who` picks the unsaved drop `item` up again, or the drop of somebody else.
+fn pick_up_now(journal: &ChannelJournal, who: Who, item: [u8; 16], round: u64) -> TestResult {
+    let (from, limit) = journal
+        .carried_with_limit(who.save()?)
+        .ok_or("nothing is known")?;
+    let drop = journal
+        .unsaved_drops()
+        .into_iter()
+        .find(|drop| drop.item.item_instance_id == item)
+        .ok_or("nothing lies there")?;
+    let (entry, after) = planned(plan_dropped_pickup(
+        (&from, limit),
+        &drop,
+        &Content,
+        |_| true,
+        (&pick_up(item), None),
+        move_ids(round),
+    ))?
+    .into_queued(
+        &who.fence()?,
+        command_of(who.session, 300 + round)?,
+        Arc::new(Content),
+        &SpellLane::for_scope(scope_of(CHANNEL)?),
+    );
+    journal.record_item(entry, &from, after).map_err(debug)?;
+    Ok(())
+}
+
+/// A new corpse, loot of A and B out of an old one, a drop of each, a pickup and the steps of both
+/// are one round. The answer of the COMMIT of its group is lost, and every item is once where
+/// memory has it. The pickup changes the item of a drop, so it is saved behind it.
+#[test]
+fn a_mixed_group_on_the_ground_is_saved_as_a_whole_postgres() -> TestResult {
+    run("channel_save_lane_group", async |stage| {
+        let (h, authority) = (stage.h, stage.authority);
+        let old = mint_corpse(h, authority, 1_000, id(A.character)).await?;
+        let first = put_loot(h, old, 1_000, 1, 100).await?;
+        let second = put_loot(h, old, 1_000, 2, 104).await?;
+        set_materialized_ago(h, old, 60_000).await?;
+        let stones = [
+            stage.carry(A, 2, STONE, 1).await?,
+            stage.carry(B, 3, STONE, 1).await?,
+        ];
+        let mut memory = stage.stored().await?;
+        let owner = Owner::new(&[A, B]);
+        owner.quiet.set(true);
+
+        let journal = stage.beside_corpse(old).await?;
+        owner.walk(&journal);
+        let (corpse, loot) = stage.kill(&journal, A, 1_001).await?;
+        assert!(loot_now(&journal, B, (old, first), 0)?);
+        assert!(loot_now(&journal, A, (old, second), 1)?);
+        drop_now(&journal, A, (stones[0], None), 2)?;
+        drop_now(&journal, B, (stones[1], None), 3)?;
+        pick_up_now(&journal, B, stones[0], 4)?;
+        stage.same(&memory, "nothing was saved").await?;
+
+        let sessions = [A.save()?, B.save()?];
+        let saved = stage.beside(&journal, &owner, async {
+            Ok(journal.items_saved(&sessions, &[], soon()).await)
+        });
+        assert!(maybe_lost(true, 1, saved).await?);
+        h.root.await_ready().await?;
+        put(&mut memory, corpse, 1, "ground");
+        for item in loot {
+            put(&mut memory, item, 1, "corpse");
+        }
+        put(&mut memory, first, 1, &B.place());
+        put(&mut memory, second, 1, &A.place());
+        put(&mut memory, stones[0], 1, &B.place());
+        put(&mut memory, stones[1], 1, "ground");
+        stage.same(&memory, "the round is saved").await?;
+        for who in [A, B] {
+            stage.same_tree(&journal, who, "the round is saved").await?;
+        }
+        assert_eq!(stage.common_step().await?, owner.step.get());
+        assert_eq!(
+            owner.count(|report| matches!(report, SaveReport::Dropped { .. })),
+            0
+        );
+        Ok(())
     })
 }
 

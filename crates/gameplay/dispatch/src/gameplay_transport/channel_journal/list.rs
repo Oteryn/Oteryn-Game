@@ -1,9 +1,15 @@
 //! The ordered list itself: what happened and is not saved yet. No lock, no clock, no database.
 //!
-//! The rule every function here keeps: what is durable is a prefix of the list. An entry may
-//! touch several Characters and is saved for all of them or for none. The one exception is a
-//! refused entry, which goes together with everything after it that could depend on it: every
-//! later entry of a Character, item or container that it touches, and so on.
+//! The rule every function here keeps: an entry is saved with or after every earlier one of a
+//! Character, item or container that it touches ([`Touched`]). So what is durable never holds an
+//! effect without its cause, whichever entries a crash takes. An entry may touch several
+//! Characters and is saved for all of them or for none. A refused entry goes together with
+//! everything after it that could depend on it: every later entry of a Character, item or
+//! container that it touches, and so on.
+//!
+//! Entries that share nothing have no order. A save takes what fits together ([`Picked`]) and
+//! leaves the rest for the next one, so one action that needs a save of another kind does not cut
+//! the groups of everybody else.
 use super::{Change, Corpses, Ended, Kinds, NotRecorded, Play, SavedCredits, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
@@ -24,8 +30,10 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
-/// The most entries of one save. A longer list is saved in several, each a prefix.
+/// The most entries of one save. A longer list is saved in several.
 pub(super) const MAX_RUN: usize = 512;
+/// So many waiting entries are looked at for one save.
+const MAX_LOOK: usize = 4 * MAX_RUN;
 /// The most entries that may wait. The clock stops play long before; this bounds the memory.
 pub(super) const MAX_WAITING: usize = 20_000;
 /// So many sends of one save without a result, and its item actions are sent in smaller groups.
@@ -91,6 +99,65 @@ impl Entry {
             .iter()
             .any(|session| touched.characters.contains(&session.character))
             || self.items().iter().any(|item| touched.items.contains(item))
+    }
+
+    /// Whether this entry needs a save under the spell lane, or one without it. `None`: it fits
+    /// both, because it moves no revision of a Character.
+    fn under_lane(&self) -> Option<bool> {
+        match &self.change {
+            Change::Item(item) => Some(item.lane.is_some()),
+            Change::Kill { .. } | Change::Training(_) => Some(false),
+            Change::Position(_) | Change::Conditions(_) => None,
+        }
+    }
+}
+
+impl Touched {
+    fn add(&mut self, entry: &Entry) {
+        let characters = entry.sessions.iter().map(|session| session.character);
+        self.characters.extend(characters);
+        self.items.extend(entry.items());
+    }
+}
+
+/// What one save takes so far.
+#[derive(Default)]
+struct Picked {
+    /// The first entry that is not free in this decides it, see [`Entry::under_lane`].
+    under_lane: Option<bool>,
+    characters: BTreeSet<CharacterId>,
+    kills: usize,
+    keys: GroupKeys,
+    items: usize,
+}
+
+impl Picked {
+    /// Take `entry` when it may share the save of all the others. `false` takes nothing.
+    fn add(&mut self, entry: &Entry, most_items: usize) -> bool {
+        let kind = entry.under_lane();
+        if self.under_lane.is_some() && kind.is_some() && self.under_lane != kind {
+            return false;
+        }
+        if let Change::Item(item) = &entry.change {
+            if self.items >= most_items || !self.keys.add(item) {
+                return false;
+            }
+            self.items += 1;
+        } else {
+            let characters = entry.sessions.iter().map(|session| session.character);
+            let new = characters
+                .clone()
+                .filter(|character| !self.characters.contains(character));
+            let kills = self.kills + usize::from(matches!(entry.change, Change::Kill { .. }));
+            if self.characters.len() + new.count() > MAX_BATCH_CHARACTERS || kills > MAX_BATCH_KILLS
+            {
+                return false;
+            }
+            self.characters.extend(characters);
+            self.kills = kills;
+        }
+        self.under_lane = self.under_lane.or(kind);
+        true
     }
 }
 
@@ -161,7 +228,7 @@ struct Flight {
 /// Where the refused entry is, as far as that is known.
 #[derive(Debug, Clone, Copy)]
 enum Suspect {
-    /// This item action. Everything before it goes out as one save, then it stands alone.
+    /// This item action. Everything before it goes out first, then it stands alone.
     Item(u64),
     /// Any entry up to this one. Halves follow, and no item action shares a save.
     UpTo(u64),
@@ -435,7 +502,7 @@ impl List {
     ) -> Result<(), NotRecorded> {
         self.may_push(&sessions, &change, now)?;
         // A newer value of the same kind takes the place of the one that still waits. It goes
-        // to the end, so that no prefix holds a value from after its last entry.
+        // to the end, so that no save holds a value from after its last entry.
         let mut born = now;
         if change.is_state()
             && let [session] = sessions.as_slice()
@@ -702,8 +769,8 @@ impl List {
     }
 
     /// Freeze all of `parties` or none. The answer is the entry to wait for: the last one that
-    /// touches any of them, or any of `items`. Saves are prefixes, so with it everything is saved
-    /// that these Characters could have from anybody else.
+    /// touches any of them, or any of `items`. [`Self::reached`] waits until no entry up to it is
+    /// left, so then everything is saved that these Characters could have from anybody else.
     pub(super) fn freeze(
         &mut self,
         parties: &[SaveSession],
@@ -1319,8 +1386,8 @@ impl List {
         std::mem::take(&mut self.credited)
     }
 
-    /// The save to send now: the one on its way, or the next prefix. `None` when nothing waits
-    /// or no identifier could be made.
+    /// The save to send now: the one on its way, or the next one. `None` when nothing waits or no
+    /// identifier could be made.
     pub(super) fn cut(
         &mut self,
         new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
@@ -1331,12 +1398,22 @@ impl List {
         if self.lost {
             return None;
         }
-        let count = self.group_length();
-        if count == 0 {
-            return None;
+        let places = self.pick();
+        let last = *places.last()?;
+        let mut save = self.fold(&places, new_id)?;
+        let mut places = places.into_iter().peekable();
+        let (mut entries, mut rest) = (Vec::new(), Vec::new());
+        for (place, entry) in self.waiting.drain(..=last).enumerate() {
+            if places.next_if_eq(&place).is_some() {
+                entries.push(entry);
+            } else {
+                rest.push(entry);
+            }
         }
-        let mut save = self.fold(count, new_id)?;
-        let entries: Arc<Vec<Entry>> = Arc::new(self.waiting.drain(..count).collect());
+        for entry in rest.into_iter().rev() {
+            self.waiting.push_front(entry);
+        }
+        let entries = Arc::new(entries);
         if save.items.len() > 1 {
             save.shorter = Some(Arc::new(Prefixes {
                 entries: Arc::clone(&entries),
@@ -1353,76 +1430,69 @@ impl List {
         Some(save)
     }
 
-    /// How many entries the next save takes. Plain entries are folded, and item actions share
-    /// the save as long as their [`GroupKeys`] allow it. The first one that may not ends it: the
-    /// save stays a prefix.
-    fn group_length(&mut self) -> usize {
-        let (mut limit, mut items_alone) = (MAX_RUN, false);
+    /// The places in `waiting` of the entries that the next save takes, in their order. The first
+    /// one that waits is always among them.
+    ///
+    /// `left` holds what the entries touch that stay behind. An entry that touches any of it stays
+    /// too. So whatever an entry of the save could depend on is saved already or goes with it, and
+    /// this also holds for each [`Prefixes`] of the save.
+    fn pick(&mut self) -> Vec<usize> {
+        let (mut look, mut items_alone) = (MAX_LOOK, false);
         match self.suspect {
             Some(Suspect::Item(number)) => {
-                let place = self
-                    .waiting
-                    .iter()
-                    .take_while(|entry| entry.number < number)
-                    .count();
-                if place > 0 {
-                    limit = place.min(MAX_RUN);
+                let before = self.waiting.partition_point(|entry| entry.number < number);
+                if before > 0 {
+                    look = before;
                 } else if self
                     .waiting
                     .front()
                     .is_some_and(|entry| entry.number == number)
                 {
-                    return 1;
+                    return vec![0];
                 } else {
                     self.suspect = None;
                 }
             }
             Some(Suspect::UpTo(last)) => {
-                let suspects = self
-                    .waiting
-                    .iter()
-                    .take_while(|entry| entry.number <= last)
-                    .count();
+                let suspects = self.waiting.partition_point(|entry| entry.number <= last);
                 if suspects == 0 {
                     self.suspect = None;
                 } else {
-                    limit = suspects.div_ceil(2).min(MAX_RUN);
+                    look = suspects.div_ceil(2);
                     items_alone = true;
                 }
             }
             None => {}
         }
-        let (mut characters, mut kills) = (BTreeSet::new(), 0);
-        let (mut keys, mut items, mut count) = (GroupKeys::default(), 0, 0);
-        for entry in self.waiting.iter().take(limit) {
-            if let Change::Item(item) = &entry.change {
-                // The saver takes the spell lane for it, so it is a save of its own.
-                if items_alone || item.lane.is_some() {
-                    return count.max(1);
+        let (mut places, mut picked, mut left) =
+            (Vec::new(), Picked::default(), Touched::default());
+        for (place, entry) in self.waiting.iter().take(look.min(MAX_LOOK)).enumerate() {
+            if items_alone && matches!(entry.change, Change::Item(_)) {
+                if places.is_empty() {
+                    places.push(place);
                 }
-                if items == self.group_items || !keys.add(item) {
-                    break;
-                }
-                items += 1;
-            } else {
-                characters.extend(entry.sessions.iter().map(|session| session.character));
-                kills += usize::from(matches!(entry.change, Change::Kill { .. }));
-                if characters.len() > MAX_BATCH_CHARACTERS || kills > MAX_BATCH_KILLS {
-                    break;
-                }
+                break;
             }
-            count += 1;
+            if !entry.touches(&left) && picked.add(entry, self.group_items) {
+                places.push(place);
+                if places.len() == MAX_RUN {
+                    break;
+                }
+            } else {
+                left.add(entry);
+            }
         }
-        count
+        places
     }
 
-    /// The first `count` waiting entries as one save.
+    /// The waiting entries at `places` as one save.
     fn fold(
         &self,
-        count: usize,
+        places: &[usize],
         new_id: &mut dyn FnMut() -> Option<[u8; 16]>,
     ) -> Option<ChannelSave> {
-        let folded = fold(self.waiting.iter().take(count), &mut |_| {
+        let entries = places.iter().filter_map(|place| self.waiting.get(*place));
+        let folded = fold(entries, &mut |_| {
             ExperienceRewardOccurrence::from_bytes(new_id()?).ok()
         })?;
         let batch = if folded.characters.is_empty() {
@@ -1456,7 +1526,7 @@ impl List {
         match outcome {
             SaveOutcome::Saved(saved) | SaveOutcome::AlreadySaved(saved) => {
                 // The store may have stopped before the last item action. What it wrote is a
-                // prefix, and the rest stays the front of the list.
+                // prefix of the save, and the rest goes back to its place in the list.
                 let done = prefix(&flight.entries, saved.items);
                 let written = || flight.entries.iter().take(done);
                 if let Some(batch) = &flight.save.batch
@@ -1588,10 +1658,12 @@ impl List {
         self.drop_refused(flight, refusal, now)
     }
 
+    /// Every entry goes back to its place among those that waited meanwhile.
     fn put_back(&mut self, entries: Arc<Vec<Entry>>) {
-        for entry in Arc::unwrap_or_clone(entries).into_iter().rev() {
-            self.waiting.push_front(entry);
-        }
+        let mut all = Arc::unwrap_or_clone(entries);
+        all.extend(self.waiting.drain(..));
+        all.sort_by_key(|entry| entry.number);
+        self.waiting = all.into();
     }
 
     /// Drop the refused entries and every later entry of every Character, item and container they
@@ -1649,15 +1721,13 @@ impl List {
         }
     }
 
-    /// Entries left the front of the list.
+    /// Entries left the list.
     fn advance(&mut self) {
-        self.settled = self
-            .waiting
-            .front()
-            .map_or(self.next, |entry| entry.number)
-            .saturating_sub(1);
-        let settled = self.settled;
-        self.tails.retain(|_, tail| tail.number > settled);
+        let first = self.entries().map(|entry| entry.number).min();
+        self.settled = first.unwrap_or(self.next).saturating_sub(1);
+        // The newest entry of a Character is saved last, so with it all of them are.
+        let unsaved: BTreeSet<_> = self.entries().map(|entry| entry.number).collect();
+        self.tails.retain(|_, tail| unsaved.contains(&tail.number));
         self.oldest = self.entries().map(|entry| entry.born).min();
     }
 

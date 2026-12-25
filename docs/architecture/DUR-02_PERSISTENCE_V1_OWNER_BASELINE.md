@@ -221,9 +221,11 @@ the time that such an item was worn;
 USE of a torch that lies in the main backpack itself: it lights or puts out the torch at the moment of the use, which the database checks in the same way;
 the MINT of the corpse of an ordinary kill in a Channel with its loot, by the Character who did the most damage.
 Their proof is that nothing is proven anew: each is one entry of the order and is written by its ordinary writer with every guard of its tables, with ids and expected
-values that were fixed before it entered the order. Several share a physical transaction only while no two change the same item, the worn items of
-the same Character or the order of a container, and the deferred constraints are checked after each. A drop, a pickup, a loot and a corpse are committed alone under
-the spell lane of the Channel. Every other change of gear, a pickup of a stored item, craft, charges, the end of a timed item and quest rewards are not declared.
+values that were fixed before it entered the order. Several share a physical transaction only while no two change the same item or the worn items of
+the same Character, and the deferred constraints are checked after each. Two that only read one container, or that put different items into it, may share one. Several
+sorts, and the worn time of several items, may share one since migration 5283: the database keeps one receipt for each of them, and still refuses a second write to one timed item.
+Drops, pickups, loot and corpses share a physical transaction among themselves, under the spell lane of the Channel, which is taken once for all of them. The MINT of a corpse
+and loot out of that corpse are never in one transaction. Every other change of gear, a pickup of a stored item, craft, charges, the end of a timed item and quest rewards are not declared.
 
 The node records less than what is declared: these item classes, position with HP, mana and rest, conditions, and skill and magic tries with
 their stamina debit. Experience of a kill is still written by its own background route. Section 8.2.1 of the design names the exceptions.

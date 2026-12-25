@@ -17,6 +17,7 @@ use oteryn_gameplay_items::quick_loot::{MAX_TRANSFERS_PER_COMMAND, Recipient};
 use oteryn_protocol_oteryn::quick_loot::{
     self as wire, QuickLootAction, QuickLootItemResult, QuickLootResult,
 };
+use std::collections::BTreeSet;
 
 /// The command as the player gave it.
 #[derive(Debug, Clone)]
@@ -57,6 +58,8 @@ pub struct PlannedQuickLoot {
     ask: QuickLootAsk,
     id: [u8; 16],
     touches: Vec<[u8; 16]>,
+    /// The items that it takes and the stacks that it fills.
+    changed: Vec<[u8; 16]>,
     /// What every changed stack holds afterwards, but for those that are gone.
     stacks: Vec<([u8; 16], u32)>,
 }
@@ -99,6 +102,7 @@ pub fn plan_quick_loot<C: ItemLoopContent>(
     let mut left = Vec::with_capacity(facts.corpses.len());
     let mut touches = Vec::new();
     let mut stacks = BTreeMap::new();
+    let mut changed = BTreeSet::new();
     for (corpse, free) in facts.corpses {
         if !corpse.is_plain_for(facts.character, *free) {
             return None;
@@ -148,7 +152,9 @@ pub fn plan_quick_loot<C: ItemLoopContent>(
                 Some(source),
             )
             .ok()??;
+            changed.insert(wanted.item);
             for (item, _, quantity) in planned.prepared.lines {
+                changed.insert(item);
                 stacks.insert(item, quantity);
             }
             touches.extend(planned.touches);
@@ -183,6 +189,7 @@ pub fn plan_quick_loot<C: ItemLoopContent>(
         ask,
         id: ids.transaction,
         touches,
+        changed: changed.into_iter().collect(),
         stacks: stacks
             .into_iter()
             .filter(|(_, quantity)| *quantity > 0)
@@ -198,7 +205,8 @@ impl PlannedQuickLoot {
     }
 
     /// This command as an entry of the list, with the carried tree and the corpses after it. As
-    /// every writer of a corpse it is saved alone under `lane`.
+    /// every writer of a corpse it is saved under `lane`. The corpses and the containers on the
+    /// way are read and not changed, so others may loot them in the same save.
     #[must_use]
     pub fn into_queued<C>(
         self,
@@ -217,7 +225,9 @@ impl PlannedQuickLoot {
             stacks: self.stacks,
             content,
         };
-        let item = QueuedItem::new(self.id, fence, self.touches, Arc::new(write)).alone_under(lane);
+        let item = QueuedItem::new(self.id, fence, self.touches, Arc::new(write))
+            .changing_only(self.changed)
+            .under_lane(lane);
         (item, self.after, self.left)
     }
 }

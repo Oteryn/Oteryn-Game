@@ -1,10 +1,11 @@
 //! One background save of a Channel or an Instance: the play of many Characters in one
 //! PostgreSQL transaction (DUR-02 section 6.1, channel memory save design 2.3, 3 and 8.2).
 //!
-//! The runtime owner keeps one ordered list of what happened. A [`ChannelBatch`] is a prefix of
+//! The runtime owner keeps one ordered list of what happened. A [`ChannelBatch`] is a part of
 //! that list, folded: repeated values of one Character are one value, all kill rewards of one
-//! Character are one XP receipt. It is written completely or not at all, so a crash takes the
-//! whole scope back to one moment, never one Character alone.
+//! Character are one XP receipt. It is written completely or not at all. Whatever an entry could
+//! depend on, an earlier one of the same Character, item or container, is saved before it or with
+//! it. So a crash never takes one Character back behind another one that he dealt with.
 //!
 //! Three things keep a save from writing twice or too late:
 //!
@@ -53,7 +54,8 @@ const INVALID: CharacterProgressionError = CharacterProgressionError::InvalidInp
 pub const MAX_BATCH_CHARACTERS: usize = 1_024;
 pub const MAX_BATCH_KILLS: usize = 2_048;
 /// The most item actions of one save. Each is about a dozen statements, so with a few milliseconds
-/// for each statement a full group still ends well within one attempt.
+/// for each statement a full group still ends well within one attempt. Drops, pickups, loot and
+/// corpses share a save as all others do.
 pub const MAX_GROUP_ITEMS: usize = 64;
 /// So long after a group took the admission relations it starts no other item action. It commits
 /// what is written, and the rest follows as the next group: nobody can enter, leave or act
@@ -477,7 +479,8 @@ impl ChannelBatch {
     }
 }
 
-/// One physical transaction of the saver: a prefix of the list. Each of its item actions is
+/// One physical transaction of the saver: entries of the list with nothing before them that they
+/// could depend on. Each of its item actions is
 /// written by its own statements, in list order, and its plain entries are folded into one batch
 /// that follows them. All of it is committed or none.
 ///
@@ -496,7 +499,7 @@ pub struct ChannelSave {
 
 /// The entries of a save, from which a shorter one is made.
 pub trait ShorterSaves: Send + Sync {
-    /// Everything in the list before item action `items + 1`: the first `items` item actions and
+    /// Everything of the save before item action `items + 1`: the first `items` item actions and
     /// the plain entries that stand before the next one. A plain entry behind an action that is
     /// not saved may show its effect, so it is not part of it.
     fn up_to(&self, items: usize) -> Option<ChannelSave>;
@@ -526,13 +529,25 @@ impl ChannelSave {
                 .as_ref()
                 .is_none_or(|batch| (batch.scope, batch.generation) == owner && batch.valid())
             && self.items.len() <= MAX_GROUP_ITEMS
-            // The spell lane is held for one item action and nothing beside it.
-            && (self.items.iter().all(|item| item.lane.is_none())
-                || (self.items.len() == 1 && self.batch.is_none()))
+            && self.lane_apart()
             && self
                 .items
                 .iter()
                 .all(|item| (item.scope, item.generation) == owner && keys.add(item))
+    }
+
+    /// The spell lane is held for item actions that need it, and for nothing that moves a revision
+    /// of a Character: a save takes a revision slot before the lane, a command after it.
+    fn lane_apart(&self) -> bool {
+        self.items.iter().all(|item| item.lane.is_none())
+            || (self.items.iter().all(|item| item.lane.is_some())
+                && self.batch.as_ref().is_none_or(|batch| {
+                    batch.kills.is_empty()
+                        && batch
+                            .characters
+                            .iter()
+                            .all(|save| save.experience.is_none() && save.training.is_none())
+                }))
     }
 
     /// The save that ends before item action `items + 1`, see [`ShorterSaves`].

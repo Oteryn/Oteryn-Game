@@ -73,7 +73,7 @@ impl PlannedMove {
     }
 
     /// This move as an entry of the list, and the carried tree after it. A drop and a pickup are
-    /// saved alone under `lane`, as every writer of the Ground is.
+    /// saved under `lane`, as every writer of the Ground is.
     #[must_use]
     pub fn into_queued<C>(
         self,
@@ -108,13 +108,13 @@ impl PlannedMove {
         // A permutation also changes the siblings of the placed entry, so there the whole path
         // stays apart from the other members of a group.
         let item = if sorts {
-            item.sorting_a_container()
+            item
         } else {
             item.changing_only(changed)
         };
         let item = match (shown, self.lifted) {
-            (Some(shown), _) => item.dropping(shown).alone_under(lane.clone()),
-            (None, Some(lifted)) => item.lifting(lifted).alone_under(lane.clone()),
+            (Some(shown), _) => item.dropping(shown).under_lane(lane.clone()),
+            (None, Some(lifted)) => item.lifting(lifted).under_lane(lane.clone()),
             (None, None) => item,
         };
         (item, self.after)

@@ -18,6 +18,7 @@ use oteryn_protocol_oteryn::hotkey_equip::Request;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
 
 const LIFE_RING: (u8, &str, i64) = (90, "oteryn:item.tibia.i3052", 20);
+const SOFT_BOOTS: (u8, &str, i64) = (91, "oteryn:item.tibia.i6529", 21);
 const FULL_MS: i64 = 1_200_000;
 const RING: i16 = 8;
 
@@ -26,6 +27,7 @@ type Player = (ExactActorRef, CurrentCharacterItemFence);
 #[derive(Clone, Copy)]
 enum Case {
     Rounds,
+    Two,
     Changes,
     Crash,
     Expiry,
@@ -34,6 +36,11 @@ enum Case {
 #[test]
 fn worn_time_is_saved_with_the_round_postgres() -> TestResult {
     run_case("timed-wear-from-memory", Case::Rounds)
+}
+
+#[test]
+fn the_time_of_two_worn_items_is_one_save_postgres() -> TestResult {
+    run_case("timed-wear-of-two", Case::Two)
 }
 
 #[test]
@@ -78,10 +85,14 @@ fn scenario(case: Case) -> TestResult {
          owner,
          fence,
          admitted| {
-            seed_in_the_backpack(&h, &[LIFE_RING]).await?;
+            match case {
+                Case::Two => seed_in_the_backpack(&h, &[LIFE_RING, SOFT_BOOTS]).await?,
+                _ => seed_in_the_backpack(&h, &[LIFE_RING]).await?,
+            }
             let (ring, player) = (named(native, LIFE_RING)?, (actor, fence));
             let outcome = match case {
                 Case::Rounds => wear(&h, &mut owner, player).await,
+                Case::Two => wear_two(&h, &mut owner, player).await,
                 Case::Changes => change(&h, &mut owner, player, (admitted, ring)).await,
                 Case::Crash => crash(&h, &mut owner, player).await,
                 Case::Expiry => expire(&h, &mut owner, player).await,
@@ -152,6 +163,54 @@ async fn wear(h: &Harness, owner: &mut Owner<'_, '_, '_>, player: Player) -> Tes
     let ran = before.0 - left;
     assert!((6_000..60_000).contains(&ran), "{ran} ms");
     Ok(())
+}
+
+/// A ring and boots lose their time together. Migration 0058 took one timed write in a transaction,
+/// migration 5283 takes one for each item.
+async fn wear_two(h: &Harness, owner: &mut Owner<'_, '_, '_>, player: Player) -> TestResult {
+    let (actor, fence) = player;
+    let session = fence.game_session_id;
+    let worn = [
+        (1, LIFE_RING.0, EquipmentSlot::Ring),
+        (2, SOFT_BOOTS.0, EquipmentSlot::Feet),
+    ];
+    for (command_id, item, to) in worn {
+        let item = ItemKey::Instance(id(item));
+        assert_eq!(
+            move_equipment(
+                owner,
+                actor,
+                command(fence, command_id),
+                EquipmentMove::Equip { item, to },
+            )
+            .await,
+            EquipmentMoveResult::Committed
+        );
+    }
+    remember(owner, session).await?;
+    assert!(
+        owner
+            .checkpoint_timed_equipment(actor, session, false)
+            .await
+    );
+    let count = "SELECT count(*) FROM game_item_timed_state_writes";
+    let before: i64 = sqlx::query_scalar(count).fetch_one(&h.pool).await?;
+
+    owner.clock_origin -= Duration::from_secs(6);
+    let (end, lost) = with_single_stalled_commit_response(0, save(owner)).await;
+    assert_eq!(end, RunEnd::Saved);
+    assert!(lost, "a save reached COMMIT");
+    let after: i64 = sqlx::query_scalar(count).fetch_one(&h.pool).await?;
+    assert_eq!(after, before + 2, "one write for each item");
+    let together: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT item_instance_id) FROM game_item_timed_state_writes \
+          WHERE created_xact_id = (SELECT created_xact_id FROM game_item_timed_state_writes \
+                                    ORDER BY created_xact_id::text::numeric DESC LIMIT 1)",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(together, 2, "both in one transaction");
+    assert_custody(&h.pool).await
 }
 
 /// The ring is put on, or taken off. `None`: its owner has to read and write the rows.

@@ -232,15 +232,9 @@ impl PlannedWornMove {
             at: Instant::now(),
             last,
         };
-        let takes_time = write.last.is_some();
         let entry = QueuedItem::new(self.prepared.transaction, fence, touches, Arc::new(write))
             .changing_only(moved)
             .changing_equipment();
-        let entry = if takes_time {
-            entry.taking_time()
-        } else {
-            entry
-        };
         (entry, self.carried)
     }
 }

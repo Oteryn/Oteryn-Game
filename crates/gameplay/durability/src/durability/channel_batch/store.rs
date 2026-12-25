@@ -4,10 +4,11 @@
 //!
 //! A save, with or without item actions, takes its locks in this order:
 //!
-//! 0. the spell lane of the Channel, in memory, and only for an item action that asked for it
-//!    ([`QueuedItem::alone_under`]). Then a connection that is free at once, never a wait for one
-//!    (`DurabilityRoot::run_channel_item_save`). Such an action is the whole save, so the lane is never held for a
-//!    group. The ordinary writers of the Ground and of corpses begin the same way;
+//! 0. the spell lane of the Channel, in memory, and only for item actions that asked for it
+//!    ([`QueuedItem::under_lane`]). Then a connection that is free at once, never a wait for one
+//!    (`DurabilityRoot::run_channel_item_save`). A group of such actions takes the lane once, and
+//!    nothing that moves a revision of a Character stands in it. The ordinary writers of the
+//!    Ground and of corpses begin the same way;
 //! 1. the shared advisory lock of the audit activation, with item actions only
 //!    (`begin_type2_transaction`);
 //! 2. the recovery gate: a shared advisory lock, then its row `FOR SHARE`;

@@ -1232,8 +1232,8 @@ async fn a_full_channel_is_saved_in_a_few_groups() {
     assert_eq!(store.total(A), 50);
 }
 
-/// What one transaction can prove only once ends a group: the same stack, and the equipment of one
-/// Character.
+/// What one transaction can prove only once waits for the next group: the same stack, and the
+/// equipment of one Character. Whoever shares nothing with it does not wait.
 #[tokio::test(start_paused = true)]
 async fn a_group_changes_nothing_twice() {
     let (journal, store, owner) = (journal(), Store::default(), Owner::default());
@@ -1246,7 +1246,11 @@ async fn a_group_changes_nothing_twice() {
     beside(&journal, &store, &owner, seconds(6)).await;
     assert_eq!(
         store.with(|durable| std::mem::take(&mut durable.groups)),
-        [2, 2]
+        [3, 1]
+    );
+    assert_eq!(
+        store.with(|durable| durable.items.clone()),
+        [1, 2, 4, 3].map(id)
     );
 
     let worn = |number, actor, stack| {
@@ -1261,17 +1265,17 @@ async fn a_group_changes_nothing_twice() {
     assert_eq!(store.with(|durable| durable.groups.clone()), [2, 1]);
 }
 
-/// The saver holds the spell lane for one action only. What stands beside it in the list goes out
-/// in saves of its own, in the same order, and in the same round.
+/// The saver takes the spell lane once for all actions that need it. What the same Character did
+/// before and after them goes out in saves without the lane, in the same order and round.
 #[tokio::test(start_paused = true)]
-async fn an_action_under_the_spell_lane_is_saved_alone() {
+async fn actions_under_the_spell_lane_share_a_save_of_their_own() {
     let (journal, store, owner) = (journal(), Store::default(), Owner::default());
     let mut memory = Memory::new();
     load(&journal, A);
     let lane = SpellLane::for_scope(scope());
     let loot = |number, stack| {
         let from = journal.carried(session(A)).expect("loaded");
-        let taken = item(number, A, &[stack]).alone_under(lane.clone());
+        let taken = item(number, A, &[stack]).under_lane(lane.clone());
         journal.record_item(taken, &from, inventory(u16::from(number)))
     };
     act(&journal, 1, A, &[50]).expect("potion");
@@ -1283,9 +1287,96 @@ async fn an_action_under_the_spell_lane_is_saved_alone() {
     beside(&journal, &store, &owner, seconds(6)).await;
     store.with(|durable| {
         assert_eq!(durable.items, (1..=5).map(id).collect::<Vec<_>>());
-        assert_eq!(durable.groups, [2, 1, 1, 1]);
-        assert_eq!(durable.sends, 4);
+        assert_eq!(durable.groups, [2, 2, 1]);
+        assert_eq!(durable.sends, 3);
     });
+}
+
+/// Loot, drops, pickups and corpses of many players do not cut the groups of the others: one save
+/// under the lane and one without it. A step fits both, a kill only the second.
+#[tokio::test(start_paused = true)]
+async fn a_mixed_round_is_one_save_under_the_lane_and_one_without() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let mut memory = Memory::new();
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    open(&journal, &[83, 84]);
+    drop_on(&journal, (1, A, 60), 1);
+    act(&journal, 2, B, &[50]).expect("potion");
+    take_now(&journal, 3, A, 83).expect("loot");
+    act(&journal, 4, C, &[51]).expect("rune");
+    drop_on(&journal, (5, A, 61), 1);
+    journal
+        .record_position(session(A), position(1, 100))
+        .expect("step");
+    memory.kill(&journal, &[C], 5).expect("kill");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    store.with(|durable| {
+        assert_eq!(durable.items, [1, 3, 5, 2, 4].map(id));
+        assert_eq!(durable.groups, [3, 2]);
+        assert_eq!(durable.positions[&session(A).character], 100);
+        assert_eq!(durable.number, 2, "both had plain entries");
+    });
+    assert_eq!(store.total(C), 5);
+}
+
+/// One loot in the middle of a group is refused. The others of the group are saved, and only what
+/// depends on it goes.
+#[tokio::test(start_paused = true)]
+async fn a_refused_loot_in_a_group_drops_only_what_depends_on_it() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(2)));
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    drop_on(&journal, (1, A, 60), 1);
+    let from = journal.carried(session(B)).expect("loaded");
+    let loot = item(2, B, &[85, 90])
+        .changing_only(vec![id(85)])
+        .under_lane(SpellLane::for_scope(scope()));
+    journal
+        .record_item(loot, &from, inventory(2))
+        .expect("refused later");
+    drop_on(&journal, (3, C, 61), 1);
+    act(&journal, 4, B, &[52]).expect("of the same Character");
+    pick_up_on(&journal, (5, A, 61)).expect("what C dropped");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(
+        store.with(|durable| durable.items.clone()),
+        [1, 3, 5].map(id)
+    );
+    assert_eq!(owner.dropped(), [(vec![session(B).character], 2)]);
+    assert_eq!(journal.ending(session(A)), None);
+    assert_eq!(journal.ending(session(C)), None);
+}
+
+/// The answer to a group of Ground and corpse actions is lost. The same group goes out again and
+/// takes effect once, and the pickup of a drop in it follows behind.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_commit_of_a_group_under_the_lane_is_settled_as_a_whole() {
+    for fault in [Fault::LostBefore, Fault::LostAfter] {
+        let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+        store.with(|durable| durable.faults = [fault].into());
+        for actor in [A, B, C] {
+            load(&journal, actor);
+        }
+        slay(&journal, (1, A), &[81]).expect("a kill");
+        drop_on(&journal, (2, B, 60), 1);
+        journal
+            .record_position(session(C), position(1, 100))
+            .expect("step");
+        pick_up_on(&journal, (3, C, 60)).expect("pickup");
+        take_now(&journal, 4, B, 81).expect("loot");
+        beside(&journal, &store, &owner, seconds(6)).await;
+        store.with(|durable| {
+            assert_eq!(durable.items, [1, 2, 3, 4].map(id), "{fault:?}");
+            assert_eq!(durable.groups, [2, 2, 2], "{fault:?}: unchanged");
+            assert_eq!(durable.number, 1, "{fault:?}");
+        });
+        assert!(owner.dropped().is_empty());
+        assert!(journal.unsaved_pickups().is_empty());
+    }
 }
 
 /// A command asks for a revision slot while it holds the lane. So the saver never asks for the
@@ -1296,7 +1387,7 @@ async fn an_action_under_the_spell_lane_needs_no_revision_slot() {
     let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
     load(&journal, A);
     let from = journal.carried(session(A)).expect("loaded");
-    let taken = item(1, A, &[50]).alone_under(SpellLane::for_scope(scope()));
+    let taken = item(1, A, &[50]).under_lane(SpellLane::for_scope(scope()));
     journal
         .record_item(taken, &from, inventory(1))
         .expect("loot");
@@ -1953,7 +2044,10 @@ fn take(
     (number, actor, entry): (u8, u8, u8),
     from: (&Arc<ItemUseInventory>, &Arc<CorpseCopy>),
 ) -> Result<(), NotRecorded> {
-    let loot = item(number, actor, &[entry, CORPSE]).alone_under(SpellLane::for_scope(scope()));
+    // The corpse is read and not changed, as in the store.
+    let loot = item(number, actor, &[entry, CORPSE])
+        .changing_only(vec![id(entry)])
+        .under_lane(SpellLane::for_scope(scope()));
     let mut left = CorpseCopy::clone(from.1);
     left.entries
         .retain(|lying| lying.item.item_instance_id != id(entry));
@@ -2000,7 +2094,7 @@ async fn of_two_looters_one_gets_the_item() {
     beside(&journal, &store, &owner, seconds(6)).await;
     store.with(|durable| {
         assert_eq!(durable.items, [id(1), id(3)]);
-        assert_eq!(durable.groups, [1, 1], "the lane is held for one loot");
+        assert_eq!(durable.groups, [2], "one corpse, two items, one save");
     });
 }
 
@@ -2021,8 +2115,8 @@ async fn loot_of_several_corpses_is_recorded_whole_or_not_at_all() {
     let shown = || [CORPSE, OTHER].map(|corpse| journal.corpse(id(corpse)).expect("open"));
     let take_all = |number: u8, held: [Arc<CorpseCopy>; 2]| {
         let carried = journal.carried(session(A)).expect("loaded");
-        let loot = item(number, A, &[81, 82, 91, CORPSE, OTHER])
-            .alone_under(SpellLane::for_scope(scope()));
+        let loot =
+            item(number, A, &[81, 82, 91, CORPSE, OTHER]).under_lane(SpellLane::for_scope(scope()));
         let corpses = held
             .into_iter()
             .map(|held| {
@@ -2218,7 +2312,7 @@ fn drop_on(journal: &ChannelJournal, (number, actor, seed): (u8, u8, u8), cell: 
     let from = journal.carried(session(actor)).expect("loaded");
     let dropped = item(number, actor, &[seed])
         .dropping(lying)
-        .alone_under(SpellLane::for_scope(scope()));
+        .under_lane(SpellLane::for_scope(scope()));
     journal
         .record_item(dropped, &from, inventory(u16::from(number)))
         .expect("drop");
@@ -2266,7 +2360,7 @@ async fn a_drop_is_shown_until_it_is_saved() {
     assert_eq!(journal.drops_lost(), 0);
     store.with(|durable| {
         assert_eq!(durable.items, [id(1), id(2)]);
-        assert_eq!(durable.groups, [1, 1], "the lane is held for one drop");
+        assert_eq!(durable.groups, [2], "the lane is held once");
     });
 }
 
@@ -2291,7 +2385,7 @@ fn lift(
     let from = journal.carried(session(actor)).expect("loaded");
     let lifted = item(number, actor, &[seed])
         .lifting(drop)
-        .alone_under(SpellLane::for_scope(scope()));
+        .under_lane(SpellLane::for_scope(scope()));
     journal.record_item(lifted, &from, inventory(u16::from(number)))
 }
 
@@ -2329,7 +2423,7 @@ async fn a_drop_that_is_picked_up_is_shown_to_nobody() {
     assert_eq!(journal.drops_lost(), 0);
     store.with(|durable| {
         assert_eq!(durable.items, [id(1), id(2), id(4), id(5)]);
-        assert_eq!(durable.groups, [1; 4], "each under the lane, alone");
+        assert_eq!(durable.groups, [1; 4], "one item moves once in a save");
     });
     // The drop is saved, so the item belongs to the stored Ground and its writers.
     assert_eq!(lift(&journal, (6, B, 60), seen), Err(NotRecorded::Differs));
@@ -2384,7 +2478,7 @@ fn slay(
         .chain(entries.iter().copied())
         .collect();
     let killed = item(number, actor, &touches)
-        .alone_under(SpellLane::for_scope(scope()))
+        .under_lane(SpellLane::for_scope(scope()))
         .beside_the_carried()
         .with_corpse(NewCorpse {
             copy: Arc::new(corpse(entries)),
@@ -2410,7 +2504,11 @@ async fn the_corpse_of_a_kill_is_looted_before_its_save() {
     beside(&journal, &store, &owner, seconds(6)).await;
     store.with(|durable| {
         assert_eq!(durable.items, [id(1), id(2)]);
-        assert_eq!(durable.groups, [1, 1], "the lane is held for one of them");
+        assert_eq!(
+            durable.groups,
+            [1, 1],
+            "the MINT proves what the loot takes"
+        );
     });
     assert!(journal.unsaved_corpses().is_empty());
     assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(82)]));
