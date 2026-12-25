@@ -53,9 +53,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         user: ExactActorRef,
         command: UseCommand,
     ) {
-        let (Some(radius), Some(catalogue)) =
-            (callback.effects.credit_radius, self.quest_catalogue.as_ref())
-        else {
+        let (Some(radius), Some(catalogue)) = (
+            callback.effects.credit_radius,
+            self.quest_catalogue.as_ref(),
+        ) else {
             return;
         };
         let Ok(id) = CommandId::new(command.command_id) else {

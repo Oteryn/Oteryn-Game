@@ -13,8 +13,8 @@ const TRACK: &str = "oteryn:quest-progress/nearby-use-fixture/pump";
 const PUMP: &str = "oteryn:quest-callback/nearby-use-fixture/pump";
 
 fn catalogue() -> TestResult<Arc<QuestStateCatalogue>> {
-    let bindings = Bindings::parse(super::m01c_collection_fixtures::BINDING.as_bytes())
-        .map_err(debug)?;
+    let bindings =
+        Bindings::parse(super::m01c_collection_fixtures::BINDING.as_bytes()).map_err(debug)?;
     let base = QuestStateCatalogue::empty("content-1").ok_or("content revision")?;
     let callback = serde_json::from_value(serde_json::json!({
         "key": PUMP, "quest": QUEST, "trigger": "use",
@@ -93,7 +93,10 @@ fn a_nearby_use_credits_the_bystander_once_postgres() -> TestResult {
         assert!(matches!(first, QuestTransitionOutcome::Committed(_)));
         // The committed credit moved the Character revision; a replay is found before it matters.
         let replay = commit(PUMP, cause).await.map_err(debug)?;
-        assert!(matches!(replay, QuestTransitionOutcome::AlreadyCommitted(_)));
+        assert!(matches!(
+            replay,
+            QuestTransitionOutcome::AlreadyCommitted(_)
+        ));
         let rows: Vec<(String, i64)> = sqlx::query_as(
             "SELECT r.cause_kind, t.value FROM game_character_quest_receipts r
              JOIN game_character_quest_tracks t USING (character_id)

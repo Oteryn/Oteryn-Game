@@ -201,7 +201,12 @@ pub fn shown_later() -> BTreeSet<u16> {
         .step_hazards
         .iter()
         .filter_map(|row| row.leaves.as_ref().map(|leaves| leaves.appearance));
-    steps.chain(toggles).chain(left).collect()
+    let offered = table
+        .ground_adds
+        .iter()
+        .filter_map(|row| row.offering.as_ref())
+        .flat_map(|offering| [offering.taken, offering.placed]);
+    steps.chain(toggles).chain(left).chain(offered).collect()
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ use super::{
     KEY_PREFIX, carried_step, creature_steps, elemental_arrival, elemental_spheres,
     fire_feathered_native, koshei_amulet, lions_rock, rotten_blood, rottin_walls, shared_switches,
     source_world_objects, step_hazards, threatened_dreams, valid_quest_key,
+    world_callbacks::ground_add,
 };
 use crate::r4_entries::{R4_MECHANIC_TABLES, parse_rows};
 use serde::{Deserialize, Deserializer};
@@ -85,6 +86,7 @@ enum Row {
     CarriedStep(carried_step::Recipe),
     CreatureStep(creature_steps::CreatureStep),
     FireFeatheredOrb(fire_feathered_native::Orb),
+    GroundAdd(Box<ground_add::GroundAdd>),
     KeyList(KeyList),
     KosheiStatue(koshei_amulet::Statue),
     LightVessel(threatened_dreams::LightVessel),
@@ -108,6 +110,7 @@ pub(super) struct Table {
     pub(super) carried_steps: Vec<carried_step::Recipe>,
     pub(super) creature_steps: Vec<creature_steps::CreatureStep>,
     pub(super) fire_feathered_orbs: Vec<fire_feathered_native::Orb>,
+    pub(super) ground_adds: Vec<ground_add::GroundAdd>,
     pub(super) koshei_statues: Vec<koshei_amulet::Statue>,
     pub(super) light_vessels: Vec<threatened_dreams::LightVessel>,
     pub(super) lion_objects: Vec<source_world_objects::LionObject>,
@@ -131,6 +134,7 @@ impl Table {
             carried_steps: Vec::new(),
             creature_steps: Vec::new(),
             fire_feathered_orbs: Vec::new(),
+            ground_adds: Vec::new(),
             koshei_statues: Vec::new(),
             light_vessels: Vec::new(),
             lion_objects: Vec::new(),
@@ -167,6 +171,18 @@ impl Table {
                 self.creature_steps.push(row);
             }
             Row::FireFeatheredOrb(row) => self.fire_feathered_orbs.push(row),
+            Row::GroundAdd(row) => {
+                row.check()?;
+                if self.ground_adds.iter().any(|known| known.key == row.key)
+                    || self
+                        .ground_adds
+                        .iter()
+                        .any(|known| known.anchor == row.anchor)
+                {
+                    return Err(format!("duplicate key or place {}", row.key));
+                }
+                self.ground_adds.push(*row);
+            }
             Row::KeyList(row) => {
                 if self.lists.iter().any(|(list, _)| *list == row.list) {
                     return Err(format!("duplicate list {:?}", row.list));
@@ -227,7 +243,7 @@ impl Table {
     }
 
     /// A mechanic that addresses its rows by number needs exactly that many, and every kind but
-    /// `creature_step`, `step_hazard` and `timed_toggle` and every list needs a row.
+    /// `creature_step`, `ground_add`, `step_hazard` and `timed_toggle` and every list needs a row.
     fn check_complete(&self) -> Result<(), String> {
         for (kind, rows, wanted) in [
             (
@@ -285,6 +301,10 @@ impl Row {
                 (row.key, CALLBACK),
                 (row.track, PROGRESS),
                 (row.input, ITEM),
+            ]),
+            Self::GroundAdd(row) => check_all([
+                (row.key.as_str(), "quest-transition/"),
+                (row.quest.as_str(), "quest."),
             ]),
             Self::KeyList(row) => row
                 .keys
