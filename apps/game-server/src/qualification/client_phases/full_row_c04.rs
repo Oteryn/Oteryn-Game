@@ -7,8 +7,11 @@
 //! 3. Probe the primary group with a distinct spell, then retry the original spell after all
 //!    its group timers expire and before its individual timer expires. Require both refusals
 //!    to report `CoolingDown` without spending mana.
-//! 4. Isolate the secondary group using a pair with distinct primary groups and require a
-//!    cooldown refusal without spending mana.
+//! 4. Isolate the secondary group on a declared level-100 premium Sorcerer: cast exori gran flam,
+//!    wait until its two second attack group is over, and require exori gran vis to be refused by
+//!    the shared eight second special group alone, without spending mana; then require it to cast
+//!    once that group is over. The ordinary Character has no spell with a second group. The leg
+//!    runs before the journey, so both Characters never share the protection zone boundary.
 //! 5. Walk to an authored creature spawn, send ATTACK, wait for the server's feared condition
 //!    status, then send the ordinary spell CAST; require `Rejected`, no delta, and no debit.
 //! 6. After fear expires, send CAST again and require a normal cast and debit.
@@ -217,11 +220,176 @@ fn require_cooldown_refusal(outcome: CastOutcome) -> TestResult<CastOutcome> {
     Ok(outcome)
 }
 
+const SECONDARY_TRIGGER: &str = "exori gran flam";
+const SECONDARY_PEER: &str = "exori gran vis";
+
+/// The attack and shared special group cooldowns of the step 4 pair, as content authors them.
+fn secondary_pair_cooldowns(book: &crate::spell::SpellBook) -> TestResult<(Duration, Duration)> {
+    let trigger = book
+        .indexed(index(book, SECONDARY_TRIGGER)?)
+        .ok_or("secondary-group: trigger definition missing")?;
+    let peer = book
+        .indexed(index(book, SECONDARY_PEER)?)
+        .ok_or("secondary-group: peer definition missing")?;
+    let ([attack, special], [peer_attack, peer_special]) =
+        (trigger.groups.as_slice(), peer.groups.as_slice())
+    else {
+        return Err("secondary-group: the pair no longer has exactly two groups each".into());
+    };
+    if trigger.key == peer.key
+        || attack.key != peer_attack.key
+        || special.key != peer_special.key
+        || attack.key == special.key
+        || special.cooldown_micros <= attack.cooldown_micros
+    {
+        return Err("secondary-group: the pair no longer shares a longer second group".into());
+    }
+    Ok((
+        Duration::from_micros(attack.cooldown_micros),
+        Duration::from_micros(special.cooldown_micros),
+    ))
+}
+
+async fn serve_until(client: &mut DevClientSession, until: Instant) -> TestResult {
+    client
+        .service_liveness(until.saturating_duration_since(Instant::now()))
+        .await?;
+    client.take_events();
+    Ok(())
+}
+
+/// Cast one strike of the pair and require an accepted cast that debits its 60 mana. Regeneration
+/// between the two readings can only make the debit look smaller.
+async fn paid_strike(
+    client: &mut DevClientSession,
+    spell: NonZeroU32,
+    words: &str,
+) -> TestResult<CastOutcome> {
+    let before = mana(client)?;
+    let outcome = cast(client, spell).await?;
+    let after = mana(client)?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != SpellCastDisposition::Cast
+        || outcome.actor_vitals_delta.is_none()
+        || !before
+            .checked_sub(after)
+            .is_some_and(|spent| (1..=60).contains(&spent))
+    {
+        return Err(format!("secondary-group: {words} expected Cast and a 60 mana debit, reply={outcome:?} mana={before}->{after}").into());
+    }
+    Ok(outcome)
+}
+
+/// Release the prepared Character for the next row. A combat lock names its remaining time, at
+/// most 60 s; the caller bounds the whole leg.
+async fn release_sorcerer(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    loop {
+        let wait = match client.session_mut().logout().await?.result {
+            Some(LogoutResult::Accepted) => return Ok(()),
+            Some(LogoutResult::InFight { retry_after_ms }) => u64::from(retry_after_ms),
+            Some(LogoutResult::Busy) => 250,
+            None => return Err("secondary-group: LOGOUT refused after the strikes".into()),
+        };
+        serve_until(client, Instant::now() + Duration::from_millis(wait)).await?;
+    }
+}
+
+/// Step 4. Returns the refusal by the shared second group and the cast after it.
+async fn secondary_group(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+) -> TestResult<(CastOutcome, CastOutcome)> {
+    use oteryn_protocol_oteryn::actor_spell_catalog as wire;
+    let book = spell_book()?;
+    let trigger = index(&book, SECONDARY_TRIGGER)?;
+    let peer = index(&book, SECONDARY_PEER)?;
+    let (attack, special) = secondary_pair_cooldowns(&book)?;
+    character_prep::declare_seeded(
+        "C04.full",
+        "level-100-premium-sorcerer",
+        "every spell with a second cooldown group needs a level that the row cannot earn",
+    );
+    let sorcerer =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C02_SORCERER_ACCOUNT").await?;
+    let (accounts, characters) = sorcerer.replace_slot(clients, 1)?;
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::prepare_build(clients, 1, 100, "sorcerer").await?;
+    let mut client = connect_character(clients, 0xc6, 1)
+        .await
+        .map_err(|error| admission_error("secondary-group-admission", error))?;
+    let snapshot = client
+        .session_mut()
+        .gated_snapshot(wire::STATE_DOMAIN_ACTOR_SPELL_CATALOG)
+        .ok_or("secondary-group: no served actor spell catalogue")?;
+    let catalogue = wire::decode_catalog(&snapshot.payload)
+        .map_err(|error| format!("secondary-group: malformed actor spell catalogue {error:?}"))?;
+    for spell in [trigger, peer] {
+        if !catalogue
+            .iter()
+            .any(|entry| entry.cast_index == spell.get() && entry.available)
+        {
+            return Err(format!(
+                "secondary-group: the premium level-100 Sorcerer is not offered spell {spell}"
+            )
+            .into());
+        }
+    }
+
+    // Both strikes are aggressive, so they need a tile outside the protection zone.
+    let from = tile(client.world_spatial().actor_position)?;
+    if world
+        .base()
+        .tile(from.x, from.y, from.floor)
+        .is_some_and(|tile| tile.protection_zone())
+    {
+        let path = pz_boundary_route(world, from)
+            .ok_or_else(|| format!("secondary-group: no reachable PZ boundary from {from:?}"))?;
+        walk_town_actions(&mut client, world, &path).await?;
+        let from = tile(client.world_spatial().actor_position)?;
+        let exit = pz_exit(world, from).ok_or("secondary-group: boundary exit disappeared")?;
+        let stepped = client.step_retrying(exit).await?;
+        if stepped.disposition != StepDisposition::Moved {
+            return Err(format!("secondary-group: zone exit failed {stepped:?}").into());
+        }
+    }
+    // Leaving the zone starts an exhaust of its own.
+    let zone_exit = Duration::from_micros(crate::spell::STAIRHOP_MICROS);
+    serve_until(&mut client, Instant::now() + zone_exit).await?;
+
+    let sent = Instant::now();
+    paid_strike(&mut client, trigger, SECONDARY_TRIGGER).await?;
+    let received = Instant::now();
+    // The server cast between send and receipt: use the latest end of the attack group and the
+    // earliest end of the special group. The peer's own cooldown has not started.
+    serve_until(&mut client, received + attack).await?;
+    let before = mana(&client)?;
+    let refused = cast(&mut client, peer)
+        .await
+        .and_then(require_cooldown_refusal)?;
+    if Instant::now() >= sent + special {
+        return Err("secondary-group: the refusal came after the special group could end".into());
+    }
+    let after = mana(&client)?;
+    if after < before {
+        return Err(format!("secondary-group: refused cast spent mana {before}->{after}").into());
+    }
+    serve_until(&mut client, received + special).await?;
+    let cast_again = paid_strike(&mut client, peer, SECONDARY_PEER).await?;
+    release_sorcerer(&mut client).await?;
+    Ok((refused, cast_again))
+}
+
 async fn journey(
     row: &mut Row,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    secondary: TestResult<(CastOutcome, CastOutcome)>,
 ) -> TestResult {
     let book = spell_book()?;
     let ordinary = index(&book, "exevo infir flam hur")?;
@@ -328,47 +496,15 @@ async fn journey(
     .await?;
     row.pass(3, &retry);
 
-    let paid = mana(&client)?;
-    use oteryn_protocol_oteryn::actor_spell_catalog as wire;
-    let snapshot = client.session_mut().gated_snapshot(wire::STATE_DOMAIN_ACTOR_SPELL_CATALOG)
-        .ok_or("secondary-group: no served actor spell catalogue")?;
-    let catalogue = wire::decode_catalog(&snapshot.payload)
-        .map_err(|error| format!("secondary-group: malformed actor spell catalogue {error:?}"))?;
-    let eligible: Vec<_> = catalogue.iter().filter(|entry| entry.available && entry.rune_item.is_none()
-        && entry.soul == 0 && !entry.mana_percent && entry.mana <= paid)
-        .filter_map(|entry| {
-            let index = std::num::NonZeroU32::new(entry.cast_index)?;
-            let spell = book.indexed(index)?;
-            (!spell.needs_target && !spell.groups.is_empty()).then_some((index, spell))
-        }).collect();
-    let pair = eligible.iter().find_map(|&(trigger, source)| {
-        eligible.iter().find_map(|&(peer, other)| {
-            (trigger != peer && !source.groups.iter().any(|group| group.key == other.groups[0].key)
-                && source.groups.iter().skip(1).any(|secondary| other.groups.iter().skip(1).any(|group| group.key == secondary.key)))
-                .then_some((trigger, peer))
-        })
-    });
-    let (trigger, peer) = pair.ok_or("secondary-group: no eligible affordable spell pair with distinct primary groups and a shared secondary group")?;
+    row.pass(4, (&group, secondary?));
+
     // The only earlier successful cast here was the ordinary spell. Wait out
-    // its spell and every group timer before attempting the isolated pair.
+    // its spell and every group timer before the feared cast, so only fear can refuse it.
     let required = longest_group.max(individual);
     while !cooldowns_elapsed(outside_received.elapsed(), required) {
         client.service_liveness(Duration::from_millis(25)).await?;
         client.take_events();
     }
-    let trigger = cast(&mut client, trigger).await?;
-    if trigger.status != CommandStatus::Accepted || trigger.disposition != SpellCastDisposition::Cast {
-        return Err(format!("secondary-group: trigger could not cast {trigger:?}").into());
-    }
-    let after_trigger = mana(&client)?;
-    let second = cast(&mut client, peer).await?;
-    if second.disposition != SpellCastDisposition::CoolingDown
-        || second.actor_vitals_delta.is_some()
-        || mana(&client)? != after_trigger
-    {
-        return Err(format!("secondary-group cooldown expected no debit reply={second:?}").into());
-    }
-    row.pass(4, (&group, &second));
 
     let mut fear_source = None;
     let mut blocked = Vec::new();
@@ -504,9 +640,19 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             WorldId::decode(&clients.world)?,
             ChannelId::decode(&clients.channel)?,
         )?;
+        // A failure of this leg is reported at step 4, after the steps that do not need it.
+        let secondary = match verdict::indexed_timeout(
+            Duration::from_secs(180),
+            secondary_group(clients, world),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => Err("secondary-group: deadline after real player commands".into()),
+        };
         verdict::indexed_timeout(
             Duration::from_secs(120),
-            journey(&mut row, clients, world, &metadata.spawns),
+            journey(&mut row, clients, world, &metadata.spawns, secondary),
         )
         .await
         .map_err(|_| "C04 journey deadline after real player commands")?
@@ -620,6 +766,14 @@ mod tests {
             );
             assert_eq!(commands, [primary_peer, ordinary]);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn secondary_pair_leaves_a_window_only_the_shared_group_can_refuse() -> TestResult {
+        let (attack, special) = secondary_pair_cooldowns(&spell_book()?)?;
+        assert_eq!(attack, Duration::from_secs(2));
+        assert_eq!(special, Duration::from_secs(8));
         Ok(())
     }
 
