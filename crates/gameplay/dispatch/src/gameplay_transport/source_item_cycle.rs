@@ -81,6 +81,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|map| {
                 super::quest_callbacks::startup_transforms::Cycle::new(map, self.callback_content())
             });
+        let mut toggles = startup_transforms.as_ref().map(|_| {
+            super::paced_movement::tile_mechanics::Toggles::new(
+                oteryn_gameplay_quests::quest::creature_steps::toggles(),
+                self.owner_now().get(),
+            )
+        });
         loop {
             let mut notified = pin!(wake.notified());
             notified.as_mut().enable();
@@ -113,6 +119,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         startup_transforms
                             .as_ref()
                             .and_then(super::quest_callbacks::startup_transforms::Cycle::next_due),
+                    )
+                    .chain(
+                        toggles
+                            .as_ref()
+                            .and_then(super::paced_movement::tile_mechanics::Toggles::next_due),
                     )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
                     .chain(self.states.quest_callbacks.next_endurance_due_us())
@@ -200,6 +211,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         cycle.tick(map, now, || {
                             super::SecureIdentifiers::random::<8>().map(u64::from_le_bytes)
                         });
+                    }
+                    if let Some(toggles) = &mut toggles {
+                        toggles.tick(map, now);
                     }
                 }
                 if let Ok(mut gate) = self.states.world_gate.lock() {

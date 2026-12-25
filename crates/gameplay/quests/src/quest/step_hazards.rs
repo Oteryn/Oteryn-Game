@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 const MAX_POSITIONS: usize = 512;
+const MAX_LEFT_POSITIONS: usize = 32;
 
 /// The hit for players of one base vocation, in place of the common one.
 #[derive(Debug, Deserialize)]
@@ -14,6 +15,36 @@ const MAX_POSITIONS: usize = 512;
 pub struct VocationHarm {
     pub vocation: String,
     pub harm: Harm,
+}
+
+/// A poison that starts with `initial` and falls by one point, drawn as the donor draws it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepPoison {
+    pub minimum: u32,
+    pub maximum: u32,
+    pub initial: u32,
+    pub interval_ms: u32,
+    /// The magic effect on the poisoned player.
+    #[serde(default)]
+    pub effect: Option<u16>,
+}
+
+/// The trap works only while this tile holds exactly so many things: its ground, the objects on
+/// it and the creatures there.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepArming {
+    pub position: Position,
+    pub things: u8,
+}
+
+/// Objects that the sprung trap leaves on these tiles.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StepLeaves {
+    pub appearance: u16,
+    pub positions: Vec<Position>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -25,9 +56,17 @@ pub struct StepHazard {
     pub appearance: Option<u16>,
     #[serde(default)]
     pub positions: Vec<Position>,
-    pub harm: Harm,
+    /// A hazard has a hit, a poison or both.
+    #[serde(default)]
+    pub harm: Option<Harm>,
     #[serde(default)]
     pub vocation: Option<VocationHarm>,
+    #[serde(default)]
+    pub poison: Option<StepPoison>,
+    #[serde(default)]
+    pub armed_by: Option<StepArming>,
+    #[serde(default)]
+    pub leaves: Option<StepLeaves>,
     /// One step in this many hurts.
     #[serde(default = "always")]
     pub one_in: u8,
@@ -38,13 +77,31 @@ const fn always() -> u8 {
     1
 }
 
+pub(super) fn on_map(at: &Position) -> bool {
+    at.x != 0 && at.y != 0 && (-15..=0).contains(&at.floor)
+}
+
+impl StepPoison {
+    fn valid(&self) -> bool {
+        self.minimum != 0
+            && self.minimum <= self.maximum
+            && self.maximum <= 2_500
+            && (1..=self.maximum.min(128)).contains(&self.initial)
+            && (1_000..=60_000).contains(&self.interval_ms)
+            && self
+                .effect
+                .is_none_or(|effect| (1..=255).contains(&effect))
+    }
+}
+
 impl StepHazard {
     #[must_use]
-    pub fn harm_for(&self, base_vocation: Option<&str>) -> &Harm {
+    pub fn harm_for(&self, base_vocation: Option<&str>) -> Option<&Harm> {
         self.vocation
             .as_ref()
             .filter(|own| base_vocation == Some(own.vocation.as_str()))
-            .map_or(&self.harm, |own| &own.harm)
+            .map(|own| &own.harm)
+            .or(self.harm.as_ref())
     }
 
     pub(super) fn check(&self) -> Result<(), String> {
@@ -58,13 +115,22 @@ impl StepHazard {
             && (self.appearance.is_some() || !self.positions.is_empty())
             && self.positions.len() <= MAX_POSITIONS
             && distinct == self.positions.len()
+            && self.positions.iter().all(on_map)
+            && (self.harm.is_some() || self.poison.is_some())
+            && self.harm.is_none_or(|harm| harm.valid())
+            && self.poison.is_none_or(|poison| poison.valid())
             && self
-                .positions
-                .iter()
-                .all(|at| at.x != 0 && at.y != 0 && (-15..=0).contains(&at.floor))
-            && self.harm.valid()
+                .armed_by
+                .is_none_or(|arming| on_map(&arming.position) && arming.things != 0)
+            && self.leaves.as_ref().is_none_or(|leaves| {
+                leaves.appearance != 0
+                    && !leaves.positions.is_empty()
+                    && leaves.positions.len() <= MAX_LEFT_POSITIONS
+                    && leaves.positions.iter().all(on_map)
+            })
             && self.vocation.as_ref().is_none_or(|own| {
-                own.harm.valid()
+                self.harm.is_some()
+                    && own.harm.valid()
                     && matches!(
                         own.vocation.as_str(),
                         "druid" | "sorcerer" | "paladin" | "knight" | "monk"
@@ -161,9 +227,10 @@ mod tests {
         };
         let hit = index.at(tile, &[1]);
         assert_eq!(hit.len(), 1);
-        assert_eq!(hit[0].harm_for(Some("sorcerer")).maximum, 300);
-        assert_eq!(hit[0].harm_for(Some("knight")).maximum, 1200);
-        assert_eq!(hit[0].harm_for(None).maximum, 1200);
+        let maximum = |vocation| hit[0].harm_for(vocation).map(|harm| harm.maximum);
+        assert_eq!(maximum(Some("sorcerer")), Some(300));
+        assert_eq!(maximum(Some("knight")), Some(1200));
+        assert_eq!(maximum(None), Some(1200));
         let beside = Position { x: 32831, ..tile };
         assert!(index.at(beside, &[1]).is_empty());
         let roots = index.at(beside, &[918]);
@@ -185,11 +252,46 @@ mod tests {
             ("sources", json!([])),
             ("positions", json!([{"x": 1, "y": 1, "floor": 7}])),
             ("harm", json!({"element": "fire", "minimum": 2, "maximum": 1})),
+            ("harm", json!(null)),
+            (
+                "poison",
+                json!({"minimum": 20, "maximum": 70, "initial": 71, "interval_ms": 6000}),
+            ),
+            (
+                "armed_by",
+                json!({"position": {"x": 1, "y": 1, "floor": 0}, "things": 0}),
+            ),
+            ("leaves", json!({"appearance": 2121, "positions": []})),
             ("unknown", json!(1)),
         ] {
             let mut wrong = base.clone();
             wrong[field] = value;
             assert!(row(wrong).is_err(), "{field}");
         }
+    }
+
+    /// Crystal movements_enter_thalas_poison_tile.lua:1-7 only poisons; trap_in_the_tree.lua:14-18
+    /// hits while its tile holds two things and leaves a poison field on seven tiles.
+    #[test]
+    fn a_hazard_can_poison_alone_and_a_trap_can_be_armed() -> Result<(), String> {
+        let poison = row(json!({
+            "key": "oteryn:step-hazard/ancient-tombs/thalas",
+            "positions": [{"x": 33362, "y": 32811, "floor": -14}],
+            "poison": {"minimum": 20, "maximum": 70, "initial": 50, "interval_ms": 6000, "effect": 9},
+            "sources": ["fixture"]
+        }))?;
+        assert!(poison.harm_for(Some("knight")).is_none());
+        assert_eq!(poison.poison.map(|poison| poison.initial), Some(50));
+        let trap = row(json!({
+            "key": "oteryn:step-hazard/paradox-tower/tree",
+            "positions": [{"x": 32497, "y": 31888, "floor": -7}],
+            "harm": {"element": "earth", "minimum": 200, "maximum": 200},
+            "armed_by": {"position": {"x": 32502, "y": 31890, "floor": -7}, "things": 2},
+            "leaves": {"appearance": 2121, "positions": [{"x": 32502, "y": 31890, "floor": -7}]},
+            "sources": ["fixture"]
+        }))?;
+        assert_eq!(trap.armed_by.map(|arming| arming.things), Some(2));
+        assert_eq!(trap.leaves.map(|leaves| leaves.positions.len()), Some(1));
+        Ok(())
     }
 }

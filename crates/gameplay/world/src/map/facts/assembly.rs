@@ -123,6 +123,34 @@ impl BundleFacts {
             movement_definitions.insert(appearance, projected.facts);
             movement_solidities.insert(appearance, projected.solid);
         }
+        // Quest rows put these on the map later. An appearance that the base palette has keeps
+        // the palette's own facts.
+        for appearance in oteryn_gameplay_quests::quest::creature_steps::shown_later() {
+            if movement_definitions.contains_key(&appearance)
+                || palette
+                    .iter()
+                    .any(|entry| entry.facts.appearance_id == appearance)
+            {
+                continue;
+            }
+            let Some(definition) = item(&format!("oteryn:item.tibia.i{appearance}")) else {
+                continue;
+            };
+            movement_solidities.insert(appearance, definition.solid.unwrap_or(true));
+            movement_definitions.insert(
+                appearance,
+                EntryFacts {
+                    definition: MapDefinition::Item(definition.reference),
+                    terrain_kind: None,
+                    appearance_id: appearance,
+                    blocks_projectile: definition.blocks_projectile,
+                    pickupable: definition.pickupable,
+                    bound: false,
+                    count: 1,
+                    sub_type: 0,
+                },
+            );
+        }
         let mut movement_blocks: BTreeMap<_, _> = movement_definitions
             .keys()
             .filter_map(|id| Some((*id, item(&format!("oteryn:item.tibia.i{id}"))?.solid?)))
