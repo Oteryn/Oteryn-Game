@@ -312,7 +312,7 @@ pub(super) fn held_element(
         return Ok("physical");
     };
     let index = provisioning::item_index()?;
-    for id in [STARTER_WEAPON_ID, ITEM_ID] {
+    for id in [ITEM_ID, STARTER_WEAPON_ID] {
         if provisioning::item_reference(&index, id)? == held.item.item_definition_ref {
             return Ok("energy");
         }

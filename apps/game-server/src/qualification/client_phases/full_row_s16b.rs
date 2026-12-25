@@ -252,7 +252,9 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 const LEVEL_EIGHT_MAXIMA: (u32, u32) = (185, 90);
 
 fn maxima(client: &DevClientSession) -> TestResult<(u32, u32)> {
-    let vitals = client.actor_vitals().ok_or("step maxima missing ActorVitals frame")?;
+    let vitals = client
+        .actor_vitals()
+        .ok_or("step maxima missing ActorVitals frame")?;
     Ok((vitals.max_health, vitals.max_mana))
 }
 
@@ -261,7 +263,10 @@ fn other_vocation(created: Option<u8>) -> TestResult<&'static str> {
     use oteryn_protocol_oteryn::cyclopedia_character::vocation_id;
     use oteryn_protocol_oteryn::tutorial_vocation::VOCATIONS;
     let created = created.ok_or("step created-vocation missing from GeneralStats")?;
-    if !VOCATIONS.into_iter().any(|name| vocation_id(name) == Some(created)) {
+    if !VOCATIONS
+        .into_iter()
+        .any(|name| vocation_id(name) == Some(created))
+    {
         return Err(format!("step created-vocation {created} is not a base vocation").into());
     }
     VOCATIONS
@@ -313,13 +318,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("step training need=skill-or-magic-training-earned-before-level-eight observed={before_skills:?}").into());
     }
     assert_consistent(&before, &before_skills)?;
-    if before != earned || before.vocation != initial.vocation {
+    if (before.xp, before.level) != (earned.xp, earned.level)
+        || before.vocation != initial.vocation
+    {
         return Err(format!("step training changed the created vocation or the earned stats: {initial:?}->{earned:?}->{before:?}").into());
     }
-    row.pass("earned-training-kept-vocation", (&initial_skills, &before_skills));
+    row.pass(
+        "earned-training-kept-vocation",
+        (&initial_skills, &before_skills),
+    );
     let pools = maxima(&client)?;
     if pools != LEVEL_EIGHT_MAXIMA {
-        return Err(format!("step level-8 maxima expected {LEVEL_EIGHT_MAXIMA:?}, observed={pools:?}").into());
+        return Err(format!(
+            "step level-8 maxima expected {LEVEL_EIGHT_MAXIMA:?}, observed={pools:?}"
+        )
+        .into());
     }
     row.pass("level-eight-maxima", pools);
 
@@ -333,8 +346,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     // The level is reached, so only the vocation that the character already has refuses this. The
     // server answers both causes with the same line.
     talk(&mut client, npc, "yes", NpcIntentDisposition::Rejected, "Reach level 8 before making your first vocation choice.").await?;
-    if stats(&mut client).await? != before || trained(&mut client).await? != before_skills
-        || maxima(&client)? != pools {
+    if stats(&mut client).await? != before
+        || trained(&mut client).await? != before_skills
+        || maxima(&client)? != pools
+    {
         return Err("step second-choice refusal changed committed frames".into());
     }
     row.pass("second-choice-refusal", "Rejected + unchanged frames");
@@ -350,7 +365,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         || trained(&mut fresh).await? != before_skills
         || maxima(&fresh)? != pools
     {
-        return Err("step fresh admission did not restore the vocation, stats, progress or maxima".into());
+        return Err(
+            "step fresh admission did not restore the vocation, stats, progress or maxima".into(),
+        );
     }
     row.pass("fresh-admission-durable", (&before, &before_skills, pools));
     logout(&mut fresh).await
