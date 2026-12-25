@@ -14,8 +14,10 @@
 --     of a trade, a house or a player's death are still read back, so they stay;
 --   * no legal hold names it.
 -- An item, its receipts, reservations and move lines are never deleted here: no retention is
--- decided for them. So an ItemInstanceId, a TransactionId and an EventId stay used, and the
--- walk from an item back to the map item it was split from finds every ancestor.
+-- decided for them. So an ItemInstanceId stays used, the receipt keeps the TransactionId and
+-- the EventId of its event, and the walk from an item back to the map item it was split from
+-- finds every ancestor. The event of a player's death has an id of its own, so it is never
+-- the event of a mint or a decay.
 --
 -- Rollback: a new migration that drops the two functions, the hold table and the index and
 -- puts the body of game_item_audit_guard from 0010 back. Deleted events do not come back.
@@ -39,6 +41,14 @@ CREATE UNIQUE INDEX game_item_audit_one_active_hold
 CREATE FUNCTION game_item_audit_hold_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+    IF TG_OP = 'INSERT' THEN
+        -- The deletion takes this row lock too, and reads the holds after it has it.
+        PERFORM 1 FROM game_item_audit_outbox WHERE event_id = NEW.event_id FOR UPDATE;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'item audit event is not retained' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
     IF TG_OP = 'UPDATE' AND OLD.released_at IS NULL AND NEW.released_at IS NOT NULL
        AND (NEW.hold_id, NEW.event_id, NEW.reason, NEW.authorizing_actor, NEW.started_at)
            IS NOT DISTINCT FROM (OLD.hold_id, OLD.event_id, OLD.reason, OLD.authorizing_actor, OLD.started_at) THEN
@@ -48,7 +58,7 @@ BEGIN
         USING ERRCODE = '23514';
 END;
 $$;
-CREATE TRIGGER game_item_audit_hold_guard BEFORE UPDATE OR DELETE
+CREATE TRIGGER game_item_audit_hold_guard BEFORE INSERT OR UPDATE OR DELETE
     ON game_item_audit_legal_holds FOR EACH ROW EXECUTE FUNCTION game_item_audit_hold_guard();
 CREATE TRIGGER game_item_audit_legal_holds_no_truncate BEFORE TRUNCATE
     ON game_item_audit_legal_holds FOR EACH STATEMENT EXECUTE FUNCTION game_item_reject_truncate();
@@ -89,7 +99,7 @@ DECLARE
     v_hold game_item_audit_legal_holds%ROWTYPE;
     v_hold_id UUID;
 BEGIN
-    -- The deletion takes this row lock too, and reads the holds after it has it.
+    -- Before the holds are read, so two callers come one after the other.
     PERFORM 1 FROM game_item_audit_outbox WHERE event_id = p_event_id FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'item audit event is not retained' USING ERRCODE = '23514';

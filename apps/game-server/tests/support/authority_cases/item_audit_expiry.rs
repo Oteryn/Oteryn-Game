@@ -181,7 +181,14 @@ fn expired_events_of_finished_items_are_deleted_and_no_other_row() -> TestResult
         .await?;
         assert_eq!(rights, (false, false, true));
 
-        // The receipts still answer: nothing is retired twice.
+        sqlx::query("SELECT game_item_release_audit_legal_hold($1::text::uuid, 'counsel')")
+            .bind(&hold)
+            .execute(&harness.pool)
+            .await?;
+        assert_eq!(pass(&harness, &authority, 256).await?, (3, 1));
+        assert_eq!(events_of(&harness, corpse).await?, 1);
+
+        // Without the event the receipt still answers: nothing is retired twice.
         let permit = SpellLanePermit::of_fresh_scope(scope).await?;
         let again = harness
             .root
@@ -191,14 +198,6 @@ fn expired_events_of_finished_items_are_deleted_and_no_other_row() -> TestResult
         drop(permit);
         assert!(again.entries.is_empty());
         assert_eq!(again.corpse, report.corpse);
-        assert_eq!(counts(&harness).await?, before);
-
-        sqlx::query("SELECT game_item_release_audit_legal_hold($1::text::uuid, 'counsel')")
-            .bind(&hold)
-            .execute(&harness.pool)
-            .await?;
-        assert_eq!(pass(&harness, &authority, 256).await?, (3, 1));
-        assert_eq!(events_of(&harness, corpse).await?, 1);
         assert_eq!(counts(&harness).await?, before);
         drop(authority);
         drop(seal);
