@@ -2,9 +2,11 @@
 //! action and the removal after 16 (`connection/gameplay_idle.rs`). No row budget holds that long,
 //! so a character that no other F4 row uses waits in its own task while the other rows run.
 use super::*;
+use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 use tokio::time::Instant;
 
-/// `connection/serve/idle.rs`: the server's line for the default thresholds.
+/// `connection/serve/idle.rs`: the server's line for the default thresholds. It comes as a
+/// status text of the notices domain (23), not as a server message (57).
 const WARNING: &str = "There was no variation in your behaviour for 15 minutes. You will be disconnected in one minute if there is no change in your actions until then.";
 const WARNING_AFTER: Duration = Duration::from_secs(15 * 60);
 const REMOVAL_AFTER: Duration = Duration::from_secs(16 * 60);
@@ -138,8 +140,8 @@ async fn stay_idle(
         let served = client.service_liveness(Duration::from_millis(250)).await;
         let now = Instant::now();
         for event in client.take_events() {
-            if matches!(&event, oteryn_dev_client::SessionEvent::ServerMessage(delta)
-                if matches!(&delta.value, oteryn_protocol_oteryn::zones_nologout::ServerMessage::StatusText(text) if text == WARNING))
+            if matches!(&event, oteryn_dev_client::SessionEvent::TutorialNotice(delta)
+                if matches!(&delta.value, TutorialNotice::StatusText(text) if text == WARNING))
             {
                 if warned.is_some() {
                     return Err("idle-warning: the server warned twice".into());
