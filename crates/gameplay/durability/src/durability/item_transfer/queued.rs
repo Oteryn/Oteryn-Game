@@ -316,6 +316,18 @@ impl PlannedLoot {
         touches
     }
 
+    /// The item that is taken, and the stack that takes it in. The corpse and the container are
+    /// read under their locks and stay as they are.
+    fn changes(&self) -> Vec<[u8; 16]> {
+        let taken = self.request.source_item_instance_id;
+        match self.effect.plan {
+            TransferPlan::ContainerSlot | TransferPlan::NewEntry { .. } => vec![taken],
+            TransferPlan::FullMerge { receiver, .. } | TransferPlan::TopUp { receiver, .. } => {
+                vec![taken, receiver.item_instance_id]
+            }
+        }
+    }
+
     /// This loot as an entry of the list, with the carried tree and the corpse after it. The
     /// entry of a corpse leaves under the lock of the Ground, so the saver takes `lane` for it.
     #[must_use]
@@ -325,7 +337,7 @@ impl PlannedLoot {
         lane: SpellLane,
         weights: Arc<dyn ItemWeightLookup>,
     ) -> (QueuedItem, ItemUseInventory, CorpseCopy) {
-        let touches = self.touches();
+        let (touches, changes) = (self.touches(), self.changes());
         let write = QueuedLoot {
             request: self.request,
             ids: self.ids,
@@ -334,7 +346,8 @@ impl PlannedLoot {
             weights,
         };
         let item = QueuedItem::new(self.ids.transaction, fence, touches, Arc::new(write))
-            .alone_under(lane);
+            .changing_only(changes)
+            .under_lane(lane);
         (item, self.after, self.corpse)
     }
 }

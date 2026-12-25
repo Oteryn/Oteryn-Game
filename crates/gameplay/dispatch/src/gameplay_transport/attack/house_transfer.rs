@@ -7,10 +7,7 @@ impl ChannelAttackStates {
         &self,
         destination: GameSessionId,
     ) -> bool {
-        !self
-            .entries
-            .iter()
-            .any(|entry| entry.session == destination)
+        !self.entries.holds_session(destination)
     }
 
     /// Called inside the shared spell/attack publication after its native
@@ -21,14 +18,13 @@ impl ChannelAttackStates {
         source: GameSessionId,
         destination: GameSessionId,
     ) {
-        for entry in &mut self.entries {
-            if entry.actor == actor && entry.session == source {
-                entry.session = destination;
-                // A held target names the previous scope. The native clear
-                // operation preserves its in-fight deadline and stops chase.
-                entry.clear_target();
-                entry.forget_weapon();
-            }
+        if let Some(index) = self.index(actor, source) {
+            self.entries.move_session(index, destination);
+            let entry = &mut self.entries[index];
+            // A held target names the previous scope. The native clear
+            // operation preserves its in-fight deadline and stops chase.
+            entry.clear_target();
+            entry.forget_weapon();
         }
         // step_clocks are already keyed by the same exact actor, not session.
         // Pending kill settlements retain every original CommandRef/principal.

@@ -1,5 +1,6 @@
 //! One targeting pass followed by the native attack/defence/summon schedule.
 pub mod summon_path;
+use super::near_players::NearPlayers;
 use super::profile_schedule::{MonsterSummonFacts, NativeAttackFacts, ProfileScheduleInput};
 use super::*;
 use crate::foundation::ChannelRuntimeV1;
@@ -23,6 +24,23 @@ pub(super) struct PreparedCreatureThink {
     forced_distance: Option<u64>,
     change_ticks_ms: u64,
     target_disappeared: bool,
+}
+
+impl PreparedCreatureThink {
+    pub(super) const fn sequence(&self) -> u64 {
+        self.report.sequence
+    }
+
+    /// The target of a choice that met no refusal, flight, timed change or lost target.
+    pub(super) fn settled_target(&self) -> Option<ExactActorRef> {
+        let report = &self.report;
+        (!report.over_budget
+            && !report.fleeing
+            && !report.target_changed
+            && !self.target_disappeared)
+            .then_some(report.target)
+            .flatten()
+    }
 }
 
 impl CreatureAiState {
@@ -345,9 +363,12 @@ impl CreatureAiState {
         runtime: &ChannelRuntimeV1,
         reader: Option<&mut impl MonsterThinkReader>,
         route_hint: Option<(ExactActorRef, Vec<MovementLocalPosition>)>,
+        planned: Option<PreparedCreatureThink>,
     ) -> Result<ThinkReport, ThinkError> {
-        let flee_health = self.current_flee_health(runtime);
-        let selected = self.select_think(sequence, facts, flee_health)?;
+        let selected = match planned {
+            Some(planned) => planned,
+            None => self.select_think(sequence, facts, self.current_flee_health(runtime))?,
+        };
         let summons = if self.profile.behavior().summons.is_some()
             && !selected.report.over_budget
             && let Some(reader) = reader
@@ -662,18 +683,14 @@ impl CreatureAiTable {
         let now_us = batch.now_us;
         // The current pass may have committed player chase before starting these thinks.
         // Preserve the owner's eligibility/vitals facts, refresh only its positioned census.
-        let players = players
-            .iter()
-            .filter_map(|candidate| {
-                let position = runtime.read_actor_position(candidate.actor).ok()?;
-                (position.context() == runtime.pinned_movement_context()).then_some(
-                    TargetCandidate {
-                        position: position.position(),
-                        ..*candidate
-                    },
-                )
+        // By area, so a think looks at the players near its creature and not at all of them.
+        let players = NearPlayers::new(players.iter().filter_map(|candidate| {
+            let position = runtime.read_actor_position(candidate.actor).ok()?;
+            (position.context() == runtime.pinned_movement_context()).then_some(TargetCandidate {
+                position: position.position(),
+                ..*candidate
             })
-            .collect::<Vec<_>>();
+        }));
         let mut reports = Vec::new();
         for reserved in &batch.entries {
             if !runtime
@@ -717,19 +734,36 @@ impl CreatureAiTable {
                 );
             }
             let route = self.retained_summon_route(runtime, actor);
-            let Some(mut players) = targeting::with_current_damage(
+            let planned = self.take_planned_think(
                 runtime,
-                actor,
+                reserved.occurrence,
                 position.position(),
+                health,
+                now_us,
                 &players,
-                self.entry(actor)
-                    .is_some_and(|entry| entry.state.profile.is_native()),
-            ) else {
-                continue;
+            );
+            let (planned, players) = if let Some((planned, target)) = planned {
+                (Some(planned), vec![target])
+            } else {
+                let near = players
+                    .around(position.position())
+                    .copied()
+                    .collect::<Vec<_>>();
+                let Some(mut players) = targeting::with_current_damage(
+                    runtime,
+                    actor,
+                    position.position(),
+                    &near,
+                    self.entry(actor)
+                        .is_some_and(|entry| entry.state.profile.is_native()),
+                ) else {
+                    continue;
+                };
+                for player in &mut players {
+                    player.eligible &= runtime.tibiadrome_combat_compatible(actor, player.actor);
+                }
+                (None, players)
             };
-            for player in &mut players {
-                player.eligible &= runtime.tibiadrome_combat_compatible(actor, player.actor);
-            }
             let Some(entry) = self.entry_mut(actor) else {
                 continue;
             };
@@ -750,7 +784,14 @@ impl CreatureAiTable {
             let sequence = reserved.occurrence.sequence;
             if let Ok(report) = entry
                 .state
-                .think_current(sequence, &facts, runtime, reader.as_deref_mut(), route)
+                .think_current(
+                    sequence,
+                    &facts,
+                    runtime,
+                    reader.as_deref_mut(),
+                    route,
+                    planned,
+                )
                 .await
             {
                 entry.sequence = sequence;

@@ -1,6 +1,8 @@
 //! Two helmets in the main backpack, and what the store and memory say of them.
 use super::full_world_support::*;
 use super::memory_cast_fixtures::{Owner, prove};
+use crate::content::native_gameplay::NativeGameplayState;
+use oteryn_protocol_oteryn::hotkey_equip::Request;
 
 pub(super) const STEEL: (u8, &str, i64) = (90, "oteryn:item.tibia.i3351", 20);
 pub(super) const BRASS: (u8, &str, i64) = (92, "oteryn:item.tibia.i3354", 30);
@@ -8,11 +10,16 @@ pub(super) const HEAD: i16 = 1;
 
 /// Test-only custody: both helmets in the main backpack.
 pub(super) async fn seed_helmets(h: &Harness) -> TestResult {
+    seed_in_the_backpack(h, &[STEEL, BRASS]).await
+}
+
+/// Test-only custody: seed, definition and place in the main backpack of each item.
+pub(super) async fn seed_in_the_backpack(h: &Harness, items: &[(u8, &str, i64)]) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    for (seed, key, ordinal) in [STEEL, BRASS] {
+    for &(seed, key, ordinal) in items {
         sqlx::raw_sql(sqlx::AssertSqlSafe(
             crate::durability::item_fee_burn::test_support::item(seed, key, "definition-r1", 1),
         ))
@@ -34,6 +41,18 @@ pub(super) async fn seed_helmets(h: &Harness) -> TestResult {
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// The hotkey of an item.
+pub(super) fn named(
+    native: &NativeGameplayState,
+    (_, key, _): (u8, &str, i64),
+) -> TestResult<Request> {
+    let definition = native
+        .item_index()
+        .and_then(|index| index.definition_ref("Item", key, "definition-r1"))
+        .ok_or("item ref")?;
+    Ok(Request { definition })
 }
 
 /// Where a stored item is, and its state revision. The place is a slot or a backpack ordinal.

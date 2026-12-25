@@ -637,7 +637,7 @@ impl ComposedOwner {
         // The current census remains complete; never silently truncate recipients.
         let mut candidates = Vec::new();
         for (actor, position, session) in r
-            .positioned_actor_census()
+            .positioned_actors_around(tiles.iter().copied(), false)
             .map_err(|_| AttackError::InvalidPlan)?
         {
             let at = position.position();

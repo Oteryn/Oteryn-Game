@@ -306,6 +306,49 @@ pub(super) async fn exercise(
         after,
         "stale preview adds no Forge or money effects"
     );
+    // A look never waits for the write connection: another owner holds it here.
+    let fence = admitted.item_fence.ok_or("current item fence")?;
+    let native = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native content")?;
+    let (character, node) = (owner.character, owner.holder);
+    let expected = owner
+        .root
+        .read_forge_preview(character, node, fence, command, native, None)
+        .await
+        .map_err(debug)?;
+    let expected_history = owner
+        .root
+        .read_forge_history(character, node, fence, command, 50)
+        .await
+        .map_err(debug)?;
+    let reads = h.root.clone().with_test_read_connections(1);
+    let held = h.root.issue_ready_semantic_pass().await?;
+    let preview = reads
+        .read_forge_preview(character, node, fence, command, native, None)
+        .await;
+    let dust = reads
+        .read_current_forge_dust(character, node, fence, command)
+        .await;
+    let history = reads
+        .read_forge_history(character, node, fence, command, 50)
+        .await;
+    let stale_history = reads
+        .read_forge_history(character, node, stale, command, 50)
+        .await;
+    drop(held);
+    drop(reads);
+    assert_eq!(
+        dust.map_err(debug)?["current_dust"],
+        expected.resources.dust
+    );
+    assert_eq!(preview.map_err(debug)?, expected);
+    assert_eq!(history.map_err(debug)?, expected_history);
+    assert!(matches!(
+        stale_history,
+        Err(crate::durability::character_forge_dust::ForgeDustLimitError::AuthorityRejected)
+    ));
     eprintln!(
         "FORGE_PREVIEW POSTGRES_CASE_COMPLETED coherent_readonly_paid_replay_and_stale_fence"
     );

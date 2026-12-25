@@ -103,7 +103,7 @@ where
     // A timed-out write may have sent a frame prefix, so close the stream.
     match tokio::time::timeout(
         VISIBILITY_REFRESH.min(session.policy.interval),
-        crate::gameplay_transport::tcp_tls::write_frame(stream, &frame),
+        crate::gameplay_transport::tcp_tls::queue_frame(stream, &frame),
     )
     .await
     {

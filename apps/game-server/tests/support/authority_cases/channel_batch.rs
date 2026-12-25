@@ -13,7 +13,7 @@ use crate::durability::bestiary_progress::{
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelStore, CharacterSave, ConditionValue, DurableChannelStore,
     ExperienceGroup, ExperiencePoint, ExperienceRules, KillFacts, KillMember, PositionValue,
-    SaveOutcome, SaveRefusalReason, SaveSession, TrainingChange,
+    SAVE_STREAMS, SaveOutcome, SaveRefusalReason, SaveSession, TrainingChange,
 };
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_build::{BuildFormula, BuildOccurrence, DurableBuildState};
@@ -282,7 +282,7 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
                 .open(scope()?, generation, deadline())
                 .await
                 .map_err(debug)?,
-            0
+            [0; SAVE_STREAMS]
         );
         let mut first = batch(1, 60)?;
         hunt(&mut first, START, 70, &[100, 2_900])?;
@@ -305,12 +305,14 @@ fn a_save_is_written_once_whatever_is_sent_again() -> TestResult {
         );
         assert_eq!(stored(h).await?, written);
         // A restart of the list in the same process keeps the number.
+        let mut last = [0; SAVE_STREAMS];
+        last[0] = 1;
         assert_eq!(
             store
                 .open(scope()?, generation, deadline())
                 .await
                 .map_err(debug)?,
-            1
+            last
         );
         // Another save under a used number means that somebody else saves this Channel.
         assert_eq!(

@@ -199,14 +199,11 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
         {
             std::future::pending::<()>().await;
         }
+        // Queued in order like every other frame. A logout waits for them in its shutdown.
         stream
             .write_all(&bytes)
             .await
-            .map_err(|error| ("cooldowns.write_batch.write_all", error))?;
-        stream
-            .flush()
-            .await
-            .map_err(|error| ("cooldowns.write_batch.flush", error))
+            .map_err(|error| ("cooldowns.write_batch.write_all", error))
     })
     .await
     .map_err(|_| {

@@ -207,15 +207,12 @@ pub(crate) async fn read_reference_parties(
     if !enabled {
         return BTreeMap::new();
     }
-    let Ok(census) = runtime.positioned_actor_census() else {
+    let Ok(census) = runtime.positioned_player_census() else {
         return BTreeMap::new();
     };
     // Resolve each actor's Character from the journal once. Membership never comes from a cache.
     let mut views = Vec::new();
     for (actor, _, session) in census {
-        let Some(session) = session else {
-            continue;
-        };
         let Ok(view) =
             crate::durability::world_party::read_world_party_for_scope_actor_in_transaction(
                 tx, root, authority, runtime, actor, session,
@@ -240,12 +237,12 @@ pub(super) fn reference_parties_from_facts(
     if !enabled {
         return BTreeMap::new();
     }
-    let Ok(census) = runtime.positioned_actor_census() else {
+    let Ok(census) = runtime.positioned_player_census() else {
         return BTreeMap::new();
     };
     let players = census
         .into_iter()
-        .filter_map(|(actor, _, session)| Some((actor, session?)))
+        .map(|(actor, _, session)| (actor, session))
         .collect::<Vec<_>>();
     let Some(views) = facts.party_views(runtime, &players) else {
         return BTreeMap::new();
@@ -1068,7 +1065,7 @@ async fn prepare_source_reader_checked<'native>(
     {
         return Err(PreparationError::Refused);
     }
-    let Ok(census) = runtime.positioned_melee_census() else {
+    let Ok(census) = runtime.positioned_melee_player_rows() else {
         return Err(PreparationError::Refused);
     };
     let (Ok(from), Ok(to)) = (
@@ -1127,11 +1124,18 @@ async fn prepare_source_reader_checked<'native>(
         // occupied creature cells. The composed owner still checks each exact
         // named/side filter, top creature and combat admission before any hit.
         let composed = matches!(&source, SourceShape::Composed(_));
-        cast_tiles.retain(|&(x, y, floor)| {
-            let occupied = census.iter().any(|(_, position, session)| {
+        let standing: std::collections::BTreeSet<_> = runtime
+            .positioned_actors_around(cast_tiles.iter().copied(), true)
+            .map_err(|_| PreparationError::Refused)?
+            .into_iter()
+            .filter(|(_, _, session)| session.is_some() || composed)
+            .map(|(_, position, _)| {
                 let at = position.position();
-                (session.is_some() || composed) && (at.x, at.y, at.floor) == (x, y, floor)
-            });
+                (at.x, at.y, at.floor)
+            })
+            .collect();
+        cast_tiles.retain(|&(x, y, floor)| {
+            let occupied = standing.contains(&(x, y, floor));
             // The spell owner checks every authored cell. An empty cell has no
             // recipient; record that refusal instead of omitting its facts.
             if !occupied {
@@ -1545,7 +1549,7 @@ pub(in crate::gameplay_transport) async fn prepare_mushroom_reader<'native>(
     let mut facts = Vec::new();
     let mut source_damage = Vec::new();
     let mut tiles = BTreeMap::new();
-    for (target, _, session) in runtime.positioned_melee_census().ok()? {
+    for (target, _, session) in runtime.positioned_melee_player_rows().ok()? {
         let Some(session) = session else {
             continue;
         };

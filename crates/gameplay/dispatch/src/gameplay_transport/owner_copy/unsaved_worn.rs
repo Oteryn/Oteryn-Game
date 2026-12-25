@@ -27,7 +27,15 @@ pub(super) struct UnsavedWorn {
     owed: bool,
 }
 
+/// An item and the time that it can still be worn.
+type TimeLeft = ([u8; 16], u64);
+
 impl UnsavedWorn {
+    /// As [`OwnerCopies::owes_worn`].
+    pub(super) const fn owed(&self) -> bool {
+        self.owed
+    }
+
     /// Whether a proof read found the worn rows without a change that memory made. Otherwise
     /// every change is saved.
     pub(super) fn await_save(&mut self, found: Option<&str>) -> bool {
@@ -98,13 +106,13 @@ impl OwnerCopies {
 
     /// Wears `after` once `record` has put the change into the list. Both or neither. `None`: the
     /// gear is no longer `from`, and nothing has happened. `moved` are the items that the change
-    /// put on or took off, all without an imbuement or a time. `record` takes no lock but that of
-    /// the list.
+    /// put on or took off, all without an imbuement. `left` is the time that is left of what it
+    /// took off, if that runs out while it is worn. `record` takes no lock but that of the list.
     pub(in crate::gameplay_transport) fn equip<E>(
         &self,
         from: &Arc<MovementEquipmentSnapshot>,
         after: &EquipmentSnapshot,
-        moved: &[[u8; 16]],
+        (moved, left): (&[[u8; 16]], Option<TimeLeft>),
         record: impl FnOnce() -> Result<(), E>,
     ) -> Option<Result<(), E>> {
         let mut copies = self.proven()?;
@@ -119,10 +127,12 @@ impl OwnerCopies {
         }
         for item in &from.equipment().items {
             if moved.contains(&item.item_instance_id) {
+                let time = left.filter(|(timed, _)| *timed == item.item_instance_id);
                 let facts = WearFacts {
                     tier: item.tier,
                     state_revision: item.state_revision.saturating_add(1),
-                    bare: true,
+                    bare: time.is_none(),
+                    time: time.map(|(_, left)| left),
                 };
                 entry.taken_off.insert(item.item_instance_id, facts);
             }

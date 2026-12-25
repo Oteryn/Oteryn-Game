@@ -6,6 +6,7 @@ pub(super) async fn acting_npc_fence(
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
     key: Option<&str>,
+    facts: Facts,
 ) -> std::result::Result<Option<Acting>, DurabilityError> {
     if matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
         // A Hireling is never a Channel NPC, even if it happens to share coordinates.
@@ -15,7 +16,11 @@ pub(super) async fn acting_npc_fence(
         {
             return Ok(None);
         }
-        return acting_fence(tx, node, fence).await;
+        return acting_fence(tx, node, fence, facts).await;
+    }
+    // The House access below is proved under its rows only.
+    if facts == Facts::Observed {
+        return Ok(None);
     }
     let Some(id) = key.and_then(super::super::house_hireling::npc_identity) else {
         return Ok(None);

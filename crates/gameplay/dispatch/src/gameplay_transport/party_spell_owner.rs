@@ -248,10 +248,10 @@ fn possible_members(
         return Ok(Vec::new());
     }
     Ok(runtime
-        .positioned_actor_census()
+        .positioned_player_census()
         .map_err(|_| SpellItemError::Rejected("party current bounded census"))?
         .into_iter()
-        .filter_map(|(actor, _, session)| Some((actor, session?)))
+        .map(|(actor, _, session)| (actor, session))
         .filter(|(actor, session)| {
             *actor != caster
                 && !runtime
@@ -309,9 +309,18 @@ fn compose_source_party_world(
             }
         }
     }
+    // Every player, and only the creatures beside the caster: the rest of the World neither
+    // joins a party nor counts below.
     let census = runtime
-        .positioned_actor_census()
+        .positioned_player_census()
         .map_err(|_| SpellItemError::Rejected("party current bounded census"))?;
+    let beside = runtime
+        .positioned_actors_near(caster_position.position(), 1)
+        .map_err(|_| SpellItemError::Rejected("party current bounded census"))?;
+    let census = census
+        .into_iter()
+        .map(|(actor, position, session)| (actor, position, Some(session)))
+        .chain(beside.iter().copied().filter(|row| row.2.is_none()));
     let mut adjacent = 0_u32;
     for (actor, position, actor_session) in census {
         if actor == caster {
@@ -507,16 +516,14 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             states.get(&runtime, actor, session)?;
-            let census = runtime.positioned_actor_census().ok()?;
+            let census = runtime.positioned_player_census().ok()?;
             let party = runtime.cached_world_party(actor, session).ok()?;
             let needless = party.is_some_and(|party| {
                 party.party_id.is_none()
                     || !census.iter().any(|(player, _, player_session)| {
-                        player_session.is_some_and(|player_session| {
-                            states
-                                .get(&runtime, *player, player_session)
-                                .is_some_and(|state| state.monk.is_some())
-                        })
+                        states
+                            .get(&runtime, *player, *player_session)
+                            .is_some_and(|state| state.monk.is_some())
                     })
             });
             let now = self.owner_now();

@@ -198,7 +198,7 @@ pub(super) async fn cook(
         .acquire(item_fence.character_id)
         .await;
     let budget = super::super::super::AdmissionRetryBudget::for_command(admission.root);
-    let fence = match observe_npc_quest_fence(admission, command, &budget).await {
+    let fence = match read_npc_quest_fence(admission, command, &budget).await {
         Ok(fence) => fence,
         Err(error) => return error.reply(intent, command, "hireling_cook_fence"),
     };

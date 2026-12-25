@@ -1,15 +1,18 @@
 //! Native Market transaction adapter. All SQL mutations go through 0191's definer.
 use super::*;
+use super::live::own_changes;
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::durability::DurabilityRoot;
-use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use crate::durability::character_progression::assert_market_item_fence;
+use crate::durability::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
+};
+use crate::durability::character_progression::{assert_market_item_fence, observe_fenced_root};
 use crate::durability::command_replay::{
     CommittedCommandFamily, CommittedCommandKey, encode_receipt_fence,
 };
 use crate::durability::db::{
-    begin_semantic_transaction, bound_periodic_lock_wait, commit_semantic_transaction,
-    try_lock_admission_relations,
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_read,
+    commit_semantic_transaction, try_lock_admission_relations, with_pass_issuance_deadline,
 };
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
@@ -17,12 +20,18 @@ use oteryn_protocol_oteryn::market::{self as wire, MarketReply, MarketRequest};
 use prost::Message;
 use sha2::{Digest, Sha256};
 use sqlx::Acquire;
+use sqlx::pool::PoolConnection;
+use std::future::Future;
+use std::pin::Pin;
 use std::time::Duration;
 use tokio::time::Instant;
 
 /// Reserve time for the dispatcher to send the reply before the native client
 /// reaches its ten-second frame deadline.
 pub const MARKET_REQUEST_BUDGET: Duration = Duration::from_secs(8);
+
+/// One step of the jobs, with time for the deferred custody checks of a full escrow.
+const MARKET_JOB_BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct MarketMutation {
@@ -196,18 +205,20 @@ impl DurabilityRoot {
         definition: Option<super::super::item_mint::TypedDefinitionRef>,
         town: u16,
     ) -> Result<MarketReply> {
-        self.commit_market_checked(
+        Ok(self.commit_market_checked(
             authority,
             node,
             fence,
             MarketMutation { command, request, definition, town },
             Instant::now() + MARKET_REQUEST_BUDGET,
             &|| None,
-        ).await
+        ).await?.0)
     }
 
     /// Requalify runtime admission after SQL has obtained its locks and prepared
-    /// the write. A refusal rolls the complete write back before replying.
+    /// the write. A refusal rolls the complete write back before replying. Beside the reply
+    /// stands what the commit changed; for a cancel or an accept its offer is there in any case,
+    /// so that a refusal corrects the memory it was decided from.
     pub async fn commit_market_checked(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -216,7 +227,7 @@ impl DurabilityRoot {
         mutation: MarketMutation,
         end: Instant,
         mut reprove: &(dyn Fn() -> Option<u8> + Sync),
-    ) -> Result<MarketReply> {
+    ) -> Result<(MarketReply, MarketChanges)> {
         let (receipt, legacy_binding) = mutation.receipt_bindings(fence)?;
         let MarketMutation { command, request, definition, town } = mutation;
         let recovery = authority
@@ -287,18 +298,23 @@ impl DurabilityRoot {
                     || values.try_get::<i64,_>("escrow_delta")?!=i64::try_from(plan.escrow).map_err(|_|invalid())?
                     || plan.total!=u64::from(request.amount)*request.price {return Err(invalid());}
             }
+            let changes = own_changes(&mut tx, fence.runtime_scope.world_id(), (kind != 1).then_some(offer)).await?;
             if let Some(code) = reprove() {
                 tx.rollback().await?;
-                return Ok(MarketReply { action: 0, code, offer: [0; 16], rows: Vec::new() });
+                return Ok((
+                    MarketReply { action: 0, code, offer: [0; 16], rows: Vec::new() },
+                    MarketChanges::default(),
+                ));
             }
             commit_semantic_transaction(tx,deadline).await?;
-            Ok(reply)
+            Ok((reply, changes))
         })).await
     }
 }
 
 impl DurabilityRoot {
-    /// Private bounded projection, after the same recovery and native session fences.
+    /// Private bounded projection, as of one snapshot in which the recovery and native session
+    /// fences hold. A look locks nothing and starts no job.
     pub async fn query_market(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -308,7 +324,7 @@ impl DurabilityRoot {
         definition_key: String,
     ) -> Result<Vec<(Offer, Option<u32>)>> {
         Ok(self.query_market_by(
-            authority, node, fence, request, definition_key, (Instant::now() + MARKET_REQUEST_BUDGET, &|| true),
+            authority, node, fence, request, definition_key, Instant::now() + MARKET_REQUEST_BUDGET,
         ).await?.offers)
     }
 
@@ -319,7 +335,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         request: MarketRequest,
         definition_key: String,
-        (end, reprove): (Instant, &(dyn Fn() -> bool + Sync)),
+        end: Instant,
     ) -> Result<MarketPage> {
         wire::encode_request(request).map_err(|_| invalid())?;
         if !matches!(request.action, 1..=4 | 8) {
@@ -330,24 +346,10 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
         let personal = matches!(request.action, 3 | 4);
-        if personal {
-            // Leave a full ordinary pass for the final fenced page, including
-            // a fresh observation of any offers that still occupy slots.
-            let settle_by = end - crate::durability::db::DB_PASS_DEADLINE;
-            match self.expire_personal_offers(&recovery, node, fence, settle_by, reprove).await {
-                Ok(()) | Err(DurabilityError::CommitOutcomeUnknown) => {}
-                Err(error) if market_retryable(&error) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        let pass = self.issue_ready_semantic_pass_by(end).await?;
         let node = node.clone();
-        pass.run(move |holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_market_query_fence(&mut tx, &recovery, &fence, &node).await?;
-            if !personal {
-                advance_jobs(&mut tx, world).await?;
-            }
+        self.read_market_look(end, move |holder,deadline|Box::pin(async move {
+            let mut tx=begin_observation_transaction(holder,deadline).await?;
+            observe_market_fence(&mut tx, &recovery, &fence, &node).await?;
             let rows = if request.action == 8 {
                 sqlx::query("SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending,NULL::integer AS history_amount FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid LIMIT 1")
                     .bind(request.offer.as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_all(&mut *tx).await?
@@ -375,100 +377,49 @@ impl DurabilityRoot {
             )
             .bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice())
             .fetch_one(&mut *tx).await?;
-            if personal {
-                super::super::db::commit_semantic_read(tx,deadline).await?;
-            } else {
-                commit_semantic_transaction(tx,deadline).await?;
-            }
+            commit_semantic_read(tx,deadline).await?;
             Ok(MarketPage { offers, settlement_pending })
         })).await
     }
 
-    async fn expire_personal_offers(
-        &self,
-        recovery: &CharacterRecoveryFenceV1,
-        node: &NodeIncarnationProof,
-        fence: CurrentCharacterItemFence,
-        end: Instant,
-        reprove: &(dyn Fn() -> bool + Sync),
-    ) -> Result<()> {
-        let world = fence.runtime_scope.world_id();
-        let mut context = (recovery, node);
-        // One statement fixes the cutoff. Each offer is atomic, with every
-        // checkout and transaction bounded by the shared settlement cutoff.
-        let offers: Vec<String> = self
-            .issue_ready_semantic_pass_by(end)
-            .await?
-            .run_with_context(&mut context, move |holder, deadline, (recovery, node)| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_market_query_fence(&mut tx, recovery, &fence, node).await?;
-                    let offers = sqlx::query_scalar(
-                        "SELECT offer_id::text FROM game_market_offers
-                         WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
-                           AND state=1 AND expires_at_us<=public.game_market_statement_us()
-                         ORDER BY expires_at_us,game_market_offers.offer_id LIMIT 100",
-                    )
-                    .bind(world.as_bytes().as_slice())
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    commit_semantic_transaction(tx, deadline).await?;
-                    Ok(offers)
-                })
-            })
-            .await?;
-
-        let mut context = (recovery, node, reprove);
-        for offer in offers {
-            let offer = uuid_text(&offer)?;
-            let proceed = self.issue_ready_semantic_pass_by(end)
+    /// A look on a read connection. A node without read connections has only the write holder;
+    /// there the look waits its turn until `end`.
+    pub(super) async fn read_market_look<T, F>(&self, end: Instant, operation: F) -> Result<T>
+    where
+        T: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                Instant,
+            ) -> Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>
+            + Send,
+    {
+        if !self.has_read_connections() {
+            return self
+                .issue_ready_semantic_pass_by(end)
                 .await?
-                .with_market_expiry_budget(end)
-                .run_with_context(&mut context, move |holder, deadline, (recovery, node, reprove)| {
-                    Box::pin(async move {
-                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                        assert_market_query_fence(&mut tx, recovery, &fence, node).await?;
-                        // The definer owns the book lock. A busy book leaves the
-                        // offer open for another pass without undoing earlier expiries.
-                        bound_periodic_lock_wait(&mut tx).await?;
-                        match expire_offer(&mut tx, world, MarketOfferId(offer)).await {
-                            Ok(()) if reprove() => {
-                                commit_semantic_transaction(tx, deadline).await?;
-                                Ok(true)
-                            }
-                            Ok(()) => {
-                                tx.rollback().await?;
-                                Ok(false)
-                            }
-                            Err(sqlx::Error::Database(error))
-                                if error.code().as_deref() == Some("55P03") =>
-                            {
-                                tx.rollback().await?;
-                                Ok(true)
-                            }
-                            Err(error) => Err(error.into()),
-                        }
-                    })
-                })
-                .await?;
-            if !proceed {
-                break;
-            }
+                .run(operation)
+                .await;
         }
-        Ok(())
+        let mut nothing = ();
+        with_pass_issuance_deadline(
+            end,
+            self.run_pooled_read(&mut nothing, move |connection, deadline, _| {
+                operation(connection, deadline)
+            }),
+        )
+        .await
     }
 }
 
-async fn assert_market_query_fence(
+/// The recovery and session fences of a look, without a row lock.
+pub(super) async fn observe_market_fence(
     tx: &mut Transaction<'_, Postgres>,
     recovery: &CharacterRecoveryFenceV1,
     fence: &CurrentCharacterItemFence,
     node: &NodeIncarnationProof,
 ) -> Result<()> {
-    assert_recovery_fence(tx, recovery).await?;
-    try_lock_admission_relations(tx).await?;
-    assert_market_item_fence(tx, fence, node)
+    observe_recovery_fence(tx, recovery).await?;
+    observe_fenced_root(tx, fence, None, node)
         .await?
         .map_err(|_| invalid())?;
     Ok(())
@@ -577,21 +528,22 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         world: crate::foundation::WorldId,
     ) -> Result<bool> {
-        self.advance_market_by(authority, node, world, Instant::now() + crate::durability::db::DB_PASS_DEADLINE).await
+        Ok(self.advance_market_by(authority, node, world, Instant::now() + MARKET_JOB_BUDGET).await?.0)
     }
 
+    /// As [`Self::advance_market`] until `end`, with what the step changed.
     pub async fn advance_market_by(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         world: crate::foundation::WorldId,
         end: Instant,
-    ) -> Result<bool> {
+    ) -> Result<(bool, MarketChanges)> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_ready_semantic_pass_by(end).await?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_ready_semantic_pass_by(end).await?.with_market_expiry_budget(end).run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             try_lock_admission_relations(&mut tx).await?;
@@ -601,8 +553,9 @@ impl DurabilityRoot {
                 .bind(world.as_bytes().as_slice()).bind(fact.node_id().as_bytes().as_slice()).bind(fact.registration_revision().to_string()).fetch_optional(&mut *tx).await?;
             if current.is_none() {return Err(DurabilityError::Unavailable);}
             let progress=advance_jobs(&mut tx,world).await?;
+            let changes=own_changes(&mut tx,world,None).await?;
             commit_semantic_transaction(tx,deadline).await?;
-            Ok(progress)
+            Ok((progress,changes))
         })).await
     }
 }

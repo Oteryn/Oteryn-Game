@@ -669,6 +669,7 @@ where
             session.commands.track_reply_receipt(command);
             let selected = session.selected_capabilities;
             if !answers_from_memory(command.command_type)
+                && !looks_past_memory(command, &selected)
                 && authority.before_stored_items(session.admitted).await == StoredItems::Behind
             {
                 return Ok(integrity::refusal(&selected, command.command_type));
@@ -751,6 +752,43 @@ fn answers_from_memory(command_type: u32) -> bool {
             | wire::potion_durations::COMMAND_TYPE_POTION_DURATIONS_QUERY
             | wire::skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY
     )
+}
+
+/// A look at rows that no action in memory changes, so it waits for no save: Market offers and
+/// depots, the balances and the ledger of a Guild bank, the offers of an NPC shop, the Store, the
+/// Forge history, and the lists, the access lists and the move-out notices of Houses.
+/// An old Store purchase that opening the Store completes waits for the save itself.
+fn looks_past_memory(command: ClientCommandView<'_>, selected: &SelectedCapabilities) -> bool {
+    match command.command_type {
+        wire::market_details::COMMAND_TYPE_MARKET_DETAILS => true,
+        wire::market::COMMAND_TYPE_MARKET => wire::market::decode_request(command.payload)
+            .is_ok_and(|request| matches!(request.action, 1..=4)),
+        wire::guild_bank::COMMAND_TYPE_GUILD_BANK_QUERY
+        | wire::store::COMMAND_TYPE_STORE_CATALOGUE_PAGE
+        | wire::store::COMMAND_TYPE_STORE_HISTORY_PAGE
+        | wire::store::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE
+        | wire::store::browse::COMMAND_TYPE
+        | wire::store::browse::COMMAND_TYPE_RECENT
+        | wire::store::browse::COMMAND_TYPE_BANNERS
+        | wire::house::COMMAND_TYPE_HOUSE_QUERY
+        | wire::house::COMMAND_TYPE_HOUSE_AUCTION_LIST
+        | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY => true,
+        wire::npc_shop::COMMAND_TYPE_NPC_SHOP => looks_at_npc_shop(command, selected),
+        wire::item_forge::COMMAND_TYPE_ITEM_FORGE => {
+            wire::item_forge::Request::decode(command.payload).is_some_and(|request| {
+                request.operation == wire::item_forge::Operation::QueryHistory
+            })
+        }
+        _ => false,
+    }
+}
+
+fn looks_at_npc_shop(command: ClientCommandView<'_>, selected: &SelectedCapabilities) -> bool {
+    wire::npc_shop::decode_npc_shop_intent_for(
+        command.payload,
+        selected.contains(wire::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1),
+    )
+    .is_ok_and(|(intent, _)| intent.action == wire::npc_shop::NpcShopAction::Look)
 }
 
 /// An owner that found the holder busy has no result to report, which used to end the connection
@@ -2081,8 +2119,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
         ),
         wire::stash::COMMAND_TYPE_STASH_INTENT => wire::stash::decode_stash_query(payload)
             .is_ok_and(|(intent, _)| intent.action == wire::stash::StashAction::Browse),
-        wire::market::COMMAND_TYPE_MARKET => wire::market::decode_request(payload)
-            .is_ok_and(|request| matches!(request.action, 1..=4)),
+        wire::market::COMMAND_TYPE_MARKET => looks_past_memory(command, selected),
         wire::charm_progression::COMMAND_TYPE_CHARM_PROGRESSION => matches!(
             wire::charm_progression::decode_charm_progression_request(payload),
             Ok(wire::charm_progression::CharmProgressionAction::Query)
@@ -2095,11 +2132,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
             wire::task_board::decode_task_board_request(payload)
                 .is_ok_and(|request| request.action == 0)
         }
-        wire::npc_shop::COMMAND_TYPE_NPC_SHOP => wire::npc_shop::decode_npc_shop_intent_for(
-            payload,
-            selected.contains(wire::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1),
-        )
-        .is_ok_and(|(intent, _)| intent.action == wire::npc_shop::NpcShopAction::Look),
+        wire::npc_shop::COMMAND_TYPE_NPC_SHOP => looks_at_npc_shop(command, selected),
         wire::inspection::COMMAND_TYPE_INSPECTION => wire::inspection::decode_request(payload)
             .is_ok_and(|request| {
                 !matches!(

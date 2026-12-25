@@ -64,6 +64,17 @@ fn npcfix_m38_travel_return_remembers_only_completed_inbound_ports_postgres() ->
                 let counts: (i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_newhaven_travel_receipts),(SELECT count(*) FROM game_character_pending_arrivals),(SELECT count(*) FROM game_item_fee_burns)")
                     .fetch_one(&h.pool).await?;
                 assert_eq!(counts,(2,0,0),"return eligibility reads must not create travel or fees");
+                // An NPC answers from the remembered port and the clock while a writer has the only
+                // write connection.
+                let fence=owner.current_quest_fence(session).await.map_err(|()| "fence")?.ok_or("fence")?;
+                let reads=h.root.clone().with_test_read_connections(1);
+                let held=h.root.issue_ready_semantic_pass().await?;
+                let permitted=reads.npc_travel_return_permitted(owner.character,owner.holder,fence,requirement(B)).await;
+                let clock=reads.read_quest_clock().await;
+                drop(held);
+                drop(reads);
+                assert!(permitted.map_err(debug)?);
+                assert!(clock.map_err(debug)?>0);
                 Ok(())
             }.await;
             h.cleanup().await?;

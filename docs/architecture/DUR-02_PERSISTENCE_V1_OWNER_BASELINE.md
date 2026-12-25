@@ -202,6 +202,14 @@ While it is off every mutation is written at once as in section 6. Because no se
 change that also gives **every** commit-first action its call of (j). Tests: `the_background_save_is_on_unless_it_is_turned_off`,
 `while_it_is_off_everything_is_written_at_once`.
 
+**What "prefix" means when mutations share nothing.** Two mutations depend on each other when they have a Character, an item or a container in common, and
+through a chain of such mutations. In (a), (c) and (h) only this order counts. A mutation is committed with or after every earlier one that it depends on; two that do not depend
+on each other have no order, and their saves may run at once on several connections. What is durable is then a set that is closed under "depends on": it never holds
+an effect without its cause, for one Character or across several. No save is sent while one that it depends on has no answer, and the drops, pickups, loot and corpses of a Channel are one owner, so one save of them runs at a time.
+Each scope has up to 63 streams of save numbers (migrations 5280, 5284 and 5286); within one stream a save is sent only after the answer to the one before it, and an unknown COMMIT is asked
+again with the same number in the same stream. (b) counts the oldest mutation of all. Tests: `an_entry_waits_for_every_save_that_shares_an_owner`, `independent_groups_are_saved_at_once`,
+`two_independent_saves_run_on_two_connections_postgres`, `two_saves_of_one_corpse_keep_their_order_postgres`.
+
 Never channel-batched: player trade, market, mail, Store, bank, NPC purchase and sale, houses, depot and stash, bazaar, forge,
 imbuing, NPC dice, Character deletion, rename and World transfer, login and session fences, receipts that Platform acknowledges, and
 any other operation in which value is paid for a random result. A class that no accepted contract
@@ -216,12 +224,16 @@ other: a use of plain food or of a plain potion outside of the Tibiadrome; a dri
 the backpack tree of one Character; a drop of a carried item on a plain Ground tile; a TRANSFER of one entry of a monster's corpse into the main backpack, by hand or by one Quick Loot command for several
 entries; a pickup of a stack whose own drop still waits in the same order; one shot from the quiver with the ammunition it spends; one
 charge of a rune cast on a monster; a conjure with the stack it makes;
-a piece of gear put on, changed or taken off between the main backpack and its slot, by hand or with an equipment hotkey, when it has no imbuement, no timed state, no charges and no contents;
+a piece of gear put on, changed or taken off between the main backpack and its slot, by hand or with an equipment hotkey, when it has no imbuement, no charges and no contents. It may run out by time while it is worn: the receipt has the moment of the move, which the database checks;
+the time that such an item was worn;
+USE of a torch that lies in the main backpack itself: it lights or puts out the torch at the moment of the use, which the database checks in the same way;
 the MINT of the corpse of an ordinary kill in a Channel with its loot, by the Character who did the most damage.
 Their proof is that nothing is proven anew: each is one entry of the order and is written by its ordinary writer with every guard of its tables, with ids and expected
-values that were fixed before it entered the order. Several share a physical transaction only while no two change the same item, the worn items of
-the same Character or the order of a container, and the deferred constraints are checked after each. A drop, a pickup, a loot and a corpse are committed alone under
-the spell lane of the Channel. Every other change of gear, a pickup of a stored item, craft, timed state and quest rewards are not declared.
+values that were fixed before it entered the order. Several share a physical transaction only while no two change the same item or the worn items of
+the same Character, and the deferred constraints are checked after each. Two that only read one container, or that put different items into it, may share one. Several
+sorts, and the worn time of several items, may share one since migration 5283: the database keeps one receipt for each of them, and still refuses a second write to one timed item.
+Drops, pickups, loot and corpses share a physical transaction among themselves, under the spell lane of the Channel, which is taken once for all of them. The MINT of a corpse
+and loot out of that corpse are never in one transaction. Every other change of gear, a pickup of a stored item, craft, charges, the end of a timed item and quest rewards are not declared.
 
 The node records less than what is declared: these item classes, position with HP, mana and rest, conditions, and skill and magic tries with
 their stamina debit. Experience of a kill is still written by its own background route. Section 8.2.1 of the design names the exceptions.

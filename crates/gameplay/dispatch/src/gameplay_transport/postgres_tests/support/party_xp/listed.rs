@@ -4,7 +4,8 @@ use super::task_board;
 use crate::bestiary_postgres_harness::{Harness, TestResult, debug};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
-    ChannelSave, ChannelStore, DurableChannelStore, ExperiencePoint, OpenFailure, SaveOutcome,
+    ChannelSave, ChannelStore, DurableChannelStore, ExperiencePoint, LastSaves, OpenFailure,
+    SaveOutcome,
 };
 use crate::durability::experience_gate::ExperienceGate;
 use crate::durability::fresh_admission::FreshAdmissionStore;
@@ -27,12 +28,16 @@ struct LostAnswer<S> {
 }
 
 impl<S: ChannelStore> ChannelStore for LostAnswer<S> {
+    fn streams(&self) -> usize {
+        self.store.streams()
+    }
+
     async fn open(
         &self,
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         deadline: Instant,
-    ) -> Result<u64, OpenFailure> {
+    ) -> Result<LastSaves, OpenFailure> {
         self.store.open(scope, generation, deadline).await
     }
 

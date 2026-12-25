@@ -530,7 +530,7 @@ impl Registry {
             if !fight.is_current(runtime) {
                 return !phase.clear_terrain();
             }
-            if runtime.positioned_melee_census().is_ok_and(|actors| {
+            if runtime.positioned_melee_player_rows().is_ok_and(|actors| {
                 !actors.iter().any(|(actor, at, session)| {
                     session.is_some()
                         && !states.is_dead(*actor)
@@ -1366,7 +1366,7 @@ impl ActivePhase {
         }
 
         let players: Vec<_> = runtime
-            .positioned_melee_census()?
+            .positioned_melee_player_rows()?
             .into_iter()
             .filter(|(_, at, session)| {
                 session.is_some()
@@ -1660,7 +1660,7 @@ fn tick_phases(
             };
         }
         if let Fight::OpposedForces(fight) = &mut phase.fight {
-            let players = runtime.positioned_melee_census().map(|census| {
+            let players = runtime.positioned_melee_player_rows().map(|census| {
                 census
                     .into_iter()
                     .filter(|(_, at, session)| {
@@ -1747,7 +1747,7 @@ fn tick_phases(
                     }
                     return true;
                 }
-                let players = runtime.positioned_melee_census().map(|census| {
+                let players = runtime.positioned_melee_player_rows().map(|census| {
                     census
                         .into_iter()
                         .filter(|(_, at, session)| {
@@ -1817,7 +1817,7 @@ fn tick_phases(
             Fight::RoomDeaths(fight) => {
                 let mut tick = || {
                     let players: Vec<_> = runtime
-                        .positioned_melee_census()?
+                        .positioned_melee_player_rows()?
                         .into_iter()
                         .filter(|(_, at, session)| {
                             session.is_some()
@@ -1863,7 +1863,7 @@ fn tick_court_warlock(
     now_us: u64,
 ) -> Result<bool, CarrierError> {
     let players: Vec<_> = runtime
-        .positioned_melee_census()?
+        .positioned_melee_player_rows()?
         .into_iter()
         .filter(|(_, at, session)| session.is_some() && fight.in_room(at.position()))
         .collect();
@@ -1978,7 +1978,7 @@ fn tick_library(
         return Err(CarrierError::PlanConflict);
     };
     let map = index.map();
-    let census = runtime.positioned_melee_census()?;
+    let census = runtime.positioned_melee_player_rows()?;
     let mut room_players = census
         .iter()
         .filter(|(_, at, session)| {

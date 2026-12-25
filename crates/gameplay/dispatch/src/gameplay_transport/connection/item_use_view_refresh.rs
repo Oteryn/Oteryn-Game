@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gameplay_transport::item_view::ItemViewError;
+use crate::gameplay_transport::tcp_tls::queue_frame as write_frame;
 
 pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,

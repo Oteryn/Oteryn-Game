@@ -779,10 +779,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return None;
                     }
                     let actor = runtime
-                        .positioned_actor_census()
+                        .positioned_player_census()
                         .ok()?
                         .into_iter()
-                        .find(|(_, _, observed)| *observed == Some(session))?
+                        .find(|(_, _, observed)| *observed == session)?
                         .0;
                     let lease = runtime.bound_attacker_lease(actor, session).ok()?;
                     let hit_snapshot = self.quest_catalogue.as_ref().and_then(|catalogue| {

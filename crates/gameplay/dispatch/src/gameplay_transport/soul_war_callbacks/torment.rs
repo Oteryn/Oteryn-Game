@@ -64,7 +64,7 @@ impl PreparedPulse {
         }
         .ok()?;
         let targets = runtime
-            .positioned_melee_census()
+            .positioned_melee_player_rows()
             .ok()?
             .into_iter()
             .filter_map(|(actor, at, session)| {
