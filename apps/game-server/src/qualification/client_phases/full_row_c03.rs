@@ -202,7 +202,8 @@ async fn tab(client: &mut DevClientSession, tab: CharacterTab) -> TestResult<com
     };
     let command = request(&mut panel, Intent::Tab).ok_or("C03 combat page request unavailable")?;
     // A busy durable holder refuses the read before dispatch; the player opens the tab again.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let opened = tokio::time::Instant::now();
+    let deadline = opened + Duration::from_secs(10);
     let response = loop {
         let response = client
             .session_mut()
@@ -216,7 +217,14 @@ async fn tab(client: &mut DevClientSession, tab: CharacterTab) -> TestResult<com
         }
         client.service_liveness(Duration::from_millis(250)).await?;
     };
-    require_mechanic_acceptance(response.status, &format!("character-tab-{tab:?}"))?;
+    require_mechanic_acceptance(
+        response.status,
+        &format!(
+            "character-tab-{tab:?} payload={:02x?} elapsed_ms={}",
+            response.payload,
+            opened.elapsed().as_millis()
+        ),
+    )?;
     let stats = combat::CombatStats::decode(&response.payload)
         .map_err(|error| format!("tab-{tab:?}-decode:{error:?}"))?;
     if stats.tab() != tab {

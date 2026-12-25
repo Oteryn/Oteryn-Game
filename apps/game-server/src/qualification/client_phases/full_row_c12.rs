@@ -671,6 +671,7 @@ fn read_damage_evidence(
 ) -> TestResult<CommittedDamage> {
     let mut observed = None;
     let mut armor_blocked = None;
+    let mut energy = false;
     for line in reader.lines() {
         let line = line?;
         let fields = line.strip_prefix(marker).or_else(|| {
@@ -692,9 +693,13 @@ fn read_damage_evidence(
         let (after, modifiers) = after
             .split_once(" critical=")
             .ok_or("C12 critical observation missing")?;
-        let (critical, committed) = modifiers
-            .split_once(" element=physical committed=")
-            .ok_or("C12 physical committed HP loss missing")?;
+        // Greater Tiger Clash takes the elemental bond of the held fist weapon: energy with item
+        // 50271, physical with a weapon that has none (dispatch `monk_weapon_element`).
+        let physical = modifiers.split_once(" element=physical committed=");
+        energy = physical.is_none();
+        let (critical, committed) = physical
+            .or_else(|| modifiers.split_once(" element=energy committed="))
+            .ok_or_else(|| format!("C12 physical or energy committed HP loss missing: {line}"))?;
         let (committed, hits) = committed
             .split_once(" committed_hits=")
             .ok_or("C12 committed hit count missing")?;
@@ -767,15 +772,22 @@ fn read_damage_evidence(
         expected
     } else {
         let blocked = armor_blocked.ok_or("C12 authored armor draw absent")?;
-        if !(10..=19).contains(&blocked) {
-            return Err(format!("C12 Tarantula armor 20 cannot block {blocked}").into());
+        // A Monk spender with an elemental bond skips the armor of its target (dispatch
+        // `ordinary_combat`, `block_armor`), so the Tarantula's armor 20 takes nothing away.
+        if blocked != 0 {
+            return Err(format!("C12 bond spell lost {blocked} damage to Tarantula armor").into());
         }
-        // The authored Tarantula has 4/5 percent mitigation and zero physical resistance.
-        expected
-            .saturating_sub(blocked)
+        // The authored Tarantula has 4/5 percent mitigation, zero physical resistance and 10
+        // percent energy resistance, which the server applies last and rounds.
+        let mitigated = expected
             .checked_mul(124)
             .ok_or("C12 mitigation overflow")?
-            / 125
+            / 125;
+        if energy {
+            (mitigated * 9 + 5) / 10
+        } else {
+            mitigated
+        }
     };
     if committed != expected {
         return Err(format!("C12 committed HP loss {committed} differs from downstream damage {expected} for {damage:?}").into());
@@ -788,12 +800,12 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
     let marker = "SEAM_EVIDENCE c12_base_damage ";
     let sample = |after| {
         format!(
-            "{marker}before=50 after={after} critical=false element=physical committed=40 committed_hits=1 augment_bps=800 armor_blocked=13"
+            "{marker}before=50 after={after} critical=false element=physical committed=53 committed_hits=1 augment_bps=800 armor_blocked=0"
         )
     };
     assert_eq!(
         read_damage_evidence(sample(54).as_bytes(), marker, 800, false)?.committed,
-        40
+        53
     );
     let structured = sample(54).replacen(
         marker,
@@ -802,10 +814,16 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
     );
     assert_eq!(
         read_damage_evidence(structured.as_bytes(), marker, 800, false)?.committed,
-        40
+        53
     );
     assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false).is_err());
-    let wrong_hp = sample(54).replace("committed=40 ", "committed=39 ");
+    // 53 after mitigation, 47.7 after the energy resistance.
+    let energy = sample(54).replace("physical committed=53", "energy committed=48");
+    assert_eq!(
+        read_damage_evidence(energy.as_bytes(), marker, 800, false)?.committed,
+        48
+    );
+    let wrong_hp = sample(54).replace("committed=53 ", "committed=52 ");
     assert!(read_damage_evidence(wrong_hp.as_bytes(), marker, 800, false).is_err());
     Ok(())
 }
@@ -1425,19 +1443,43 @@ async fn enter_guild(
     }
     // The guard covers this USE alone: another writer may wait during the walk to the temple.
     let window = UseWindow::open()?;
-    let used = client.use_item(handle).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    // The first USE proves that nothing holds the durable owner. A later one may meet another
+    // writer, and then only the recognisable busy refusal is sent again.
+    let limit = if remembered.is_none() {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(10)
+    };
+    let (used, disposition, _) =
+        character_prep::use_item_unless_busy(client, handle, limit).await?;
     if remembered.is_none() {
         window.require_no_holder_wait("stone_")?;
     }
-    require_mechanic_acceptance(used.status, "C12 Adventurer's Stone USE")?;
+    if used.status != CommandStatus::Accepted {
+        // Names the writers that the USE waited for, if any.
+        let origin = stone_origin(clients).await?;
+        let in_fight = client
+            .session_mut()
+            .combat_state()
+            .map(|state| state.in_fight);
+        let waits = window
+            .require_no_holder_wait("stone_")
+            .err()
+            .map(|error| error.to_string());
+        return Err(format!(
+            "C12 Adventurer's Stone USE refused: reply={used:?} from={from:?} remembered={remembered:?} origin={origin:?} in_fight={in_fight:?} holder_wait={waits:?}"
+        )
+        .into());
+    }
     let landed = tile(client.world_spatial().actor_position)?;
     let origin = stone_origin(clients).await?;
-    if used.disposition != UseDisposition::Committed
+    if disposition != UseDisposition::Committed
         || landed != STONE_ARRIVAL
         || origin != Some(i64::from(THAIS))
         || carried_count(client, definition) != 1
     {
-        return Err(format!("C12 Stone USE expected {STONE_ARRIVAL:?} and recorded Thais, got {used:?} at {landed:?} origin={origin:?}").into());
+        return Err(format!("C12 Stone USE expected {STONE_ARRIVAL:?} and recorded Thais, got {disposition:?} {used:?} at {landed:?} origin={origin:?}").into());
     }
     evidence(&format!(
         "C12_STONE temple={temple:?} landing={landed:?} origin={THAIS}"

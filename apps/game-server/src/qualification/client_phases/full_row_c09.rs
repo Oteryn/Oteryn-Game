@@ -479,13 +479,15 @@ async fn prove_full_stomach(client: &mut DevClientSession, meat: NonZeroU32) -> 
             })
             .map(|entry| entry.handle)
             .ok_or("need=meat-left-for-full-stomach-refusal")?;
-        let used = client.use_item(handle).await?;
+        // Only a busy refusal is sent again; every other refusal ends the probe with its bytes.
+        let (used, disposition, _) =
+            character_prep::use_item_unless_busy(client, handle, Duration::from_secs(10)).await?;
         if used.status != CommandStatus::Accepted {
-            return Err(format!("food command not accepted: {used:?}").into());
+            return Err(format!("food command not accepted: {used:?} meat={before}").into());
         }
-        match used.disposition {
+        match disposition {
             UseDisposition::Full => {
-                food_remaining(client, Some(used.result_server_sequence)).await?;
+                food_remaining(client, Some(used.server_sequence)).await?;
                 let after = quantity(client, meat)?;
                 if after != before {
                     return Err(format!("Full refusal changed meat count {before}->{after}").into());
@@ -494,7 +496,7 @@ async fn prove_full_stomach(client: &mut DevClientSession, meat: NonZeroU32) -> 
             }
             UseDisposition::Committed => wait_quantity(client, meat, before - 1).await?,
             UseDisposition::Exhausted => {
-                food_remaining(client, Some(used.result_server_sequence)).await?;
+                food_remaining(client, Some(used.server_sequence)).await?;
                 let after = quantity(client, meat)?;
                 if after != before {
                     return Err(
@@ -504,11 +506,13 @@ async fn prove_full_stomach(client: &mut DevClientSession, meat: NonZeroU32) -> 
                 client.service_liveness(Duration::from_millis(250)).await?;
                 client.take_events();
             }
-            // A busy durable holder; nothing was eaten, so the player tries again.
-            UseDisposition::Rejected if quantity(client, meat)? == before => {
-                client.service_liveness(Duration::from_millis(250)).await?;
+            _ => {
+                return Err(format!(
+                    "need=Full-without-debit;observed={disposition:?};reply={used:?};meat={before}->{}",
+                    quantity(client, meat)?
+                )
+                .into());
             }
-            _ => return Err(format!("need=Full-without-debit;observed={used:?}").into()),
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("need=Full-without-debit;observed=food-cap-probe-deadline-25s".into());
@@ -560,44 +564,35 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or("bought meat handle absent")?;
     let before_use = quantity(&client, meat)?;
     client.take_events();
-    // A busy durable holder answers Rejected and changes nothing; the player eats again.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    let (mut meal_sent, used) = loop {
-        let sent = tokio::time::Instant::now();
-        let used = client.use_item(handle).await?;
-        if used.disposition != UseDisposition::Rejected
-            || quantity(&client, meat)? != before_use
-            || tokio::time::Instant::now() >= deadline
-        {
-            break (sent, used);
-        }
-        evidence(&format!("C09_FOOD busy first use repeated: {used:?}"));
-        client.service_liveness(Duration::from_millis(50)).await?;
-    };
-    if used.disposition != UseDisposition::Committed {
-        return Err(format!("food USE reply={used:?}").into());
+    // Only a busy refusal is sent again; every other refusal fails the step.
+    let (used, eaten, mut meal_sent) =
+        character_prep::use_item_unless_busy(&mut client, handle, Duration::from_secs(10)).await?;
+    if eaten != UseDisposition::Committed {
+        return Err(format!(
+            "food USE disposition={eaten:?} reply={used:?} meat={before_use}->{}",
+            quantity(&client, meat)?
+        )
+        .into());
     }
     wait_quantity(&mut client, meat, before_use - 1).await?;
-    row.pass(
-        "food-stack-debit",
-        (used.disposition, before_use, before_use - 1),
-    );
-    // A busy durable holder answers Rejected and changes nothing; the player eats again. A reply
+    row.pass("food-stack-debit", (eaten, before_use, before_use - 1));
+    // A busy refusal changes nothing; the player eats again. A reply
     // that took longer than the 200 ms use delay lets the next portion through; the player then
     // eats once more. The refusal the row proves is still Exhausted, with the same stack and
     // vitals, and a second portion inside the delay still fails it.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut late_portions = 0;
-    let (refused, refused_inventory, refused_vitals) = loop {
+    let (refused, disposition, waited, refused_inventory, refused_vitals) = loop {
         let before = quantity(&client, meat)?;
         let vitals = client.actor_vitals().copied();
-        let sent = tokio::time::Instant::now();
-        let refused = client.use_item(handle).await?;
+        let (refused, disposition, sent) =
+            character_prep::use_item_unless_busy(&mut client, handle, Duration::from_secs(10))
+                .await?;
         let waited = meal_sent.elapsed();
         let again = tokio::time::Instant::now() < deadline;
         if again
             && late_portions < 3
-            && refused.disposition == UseDisposition::Committed
+            && disposition == UseDisposition::Committed
             && waited >= FOOD_USE_DELAY
         {
             wait_quantity(&mut client, meat, before - 1).await?;
@@ -607,25 +602,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 "C09_FOOD portion after the use delay: waited_ms={}",
                 waited.as_millis()
             ));
-        } else if again
-            && refused.disposition == UseDisposition::Rejected
-            && quantity(&client, meat)? == before
-        {
-            evidence(&format!("C09_FOOD busy use repeated: {refused:?}"));
-            client.service_liveness(Duration::from_millis(50)).await?;
         } else {
-            break (refused, before, vitals);
+            break (refused, disposition, waited, before, vitals);
         }
     };
-    food_remaining(&mut client, Some(refused.result_server_sequence)).await?;
+    food_remaining(&mut client, Some(refused.server_sequence)).await?;
     if refused.status != CommandStatus::Accepted
-        || refused.disposition != UseDisposition::Exhausted
+        || disposition != UseDisposition::Exhausted
         || quantity(&client, meat)? != refused_inventory
         || client.actor_vitals().copied() != refused_vitals
     {
-        return Err(format!("food refusal reply={refused:?} inventory={refused_inventory}->{} vitals={refused_vitals:?}->{:?}", quantity(&client, meat)?, client.actor_vitals()).into());
+        return Err(format!("food refusal need=Exhausted observed={disposition:?} waited_ms={} use_delay_ms={} late_portions={late_portions} reply={refused:?} inventory={refused_inventory}->{} vitals={refused_vitals:?}->{:?}", waited.as_millis(), FOOD_USE_DELAY.as_millis(), quantity(&client, meat)?, client.actor_vitals()).into());
     }
-    row.pass("food-refusal", refused.disposition);
+    row.pass("food-refusal", disposition);
     let fed = food_remaining(&mut client, None).await?;
     if fed <= 0 {
         return Err(

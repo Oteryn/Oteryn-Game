@@ -394,6 +394,9 @@ async fn attack_damage(
     client: &mut DevClientSession,
     color: Option<PresentationColor>,
 ) -> TestResult<(u64, u32, u32)> {
+    // Returns the damage frame, the mana before the attack and the mana that the first swing took.
+    // The cost is the drop between two served vitals frames, because natural regeneration raises
+    // the same pool between the attack and its damage frame.
     let attacker = own(client)?;
     let victim = target(client)?;
     let before_health = target_health(client, victim).ok_or("target-health-absent")?;
@@ -408,10 +411,19 @@ async fn attack_damage(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     let mut damage_sequence = None;
+    let mut last_mana = before_mana;
+    let mut debit = None;
     let mut shown = Vec::new();
     loop {
         client.service_liveness(Duration::from_millis(40)).await?;
         for event in client.take_events() {
+            if let SessionEvent::ActorVitals(delta) = &event {
+                let spent = last_mana.saturating_sub(delta.value.mana);
+                if spent > 0 && debit.is_none() {
+                    debit = Some(spent);
+                }
+                last_mana = delta.value.mana;
+            }
             if let SessionEvent::Presentation(delta) = &event {
                 shown.extend(
                     delta
@@ -436,17 +448,13 @@ async fn attack_damage(
                 damage_sequence = Some(delta.server_sequence);
             }
         }
-        if let Some(sequence) = damage_sequence
+        if let (Some(sequence), Some(spent)) = (damage_sequence, debit)
             && target_health(client, victim).is_none_or(|health| health < before_health)
         {
-            let after = client
-                .actor_vitals()
-                .ok_or("post-damage-vitals-absent")?
-                .mana;
-            return Ok((sequence, before_mana, after));
+            return Ok((sequence, before_mana, spent));
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("damage-or-hp-delta-timeout:attacker={attacker:?}:target={victim:?}:color={color:?}:reply={reply:?}:from={:?}:target-at={:?}:health={before_health}->{:?}:mana={before_mana}->{:?}:shown={shown:?}",
+            return Err(format!("damage-or-hp-delta-timeout:attacker={attacker:?}:target={victim:?}:color={color:?}:reply={reply:?}:from={:?}:target-at={:?}:health={before_health}->{:?}:mana={before_mana}->{:?}:debit={debit:?}:shown={shown:?}",
                 client.world_spatial().actor_position,
                 client.world_entities().and_then(|view| view.get(&victim)).map(|entry| entry.position),
                 target_health(client, victim),
@@ -529,7 +537,19 @@ async fn consume_one_arrow(client: &mut DevClientSession, arrows: NonZeroU32) ->
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("arrow-drain-attack-reply={reply:?}").into());
     }
-    wait_count(client, arrows, before - 1).await?;
+    if let Err(error) = wait_count(client, arrows, before - 1).await {
+        // An accepted attack that never shoots: say which target it was and where it stands.
+        let target = client
+            .world_entities()
+            .and_then(|entities| entities.get(&victim))
+            .copied();
+        let here = client.world_spatial().actor_position;
+        return Err(format!(
+            "arrow-drain:{error}:before={before}:attack-reply={reply:?}:own-position={here:?}:target={target:?}:combat-state={:?}",
+            client.session_mut().combat_state()
+        )
+        .into());
+    }
     stop(client).await
 }
 async fn stop(client: &mut DevClientSession) -> TestResult {
@@ -627,7 +647,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let wand_count = count(&client, wand)?;
     let wand_xp_before = experience(&mut client).await?;
     let wand_hit = attack_damage(&mut client, Some(PresentationColor::Purple)).await?;
-    if wand_hit.1.checked_sub(WAND_MANA) != Some(wand_hit.2) || count(&client, wand)? != wand_count
+    if wand_hit.2 != WAND_MANA || count(&client, wand)? != wand_count
     {
         return Err(format!("wand-cost-or-custody:observed={wand_hit:?}").into());
     }
@@ -671,7 +691,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let rod_count = count(&client, rod)?;
     let rod_xp_before = experience(&mut client).await?;
     let rod_hit = attack_damage(&mut client, Some(PresentationColor::LightGreen)).await?;
-    if rod_hit.1.checked_sub(ROD_MANA) != Some(rod_hit.2) || count(&client, rod)? != rod_count {
+    if rod_hit.2 != ROD_MANA || count(&client, rod)? != rod_count {
         return Err(format!("rod-cost-or-custody:observed={rod_hit:?}").into());
     }
     let rod_xp = finish_kill(&mut client, rod_xp_before, "rod").await?;
