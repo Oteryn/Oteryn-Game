@@ -1,22 +1,27 @@
-//! S16b — vocation conversion and changed-vocation statistics.
+//! S16b — earned training and level-8 statistics under a fixed vocation.
+//!
+//! The vocation is a required input of character creation (`docs/contracts/
+//! CHARACTER_AUTHORITY_PLATFORM_BOUNDARY.md`), so an admitted Character always has one and no
+//! later choice may convert it. The accepted first choice (skill conversion and refilled pools)
+//! has no client path; `oressa_confirmed_choice_relog_postgres`,
+//! `first_vocation_vitals_dispatch_refills_pools_once_and_restores_after_restart_postgres` and
+//! the `convert_vocation` tests cover it.
 //!
 //! Concrete player scenario derived from the S16b matrix/re-audit row and its
 //! `character_build` owner:
-//! 1. Admit the node-boot Character with no vocation; query GeneralStats,
-//!    trained SkillProgress and live ActorVitals, then walk to Oressa.
-//! 2. Say `hi`, `knight`, `yes` before level 8; require accepted command frames,
+//! 1. Admit the node-boot Character with its base vocation; query GeneralStats and
+//!    trained SkillProgress, then walk to Oressa.
+//! 2. Say `hi`, another vocation, `yes` before level 8; require accepted command frames,
 //!    Oressa's level refusal conversation delta, and unchanged build/stat frames.
 //! 3. Walk to authored rat spawns and issue real ATTACK commands until exactly
 //!    level 8, requiring creature removal plus an XP delta after every kill.
-//! 4. Query the pre-choice skill/ML snapshot, walk back, and say `hi`, `knight`,
-//!    `yes`; require each NPC result/conversation frame and the committed reply.
-//! 5. Require the post-choice GeneralStats and SkillProgress frames to agree,
-//!    show conversion of genuinely earned nonzero training, and require live
-//!    health and mana to be refilled to the level-8 knight maxima (185/90).
-//! 6. Attempt `hi`, `druid`, `yes`; require the second-choice refusal and no
-//!    change to vocation, stats, trained progress, or live maxima.
-//! 7. Logout and freshly admit the Character; re-query every durable frame and
-//!    require the knight vocation, converted skill/ML state and maxima to match.
+//! 4. Require genuinely earned nonzero training, GeneralStats and SkillProgress frames that
+//!    agree, the created vocation, and the level-8 health and mana maxima (185/90).
+//! 5. Walk back and say `hi`, another vocation, `yes`; the level no longer refuses, so require
+//!    the refusal of a second vocation and no change to vocation, stats, trained progress, or
+//!    live maxima.
+//! 6. Logout and freshly admit the Character; re-query every durable frame and
+//!    require the vocation, trained skill/ML state and maxima to match.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
@@ -27,8 +32,8 @@ const ACTIONS: &[&str] = &[
     "initial-snapshots",
     "underlevel-refusal",
     "player-earned-level-eight",
-    "confirmed-conversion",
-    "refilled-changed-stats",
+    "earned-training-kept-vocation",
+    "level-eight-maxima",
     "second-choice-refusal",
     "fresh-admission-durable",
 ];
@@ -243,6 +248,28 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+/// Every vocation shares these health and mana maxima at level 8 (`characters::vitals`).
+const LEVEL_EIGHT_MAXIMA: (u32, u32) = (185, 90);
+
+fn maxima(client: &DevClientSession) -> TestResult<(u32, u32)> {
+    let vitals = client.actor_vitals().ok_or("step maxima missing ActorVitals frame")?;
+    Ok((vitals.max_health, vitals.max_mana))
+}
+
+/// A base vocation that differs from the created one, so a choice that took effect would show.
+fn other_vocation(created: Option<u8>) -> TestResult<&'static str> {
+    use oteryn_protocol_oteryn::cyclopedia_character::vocation_id;
+    use oteryn_protocol_oteryn::tutorial_vocation::VOCATIONS;
+    let created = created.ok_or("step created-vocation missing from GeneralStats")?;
+    if !VOCATIONS.into_iter().any(|name| vocation_id(name) == Some(created)) {
+        return Err(format!("step created-vocation {created} is not a base vocation").into());
+    }
+    VOCATIONS
+        .into_iter()
+        .find(|name| vocation_id(name) != Some(created))
+        .ok_or_else(|| "step created-vocation leaves no other vocation".into())
+}
+
 fn is_fresh_session(initial: [u8; 16], prior: [u8; 16], fresh: [u8; 16]) -> bool {
     fresh != initial && fresh != prior
 }
@@ -256,11 +283,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_character(clients, 0xb0, 0).await?;
     let initial_session = client.join_snapshot().game_session_id;
     let initial = stats(&mut client).await?;
-    let none = oteryn_protocol_oteryn::cyclopedia_character::vocation_id("none")
-        .ok_or("canonical no-vocation id missing")?;
-    if initial.vocation != Some(none) {
-        return Err(format!("step=pre-choice-vocation observed=general-stats-{:?} need=unvocationed-starter source=tools/qualification/node_boot/run.sh:1266", initial.vocation).into());
-    }
+    let other = other_vocation(initial.vocation)?;
+    let question =
+        format!("Do you wish to become a {other}? Say yes to confirm, or no to reconsider.");
     let initial_skills = trained(&mut client).await?;
     assert_consistent(&initial, &initial_skills)?;
     if initial.level >= 8 { return Err(format!("step initial prerequisite already level {}", initial.level).into()); }
@@ -268,7 +293,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     let npc = approach(&mut client, world, &metadata.npcs).await?;
     talk(&mut client, npc, "hi", NpcIntentDisposition::Ok, "Welcome. Ask about a vocation when you are ready to choose.").await?;
-    talk(&mut client, npc, "knight", NpcIntentDisposition::Ok, "Do you wish to become a knight? Say yes to confirm, or no to reconsider.").await?;
+    talk(&mut client, npc, other, NpcIntentDisposition::Ok, &question).await?;
     talk(&mut client, npc, "yes", NpcIntentDisposition::Rejected, "Reach level 8 before making your first vocation choice.").await?;
     if stats(&mut client).await? != initial || trained(&mut client).await? != initial_skills {
         return Err("step underlevel refusal changed stats or trained progress".into());
@@ -282,45 +307,34 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("player-earned-level-eight", &earned);
     let before = stats(&mut client).await?;
     let before_skills = trained(&mut client).await?;
-    if before_skills == initial_skills {
-        return Err(
-            "step=conversion need=skill-or-magic-training-earned-before-vocation-choice".into(),
-        );
+    if before_skills == initial_skills
+        || !before_skills.skills.iter().any(|skill| skill.progress > 0)
+    {
+        return Err(format!("step training need=skill-or-magic-training-earned-before-level-eight observed={before_skills:?}").into());
     }
     assert_consistent(&before, &before_skills)?;
-    let npc = approach(&mut client, world, &metadata.npcs).await?;
-    talk(&mut client, npc, "hi", NpcIntentDisposition::Ok, "Welcome. Ask about a vocation when you are ready to choose.").await?;
-    talk(&mut client, npc, "knight", NpcIntentDisposition::Ok, "Do you wish to become a knight? Say yes to confirm, or no to reconsider.").await?;
-    talk(&mut client, npc, "yes", NpcIntentDisposition::Ok, "Your vocation is now knight.").await?;
-    let after = stats(&mut client).await?;
-    let knight = oteryn_protocol_oteryn::cyclopedia_character::vocation_id("knight")
-        .ok_or("canonical knight vocation id missing")?;
-    if after.vocation != Some(knight) {
-        return Err(format!(
-            "step=confirmed-conversion observed=general-stats-vocation-{:?} need=knight-{knight}",
-            after.vocation
-        )
-        .into());
+    if before != earned || before.vocation != initial.vocation {
+        return Err(format!("step training changed the created vocation or the earned stats: {initial:?}->{earned:?}->{before:?}").into());
     }
-    let after_skills = trained(&mut client).await?;
-    assert_consistent(&after, &after_skills)?;
-    if !before_skills.skills.iter().any(|skill| skill.progress > 0)
-        || before_skills == after_skills
-    {
-        return Err(format!("step conversion missing earned nonzero training or converted delta: {before_skills:?}->{after_skills:?}; server needs to expose the committed conversion").into());
+    row.pass("earned-training-kept-vocation", (&initial_skills, &before_skills));
+    let pools = maxima(&client)?;
+    if pools != LEVEL_EIGHT_MAXIMA {
+        return Err(format!("step level-8 maxima expected {LEVEL_EIGHT_MAXIMA:?}, observed={pools:?}").into());
     }
-    row.pass("confirmed-conversion", (&before_skills, &after_skills));
-    let vitals = *client.actor_vitals().ok_or("step changed stats missing ActorVitals frame")?;
-    if vitals.health != 185 || vitals.max_health != 185 || vitals.mana != 90 || vitals.max_mana != 90 {
-        return Err(format!("step changed stats expected level-8 knight refill 185/90, observed={vitals:?}").into());
-    }
-    row.pass("refilled-changed-stats", vitals);
+    row.pass("level-eight-maxima", pools);
 
+    let npc = approach(&mut client, world, &metadata.npcs).await?;
+    // Creatures on the way can still train a defensive skill, so the refusal has its own baseline.
+    let before = stats(&mut client).await?;
+    let before_skills = trained(&mut client).await?;
+    assert_consistent(&before, &before_skills)?;
     talk(&mut client, npc, "hi", NpcIntentDisposition::Ok, "Welcome. Ask about a vocation when you are ready to choose.").await?;
-    talk(&mut client, npc, "druid", NpcIntentDisposition::Ok, "Do you wish to become a druid? Say yes to confirm, or no to reconsider.").await?;
+    talk(&mut client, npc, other, NpcIntentDisposition::Ok, &question).await?;
+    // The level is reached, so only the vocation that the character already has refuses this. The
+    // server answers both causes with the same line.
     talk(&mut client, npc, "yes", NpcIntentDisposition::Rejected, "Reach level 8 before making your first vocation choice.").await?;
-    if stats(&mut client).await? != after || trained(&mut client).await? != after_skills
-        || client.actor_vitals() != Some(&vitals) {
+    if stats(&mut client).await? != before || trained(&mut client).await? != before_skills
+        || maxima(&client)? != pools {
         return Err("step second-choice refusal changed committed frames".into());
     }
     row.pass("second-choice-refusal", "Rejected + unchanged frames");
@@ -332,13 +346,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         *initial_session.as_bytes(),
         *prior_session.as_bytes(),
         *fresh.join_snapshot().game_session_id.as_bytes(),
-    ) || stats(&mut fresh).await? != after
-        || trained(&mut fresh).await? != after_skills
-        || fresh.actor_vitals() != Some(&vitals)
+    ) || stats(&mut fresh).await? != before
+        || trained(&mut fresh).await? != before_skills
+        || maxima(&fresh)? != pools
     {
-        return Err("step fresh admission did not restore converted stats/progress/vitals".into());
+        return Err("step fresh admission did not restore the vocation, stats, progress or maxima".into());
     }
-    row.pass("fresh-admission-durable", (&after, &after_skills, vitals));
+    row.pass("fresh-admission-durable", (&before, &before_skills, pools));
     logout(&mut fresh).await
 }
 
@@ -347,10 +361,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn conversion_must_reload_in_a_new_session_after_the_commit() {
+    fn trained_state_must_reload_in_a_new_session() {
         assert!(!is_fresh_session([1; 16], [2; 16], [2; 16]));
         assert!(!is_fresh_session([1; 16], [2; 16], [1; 16]));
         assert!(is_fresh_session([1; 16], [2; 16], [3; 16]));
+    }
+
+    #[test]
+    fn a_created_character_has_a_base_vocation_and_another_to_ask_for() -> TestResult {
+        use oteryn_protocol_oteryn::cyclopedia_character::vocation_id;
+        assert_eq!(other_vocation(vocation_id("knight"))?, "sorcerer");
+        assert_eq!(other_vocation(vocation_id("monk"))?, "knight");
+        assert!(other_vocation(vocation_id("none")).is_err());
+        assert!(other_vocation(None).is_err());
+        Ok(())
     }
 
     #[test]
