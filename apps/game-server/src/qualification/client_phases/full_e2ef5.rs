@@ -1395,25 +1395,77 @@ async fn granted_rune(
 /// journey can end below the town, so the way back also uses ladders. Any protection-zone tile
 /// beside the start will do: an NPC can stand on the start tile itself.
 pub(super) async fn rune_cleanup(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let travel: TestResult = async {
-        let from = tile(client.world_spatial().actor_position)?;
-        let path = town_action_route(
-            world,
-            from,
-            |at| {
-                at.floor == TOWN.floor
-                    && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= 3
-                    && world
-                        .base()
-                        .tile(at.x, at.y, at.floor)
-                        .is_some_and(|tile| tile.protection_zone())
-            },
-            true,
-        )
-        .ok_or_else(|| format!("rune journey return route unavailable from {from:?}"))?;
-        walk_town_actions(client, world, &path).await
+    // A cast field, a barrier included, and an attack on a player keep the caster out of every
+    // protection zone while his block runs (spell_item_transaction.rs:2897). The server then
+    // answers a step into one with Blocked, and no frame names the reason. The cleanup starts
+    // after the last such cast, so the block has ended after its full stored length.
+    let block = Duration::from_millis(
+        crate::durability::pvp_state::PVP_BLOCK_MS
+            + crate::durability::pvp_state::PVP_WRITE_AHEAD_SLACK_MS,
+    );
+    let unblocked = tokio::time::Instant::now() + block;
+    while let Err(error) = return_to_protection_zone(client, world).await {
+        if tokio::time::Instant::now() >= unblocked
+            || !at_refused_protection_zone(client, world, &error.to_string())?
+        {
+            return close_rune_journey(client, Err(error)).await;
+        }
+        verdict::Harness::global().bounded_wait(unblocked, "protection-zone-block");
+        evidence("E2EF5_OBSERVATION protection zone entry refused; waiting for the block to end");
+        client.service_liveness(Duration::from_secs(1)).await?;
     }
-    .await;
+    close_rune_journey(client, Ok(())).await
+}
+
+/// Whether `error` is a Blocked step of a player beside, and still outside, a protection zone.
+fn at_refused_protection_zone(
+    client: &DevClientSession,
+    world: &BundleWorld,
+    error: &str,
+) -> TestResult<bool> {
+    let protected = |at: TilePos| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| tile.protection_zone())
+    };
+    let here = tile(client.world_spatial().actor_position)?;
+    Ok(error.contains("disposition: Blocked")
+        && !protected(here)
+        && [
+            StepDirection::North,
+            StepDirection::East,
+            StepDirection::South,
+            StepDirection::West,
+        ]
+        .into_iter()
+        .filter_map(|direction| destination(world, here, direction))
+        .any(protected))
+}
+
+async fn return_to_protection_zone(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = town_action_route(
+        world,
+        from,
+        |at| {
+            at.floor == TOWN.floor
+                && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= 3
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| tile.protection_zone())
+        },
+        true,
+    )
+    .ok_or_else(|| format!("rune journey return route unavailable from {from:?}"))?;
+    walk_town_actions(client, world, &path).await
+}
+
+async fn close_rune_journey(client: &mut DevClientSession, travel: TestResult) -> TestResult {
     let close = player_logout(client).await;
     match (travel, close) {
         (Err(travel), Err(close)) => Err(format!("{travel}; {close}").into()),
@@ -2259,9 +2311,22 @@ async fn barrier_frame(
 ) -> TestResult<(u64, Option<std::num::NonZeroU32>)> {
     use oteryn_protocol_oteryn::world_map::MapDefinition;
     let mut seen = Vec::new();
+    // Every map frame of the wait, and what the last one that carried this tile showed.
+    let mut frames = Vec::new();
+    let mut shown = None;
     loop {
         for event in client.take_events() {
             if let SessionEvent::WorldMap(delta) = &event {
+                frames.push(delta.server_sequence);
+                if let Some(tile) = delta.value.tiles.iter().find(|tile| tile.position == at) {
+                    shown = Some((
+                        delta.server_sequence,
+                        tile.items
+                            .iter()
+                            .map(|item| item.definition)
+                            .collect::<Vec<_>>(),
+                    ));
+                }
                 for tile in &delta.value.tiles {
                     if tile.items.iter().any(|item| {
                         matches!(item.definition, MapDefinition::Item(reference) if references.contains(&reference))
@@ -2286,8 +2351,11 @@ async fn barrier_frame(
             }
         }
         if tokio::time::Instant::now() >= deadline {
+            // A busy server skips a map poll and tells nobody (bundle_map_position.rs:125): with
+            // no frame at all while other domains advanced, the map was not sent.
             return Err(format!(
-                "C16a missing exact barrier map frame: tile={at:?} present={present} after={after} barriers_seen={seen:?}"
+                "C16a missing exact barrier map frame: tile={at:?} present={present} after={after} barriers_seen={seen:?} map_frames={frames:?} tile_shown={shown:?} last_sequence={} expected={references:?}",
+                client.last_server_sequence()
             )
             .into());
         }
@@ -2749,6 +2817,14 @@ fn fire_damage(kind: &oteryn_protocol_oteryn::presentation::PresentationEventKin
         if primary.color == PresentationColor::Orange)
 }
 
+fn damage_points(kind: &oteryn_protocol_oteryn::presentation::PresentationEventKind) -> u64 {
+    use oteryn_protocol_oteryn::presentation::PresentationEventKind;
+    match kind {
+        PresentationEventKind::ValueText { primary, .. } => primary.value,
+        _ => 0,
+    }
+}
+
 fn damage_frames(
     client: &mut DevClientSession,
     source: oteryn_dev_client::EntityRef,
@@ -2926,6 +3002,7 @@ async fn aim_observation(
     let own = own_entity(client)?;
     let until = tokio::time::Instant::now() + Duration::from_millis(700);
     let mut damage = 0;
+    let mut points = 0_u64;
     // The held attack swings with bare hands at an adjacent target; that blow is not the spell.
     let mut fist = false;
     loop {
@@ -2935,6 +3012,7 @@ async fn aim_observation(
                     for event in &delta.value {
                         if attributed_damage(&event.kind, own, target) {
                             if fire_damage(&event.kind) {
+                                points += damage_points(&event.kind);
                                 damage = damage.max(delta.server_sequence);
                             } else {
                                 fist = true;
@@ -2981,8 +3059,11 @@ async fn aim_observation(
             if !expect_hit && damage == 0 {
                 return Ok(client.last_server_sequence());
             }
+            // A creature that died of the blow is shown at 100 % until its kill commits, unless
+            // the server knows its body (composed_admission/world_map.rs:200): `points` tells it
+            // from a hit that left it alive.
             return Err(format!(
-                "directional cast has no attributed damage and HP/removal frames: fire={} fist={fist} health={health}->{:?} own={:?} target={expected_position:?}",
+                "directional cast has no attributed damage and HP/removal frames: fire={} points={points} fist={fist} health={health}->{:?} own={:?} target={expected_position:?}",
                 damage > after_sequence,
                 creature(client, target).and_then(|entry| hp(&entry)).ok(),
                 client.world_spatial().actor_position,
