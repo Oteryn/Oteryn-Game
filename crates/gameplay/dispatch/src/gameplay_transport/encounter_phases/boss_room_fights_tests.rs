@@ -7,6 +7,8 @@ use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
+#[path = "boss_room_ferumbras_tests.rs"]
+mod ferumbras;
 #[path = "boss_room_open_tests.rs"]
 mod open;
 

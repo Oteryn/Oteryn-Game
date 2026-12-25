@@ -399,6 +399,7 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
             (86_400, 36_000, false, 1),
             (86_400, 36_000, false, 1),
             (86_400, 36_000, false, 1),
+            (1_200, 1_728_000, false, 0),
             (300, 0, false, 0),
         ]
     );
