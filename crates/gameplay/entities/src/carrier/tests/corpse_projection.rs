@@ -16,7 +16,7 @@ fn corpse_decay_forgets_only_retired_bindings_under_the_current_owner() {
             .expect("a retained death binds its committed corpse");
     }
     runtime
-        .retain_live_corpse_items(&[uuid_v7(2)])
+        .retain_live_corpse_items(&BTreeSet::from([uuid_v7(2)]))
         .expect("the current owner reconciles a complete live read");
     let visible = runtime.carrier.bound_corpses(None);
     assert_eq!(visible.len(), 1);
@@ -28,7 +28,7 @@ fn corpse_decay_forgets_only_retired_bindings_under_the_current_owner() {
     );
 
     runtime.retire_owner_cycle();
-    assert!(runtime.retain_live_corpse_items(&[]).is_err());
+    assert!(runtime.retain_live_corpse_items(&BTreeSet::new()).is_err());
     assert_eq!(runtime.carrier.bound_corpses(None), visible);
 }
 
@@ -48,7 +48,7 @@ fn committed_pickup_reconciled_before_replay_preserves_corpse_identity() {
         .pop()
         .expect("visible corpse before pickup");
     runtime
-        .retain_live_corpse_items(&[])
+        .retain_live_corpse_items(&BTreeSet::new())
         .expect("reconcile the committed Ground census");
     assert!(runtime.carrier.bound_corpses(None).is_empty());
     assert_eq!(runtime.corpse_item_binding_ids(), vec![item]);
@@ -76,9 +76,94 @@ fn committed_pickup_reconciled_before_replay_preserves_corpse_identity() {
     );
 }
 
+/// A limit that a test can fill. The product has the same one with a greater number.
+const FEW: usize = 64;
+
+fn rewards_of(carrier: &ChannelActorCarrier, actor: ExactActorRef) -> usize {
+    carrier
+        .corpse_projections
+        .death(actor)
+        .map_or(0, |death| death.rewards.len())
+}
+
+/// A body that lies there is not taken from the players for a death that shows none.
+#[test]
+fn a_body_on_the_ground_outlasts_deaths_without_one() {
+    let mut runtime = runtime(4);
+    runtime.carrier.corpse_projections.limit_to(FEW);
+    let body = corpse_actor_at(&runtime.continuity, 1);
+    let place = |runtime: &mut ChannelRuntimeV1, local: u32| {
+        let projection = corpse_projection_at(&runtime.continuity, local);
+        let actor = projection.occurrence.actor;
+        runtime.carrier.retain_corpse_projection(projection);
+        let item = uuid_v7(u64::from(local));
+        runtime
+            .bind_corpse_item(actor, item, "Item", "fixture:corpse", "r1")
+            .expect("bind the corpse");
+    };
+    place(&mut runtime, 1);
+    let max = u32::try_from(FEW).expect("bounded");
+    for local in 2..=3 * max {
+        let projection = corpse_projection_at(&runtime.continuity, local);
+        runtime.carrier.retain_corpse_projection(projection);
+    }
+    assert!(runtime.retains_corpse_projection(body));
+    assert_eq!(runtime.carrier.corpse_projections.len(), FEW);
+
+    // A body that was carried away is no body on the Ground.
+    runtime
+        .set_corpse_item_ground_position(uuid_v7(1), None)
+        .expect("carry the body away");
+    runtime
+        .carrier
+        .retain_corpse_projection(corpse_projection_at(&runtime.continuity, 3 * max + 1));
+    assert!(!runtime.retains_corpse_projection(body));
+    assert!(!runtime.has_corpse_item_binding(uuid_v7(1)));
+
+    // With bodies alone the oldest one goes.
+    for local in 4 * max..=5 * max {
+        place(&mut runtime, local);
+    }
+    assert_eq!(runtime.carrier.bound_corpses(None).len(), FEW);
+    assert!(!runtime.has_corpse_item_binding(uuid_v7(u64::from(4 * max))));
+}
+
+/// A staged spell works on a copy of the carrier. What it does there stays there.
+#[test]
+fn a_copy_of_the_carrier_keeps_its_own_bodies() {
+    let mut runtime = runtime(4);
+    for local in 1..=200_u32 {
+        let projection = corpse_projection_at(&runtime.continuity, local);
+        let actor = projection.occurrence.actor;
+        runtime.carrier.retain_corpse_projection(projection);
+        runtime
+            .bind_corpse_item(
+                actor,
+                uuid_v7(u64::from(local)),
+                "Item",
+                "fixture:corpse",
+                "r1",
+            )
+            .expect("bind the corpse");
+    }
+    let copy = runtime.carrier.corpse_projections.clone();
+    let before = runtime.carrier.bound_corpses(None);
+    assert_eq!(before.len(), 200);
+    runtime
+        .set_corpse_item_ground_position(uuid_v7(7), None)
+        .expect("carry a body away");
+    let projection = corpse_projection_at(&runtime.continuity, 201);
+    runtime.carrier.retain_corpse_projection(projection);
+    assert_eq!(runtime.carrier.bound_corpses(None).len(), 199);
+    assert_eq!(copy.len(), 200);
+    runtime.carrier.corpse_projections = copy;
+    assert_eq!(runtime.carrier.bound_corpses(None), before);
+}
+
 #[test]
 fn evicting_a_corpse_projection_evicts_its_reward_occurrence() {
     let (continuity, mut carrier) = carrier(4);
+    carrier.corpse_projections.limit_to(FEW);
     let context = spawn_position_context(&continuity);
     let actor = |local: u32| {
         ActorRef::from_scoped_owner_parts(
@@ -112,34 +197,28 @@ fn evicting_a_corpse_projection_evicts_its_reward_occurrence() {
     };
     for local in 0..2 {
         carrier.retain_corpse_projection(projection(local));
-        carrier
-            .death_reward_occurrences
-            .push(DeathRewardOccurrence {
+        carrier.corpse_projections.add_reward(
+            ExactActorRef(actor(local)),
+            DeathRewardOccurrence {
                 actor: actor(local),
                 character: [1; 16],
                 occurrence: [2; 16],
-            });
+            },
+        );
     }
-    let max = u32::try_from(MAX_RETAINED_CORPSE_PROJECTIONS).expect("bounded");
+    let max = u32::try_from(FEW).expect("bounded");
     for local in 2..=max {
         carrier.retain_corpse_projection(projection(local));
     }
-    assert_eq!(
-        carrier.corpse_projections.len(),
-        MAX_RETAINED_CORPSE_PROJECTIONS
-    );
+    assert_eq!(carrier.corpse_projections.len(), FEW);
     assert!(
         carrier
-            .death_reward_occurrences
-            .iter()
-            .all(|reward| reward.actor != actor(0))
+            .corpse_projections
+            .death(ExactActorRef(actor(0)))
+            .is_none()
     );
-    assert!(
-        carrier
-            .death_reward_occurrences
-            .iter()
-            .any(|reward| reward.actor == actor(1))
-    );
+    assert_eq!(carrier.corpse_projections.reward_count(), 1);
+    assert_eq!(rewards_of(&carrier, ExactActorRef(actor(1))), 1);
 }
 
 /// Codex 4248192466 (LOOT-LIVE-1): a projection pinned by an accepted kill settlement
@@ -149,34 +228,28 @@ fn evicting_a_corpse_projection_evicts_its_reward_occurrence() {
 #[test]
 fn a_pinned_corpse_projection_survives_newer_projections_until_unpinned() {
     let (continuity, mut carrier) = carrier(4);
+    carrier.corpse_projections.limit_to(FEW);
     let pinned = corpse_actor_at(&continuity, 0);
     carrier.retain_corpse_projection(corpse_projection_at(&continuity, 0));
-    carrier
-        .death_reward_occurrences
-        .push(DeathRewardOccurrence {
+    carrier.corpse_projections.add_reward(
+        pinned,
+        DeathRewardOccurrence {
             actor: pinned.0,
             character: [1; 16],
             occurrence: [2; 16],
-        });
+        },
+    );
     assert_eq!(carrier.pin_corpse_projection_inner(pinned), Ok(()));
     // Pinning again is a no-op.
     assert_eq!(carrier.pin_corpse_projection_inner(pinned), Ok(()));
     assert_eq!(carrier.corpse_projection_pins, vec![pinned]);
-    let max = u32::try_from(MAX_RETAINED_CORPSE_PROJECTIONS).expect("bounded");
+    let max = u32::try_from(FEW).expect("bounded");
     for local in 1..=2 * max {
         carrier.retain_corpse_projection(corpse_projection_at(&continuity, local));
     }
     assert!(carrier.retains_corpse_projection(pinned));
-    assert!(
-        carrier
-            .death_reward_occurrences
-            .iter()
-            .any(|reward| reward.actor == pinned.0)
-    );
-    assert_eq!(
-        carrier.corpse_projections.len(),
-        MAX_RETAINED_CORPSE_PROJECTIONS + 1
-    );
+    assert_eq!(rewards_of(&carrier, pinned), 1);
+    assert_eq!(carrier.corpse_projections.len(), FEW + 1);
     assert!(!carrier.retains_corpse_projection(corpse_actor_at(&continuity, max)));
     assert!(carrier.retains_corpse_projection(corpse_actor_at(&continuity, max + 1)));
 
@@ -184,23 +257,16 @@ fn a_pinned_corpse_projection_survives_newer_projections_until_unpinned() {
     assert!(carrier.corpse_projection_pins.is_empty());
     carrier.retain_corpse_projection(corpse_projection_at(&continuity, 2 * max + 1));
     assert!(!carrier.retains_corpse_projection(pinned));
-    assert!(
-        carrier
-            .death_reward_occurrences
-            .iter()
-            .all(|reward| reward.actor != pinned.0)
-    );
-    assert_eq!(
-        carrier.corpse_projections.len(),
-        MAX_RETAINED_CORPSE_PROJECTIONS
-    );
+    assert_eq!(carrier.corpse_projections.reward_count(), 0);
+    assert_eq!(carrier.corpse_projections.len(), FEW);
 }
 
 /// Codex 4248192466: at most `MAX_PINNED_CORPSE_PROJECTIONS` pins, each on a retained
-/// projection of this generation, so `corpse_projections` never holds more than 128.
+/// projection of this generation, so `corpse_projections` has a bound with them too.
 #[test]
 fn corpse_projection_pins_are_bounded_and_name_retained_projections() {
     let (continuity, mut carrier) = carrier(4);
+    carrier.corpse_projections.limit_to(FEW);
     let max = u32::try_from(MAX_PINNED_CORPSE_PROJECTIONS).expect("bounded");
     assert_eq!(
         carrier.pin_corpse_projection_inner(corpse_actor_at(&continuity, 0)),
@@ -224,7 +290,7 @@ fn corpse_projection_pins_are_bounded_and_name_retained_projections() {
     }
     assert_eq!(
         carrier.corpse_projections.len(),
-        MAX_PINNED_CORPSE_PROJECTIONS + MAX_RETAINED_CORPSE_PROJECTIONS
+        MAX_PINNED_CORPSE_PROJECTIONS + FEW
     );
     assert!(
         (0..max)
@@ -312,7 +378,7 @@ fn ground_timer_preserves_carried_binding_for_pinned_settlement_replay() {
                 .expect("publish carried custody");
         }
         channel
-            .retain_live_corpse_items(&[])
+            .retain_live_corpse_items(&BTreeSet::new())
             .expect("Ground timer observed no corpse");
         channel
             .bind_corpse_item(actor, item, "Item", "fixture:corpse", "r1")

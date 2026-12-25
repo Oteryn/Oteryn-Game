@@ -436,9 +436,9 @@ mod tests {
         );
         let cache = LoopGroundCache::default();
         cache.store(cache.cached().0, &moved_view);
-        cache.reconcile_ground_corpses(scope, &[id(3)]);
+        cache.reconcile_ground_corpses(scope, &std::collections::BTreeSet::from([id(3)]));
         assert!(cache.cached().1.is_some());
-        cache.reconcile_ground_corpses(scope, &[]);
+        cache.reconcile_ground_corpses(scope, &std::collections::BTreeSet::new());
         assert!(
             cache.cached().1.is_none(),
             "the timer removes a stale relocated corpse"

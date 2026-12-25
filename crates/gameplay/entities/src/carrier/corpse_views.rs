@@ -1,3 +1,4 @@
+use super::corpse_store::RetainedDeath;
 use super::*;
 
 /// MAP-ITEM-REF-1 Part B: the durable corpse Item a projected death materialized as. The runtime
@@ -29,8 +30,8 @@ pub(super) struct CorpseItemBinding {
     // Original MINT binding stays immutable when the displayed Item transforms.
     minted_item: RuntimeCorpseItem,
     pub(super) item: RuntimeCorpseItem,
-    ground_position: Option<MovementLocalPosition>,
-    revision: u64,
+    pub(super) ground_position: Option<MovementLocalPosition>,
+    pub(super) revision: u64,
 }
 
 impl ChannelActorCarrier {
@@ -48,41 +49,27 @@ impl ChannelActorCarrier {
         {
             return Err(CarrierError::CommittedLethalUnavailable);
         }
-        let projection = self
+        let death = self
             .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)
+            .death(actor)
             .ok_or(CarrierError::CommittedLethalUnavailable)?;
-        let position = projection.position();
-        let revision = projection.position_revision();
-        if let Some(bound) = self
-            .corpse_item_bindings
-            .iter()
-            .find(|binding| binding.actor == actor)
-        {
+        if let Some(bound) = &death.binding {
             return if bound.minted_item == item {
                 Ok(())
             } else {
                 Err(CarrierError::CorpseProjectionConflict)
             };
         }
+        let position = death.projection.position();
+        let revision = death.projection.position_revision();
         if self
-            .corpse_item_bindings
-            .iter()
-            .any(|binding| binding.item.item_instance_id == item.item_instance_id)
+            .corpse_projections
+            .of_item(item.item_instance_id)
+            .is_some()
         {
             return Err(CarrierError::CorpseProjectionConflict);
         }
-        let projections = &self.corpse_projections;
-        self.corpse_item_bindings.retain(|binding| {
-            projections
-                .iter()
-                .any(|projection| projection.occurrence.actor == binding.actor)
-        });
-        self.corpse_item_bindings
-            .try_reserve(1)
-            .map_err(|_| CarrierError::AllocationFailed)?;
-        self.corpse_item_bindings.push(CorpseItemBinding {
+        self.corpse_projections.bind(CorpseItemBinding {
             actor,
             minted_item: item.clone(),
             item,
@@ -96,42 +83,27 @@ impl ChannelActorCarrier {
         &self,
         context: Option<PreProductionPositionContext>,
     ) -> Vec<VisibleRuntimeCorpse> {
-        self.bound_corpses_where(context, |_| true)
-    }
-
-    /// The corpses whose place `shown` accepts. The others are neither copied nor searched for.
-    fn bound_corpses_where(
-        &self,
-        context: Option<PreProductionPositionContext>,
-        shown: impl Fn(MovementLocalPosition) -> bool,
-    ) -> Vec<VisibleRuntimeCorpse> {
-        let bindings = self
-            .corpse_item_bindings
-            .iter()
-            .filter_map(|binding| Some((binding, binding.ground_position.filter(|at| shown(*at))?)))
-            .collect::<Vec<_>>();
-        if bindings.is_empty() {
-            return Vec::new();
-        }
         self.corpse_projections
-            .iter()
-            .filter(|projection| {
-                context.is_none_or(|context| projection.position.context == context)
-            })
-            .filter_map(|projection| {
-                let actor = projection.occurrence.actor;
-                let (binding, position) = bindings
-                    .iter()
-                    .find(|(binding, _)| binding.actor == actor)?;
-                Some(VisibleRuntimeCorpse {
-                    identity: actor.corpse_identity(),
-                    position: *position,
-                    revision: binding.revision,
-                    item: binding.item.clone(),
-                })
-            })
+            .on_ground()
+            .filter_map(|death| shown_corpse(death, context))
             .collect()
     }
+}
+
+/// `death` as players see its body. `None`: nothing of it lies on the Ground of `context`.
+fn shown_corpse(
+    death: &RetainedDeath,
+    context: Option<PreProductionPositionContext>,
+) -> Option<VisibleRuntimeCorpse> {
+    let binding = death.binding.as_ref()?;
+    context
+        .is_none_or(|context| death.projection.position.context == context)
+        .then_some(VisibleRuntimeCorpse {
+            identity: binding.actor.corpse_identity(),
+            position: binding.ground_position?,
+            revision: binding.revision,
+            item: binding.item.clone(),
+        })
 }
 
 impl ChannelRuntimeV1 {
@@ -228,21 +200,23 @@ impl ChannelRuntimeV1 {
             .ok_or(CarrierError::PlanConflict)?;
         if !completed.current_for(self)
             || self.carrier.source_corpse_projection_pin.as_ref() != Some(completed.begin())
-            || !self.carrier.corpse_item_bindings.iter().any(|binding| {
-                binding.actor == completed.actor()
-                    && binding.minted_item.family == "Item"
-                    && binding.minted_item.production_key == corpse
-                    && binding.minted_item.revision_ref == "definition-r1"
-            })
+            || !self
+                .carrier
+                .corpse_projections
+                .death(completed.actor())
+                .and_then(|death| death.binding.as_ref())
+                .is_some_and(|binding| {
+                    binding.minted_item.family == "Item"
+                        && binding.minted_item.production_key == corpse
+                        && binding.minted_item.revision_ref == "definition-r1"
+                })
         {
             return Err(CarrierError::PlanConflict);
         }
         if corpse == "oteryn:item.tibia.i33891" {
             // Its exact binding above proves the physical ACK. Mortal Essence
             // stays a plain Ground Item, never an openable corpse projection.
-            self.carrier
-                .corpse_item_bindings
-                .retain(|binding| binding.actor != completed.actor());
+            self.carrier.corpse_projections.unbind(completed.actor());
         }
         self.carrier.source_corpse_projection_pin = None;
         Ok(())
@@ -261,9 +235,9 @@ impl ChannelRuntimeV1 {
             || self.carrier.source_corpse_projection_pin.as_ref() != Some(completed.begin())
             || self
                 .carrier
-                .corpse_item_bindings
-                .iter()
-                .any(|binding| binding.actor == completed.actor())
+                .corpse_projections
+                .death(completed.actor())
+                .is_some_and(|death| death.binding.is_some())
         {
             return Err(CarrierError::PlanConflict);
         }
@@ -288,11 +262,7 @@ impl ChannelRuntimeV1 {
 
     /// Retained death position for observer publication after the live slot is removed.
     pub fn projected_death_actor(&self, actor: ExactActorRef) -> Option<VisibleRuntimeActor> {
-        let projection = self
-            .carrier
-            .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)?;
+        let projection = self.carrier.corpse_projections.get(actor)?;
         (projection.position.context == self.pinned_position_context()).then(|| {
             VisibleRuntimeActor {
                 actor,
@@ -312,10 +282,7 @@ impl ChannelRuntimeV1 {
 
     /// [`Self::knows_creature_death`] of an actor already resolved: reads its own slot.
     pub fn knows_death_of(&self, actor: ExactActorRef) -> bool {
-        self.carrier
-            .corpse_projections
-            .iter()
-            .any(|corpse| corpse.occurrence.actor == actor)
+        self.carrier.corpse_projections.contains(actor)
             || usize::try_from(actor.actor_local_id())
                 .ok()
                 .and_then(|id| self.carrier.slots.get(id.checked_sub(1)?))
@@ -346,8 +313,8 @@ impl ChannelRuntimeV1 {
         };
         self.carrier
             .corpse_projections
-            .iter()
-            .any(|corpse| matches(corpse.occurrence.actor))
+            .placed_as(identity)
+            .is_some_and(|death| matches(death.projection.occurrence.actor))
             || self.carrier.occupied.iter().any(|index| {
                 let Some(Slot::CreatureOccupied {
                     health,
@@ -384,28 +351,35 @@ impl ChannelRuntimeV1 {
         centre: MovementLocalPosition,
         reach: u16,
     ) -> Vec<VisibleRuntimeCorpse> {
-        let reach = u32::from(reach);
+        let context = Some(self.pinned_position_context());
+        let distance = u32::from(reach);
         self.carrier
-            .bound_corpses_where(Some(self.pinned_position_context()), |at| {
-                at.x.abs_diff(centre.x) <= reach && at.y.abs_diff(centre.y) <= reach
+            .corpse_projections
+            .on_ground_near(centre, reach)
+            .filter_map(|death| shown_corpse(death, context))
+            .filter(|corpse| {
+                corpse.position.x.abs_diff(centre.x) <= distance
+                    && corpse.position.y.abs_diff(centre.y) <= distance
             })
+            .collect()
+    }
+
+    /// The corpse `item` as [`Self::visible_corpses`] shows it.
+    pub fn visible_corpse_item(&self, item: [u8; 16]) -> Option<VisibleRuntimeCorpse> {
+        shown_corpse(
+            self.carrier.corpse_projections.of_item(item)?,
+            Some(self.pinned_position_context()),
+        )
     }
 
     /// Include carried bindings so an interrupted drop can be reconciled.
     pub fn corpse_item_binding_ids(&self) -> Vec<[u8; 16]> {
-        self.carrier
-            .corpse_item_bindings
-            .iter()
-            .map(|binding| binding.item.item_instance_id)
-            .collect()
+        self.carrier.corpse_projections.item_ids()
     }
 
     /// A carried corpse retains its binding while absent from the visible Ground list.
     pub fn has_corpse_item_binding(&self, item: [u8; 16]) -> bool {
-        self.carrier
-            .corpse_item_bindings
-            .iter()
-            .any(|binding| binding.item.item_instance_id == item)
+        self.carrier.corpse_projections.of_item(item).is_some()
     }
 
     /// Refresh an existing projection from the current durable Item definition.
@@ -419,16 +393,15 @@ impl ChannelRuntimeV1 {
         revision_ref: &str,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        if let Some(binding) = self
-            .carrier
-            .corpse_item_bindings
-            .iter_mut()
-            .find(|binding| binding.item.item_instance_id == item_instance_id)
-        {
-            binding.item.family = family.to_owned();
-            binding.item.production_key = production_key.to_owned();
-            binding.item.revision_ref = revision_ref.to_owned();
-        }
+        self.carrier.corpse_projections.show_as(
+            item_instance_id,
+            RuntimeCorpseItem {
+                item_instance_id,
+                family: family.to_owned(),
+                production_key: production_key.to_owned(),
+                revision_ref: revision_ref.to_owned(),
+            },
+        );
         Ok(())
     }
 
@@ -450,39 +423,41 @@ impl ChannelRuntimeV1 {
         position: Option<MovementLocalPosition>,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        if let Some(binding) = self
-            .carrier
-            .corpse_item_bindings
-            .iter_mut()
-            .find(|binding| binding.item.item_instance_id == item_instance_id)
-            && binding.ground_position != position
-        {
-            binding.ground_position = position;
-            binding.revision = binding.revision.saturating_add(1);
-        }
+        self.carrier
+            .corpse_projections
+            .move_item(item_instance_id, position);
         Ok(())
     }
 
     /// Reconcile visible bindings against the owner's complete durable Ground read.
     /// The caller holds the Channel's item writer lane through both steps. A
     /// hidden binding can be carried, so preserve its MINT identity for replay
-    /// and a later drop until the bounded death projection is evicted.
-    pub fn retain_live_corpse_items(&mut self, live: &[[u8; 16]]) -> Result<(), CarrierError> {
+    /// and a later drop until the bounded death projection is evicted. Answers whether a body
+    /// left the view. This walks every body.
+    pub fn retain_live_corpse_items(
+        &mut self,
+        live: &BTreeSet<[u8; 16]>,
+    ) -> Result<bool, CarrierError> {
         self.owner_fence()?;
-        for binding in &mut self.carrier.corpse_item_bindings {
-            if binding.ground_position.is_some() && !live.contains(&binding.item.item_instance_id) {
-                binding.ground_position = None;
-                binding.revision = binding.revision.saturating_add(1);
-            }
+        let gone: Vec<_> = self
+            .carrier
+            .corpse_projections
+            .on_ground()
+            .filter_map(|death| Some(death.binding.as_ref()?.item.item_instance_id))
+            .filter(|item| !live.contains(item))
+            .collect();
+        for item in &gone {
+            self.carrier.corpse_projections.move_item(*item, None);
         }
-        Ok(())
+        Ok(!gone.is_empty())
     }
 
     /// MAP-ITEM-REF-1 Part B: the bound corpse whose [`ExactActorRef::corpse_identity`] is
     /// `identity`, as [`Self::visible_corpses`] shows it. Read-only.
     pub fn bound_corpse(&self, identity: [u8; 16]) -> Option<VisibleRuntimeCorpse> {
-        self.visible_corpses()
-            .into_iter()
-            .find(|corpse| corpse.identity == identity)
+        shown_corpse(
+            self.carrier.corpse_projections.corpse(identity)?,
+            Some(self.pinned_position_context()),
+        )
     }
 }

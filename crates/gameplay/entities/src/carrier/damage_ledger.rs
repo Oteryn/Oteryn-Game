@@ -1542,11 +1542,7 @@ impl ChannelActorCarrier {
                 projection: original.clone(),
             });
         }
-        if let Some(existing) = self
-            .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == ExactActorRef(actor_ref))
-        {
+        if let Some(existing) = self.corpse_projections.get(ExactActorRef(actor_ref)) {
             return Ok(CommittedLethalReceipt {
                 projection: RuntimeCorpseProjection {
                     occurrence: CreatureDeathOccurrenceRef {
@@ -1653,11 +1649,7 @@ impl ChannelActorCarrier {
         if self.is_native_summon(actor) {
             return Err(CarrierError::SummonHasNoRewards);
         }
-        if self
-            .corpse_projections
-            .iter()
-            .any(|projection| projection.occurrence.actor == actor)
-        {
+        if self.corpse_projections.contains(actor) {
             return self.existing_corpse_projection(&receipt);
         }
         self.validate_summon_actor(continuity, actor)?;
@@ -1675,9 +1667,9 @@ impl ChannelActorCarrier {
         self.cascade_native_summon_deaths(continuity, actor)?;
         let projected = receipt.projection;
         let death_at_ms = projected.death_at_ms;
-        // Bounded FIFO retention (`MAX_RETAINED_CORPSE_PROJECTIONS`): a retained projection
-        // deliberately outlives its actor's slot (lost-response replay, above), so this Vec is
-        // not otherwise pruned; evict the oldest unpinned entry rather than grow without bound
+        // Bounded retention (`MAX_RETAINED_CORPSE_PROJECTIONS`): a retained projection
+        // deliberately outlives its actor's slot (lost-response replay, above), so it is not
+        // otherwise pruned; evict an old unpinned entry rather than grow without bound
         // (a pinned one is an accepted kill settlement's, Codex 4248192466). The
         // evicted death's memoized reward occurrence goes with it: a reward occurrence never
         // outlives, and is never evicted independently of, its projection, so a retained
@@ -1702,7 +1694,7 @@ impl ChannelActorCarrier {
             return Err(CarrierError::InjectedCorpseResponseFailure);
         }
         self.corpse_projections
-            .last()
+            .get(actor)
             .ok_or(CarrierError::CorpseProjectionConflict)
     }
     fn existing_corpse_projection(
@@ -1712,8 +1704,7 @@ impl ChannelActorCarrier {
         let actor = receipt.projection.occurrence.actor;
         let existing = self
             .corpse_projections
-            .iter()
-            .find(|projection| projection.occurrence.actor == actor)
+            .get(actor)
             .ok_or(CarrierError::CorpseProjectionConflict)?;
         if existing == &receipt.projection {
             Ok(existing)
@@ -1721,53 +1712,30 @@ impl ChannelActorCarrier {
             Err(CarrierError::CorpseProjectionConflict)
         }
     }
-    /// Codex 4248192466: the eviction takes the oldest unpinned projection, so a projection that
-    /// an accepted kill settlement still binds to survives any number of newer deaths (a full
-    /// kill queue's, a familiar's, an encounter's). At most `MAX_RETAINED_CORPSE_PROJECTIONS`
+    /// Codex 4248192466: the eviction takes an unpinned projection, so one that an accepted kill
+    /// settlement still binds to survives any number of newer deaths (a full kill queue's, a
+    /// familiar's, an encounter's). At most `MAX_RETAINED_CORPSE_PROJECTIONS`
     /// unpinned and `MAX_PINNED_CORPSE_PROJECTIONS` ordinary pinned projections are retained,
     /// plus at most one independently pinned canonical source corpse.
     pub(super) fn retain_corpse_projection(&mut self, projected: RuntimeCorpseProjection) {
-        while self.unpinned_corpse_projections() >= MAX_RETAINED_CORPSE_PROJECTIONS {
-            let pins = &self.corpse_projection_pins;
-            let source = self
-                .source_corpse_projection_pin
-                .as_ref()
-                .map(|seal| seal.actor());
-            let Some(index) = self.corpse_projections.iter().position(|projection| {
-                !pins.contains(&projection.occurrence.actor)
-                    && source != Some(projection.occurrence.actor)
-            }) else {
-                break;
-            };
-            let evicted = self.corpse_projections.remove(index).occurrence.actor.0;
-            self.death_reward_occurrences
-                .retain(|reward| reward.actor != evicted);
-        }
-        self.corpse_projections.push(projected);
-    }
-    fn unpinned_corpse_projections(&self) -> usize {
-        self.corpse_projections
-            .iter()
-            .filter(|projection| {
-                !self
-                    .corpse_projection_pins
-                    .contains(&projection.occurrence.actor)
-                    && self
-                        .source_corpse_projection_pin
-                        .as_ref()
-                        .is_none_or(|seal| seal.actor() != projection.occurrence.actor)
-            })
-            .count()
+        let pins = &self.corpse_projection_pins;
+        let source = self
+            .source_corpse_projection_pin
+            .as_ref()
+            .map(|seal| seal.actor())
+            .filter(|source| !pins.contains(source) && self.corpse_projections.contains(*source));
+        self.corpse_projections.retain(
+            projected,
+            pins.len() + usize::from(source.is_some()),
+            |actor| pins.contains(&actor) || source == Some(actor),
+        );
     }
     /// Whether `actor`'s committed death is projected and retained in this world, Channel and
     /// scope generation.
     pub(super) fn retains_corpse_projection(&self, actor: ExactActorRef) -> bool {
         actor.runtime_scope() == self.runtime_scope
             && actor.scope_generation() == self.scope_generation
-            && self
-                .corpse_projections
-                .iter()
-                .any(|projection| projection.occurrence.actor == actor)
+            && self.corpse_projections.contains(actor)
     }
     pub(super) fn pin_corpse_projection_inner(
         &mut self,
@@ -1815,18 +1783,11 @@ impl ChannelActorCarrier {
         if self.is_native_summon(ExactActorRef(actor_ref)) {
             return Err(CarrierError::SummonHasNoRewards);
         }
-        let committed = self
+        let death = self
             .corpse_projections
-            .iter()
-            .any(|projection| projection.occurrence.actor == ExactActorRef(actor_ref));
-        if !committed {
-            return Err(CarrierError::CommittedLethalUnavailable);
-        }
-        if let Some(existing) = self
-            .death_reward_occurrences
-            .iter()
-            .find(|entry| entry.actor == actor_ref)
-        {
+            .death(ExactActorRef(actor_ref))
+            .ok_or(CarrierError::CommittedLethalUnavailable)?;
+        if let Some(existing) = death.rewards.first() {
             return if existing.character == character {
                 Ok((existing.occurrence, false))
             } else {
@@ -1845,35 +1806,29 @@ impl ChannelActorCarrier {
         if self.is_native_summon(ExactActorRef(actor_ref)) {
             return Err(CarrierError::SummonHasNoRewards);
         }
-        if !self
+        let death = self
             .corpse_projections
+            .death(ExactActorRef(actor_ref))
+            .ok_or(CarrierError::CommittedLethalUnavailable)?;
+        if let Some(existing) = death
+            .rewards
             .iter()
-            .any(|p| p.occurrence.actor == ExactActorRef(actor_ref))
-        {
-            return Err(CarrierError::CommittedLethalUnavailable);
-        }
-        if let Some(existing) = self
-            .death_reward_occurrences
-            .iter()
-            .find(|e| e.actor == actor_ref && e.character == character)
+            .find(|reward| reward.character == character)
         {
             return Ok((existing.occurrence, false));
         }
-        if self
-            .death_reward_occurrences
-            .iter()
-            .filter(|e| e.actor == actor_ref)
-            .count()
-            >= 50
-        {
+        if death.rewards.len() >= 50 {
             return Err(CarrierError::CapacityExceeded);
         }
         let occurrence = mint_reward_occurrence_bytes(actor_ref, character);
-        self.death_reward_occurrences.push(DeathRewardOccurrence {
-            actor: actor_ref,
-            character,
-            occurrence,
-        });
+        self.corpse_projections.add_reward(
+            ExactActorRef(actor_ref),
+            DeathRewardOccurrence {
+                actor: actor_ref,
+                character,
+                occurrence,
+            },
+        );
         Ok((occurrence, true))
     }
 }

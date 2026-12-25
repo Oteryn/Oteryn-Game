@@ -1319,10 +1319,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let runtime = self.runtime.lock().await;
             match target {
                 ItemKey::Entity(identity) => runtime.bound_corpse(identity),
-                ItemKey::Instance(item) => runtime
-                    .visible_corpses()
-                    .into_iter()
-                    .find(|corpse| corpse.item.item_instance_id == item),
+                ItemKey::Instance(item) => runtime.visible_corpse_item(item),
                 _ => None,
             }
         };

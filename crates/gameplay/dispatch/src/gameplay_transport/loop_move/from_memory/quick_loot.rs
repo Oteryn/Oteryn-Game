@@ -411,15 +411,15 @@ fn corpses_in_reach(
     runtime: &crate::foundation::ChannelRuntimeV1,
     actor: ExactActorRef,
 ) -> Option<Vec<[u8; 16]>> {
-    let own = runtime.read_actor_position(actor).ok()?.position();
+    let centre = runtime.read_actor_position(actor).ok()?.position();
     let own = ActorPosition {
-        x: own.x,
-        y: own.y,
-        floor: own.floor,
+        x: centre.x,
+        y: centre.y,
+        floor: centre.floor,
     };
     Some(
         runtime
-            .visible_corpses()
+            .visible_corpses_near(centre, 1)
             .into_iter()
             .filter(|corpse| {
                 within_reach(

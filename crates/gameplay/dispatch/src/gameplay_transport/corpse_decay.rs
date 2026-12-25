@@ -5,6 +5,7 @@ use crate::durability::item_decay_retire::{
     CorpseDecayDeadline, CorpseDecayFence, DECAYED_CORPSES_PER_BATCH,
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// How long one round of the clock goes on while corpses are due. A round is due every second.
@@ -114,7 +115,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CorpseDecayFence,
         due: &[&CorpseDecayDeadline],
         most: usize,
-    ) -> Vec<[u8; 16]> {
+    ) -> BTreeSet<[u8; 16]> {
         // The lane is held here, so nobody waits for the save of loot. Such a corpse stays due.
         let ids: Vec<_> = due
             .iter()
@@ -127,10 +128,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .take(most)
             .collect();
         let Some(&first) = ids.first() else {
-            return Vec::new();
+            return BTreeSet::new();
         };
         let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&ids)) else {
-            return Vec::new();
+            return BTreeSet::new();
         };
         // One corpse alone goes this way too: the single route retires what lies in a corpse in
         // transactions of its own, so a corpse that is refused in the end would stay empty.
@@ -147,7 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             done.refused
                         ));
                     }
-                    return done.retired;
+                    return done.retired.into_iter().collect();
                 }
                 // Nothing is known about any of them. One corpse by itself shows its own reason.
                 Err(error) => super::operator_event(&format!(
@@ -161,10 +162,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .retire_decayed_corpse(permit, self.character, self.holder, fence, first)
             .await
         {
-            Ok(_) => vec![first],
+            Ok(_) => BTreeSet::from([first]),
             Err(error) => {
                 super::operator_event(&format!("corpse_decay_retire_deferred reason={error}"));
-                Vec::new()
+                BTreeSet::new()
             }
         }
     }
@@ -189,7 +190,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         };
-        let mut live: Vec<_> = schedule
+        let mut live: BTreeSet<_> = schedule
             .corpses
             .iter()
             .map(|corpse| corpse.corpse_item_instance_id)
@@ -276,7 +277,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     CheckoutOutcome::Acquired(mut exact) => {
                         if let Some(row) = exact.corpses.pop() {
-                            live.push(row.corpse_item_instance_id);
+                            live.insert(row.corpse_item_instance_id);
                             schedule.corpses.push(row);
                         } else {
                             confirmed_absent = Some(item);
@@ -298,22 +299,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
             && runtime.binding().runtime_scope() == fence.runtime_scope
         {
-            let removed_from_view = retired
-                || ((schedule.complete || confirmed_absent.is_some())
-                    && runtime.visible_corpses().iter().any(|corpse| {
-                        let item = corpse.item.item_instance_id;
-                        confirmed_absent == Some(item)
-                            || (schedule.complete && !live.contains(&item))
-                    }));
+            let mut removed_from_view = retired;
             // A cache containing off-page items must be rebuilt from Ground custody.
             self.states
                 .loop_ground
                 .reconcile_ground_corpses(fence.runtime_scope, &live);
             if let Some(item) = confirmed_absent {
+                removed_from_view |= runtime.visible_corpse_item(item).is_some();
                 let _ = runtime.set_corpse_item_ground_position(item, None);
             }
             if schedule.complete {
-                let _ = runtime.retain_live_corpse_items(&live);
+                removed_from_view |= runtime.retain_live_corpse_items(&live).unwrap_or(false);
             }
             for corpse in &schedule.corpses {
                 if !live.contains(&corpse.corpse_item_instance_id) {

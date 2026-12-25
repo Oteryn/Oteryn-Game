@@ -781,7 +781,7 @@ impl LoopGroundCache {
     pub(super) fn reconcile_ground_corpses(
         &self,
         scope: crate::foundation::RuntimeScopeRefV1,
-        live: &[[u8; 16]],
+        live: &std::collections::BTreeSet<[u8; 16]>,
     ) {
         if let Ok(mut state) = self.state.lock()
             && state.current.as_ref().is_some_and(|current| {

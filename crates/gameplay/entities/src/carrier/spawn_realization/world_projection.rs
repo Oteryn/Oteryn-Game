@@ -28,10 +28,9 @@ impl ChannelRuntimeV1 {
         self.owner_fence()?;
         let Some(dead) = self
             .carrier
-            .corpse_item_bindings
-            .iter()
-            .find(|binding| binding.item.item_instance_id == item)
-            .map(|binding| binding.actor)
+            .corpse_projections
+            .of_item(item)
+            .map(|death| death.projection.occurrence.actor)
         else {
             return Ok(false);
         };

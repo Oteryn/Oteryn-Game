@@ -229,10 +229,7 @@ pub(super) fn bound_corpse_for_key(
 ) -> Option<VisibleRuntimeCorpse> {
     match key {
         ItemKey::Entity(identity) => runtime.bound_corpse(identity),
-        ItemKey::Instance(item_id) => runtime
-            .visible_corpses()
-            .into_iter()
-            .find(|corpse| corpse.item.item_instance_id == item_id),
+        ItemKey::Instance(item_id) => runtime.visible_corpse_item(item_id),
         _ => None,
     }
 }
