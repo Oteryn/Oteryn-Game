@@ -544,6 +544,13 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             return Err(ClockCheckpointError::rejected("equipped mana shield"));
         }
         let mut clocks = self.states.timed_items.sessions.lock().await;
+        // An equip from memory may have come since the read. It changes the clocks under the same
+        // guard, so none of its clocks is dropped here.
+        let equipment = if house {
+            equipment
+        } else {
+            self.states.owner_copies.wears(session, equipment)
+        };
         let clock = clocks.entry(session).or_default();
         let held: HashSet<_> = equipment
             .items

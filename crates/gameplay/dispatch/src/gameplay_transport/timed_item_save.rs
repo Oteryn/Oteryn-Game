@@ -24,6 +24,16 @@ impl ItemClock {
             && self.deadline_ms.is_some_and(|deadline| now < deadline))
         .then_some(elapsed)
     }
+
+    /// What an item that is taken off now was worn since the last mark, and what it has left.
+    /// `None` when that is for the clock, as in [`Self::unsaved_ms`].
+    pub(super) fn last_wear(&self, now: u64) -> Option<(u64, u64)> {
+        let left = self
+            .deadline_ms?
+            .checked_sub(now)
+            .filter(|left| *left > 0)?;
+        (!self.retired && self.pending.is_none()).then(|| (now.saturating_sub(self.at_ms), left))
+    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -83,6 +93,16 @@ mod tests {
         assert_eq!(lane(1_000, 90_000).unsaved_ms(90_000), None);
     }
 
+    /// Marks and the last wear add up to the time that is gone, however short the wear was.
+    #[test]
+    fn what_is_taken_off_pays_from_the_last_mark() {
+        assert_eq!(lane(1_000, 90_000).last_wear(1_000), Some((0, 89_000)));
+        assert_eq!(lane(1_000, 90_000).last_wear(1_700), Some((700, 88_300)));
+        assert_eq!(lane(1_000, 90_000).last_wear(89_999), Some((88_999, 1)));
+        assert_eq!(lane(1_000, 90_000).last_wear(90_000), None);
+        assert_eq!(ItemClock::default().last_wear(1_000), None);
+    }
+
     #[test]
     fn an_item_that_has_ended_or_has_no_time_has_no_mark() {
         let ended = ItemClock {
@@ -90,6 +110,7 @@ mod tests {
             ..lane(0, 90_000)
         };
         assert_eq!(ended.unsaved_ms(20_000), None);
+        assert_eq!(ended.last_wear(20_000), None);
         assert_eq!(ItemClock::default().unsaved_ms(20_000), None);
     }
 }

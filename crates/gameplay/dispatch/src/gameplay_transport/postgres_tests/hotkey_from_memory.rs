@@ -5,7 +5,6 @@ use super::full_world_support::*;
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::memory_cast_fixtures::Owner;
 use super::worn_gear_fixtures::*;
-use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::with_single_stalled_commit_response;
 use crate::gameplay_transport::ReceiptOutcome;
@@ -57,14 +56,6 @@ fn scenario() -> TestResult {
             cleanup
         }
     )
-}
-
-fn named(native: &NativeGameplayState, (_, key, _): (u8, &str, i64)) -> TestResult<Request> {
-    let definition = native
-        .item_index()
-        .and_then(|index| index.definition_ref("Item", key, "definition-r1"))
-        .ok_or("helmet ref")?;
-    Ok(Request { definition })
 }
 
 async fn press_helmets(

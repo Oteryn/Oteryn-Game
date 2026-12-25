@@ -135,7 +135,8 @@ impl DurabilityRoot {
         Some(placement.min(wear.checkpoint_age_ms.unwrap_or(placement)))
     }
 
-    fn observe_equipment_placement(&self, transaction: [u8; 16]) {
+    /// `transaction` put an item on now.
+    pub fn observe_equipment_placement(&self, transaction: [u8; 16]) {
         const RECENT_PLACEMENTS: usize = 1024;
         if let Ok(mut observations) = self.equipment_placements.lock() {
             if observations.0.len() == RECENT_PLACEMENTS {
@@ -718,8 +719,8 @@ async fn equipment_snapshot(
         LEFT JOIN game_item_timed_states ts ON ts.item_instance_id=s.item_instance_id \
         LEFT JOIN game_item_timed_state_writes tw ON tw.item_instance_id=ts.item_instance_id AND tw.expected_revision=ts.state_revision-1 \
         CROSS JOIN (SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now_ms) sample \
-        CROSS JOIN LATERAL (SELECT CASE WHEN current_setting('track_commit_timestamp')='on' \
-            THEN floor(extract(epoch FROM pg_xact_commit_timestamp(r.created_xact_id::xid)) * 1000)::bigint END AS placed_ms) timing \
+        CROSS JOIN LATERAL (SELECT COALESCE(r.moved_at_unix_ms, CASE WHEN current_setting('track_commit_timestamp')='on' \
+            THEN floor(extract(epoch FROM pg_xact_commit_timestamp(r.created_xact_id::xid)) * 1000)::bigint END) AS placed_ms) timing \
         WHERE s.character_id=encode($1,'hex')::uuid ORDER BY s.slot FOR UPDATE OF i";
     let rows = sqlx::query(if lock { slots_sql } else { slots_sql.trim_end_matches(" FOR UPDATE OF i") })
         .bind(fence.character_id.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
@@ -1250,7 +1251,7 @@ async fn apply_resolved_equipment_in_transaction(
             )
         }
         // The player was answered with these ids and places. They may not differ now.
-        MoveTime::Before(prepared) => {
+        MoveTime::Before { prepared, .. } => {
             // Memory moves gear only between a slot and the main backpack.
             if nested_source_parent.is_some()
                 || managed_destination.is_some()
@@ -1278,12 +1279,16 @@ async fn apply_resolved_equipment_in_transaction(
             ).await?;
         }
     }
+    let moved_at = match time {
+        MoveTime::Now(_) => None,
+        MoveTime::Before { at, .. } => Some(queued::stored_moment(tx, actual.character, at).await?),
+    };
     // Legacy commands keep their original binding. The optional nested source
     // parent is NULL on those receipts; a swap also binds its second member.
     let statement = if swap.is_some() {
-        "INSERT INTO game_character_equipment_receipts(transaction_id,event_id,character_id,game_session_id,command_id,connection_generation,lease_generation,world_id,channel_id,scope_generation,content_digest,revision_before,revision_after,mode_before,mode_after,operation,item_instance_id,state_revision_before,from_slot,to_slot,backpack_item_instance_id,backpack_ordinal,binding,intent,swap_item_instance_id,swap_state_revision_before,swap_backpack_ordinal,nested_source_parent_item_instance_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7::text::numeric,encode($8,'hex')::uuid,encode($9,'hex')::uuid,$10::text::numeric,$11,$12::text::numeric,$13::text::numeric,$14,$15,$16,CASE WHEN $17::bytea IS NULL THEN NULL ELSE encode($17,'hex')::uuid END,$18::text::numeric,$19,$20,CASE WHEN $21::bytea IS NULL THEN NULL ELSE encode($21,'hex')::uuid END,$22::text::numeric,$23,$24,CASE WHEN $25::bytea IS NULL THEN NULL ELSE encode($25,'hex')::uuid END,$26::text::numeric,$27::text::numeric,CASE WHEN $28::bytea IS NULL THEN NULL ELSE encode($28,'hex')::uuid END)"
+        "INSERT INTO game_character_equipment_receipts(transaction_id,event_id,character_id,game_session_id,command_id,connection_generation,lease_generation,world_id,channel_id,scope_generation,content_digest,revision_before,revision_after,mode_before,mode_after,operation,item_instance_id,state_revision_before,from_slot,to_slot,backpack_item_instance_id,backpack_ordinal,binding,intent,swap_item_instance_id,swap_state_revision_before,swap_backpack_ordinal,nested_source_parent_item_instance_id,moved_at_unix_ms) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7::text::numeric,encode($8,'hex')::uuid,encode($9,'hex')::uuid,$10::text::numeric,$11,$12::text::numeric,$13::text::numeric,$14,$15,$16,CASE WHEN $17::bytea IS NULL THEN NULL ELSE encode($17,'hex')::uuid END,$18::text::numeric,$19,$20,CASE WHEN $21::bytea IS NULL THEN NULL ELSE encode($21,'hex')::uuid END,$22::text::numeric,$23,$24,CASE WHEN $25::bytea IS NULL THEN NULL ELSE encode($25,'hex')::uuid END,$26::text::numeric,$27::text::numeric,CASE WHEN $28::bytea IS NULL THEN NULL ELSE encode($28,'hex')::uuid END,$29)"
     } else {
-        "INSERT INTO game_character_equipment_receipts(transaction_id,event_id,character_id,game_session_id,command_id,connection_generation,lease_generation,world_id,channel_id,scope_generation,content_digest,revision_before,revision_after,mode_before,mode_after,operation,item_instance_id,state_revision_before,from_slot,to_slot,backpack_item_instance_id,backpack_ordinal,binding,intent,nested_source_parent_item_instance_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7::text::numeric,encode($8,'hex')::uuid,encode($9,'hex')::uuid,$10::text::numeric,$11,$12::text::numeric,$13::text::numeric,$14,$15,$16,CASE WHEN $17::bytea IS NULL THEN NULL ELSE encode($17,'hex')::uuid END,$18::text::numeric,$19,$20,CASE WHEN $21::bytea IS NULL THEN NULL ELSE encode($21,'hex')::uuid END,$22::text::numeric,$23,$24,CASE WHEN $25::bytea IS NULL THEN NULL ELSE encode($25,'hex')::uuid END)"
+        "INSERT INTO game_character_equipment_receipts(transaction_id,event_id,character_id,game_session_id,command_id,connection_generation,lease_generation,world_id,channel_id,scope_generation,content_digest,revision_before,revision_after,mode_before,mode_after,operation,item_instance_id,state_revision_before,from_slot,to_slot,backpack_item_instance_id,backpack_ordinal,binding,intent,nested_source_parent_item_instance_id,moved_at_unix_ms) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,$7::text::numeric,encode($8,'hex')::uuid,encode($9,'hex')::uuid,$10::text::numeric,$11,$12::text::numeric,$13::text::numeric,$14,$15,$16,CASE WHEN $17::bytea IS NULL THEN NULL ELSE encode($17,'hex')::uuid END,$18::text::numeric,$19,$20,CASE WHEN $21::bytea IS NULL THEN NULL ELSE encode($21,'hex')::uuid END,$22::text::numeric,$23,$24,CASE WHEN $25::bytea IS NULL THEN NULL ELSE encode($25,'hex')::uuid END,$26)"
     };
     let query = sqlx::query(statement)
         .bind(transaction_id.as_slice())
@@ -1320,6 +1325,7 @@ async fn apply_resolved_equipment_in_transaction(
     };
     query
         .bind(nested_source_parent.map(|id| id.to_vec()))
+        .bind(moved_at)
         .execute(&mut **tx)
         .await?;
     if let Some((old, replacement)) = &hand_displacement {
@@ -2582,4 +2588,4 @@ pub use worn_moves::WornMoves;
 #[path = "character_equipment/queued.rs"]
 mod queued;
 use queued::MoveTime;
-pub use queued::{PlannedWornMove, WearFacts, plan_worn_move};
+pub use queued::{PlannedWornMove, WearFacts, WornMoveIds, plan_worn_move};
