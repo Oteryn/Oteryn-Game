@@ -74,6 +74,18 @@ pub(super) async fn verify(
     owner.record_positions(&journal).await;
     assert_eq!(journal.session_of(game_session), Some(session));
     assert_eq!(harness.count("game_character_last_positions").await?, 0);
+    // The join binds this lease; using food or a potion from memory asks for it.
+    let lease = crate::foundation::CharacterLease::new(
+        crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+        fence.character_lease_generation,
+    )
+    .map_err(debug)?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(actor, fence.game_session_id, lease)
+        .map_err(debug)?;
     owner.refresh_potion_bonuses().await;
     let before = findings(harness).await?;
     let mut payloads = Vec::new();

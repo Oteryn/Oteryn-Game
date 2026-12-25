@@ -255,6 +255,9 @@ async fn ladder_and_door(h: &Harness) -> TestResult {
         let mut runtime = owner.runtime.lock().await;
         stand_at_a_door(&owner, &mut runtime, &cells, (actor, session))?
     };
+    // One player acts on the world once in `WORLD_ACTION_COOLDOWN`, and the ladder was just now.
+    owner.clock_origin -= std::time::Duration::from_secs(1);
+    let map = owner.bundle_map().ok_or("bundle map")?;
     let before = map.facts.object_revision(key);
     let turn = object(&owner, key)?;
     assert_eq!(

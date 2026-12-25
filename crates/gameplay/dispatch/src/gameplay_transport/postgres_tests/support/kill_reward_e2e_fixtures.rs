@@ -1738,6 +1738,13 @@ fn scenario_with_creature_observed(
         };
         let mut bodies = Vec::new();
         if listed.is_some() {
+            let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                harness.root.clone(),
+            )
+            .current_session_at(session)
+            .await?
+            .0;
+            admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
             owner
                 .open_list(true)
                 .await

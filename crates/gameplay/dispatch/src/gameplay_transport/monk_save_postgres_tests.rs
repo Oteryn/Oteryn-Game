@@ -752,12 +752,26 @@ fn boundary_removed_actor_cannot_save_values_from_its_old_slot() -> TestResult {
 
 /// OPS-SAVE-1: tracks the admitted session as the node does after a successful admission read.
 fn track(owner: &ComposedFreshAdmission<'_, '_, '_>, dependencies: &Dependencies) -> TestResult {
+    let lease_generation = fence(1)?.character_lease_generation;
+    track_with_lease(owner, dependencies, lease_generation)
+}
+
+/// The same with the lease of the admitted session. The list of the Channel holds the position
+/// and the items of a session in one entry only when both name the same lease.
+fn track_with_lease(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    dependencies: &Dependencies,
+    character_lease_generation: u64,
+) -> TestResult {
     use crate::gameplay_transport::last_position::AdmissionPosition;
     assert!(owner.track_restored(
         dependencies.admitted.game_session_id,
         dependencies.actor,
         &AdmissionPosition::FirstLogin,
-        fence(1)?,
+        crate::durability::character_progression::CurrentCharacterGameplayFence {
+            character_lease_generation,
+            ..fence(1)?
+        },
     ));
     Ok(())
 }

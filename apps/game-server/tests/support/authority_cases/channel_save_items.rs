@@ -1375,6 +1375,8 @@ fn loot_is_saved_behind_owners_who_always_wait_postgres() -> TestResult {
             };
             assert!(saved, "round {round}: the loot is saved in time");
             assert!(contended, "round {round}: nobody else had the connection");
+            // The crowd ended in the middle of a pass, and that connection is opened again.
+            stage.h.root.await_ready().await?;
             stage.same_tree(&journal, A, "behind the crowd").await?;
         }
         Ok(())

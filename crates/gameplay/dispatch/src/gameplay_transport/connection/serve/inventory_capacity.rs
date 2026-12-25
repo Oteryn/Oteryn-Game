@@ -3,6 +3,9 @@ use super::*;
 use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::world_spatial_entities::DeltaSidecar;
 
+/// A busy holder or an item clock that moved during the read refuses it.
+const REREAD_AFTER_CHANGE: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub(super) async fn refresh<S, A>(
     stream: &mut S,
     authority: &A,
@@ -20,7 +23,8 @@ where
         return Ok(());
     }
     // Visibility ticks every 250 ms; capacity is advisory and also sees out-of-connection
-    // changes through this bounded refresh. Failed reads share the same bound. This
+    // changes through this bounded refresh. Failed reads share the same bound, except the first
+    // one after a known change: the player waits for that value, so it is read again soon. This
     // connection's own item commits and maximum-vitals changes (a level) open the gate
     // at once, so the next tick rereads (`reread_after_command`, `reread_after_vitals`).
     let now = tokio::time::Instant::now();
@@ -30,8 +34,12 @@ where
     {
         return Ok(());
     }
+    let changed = session.inventory_capacity_refresh_at.is_none();
     session.inventory_capacity_refresh_at = Some(now + std::time::Duration::from_secs(5));
     let Some(capacity) = authority.observe_inventory_capacity(session.admitted).await else {
+        if changed {
+            session.inventory_capacity_refresh_at = Some(now + REREAD_AFTER_CHANGE);
+        }
         return Ok(());
     };
     if session.inventory_capacity == Some(capacity) {

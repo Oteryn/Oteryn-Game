@@ -14,6 +14,7 @@ use crate::gameplay_transport::channel_journal::{Corpses, Ended, RunEnd};
 use crate::gameplay_transport::connection::{AdmittedSession, UseCommand};
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
 use crate::gameplay_transport::item_view::ItemKey;
+use crate::gameplay_transport::loop_move::loop_ground;
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -221,6 +222,20 @@ async fn hand_over(
         .open_list(true)
         .await
         .ok_or("one list for one Channel")?;
+    // A drop needs a Ground that somebody has read. The view of a real player reads it.
+    let base = owner
+        .bundle_map()
+        .ok_or("bundle map")?
+        .overlay
+        .base()
+        .clone();
+    let index = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.item_index());
+    loop_ground(owner, &base, index.map(|index| &**index))
+        .await
+        .ok_or("the Ground")?;
     let field = LoopTarget::Ground(WorldTilePosition {
         x: 7,
         y: 0,

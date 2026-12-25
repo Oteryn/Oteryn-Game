@@ -83,6 +83,12 @@ fn scenario(list: bool) -> TestResult {
                 let formula = native.training_formula().ok_or("formula")?;
                 let runtime = owner.runtime.lock().await;
                 let mut states = owner.states.spell_states.lock().await;
+                // The druid was stored after the admission. A real admission reads the stored
+                // build, so the live one starts from it as well.
+                states
+                    .get_mut(&runtime, actor, session)
+                    .ok_or("caster")?
+                    .rebase_after_death(&stored);
                 assert!(states.load_owned_build(&runtime, actor, session, &stored));
                 let state = states
                     .get_mut(&runtime, actor, session)

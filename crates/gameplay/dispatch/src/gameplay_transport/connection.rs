@@ -2434,6 +2434,12 @@ async fn optional_reconnect_proof(
     let now = tokio::time::Instant::now();
     let allowance =
         (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
+    #[cfg(test)]
+    let allowance = if PATIENT_RECONNECT_PROOF.try_with(|()| ()).is_ok() {
+        deadline.saturating_duration_since(now)
+    } else {
+        allowance
+    };
     if let Ok(Ok(proof)) = tokio::time::timeout_at(
         now + allowance,
         crate::durability::with_holder_deadline(
@@ -2457,6 +2463,8 @@ async fn optional_reconnect_proof(
 tokio::task_local! {
     pub(super) static STALL_OPTIONAL_JOIN_STAGE: ();
     pub(super) static OMIT_OPTIONAL_JOIN_ENRICHMENT: ();
+    /// The proof gets the whole join deadline: a case about its use needs one on a slow host too.
+    pub(super) static PATIENT_RECONNECT_PROOF: ();
 }
 
 /// Reserve the greater part of the remaining shared budget for required

@@ -1019,7 +1019,10 @@ impl MemoryScene<'_, '_, '_, '_> {
     async fn run(&self, push: MemoryPush) -> TestResult {
         use crate::durability::{with_commit_transport_loss, with_single_stalled_commit_response};
         use std::sync::atomic::{AtomicBool, Ordering};
-        // The first cycle admits the rat and lets it choose its step.
+        // The first cycle admits the rat and lets it choose its step. No session of this scene
+        // names the player to the cycle, so its copy is read for the player here. Without one
+        // the copy holds no tile, and the rat gives up its way over the crate.
+        self.load().await?;
         self.owner.drain_monster_melee().await;
         let unmoved = Blocker {
             receipts: 0,

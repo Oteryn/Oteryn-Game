@@ -6,11 +6,13 @@ use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::tutorial_vitals_fixture::publish_native_activation;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::{NativeEntryStart, ReferenceImbuementFamily, ReferenceItemField};
+use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence, DurableBuildState,
     convert_vocation,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::item_transfer::{CharacterBackpack, ItemTransferError};
 use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
 use crate::foundation::{ChannelContentPin, ChannelId, ExactActorRef, WorldId};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -60,6 +62,24 @@ const CAPABILITIES: &[u32] = &[
     CAPABILITY_IMBUE_V1,
     CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1,
 ];
+
+/// The stored backpack while a live connection keeps its own passes going: a busy holder is
+/// asked again for 5 s, every other error ends the case.
+async fn stored_backpack(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    character: crate::domain::CharacterId,
+) -> TestResult<Option<CharacterBackpack>> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        h.root.await_ready().await.map_err(debug)?;
+        match h.root.read_character_backpack(authority, character).await {
+            Err(ItemTransferError::Unavailable(error))
+                if error.is_holder_unavailable() && tokio::time::Instant::now() < until => {}
+            read => return Ok(read.map_err(debug)?),
+        }
+    }
+}
 
 #[test]
 fn g32_shrine_quotes_carried_starter_boots_after_relogin_postgres() -> TestResult {
@@ -232,12 +252,8 @@ async fn journey(h: &Harness) -> TestResult {
             })
             .await?;
         assert_eq!(moved.outcome, ItemMoveOutcome::Moved);
-        h.root.await_ready().await.map_err(debug)?;
-        let carried = h
-            .root
-            .read_character_backpack(&authority, character)
-            .await
-            .map_err(debug)?
+        let carried = stored_backpack(h, &authority, character)
+            .await?
             .ok_or("durable backpack after moving boots")?;
         assert_eq!(
             carried
@@ -272,13 +288,8 @@ async fn journey(h: &Harness) -> TestResult {
     .await?;
     play(&owner, fresh, async |client| {
         assert_eq!(quote(client, boots, slots).await?, window);
-        h.root.await_ready().await.map_err(debug)?;
         assert_eq!(
-            h.root
-                .read_character_backpack(&authority, character)
-                .await
-                .map_err(debug)?
-                .as_ref(),
+            stored_backpack(h, &authority, character).await?.as_ref(),
             Some(&carried),
             "the same durable boot instance and backpack contents survive the quotes and relog",
         );

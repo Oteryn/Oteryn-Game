@@ -104,7 +104,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&ids)) else {
             return Vec::new();
         };
-        if ids.len() > 1 {
+        // One corpse alone goes this way too: the single route retires what lies in a corpse in
+        // transactions of its own, so a corpse that is refused in the end would stay empty.
+        if most > 1 {
             match self
                 .root
                 .retire_decayed_corpses(permit, self.character, self.holder, fence, &ids)
