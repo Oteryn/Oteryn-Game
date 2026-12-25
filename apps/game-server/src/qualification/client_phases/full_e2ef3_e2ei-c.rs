@@ -447,7 +447,7 @@ impl Hunt<'_> {
             *step = kill_step;
             let killed = self.kill(client, deadline, &BTreeSet::from([RAT])).await?;
             *step = open_step;
-            let corpse = Self::open(client, killed).await?;
+            let corpse = self.open(client, killed).await?;
             if !corpse.entries.is_empty() {
                 return Ok(corpse);
             }
@@ -461,14 +461,21 @@ impl Hunt<'_> {
         sources: &BTreeSet<&str>,
     ) -> TestResult<Corpse> {
         let killed = self.kill(client, deadline, sources).await?;
-        Self::open(client, killed).await
+        self.open(client, killed).await
     }
 
     async fn open(
+        &self,
         client: &mut DevClientSession,
         (entity, handle): (WorldSpatialEntity, ItemHandle),
     ) -> TestResult<Corpse> {
-        let used = client.use_item(handle).await?;
+        let mut used = client.use_item(handle).await?;
+        if used.disposition == UseDisposition::TooFar {
+            // The target can die a tile away from the chasing player: step beside its corpse.
+            let at = tile(entity.position)?;
+            travel(client, self.world, move |cell| nearby(cell, at)).await?;
+            used = client.use_item(handle).await?;
+        }
         if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
             return Err(format!("corpse USE reply={used:?};corpse={entity:?}").into());
         }
@@ -862,11 +869,10 @@ async fn loot_all(
         .iter()
         .map(|entry| entry.item)
         .collect::<std::collections::BTreeSet<_>>();
-    // LootAll also reports the corpses of other rats killed beside this one. With nothing
-    // admitted they prove the same refusal, and the unchanged backpack below covers them too.
+    // LootAll also reports the corpses of other rats killed beside this one. Their items count
+    // as refused here: the number of picked items and the backpack below must match exactly.
     if status != CommandStatus::Accepted
         || result.items.len() < corpse.entries.len()
-        || (taking > 0 && result.items.len() != corpse.entries.len())
         || unique.len() != result.items.len()
         || result.items.iter().filter(|entry| entry.accepted).count() != taking
     {

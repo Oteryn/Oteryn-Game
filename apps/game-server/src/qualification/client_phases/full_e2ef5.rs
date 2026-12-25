@@ -1465,6 +1465,32 @@ async fn return_to_protection_zone(
     walk_town_actions(client, world, &path).await
 }
 
+/// Both players walk home at the same time, `front` ahead; whoever arrives first stays served.
+async fn return_together(
+    front: &mut DevClientSession,
+    back: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    async fn go(
+        client: &mut DevClientSession,
+        world: &BundleWorld,
+        walking: &AtomicUsize,
+    ) -> TestResult {
+        return_to_protection_zone(client, world).await?;
+        walking.fetch_sub(1, Ordering::Relaxed);
+        while walking.load(Ordering::Relaxed) > 0 {
+            client.service_liveness(Duration::from_millis(50)).await?;
+            client.take_events();
+        }
+        Ok(())
+    }
+    select_monster(back, None).await?;
+    let walking = AtomicUsize::new(2);
+    tokio::try_join!(go(front, world, &walking), go(back, world, &walking))?;
+    Ok(())
+}
+
 async fn close_rune_journey(client: &mut DevClientSession, travel: TestResult) -> TestResult {
     let close = player_logout(client).await;
     match (travel, close) {
@@ -3175,6 +3201,12 @@ async fn aim_observation(
             // No spell hit arrived in the whole window: the target walked away, nothing compared.
             return Err("monster moved out of view before the comparison ended".into());
         }
+        // The blow was seen. Its HP or removal frame follows the commit of the kill.
+        let until = if expect_hit && damage > after_sequence {
+            until + Duration::from_secs(5)
+        } else {
+            until
+        };
         if tokio::time::Instant::now() >= until {
             if !expect_hit && damage == 0 {
                 return Ok(client.last_server_sequence());
@@ -4107,7 +4139,8 @@ async fn challenge(
         if let (Some(peer_steps), Some(caster_steps)) = (peer_steps, caster_steps)
             && peer_steps <= caster_steps
         {
-            with_idle_observer(client, return_to_protection_zone(&mut peer, world)).await?;
+            with_idle_observer(&mut peer, unequip_hands(client)).await?;
+            return_together(&mut peer, client, world).await?;
         }
         with_idle_observer(&mut peer, combat_rejoin(row, client, clients, world, 0xc6)).await
     })

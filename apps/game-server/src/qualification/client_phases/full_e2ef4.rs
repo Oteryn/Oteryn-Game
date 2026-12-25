@@ -3691,12 +3691,19 @@ async fn guild_bank_command(
     payload: &[u8],
 ) -> TestResult<oteryn_protocol_oteryn::guild_bank::GuildBankReply> {
     use oteryn_protocol_oteryn::guild_bank as wire;
-    let reply = client
-        .session_mut()
-        .gated_command(wire::CAPABILITY_GUILD_BANK_V1, kind, payload)
-        .await?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        wire::CAPABILITY_GUILD_BANK_V1,
+        kind,
+        payload,
+    )
+    .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("bank: command status {:?}", reply.status).into());
+        return Err(format!(
+            "bank: command status {:?} payload={:?}",
+            reply.status, reply.payload
+        )
+        .into());
     }
     wire::decode_guild_bank_reply(&reply.payload)
         .map_err(|error| format!("bank: reply decode: {error:?}").into())
