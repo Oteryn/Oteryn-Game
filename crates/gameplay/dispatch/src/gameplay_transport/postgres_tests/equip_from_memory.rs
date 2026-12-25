@@ -27,7 +27,7 @@ fn helmets_are_changed_from_memory_and_saved_once_postgres() -> TestResult {
 }
 
 #[test]
-fn a_death_draws_from_the_gear_that_was_worn_postgres() -> TestResult {
+fn a_death_waits_for_the_save_of_the_gear_postgres() -> TestResult {
     run_case("equip-before-death", Case::Death)
 }
 
