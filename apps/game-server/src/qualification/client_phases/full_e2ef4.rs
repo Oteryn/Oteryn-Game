@@ -3937,7 +3937,9 @@ async fn yell_levels(
         ),
     ] {
         // These seeded accounts have no Platform login; the row proves speech, not admission.
-        evidence(&format!("E2EF4_SEEDED S18 speaker admitted with the local signer: {text}"));
+        evidence(&format!(
+            "E2EF4_SEEDED S18 speaker admitted with the local signer: {text}"
+        ));
         let mut speaker = keep_alive(
             client,
             with_local_admission(prepared_speaker(&scope, profile, at)),
