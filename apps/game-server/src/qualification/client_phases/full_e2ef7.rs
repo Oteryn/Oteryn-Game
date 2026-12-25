@@ -5576,6 +5576,12 @@ async fn imbuement_journey(
     clients: &SeamClients<'_>,
     world: &'static BundleWorld,
 ) -> TestResult {
+    character_prep::declare_seeded(
+        "P21",
+        "level-100-knight",
+        "the walk between the rat spawn and the shrine kills a level 1 character; the row proves imbuements",
+    );
+    character_prep::prepare_build(clients, 1, 100, "knight").await?;
     *connection = Some(connect_character(clients, 0xf6, 1).await?);
     let client = connection.as_mut().ok_or("imbuement admission absent")?;
     // The fees below total about 150,000 gold, far past the rat hunt, and the materials drop
