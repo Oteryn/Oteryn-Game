@@ -755,6 +755,11 @@ impl CreatureAiTable {
                 ..*candidate
             })
         }));
+        let rivals = self.rivals(
+            runtime,
+            batch.entries.iter().map(|entry| entry.occurrence.actor),
+            now_us,
+        );
         let mut reports = Vec::new();
         for reserved in &batch.entries {
             if !runtime
@@ -823,6 +828,7 @@ impl CreatureAiTable {
                 ) else {
                     continue;
                 };
+                self.add_rivals(actor, position.position(), &rivals, &mut players);
                 for player in &mut players {
                     player.eligible &= runtime.tibiadrome_combat_compatible(actor, player.actor);
                 }
@@ -865,10 +871,9 @@ impl CreatureAiTable {
                     runtime.clear_source_player_damage(actor);
                 }
                 self.record_native_attack_positions(actor, runtime);
-                // The spell owners hit players by their session; a companion is only bitten.
-                report
-                    .proposals
-                    .retain(|proposal| !self.is_companion(proposal.target));
+                // The spell owners hit players by their session; what is meant for a creature
+                // waits for the owner of creature fights.
+                self.set_creature_casts_aside(actor, &mut report.proposals);
                 if let Some(reader) = reader.as_deref_mut() {
                     consume(runtime, self, actor, &report, reader);
                 }

@@ -13,6 +13,7 @@ pub mod companion;
 mod creature_steps;
 pub mod creature_think_hook;
 mod entries;
+mod factions;
 mod movement_attack;
 #[path = "ai/movement_goal.rs"]
 pub mod movement_goal;
@@ -302,6 +303,8 @@ pub struct CreatureAiTable {
     think_hooks: creature_think_hook::CreatureThinkHooks,
     plans: plans::ReadyPlans,
     companions: companion::Companions,
+    /// The spells the last think of a wild creature chose for a creature, by carrier slot.
+    creature_casts: BTreeMap<u32, Vec<ProfileAbilityProposal>>,
 }
 
 impl CreatureAiTable {

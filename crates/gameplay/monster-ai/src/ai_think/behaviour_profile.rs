@@ -55,7 +55,22 @@ pub struct CreatureBehaviourProfile {
     abilities: BTreeMap<ProjectV2DefinitionRef, ProjectV2AbilityAuthoring>,
     melee: Option<MeleeEntry>,
     native: bool,
-    default_source_faction: bool,
+    /// Absent for Crystal's `FACTION_DEFAULT`, whose creatures fight players only.
+    faction: Option<Faction>,
+}
+
+const FACTION_PLAYER: &str = "FACTION_PLAYER";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Faction {
+    own: String,
+    enemies: Vec<String>,
+}
+
+impl Faction {
+    fn fights(&self, faction: &str) -> bool {
+        self.enemies.iter().any(|enemy| enemy == faction)
+    }
 }
 
 impl CreatureBehaviourProfile {
@@ -144,10 +159,14 @@ impl CreatureBehaviourProfile {
             abilities: projected_abilities,
             melee,
             native,
-            default_source_faction: behavior
+            faction: behavior
                 .faction
                 .as_ref()
-                .is_none_or(|faction| faction.faction == "FACTION_DEFAULT"),
+                .filter(|faction| faction.faction != "FACTION_DEFAULT")
+                .map(|faction| Faction {
+                    own: faction.faction.clone(),
+                    enemies: faction.enemy_factions.clone(),
+                }),
         })
     }
 
@@ -165,7 +184,33 @@ impl CreatureBehaviourProfile {
     }
 
     pub(crate) const fn default_source_faction(&self) -> bool {
-        self.default_source_faction
+        self.faction.is_none()
+    }
+
+    /// Crystal monster.cpp:975-1003 `isTarget`: a creature of a faction attacks its enemies
+    /// alone; a player, and what is a player's, is of `FACTION_PLAYER`.
+    #[must_use]
+    pub(super) fn fights_players(&self) -> bool {
+        self.faction
+            .as_ref()
+            .is_none_or(|faction| faction.fights(FACTION_PLAYER))
+    }
+
+    /// Whether it has an enemy among creatures.
+    #[must_use]
+    pub(super) fn fights_creatures(&self) -> bool {
+        self.faction
+            .as_ref()
+            .is_some_and(|faction| faction.enemies.iter().any(|enemy| enemy != FACTION_PLAYER))
+    }
+
+    /// Crystal monster.cpp:222-227 `isEnemyFaction`.
+    #[must_use]
+    pub(super) fn enemy_of(&self, other: &Self) -> bool {
+        self.faction
+            .as_ref()
+            .zip(other.faction.as_ref())
+            .is_some_and(|(faction, other)| faction.fights(&other.own))
     }
 
     #[must_use]

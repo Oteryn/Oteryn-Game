@@ -34,7 +34,9 @@ impl CompanionTurn<'_> {
             );
             return;
         }
-        let Some(cast) = self.prepare_cast(runtime, catalogue, proposal) else {
+        // It hits every creature that no player owns.
+        let hits = |creature: &CompanionSnapshot| creature.state.master.is_none();
+        let Some(cast) = self.prepare_cast(runtime, catalogue, proposal, hits) else {
             return;
         };
         for target in &cast.victims {
@@ -48,11 +50,13 @@ impl CompanionTurn<'_> {
         }
     }
 
-    fn prepare_cast(
+    /// The cast of `proposal`, on the creatures that `hits` accepts.
+    pub(super) fn prepare_cast(
         &self,
         runtime: &ChannelRuntimeV1,
         catalogue: &TurnCatalogue,
         proposal: &ProfileAbilityProposal,
+        hits: impl Fn(&CompanionSnapshot) -> bool,
     ) -> Option<Cast> {
         let snapshot = runtime.companion_snapshot(proposal.issuer).ok()?;
         let record = catalogue.record(
@@ -70,7 +74,7 @@ impl CompanionTurn<'_> {
         )
         .ok()?;
         let source = parent.on_creatures(proposal)?;
-        let victims = self.victims(runtime, source, proposal)?;
+        let victims = self.victims(runtime, source, proposal, hits)?;
         // A source without an element deals nothing; its conditions are all it does.
         let spell = SpellBlow {
             kind: source
@@ -101,6 +105,7 @@ impl CompanionTurn<'_> {
         runtime: &ChannelRuntimeV1,
         source: &SpellSource,
         proposal: &ProfileAbilityProposal,
+        hits: impl Fn(&CompanionSnapshot) -> bool,
     ) -> Option<Vec<ExactActorRef>> {
         let caster = runtime.read_actor_position(proposal.issuer).ok()?;
         let target = runtime.read_actor_position(proposal.target).ok()?;
@@ -153,7 +158,7 @@ impl CompanionTurn<'_> {
                             && runtime.tibiadrome_combat_compatible(proposal.issuer, *actor)
                             && runtime
                                 .companion_snapshot(*actor)
-                                .is_ok_and(|creature| creature.state.master.is_none())
+                                .is_ok_and(|creature| hits(&creature))
                     }),
             );
         }
@@ -235,10 +240,10 @@ impl CompanionTurn<'_> {
     }
 }
 
-struct Cast {
-    blow: CreatureBlow,
+pub(super) struct Cast {
+    pub(super) blow: CreatureBlow,
     conditions: Vec<ConditionDefinition>,
-    victims: Vec<ExactActorRef>,
+    pub(super) victims: Vec<ExactActorRef>,
 }
 
 /// The think the cast belongs to, from its occurrence `ai-profile:<actor>:<think>:<list>:<entry>`.

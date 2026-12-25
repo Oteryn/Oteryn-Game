@@ -15,11 +15,12 @@ use crate::gameplay_transport::attack::in_protection_zone_rule;
 use crate::map::boot::BundleMap;
 use crate::map::facts::CreatureVisualCue;
 use crate::movement::monster_map::{ZonePass, house_at};
-use oteryn_gameplay_entities::{CompanionMaster, CompanionSnapshot, OwnerDamageCommand};
+use oteryn_gameplay_entities::{CompanionMaster, CompanionSnapshot};
 use oteryn_gameplay_progression::hit_training::HitBlock;
 use std::collections::BTreeMap;
 
 mod casts;
+mod wild;
 
 /// How long a standing companion may miss that its master moved or chose a target.
 pub(super) const ORDER_PERIOD_US: u64 = 250_000;
@@ -443,85 +444,6 @@ impl CompanionTurn<'_> {
             // Crystal combat.cpp `CombatHealthFunc`: a hit that did damage brings its conditions.
             self.condition(runtime, master, (blow, target), conditions);
         }
-    }
-
-    /// The melee of the wild monsters that thought this turn and hold a companion as target.
-    pub(super) fn bites(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        attack: &mut ChannelAttackStates,
-        thought: &[ExactActorRef],
-    ) {
-        let ai = &states.monster_melee.creature_ai;
-        if !ai.has_companions() {
-            return;
-        }
-        let biting = thought
-            .iter()
-            .filter_map(|actor| Some((*actor, ai.state(*actor)?.target()?)))
-            .filter(|(_, target)| ai.is_companion(*target))
-            .collect::<Vec<_>>();
-        if biting.is_empty() {
-            return;
-        }
-        let catalogue = states.native_profile_pass.catalogue(self.content);
-        for (actor, target) in biting {
-            for (blow, _) in self.blows(runtime, states, &catalogue, actor, target) {
-                self.bite(runtime, attack, &blow, target);
-            }
-        }
-    }
-
-    fn bite(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        attack: &mut ChannelAttackStates,
-        blow: &CreatureBlow,
-        target: ExactActorRef,
-    ) {
-        let Ok(snapshot) = runtime.companion_snapshot(target) else {
-            return;
-        };
-        let Some(master) = snapshot.state.master else {
-            return;
-        };
-        let Some((block, landed)) = self.land(runtime, attack, blow, &snapshot) else {
-            return;
-        };
-        if landed <= 0 {
-            let cue = self.effect(runtime, blow.attacker, target, block_effect(block));
-            self.emit(runtime, cue);
-            return;
-        }
-        if landed >= snapshot.health && !snapshot.state.policy.is_familiar {
-            self.vanish(runtime, &snapshot, master);
-            return;
-        }
-        let digest = Sha256::new()
-            .chain_update(b"oteryn:companion-bitten:v1")
-            .chain_update(blow.attacker.placement_identity())
-            .chain_update(target.placement_identity())
-            .chain_update(blow.sequence.to_be_bytes())
-            .chain_update(blow.entry.to_be_bytes())
-            .finalize();
-        let occurrence: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-        let mut binding = occurrence.as_bytes().to_vec();
-        binding.push(0);
-        binding.extend_from_slice(&landed.to_be_bytes());
-        // The familiar's owner settles its death from the committed receipt.
-        let _ = runtime
-            .borrow_exact_actor_commit()
-            .commit_raw_creature_damage_batch(
-                &[target],
-                OwnerDamageCommand {
-                    target: snapshot.state.policy.definition_key.as_bytes(),
-                    occurrence: occurrence.as_bytes(),
-                    binding: &binding,
-                    damage: landed,
-                },
-                |_| Ok(()),
-            );
     }
 
     fn land(

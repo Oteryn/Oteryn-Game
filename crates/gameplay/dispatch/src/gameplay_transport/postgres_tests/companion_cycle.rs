@@ -30,6 +30,8 @@ enum Case {
     Shoots,
     /// The master attacks nothing; the rat is left to the summon it bites.
     Bitten,
+    /// As above, with a summon that survives: every bite of a long fight counts.
+    BittenLong,
     /// The master is 31 tiles away.
     Lost,
 }
@@ -52,6 +54,11 @@ fn the_arrows_of_a_summon_are_its_masters() -> TestResult {
 #[test]
 fn a_wild_monster_bites_a_summon_to_death() -> TestResult {
     run_case(async |harness| scenario(harness, Case::Bitten).await)
+}
+
+#[test]
+fn a_summon_stays_hurtable_in_a_long_fight() -> TestResult {
+    run_case(async |harness| scenario(harness, Case::BittenLong).await)
 }
 
 #[test]
@@ -101,7 +108,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
         let (wild_health, summon_health) = match case {
             Case::Attack => (2, STURDY),
             Case::Bitten => (STURDY, 1),
-            Case::Shares | Case::Shoots | Case::Lost => (STURDY, STURDY),
+            Case::Shares | Case::Shoots | Case::BittenLong | Case::Lost => (STURDY, STURDY),
         };
         for (creature, health) in [(rat, wild_health), (summon, summon_health)] {
             runtime
@@ -133,7 +140,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
                 AttackIntentDisposition::Ok
             );
         }
-        Case::Bitten => {}
+        Case::Bitten | Case::BittenLong => {}
         Case::Lost => {
             // One pass beside its master keeps the summon.
             owner.drain_monster_melee().await;
@@ -151,6 +158,21 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
                     .map_err(debug)?;
             }
         }
+    }
+    if matches!(case, Case::BittenLong) {
+        // A creature keeps 16 hits; the seventeenth must still land.
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..400 {
+            owner.clock_origin -= Duration::from_secs(1);
+            owner.drain_monster_melee().await;
+            seen.insert(deps.runtime.lock().await.live_creature_health(summon));
+            if seen.len() > 18 {
+                break;
+            }
+        }
+        assert!(seen.len() > 18, "only {} bites landed", seen.len());
+        println!("POSTGRES_CASE_COMPLETED companion_cycle");
+        return Ok(());
     }
     let ends = if matches!(case, Case::Attack | Case::Shares | Case::Shoots) {
         rat

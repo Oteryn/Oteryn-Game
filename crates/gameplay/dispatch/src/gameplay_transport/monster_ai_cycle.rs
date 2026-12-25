@@ -1489,7 +1489,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         states.monster_melee = melee_owner;
-        companion_turn.bites(&mut runtime, &mut states, &mut attack, &thought_actors);
+        companion_turn.wild_attacks(&mut runtime, &mut states, &mut attack, &thought_actors);
         // Source executeConditions follows this actor's complete onAttacking phase,
         // including the native melee selection committed above. Timer-only owner
         // turns cannot expire a marker belonging to an actor that did not think.
