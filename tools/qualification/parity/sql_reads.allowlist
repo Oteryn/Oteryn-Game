@@ -6,11 +6,11 @@ sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/admin_value/staf
 sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:850 game_durability_admission_signing_trust_guards | Admission uses the configured signing trust policy.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier.rs:449 game_atelier_decision_root | Atelier decisions use the configured decision root.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier/actions.rs:51 game_atelier_decision_root | Atelier decisions use the configured decision root.
-sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2480 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
+sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2496 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
 sql-read-20 C1-STATIC crates/gameplay/durability/src/durability/character_proficiency_modification.rs:1140 game_proficiency_shaping_decision_root | Proficiency decisions use the configured decision root.
 sql-read-06 C1-STATIC crates/gameplay/durability/src/durability/character_services/placement.rs:89 game_character_placement_reservations | Placement uses the recorded character reservation.
-sql-read-26 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1039 game_wheel_ruleset_slot_capacities | Wheel actions use the ruleset slot capacity.
-sql-read-25 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1070 game_wheel_ruleset_revisions | Wheel actions use the active ruleset revision.
+sql-read-26 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1063 game_wheel_ruleset_slot_capacities | Wheel actions use the ruleset slot capacity.
+sql-read-25 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1094 game_wheel_ruleset_revisions | Wheel actions use the active ruleset revision.
 sql-read-02 C1-STATIC crates/gameplay/durability/src/durability/house_ownership/eligibility.rs:19 game_account_house_bans | House eligibility reflects the account policy.
 sql-read-28 C1-STATIC crates/gameplay/durability/src/durability/house_scope_handoff.rs:714 game_control_house_scope_grants | House scope checks use the recorded grants.
 sql-read-08 C1-STATIC crates/gameplay/durability/src/durability/hunting_xp.rs:120 game_character_store_xp_boosts | Hunting experience reflects the active boost.

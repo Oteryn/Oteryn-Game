@@ -41,7 +41,7 @@ formulas	sql-formula-37 C1-STATIC apps/game-server/migrations/2853_feroxa_semant
 formulas	sql-formula-38 C1-STATIC apps/game-server/migrations/3705_market_scoped_custody_proof.sql:3 game_market_complete
 formulas	sql-formula-39 C1-STATIC apps/game-server/migrations/4135_adm_g12_durable_owners.sql:617 game_house_staff_disposition_snapshot
 refusal	c1-refusal-01 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/condition_potions.rs:132 NoRoom
-refusal	c1-refusal-02 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/item_use.rs:1696 Full
+refusal	c1-refusal-02 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/item_use.rs:1698 Full
 refusal	c1-refusal-03 C1-STATIC crates/gameplay/dispatch/src/gameplay_transport/mining/mod.rs:238 Full
 refusal	use-04 T6 crates/gameplay/dispatch/src/gameplay_transport/item_use/soul_war_source.rs:437 UnitRefusal
 refusal	use-04 T6 crates/gameplay/dispatch/src/gameplay_transport/item_use/soul_war_source.rs:477 UnitRefusal
@@ -52,11 +52,11 @@ sql_reads	sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/admin_
 sql_reads	sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:850 game_durability_admission_signing_trust_guards
 sql_reads	sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier.rs:449 game_atelier_decision_root
 sql_reads	sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier/actions.rs:51 game_atelier_decision_root
-sql_reads	sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2480 game_floor_transform_recipes
+sql_reads	sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2496 game_floor_transform_recipes
 sql_reads	sql-read-20 C1-STATIC crates/gameplay/durability/src/durability/character_proficiency_modification.rs:1140 game_proficiency_shaping_decision_root
 sql_reads	sql-read-06 C1-STATIC crates/gameplay/durability/src/durability/character_services/placement.rs:89 game_character_placement_reservations
-sql_reads	sql-read-26 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1039 game_wheel_ruleset_slot_capacities
-sql_reads	sql-read-25 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1070 game_wheel_ruleset_revisions
+sql_reads	sql-read-26 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1063 game_wheel_ruleset_slot_capacities
+sql_reads	sql-read-25 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1094 game_wheel_ruleset_revisions
 sql_reads	sql-read-02 C1-STATIC crates/gameplay/durability/src/durability/house_ownership/eligibility.rs:19 game_account_house_bans
 sql_reads	sql-read-14 C1-STATIC crates/gameplay/durability/src/durability/house_ownership/settlement.rs:99 game_house_tiles
 sql_reads	sql-read-28 C1-STATIC crates/gameplay/durability/src/durability/house_scope_handoff.rs:714 game_control_house_scope_grants

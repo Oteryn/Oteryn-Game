@@ -683,7 +683,7 @@ const INVENTORY: &[Worker] = &[
         name: "verify spell item chain",
         owner: "verify_spell_item_chain",
         source: "crates/gameplay/durability/src/durability/spell_item_transaction.rs",
-        line: 3375,
+        line: 3362,
         case: None,
         finding: "",
     },
