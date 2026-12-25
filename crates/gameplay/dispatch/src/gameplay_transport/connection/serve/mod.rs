@@ -19,6 +19,7 @@ mod forge;
 mod guild_emblem;
 mod hotkey_equip;
 mod house_hireling;
+mod house_login;
 mod house_transfer;
 mod idle;
 mod inbound;
