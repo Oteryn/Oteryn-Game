@@ -252,7 +252,7 @@ impl CorpseProjections {
                 .iter()
                 .filter_map(|(turn, ())| self.turns.get(turn));
             let every = self.turns.iter().map(|(_, actor)| actor);
-            let Some(oldest) = unshown.chain(every).find(|actor| free(*actor)).copied() else {
+            let Some(oldest) = unshown.chain(every).find(|actor| free(actor)).copied() else {
                 break;
             };
             self.remove(oldest);

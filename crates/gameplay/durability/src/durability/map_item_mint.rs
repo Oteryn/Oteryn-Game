@@ -787,7 +787,7 @@ impl DurabilityRoot {
         base_bundle_digest: [u8; 32],
         reset_epoch: u64,
         max_entries: usize,
-    ) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
+    ) -> Result<TimedPlacementStates> {
         Self::read_placement_states(
             self.issue_semantic_pass_in_turn().await?,
             world_id,
@@ -808,7 +808,7 @@ impl DurabilityRoot {
         base_bundle_digest: [u8; 32],
         reset_epoch: u64,
         max_entries: usize,
-    ) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
+    ) -> Result<TimedPlacementStates> {
         let limit = i64::try_from(max_entries.saturating_add(1)).unwrap_or(i64::MAX);
         let keys = self
             .run_read_in_turn(true, &mut (), move |holder, deadline, _| {
@@ -942,7 +942,7 @@ impl DurabilityRoot {
         reset_epoch: u64,
         max_entries: usize,
         only_retired_casks: bool,
-    ) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
+    ) -> Result<TimedPlacementStates> {
         let limit = i64::try_from(max_entries.saturating_add(1)).unwrap_or(i64::MAX);
         let keys = pass
             .run(move |holder, deadline| {
@@ -1004,10 +1004,10 @@ async fn placement_rows(
     .map_err(DurabilityError::from)
 }
 
-fn placement_states(
-    keys: Vec<PlacementRow>,
-    max_entries: usize,
-) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
+/// Placements with their state, and when the next of them changes by itself.
+type TimedPlacementStates = (Vec<(u64, bool)>, Option<std::time::Duration>);
+
+fn placement_states(keys: Vec<PlacementRow>, max_entries: usize) -> Result<TimedPlacementStates> {
     if keys.len() > max_entries {
         return Err(MapItemMintError::CapacityExceeded);
     }

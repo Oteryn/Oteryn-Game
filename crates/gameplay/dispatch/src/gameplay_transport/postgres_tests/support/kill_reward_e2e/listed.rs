@@ -61,7 +61,7 @@ pub(super) fn assert_counted(
         for entry in &corpse.copy.entries {
             *lying
                 .entry(entry.item.definition.production_key.clone())
-                .or_default() += u64::try_from(entry.item.quantity)?;
+                .or_default() += u64::from(entry.item.quantity);
         }
     }
     assert!(!lying.is_empty(), "the Rat has loot");

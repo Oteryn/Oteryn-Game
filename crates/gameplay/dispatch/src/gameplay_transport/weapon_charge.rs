@@ -168,7 +168,7 @@ impl Lane {
 enum Due {
     Nothing,
     Read { item: [u8; 16], marks: u64 },
-    End(TimedRequest),
+    End(Box<TimedRequest>),
 }
 
 type Lanes = HashMap<[u8; 16], Lane>;
@@ -257,7 +257,7 @@ impl WeaponCharges {
         };
         // An end whose outcome is unknown comes first. It may have changed the worn weapon.
         if let Some(request) = lanes.values().find_map(|lane| lane.ending.clone()) {
-            return Due::End(request);
+            return Due::End(Box::new(request));
         }
         worn.and_then(|item| Some((item, lanes.get(&item)?)))
             .filter(|(_, lane)| lane.asks())
@@ -345,7 +345,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|item| Some((item.item_instance_id, ChargedWeapon::of(content, item)?)));
         let request = match charges.due(session, worn) {
             Due::Nothing => return Ok(false),
-            Due::End(request) => request,
+            Due::End(request) => *request,
             Due::Read { item, marks } => {
                 // The row is behind the count until its entry is saved.
                 if let Some(journal) = self.states.journal.get()

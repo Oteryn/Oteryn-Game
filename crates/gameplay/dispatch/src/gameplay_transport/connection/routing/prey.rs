@@ -51,7 +51,7 @@ fn busy_answer(payload: &[u8], reason: RefusalDetail) -> Option<Dispatch> {
         return None;
     }
     // Whether the latest holder request was refused at all, whatever ran before it.
-    crate::durability::checkout_refusal_ended_attempt(true)?;
+    let _refused = crate::durability::checkout_refusal_ended_attempt(true)?;
     let query = matches!(wire::decode_request(payload), Ok(wire::Request::Query));
     if let Some(busy) = crate::durability::checkout_refusal_ended_attempt(query) {
         return Some(Dispatch::Retry(busy));
