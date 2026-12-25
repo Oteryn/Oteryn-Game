@@ -188,6 +188,7 @@ pub(super) async fn run(
             TurnReads::Database { tx, authority }
         }
     };
+    let catalogue = states.native_profile_pass.catalogue(native);
     // Deferred source tasks precede fresh movement/thinks. Read the
     // same current party basis only when their retained older casts
     // can need it, then release this read transaction after one task.
@@ -196,11 +197,7 @@ pub(super) async fn run(
         || native_pending.is_some()
         || states.spite_steps.creatures.is_pending()
     {
-        let required = native.creature_profiles().records.iter().any(|record| {
-                        matches!(&record.profile.data, crate::content::ProjectV2AuthoringProfileData::Creature(creature)
-                            if creature.details.as_ref().is_some_and(|details| details.reference_level_overrides.iter()
-                                .any(|area| area.party_mode == crate::content::ProjectV2ReferenceLevelPartyMode::LowestMember)))
-                    });
+        let required = catalogue.lowest_member_levels;
         reads.parties(owner.root, runtime, states, required).await
     } else {
         Default::default()
@@ -710,29 +707,10 @@ pub(super) async fn run(
         player_waiting_now,
     );
     // Native spell proposals carry the source closure's actual formula revision.
-    let formula_revisions = native
-        .creature_profiles()
-        .records
-        .iter()
-        .filter_map(|record| record.attack_definitions.as_ref())
-        .flat_map(|definitions| &definitions.profiles)
-        .filter(|profile| {
-            matches!(
-                profile.data,
-                crate::content::ProjectV2AuthoringProfileData::Formula(_)
-            )
-        })
-        .map(|profile| profile.target.revision.as_str())
-        .collect::<std::collections::BTreeSet<_>>();
-    let formula_revision = if formula_revisions.len() == 1 {
-        formula_revisions
-            .iter()
-            .next()
-            .copied()
-            .unwrap_or(revisions.formula())
-    } else {
-        revisions.formula()
-    };
+    let formula_revision = catalogue
+        .formula_revision
+        .as_deref()
+        .unwrap_or(revisions.formula());
     let schedule_revisions = crate::ability::RevisionSet::new(
         revisions.ruleset(),
         revisions.content(),
@@ -741,20 +719,6 @@ pub(super) async fn run(
         revisions.simulation(),
     )
     .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-    let source_attack_abilities = native
-        .creature_profiles()
-        .records
-        .iter()
-        .filter_map(|record| record.attack_definitions.as_ref())
-        .flat_map(|definitions| &definitions.profiles)
-        .filter(|profile| {
-            matches!(
-                profile.data,
-                crate::content::ProjectV2AuthoringProfileData::Ability(_)
-            )
-        })
-        .map(|profile| &profile.target)
-        .collect::<std::collections::BTreeSet<_>>();
     let summons = &mut states.monster_summons;
     let waves = &mut states.rotten_waves;
     if !pending.ai_known() {
@@ -787,7 +751,7 @@ pub(super) async fn run(
                         .proposals
                         .iter()
                         .filter(|proposal| {
-                            source_attack_abilities.contains(&proposal.ability)
+                            catalogue.attack_abilities.contains(&proposal.ability)
                                 || accepts_source_overlay(runtime, native, actor, &proposal.ability)
                         })
                         .cloned()

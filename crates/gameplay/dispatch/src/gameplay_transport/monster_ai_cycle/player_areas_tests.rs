@@ -151,3 +151,38 @@ fn x7a_areas_look_only_at_the_players_near_the_creature() {
         assert!(areas.near(at(50, 0, 7)).is_empty(), "nobody is near");
     }
 }
+
+/// The swing pass reads only the creatures around the areas' centres: nobody a player sees, in
+/// either view, stands farther from every centre.
+#[test]
+fn area_centres_reach_every_creature_that_sees_a_player() {
+    let mut dice = Dice(0x7a03);
+    let mut seen = 0_u32;
+    for _ in 0..200 {
+        let players = (0..dice.below(12))
+            .map(|_| dice.position(90))
+            .collect::<Vec<_>>();
+        let centres = PlayerAreas::new(players.iter().copied())
+            .centres()
+            .collect::<Vec<_>>();
+        for _ in 0..100 {
+            let creature = dice.position(110);
+            if !players
+                .iter()
+                .any(|player| sees_native(creature, *player) || sees(*player, creature))
+            {
+                continue;
+            }
+            seen += 1;
+            let reach = u32::from(PlayerAreas::CENTRE_REACH);
+            assert!(
+                centres
+                    .iter()
+                    .any(|centre| centre.x.abs_diff(creature.x) <= reach
+                        && centre.y.abs_diff(creature.y) <= reach),
+                "{creature:?}"
+            );
+        }
+    }
+    assert!(seen > 500, "players see creatures: {seen}");
+}

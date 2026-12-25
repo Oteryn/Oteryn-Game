@@ -1,5 +1,6 @@
 //! One targeting pass followed by the native attack/defence/summon schedule.
 pub mod summon_path;
+use super::near_players::NearPlayers;
 use super::profile_schedule::{MonsterSummonFacts, NativeAttackFacts, ProfileScheduleInput};
 use super::*;
 use crate::foundation::ChannelRuntimeV1;
@@ -662,18 +663,14 @@ impl CreatureAiTable {
         let now_us = batch.now_us;
         // The current pass may have committed player chase before starting these thinks.
         // Preserve the owner's eligibility/vitals facts, refresh only its positioned census.
-        let players = players
-            .iter()
-            .filter_map(|candidate| {
-                let position = runtime.read_actor_position(candidate.actor).ok()?;
-                (position.context() == runtime.pinned_movement_context()).then_some(
-                    TargetCandidate {
-                        position: position.position(),
-                        ..*candidate
-                    },
-                )
+        // By area, so a think looks at the players near its creature and not at all of them.
+        let players = NearPlayers::new(players.iter().filter_map(|candidate| {
+            let position = runtime.read_actor_position(candidate.actor).ok()?;
+            (position.context() == runtime.pinned_movement_context()).then_some(TargetCandidate {
+                position: position.position(),
+                ..*candidate
             })
-            .collect::<Vec<_>>();
+        }));
         let mut reports = Vec::new();
         for reserved in &batch.entries {
             if !runtime
@@ -717,11 +714,15 @@ impl CreatureAiTable {
                 );
             }
             let route = self.retained_summon_route(runtime, actor);
+            let near = players
+                .around(position.position())
+                .copied()
+                .collect::<Vec<_>>();
             let Some(mut players) = targeting::with_current_damage(
                 runtime,
                 actor,
                 position.position(),
-                &players,
+                &near,
                 self.entry(actor)
                     .is_some_and(|entry| entry.state.profile.is_native()),
             ) else {

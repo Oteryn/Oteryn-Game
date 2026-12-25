@@ -6,6 +6,7 @@ use crate::movement::relocate::{accepted_entry_movement, cell_open, creature_cel
 
 use super::actor_spell::ChannelSpellStates;
 use super::attack::ChannelAttackStates;
+use super::monster_profile_cycle::turn_catalogue::TurnCatalogue;
 use super::node_metrics::{RuntimeUser, wait_runtime};
 use super::{
     ComposedFreshAdmission,
@@ -566,7 +567,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.monster_melee.next_refused_census_us = due;
         }
         let mut census = if swing_pass {
-            let Ok(census) = runtime.positioned_melee_census() else {
+            // Only the played areas and the creatures already thinking: a World of creatures
+            // nobody sees costs this pass nothing.
+            let Ok(players) = runtime.positioned_melee_player_census() else {
+                return Ok(());
+            };
+            let areas =
+                PlayerAreas::new(players.iter().map(|(_, position, _)| position.position()));
+            let Ok(census) = runtime.positioned_melee_census_near(
+                areas.centres(),
+                PlayerAreas::CENTRE_REACH,
+                states.monster_melee.creature_ai.thinking_actors(),
+            ) else {
                 return Ok(());
             };
             census
@@ -674,6 +686,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect::<Vec<_>>();
         if swing_pass
             && monsters.is_empty()
+            && !runtime.any_positioned_live_creature()
             && !states.primal_callbacks.has_native_work()
             && !states.soul_war_callbacks.has_native_work()
             && !states.native_callbacks.has_native_work()
@@ -710,10 +723,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if swing_pass {
             let ai = &mut states.monster_melee.creature_ai;
             // An idle creature that died or despawned has no due think to remove it.
-            ai.forget_dead(&runtime);
+            ai.sweep_dead(&runtime);
             // A monster already admitted keeps its clocks; a source setType rebinds only its
             // qualified profile. Admission of new visible monsters happens above.
-            for actor in ai.admitted_actors() {
+            for actor in ai.thinking_actors() {
                 let _ = ai.refresh_current_native_creature(&runtime, content, actor);
             }
         }
@@ -748,11 +761,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .map(|(player, ..)| *player)
                 .collect::<Vec<_>>();
-            let _ =
-                states
-                    .monster_melee
-                    .creature_ai
-                    .wake_for_players(&runtime, &players, now.get());
+            let _ = states.monster_melee.creature_ai.wake_standing(
+                &runtime,
+                &players,
+                monsters
+                    .iter()
+                    .map(|(actor, position, _)| (*actor, position.position())),
+                now.get(),
+            );
         }
         // Crystal monster.cpp searchTarget reads current player health. The admitted content
         // describes the strategy; the held player-state owner supplies its live input.
@@ -1039,7 +1055,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let targeting = if swing_pass {
             melee_owner
                 .creature_ai
-                .admitted_actors()
+                .thinking_actors()
                 .into_iter()
                 .filter(|actor| {
                     melee_owner
@@ -1088,17 +1104,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect::<Vec<_>>();
         let mut ordinary_ids = ordinary
             .iter()
-            .map(|(actor, _)| actor.placement_identity())
-            .collect::<std::collections::BTreeSet<_>>();
+            .map(|(actor, _)| slot_key(*actor))
+            .collect::<std::collections::HashSet<_>>();
         let (cursor, count) = swing_window(swinging.len(), states.monster_ai_cursor);
         let count = count
             .min(crate::ai_think::CREATUREAI0_THINKS_PER_WINDOW.saturating_sub(ordinary.len()));
         for offset in 0..count {
             let pair = swinging[(cursor + offset) % swinging.len()];
-            if ordinary_ids.insert(pair.0.placement_identity()) {
+            if ordinary_ids.insert(slot_key(pair.0)) {
                 ordinary.push(pair);
             }
         }
+        let catalogue = states.native_profile_pass.catalogue(content);
         for movement_retry in [false, true] {
             if movement_retry && runtime.has_pending_source_creature_deaths() {
                 continue;
@@ -1137,7 +1154,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &melee_owner.creature_ai,
                     *actor,
                 );
-                let Some(entries) = qualified_melee(&runtime, content, *actor) else {
+                let Some(entries) = qualified_melee(&runtime, content, &catalogue, *actor) else {
                     continue;
                 };
                 for monster in entries {
@@ -1631,6 +1648,7 @@ struct QualifiedMelee<'a> {
 fn qualified_melee<'a>(
     runtime: &ChannelRuntimeV1,
     content: &'a crate::content::native_gameplay::NativeGameplayState,
+    catalogue: &TurnCatalogue,
     actor: ExactActorRef,
 ) -> Option<Vec<QualifiedMelee<'a>>> {
     let snapshot = runtime.companion_snapshot(actor).ok()?;
@@ -1642,10 +1660,11 @@ fn qualified_melee<'a>(
     ) {
         return None;
     }
-    let record = content.creature_profiles().records.iter().find(|record| {
-        record.profile.target.key == snapshot.state.policy.definition_key
-            && record.profile.target.revision == snapshot.state.policy.definition_revision
-    })?;
+    let record = catalogue.record(
+        content,
+        &snapshot.state.policy.definition_key,
+        &snapshot.state.policy.definition_revision,
+    )?;
     let ProjectV2AuthoringProfileData::Behavior(behavior) = &record.behavior.as_ref()?.data else {
         return None;
     };
@@ -1779,7 +1798,7 @@ pub(in crate::gameplay_transport) fn melee_targets(
             ))
         })
         .collect::<Vec<_>>();
-    targets.sort_by_key(|(actor, ..)| actor.placement_identity());
+    targets.sort_by_cached_key(|(actor, ..)| actor.placement_identity());
     targets
 }
 

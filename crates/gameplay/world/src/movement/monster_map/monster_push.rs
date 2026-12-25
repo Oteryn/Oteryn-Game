@@ -571,12 +571,9 @@ impl<'db> CurrentMonsterMap<'_, 'db> {
         directions: impl Fn(ExactActorRef) -> Option<[CardinalStep; 4]>,
         now: u64,
     ) {
-        let Ok(census) = runtime.positioned_melee_census() else {
-            return;
-        };
         let mut killed = false;
-        for (actor, before, _) in census {
-            if before.position() != step.next || !runtime.monster_is_pushable(self.content, actor) {
+        for (actor, before) in runtime.positioned_creatures_at(step.next) {
+            if !runtime.monster_is_pushable(self.content, actor) {
                 continue;
             }
             let Some(directions) = directions(actor) else {

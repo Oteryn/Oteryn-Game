@@ -6,7 +6,7 @@
 //! The table is held beside `ChannelRuntimeV1` by its owner rather than inside `foundation`:
 //! standalone test crates path-include `foundation/mod.rs` without `ai_think`/`content`.
 
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::behaviour_profile::{CreatureBehaviourProfile, ProfileRefusal};
 use super::targeting::{self, TargetCandidate};
@@ -24,6 +24,9 @@ use {
     crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition},
     oteryn_gameplay_domain::domain::carrier_values::CarrierError,
 };
+
+/// Rows of the think table one call of `sweep_dead` reads.
+const DEAD_SWEEP_ROWS: usize = 512;
 
 impl CreatureAiTable {
     /// Admits live creature `actor` of `runtime` to thinking with its projected behaviour
@@ -59,24 +62,33 @@ impl CreatureAiTable {
     /// live creature, so at most `CREATUREAI0-RL-04`.
     pub fn forget_dead(&mut self, runtime: &ChannelRuntimeV1) {
         self.entries
-            .retain(|_, entry| runtime.contains_live_creature(entry.state.actor()));
+            .retain(|entry| runtime.contains_live_creature(entry.state.actor()));
     }
 
-    /// Every admitted creature, in table order. A pass that needs only these does not have to
-    /// look each creature of the World up in the table, which digests the actor every time.
-    pub fn admitted_actors(&self) -> Vec<ExactActorRef> {
+    /// [`Self::forget_dead`] in bounded parts: the next rows of the table, the whole of a small
+    /// one. An owner that calls it every turn drops a creature that died idle some turns later;
+    /// nothing asks about it in between, and a thinking or moving one leaves at its own turn.
+    pub fn sweep_dead(&mut self, runtime: &ChannelRuntimeV1) {
+        self.entries.sweep(DEAD_SWEEP_ROWS, |entry| {
+            runtime.contains_live_creature(entry.state.actor())
+        });
+    }
+
+    /// The creatures with a pending think, in no order: the ones a pass has to care about. An
+    /// idle creature holds no target and neither steps nor swings, and its profile is refreshed
+    /// when a player wakes it.
+    pub fn thinking_actors(&self) -> Vec<ExactActorRef> {
         self.entries
-            .values()
+            .thinking()
             .map(|entry| entry.state.actor())
             .collect()
     }
 
     /// The earliest pending think, `None` while every creature is idle (SPAWN-CEILINGS-1, Codex
     /// 4243189401). A think left due past the window's `CREATUREAI0-RL-05` budget keeps its due
-    /// time, so after a pass this is at most that pass's time while a backlog remains. One pass
-    /// over the table, like `forget_dead`.
+    /// time, so after a pass this is at most that pass's time while a backlog remains.
     pub fn earliest_due(&self) -> Option<u64> {
-        self.entries.values().filter_map(|entry| entry.due_us).min()
+        self.entries.first_think()
     }
 
     /// §2.1 item 1: `player` moved or was admitted; wakes the idle creatures it sees.
@@ -114,6 +126,34 @@ impl CreatureAiTable {
         .0
     }
 
+    /// [`Self::wake_for_players`] for an owner that already read which creatures stand near its
+    /// players: only the idle ones among `standing` are asked. The caller names at least every
+    /// creature within reach of a player's view, at its current position.
+    pub fn wake_standing(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        players: &[ExactActorRef],
+        standing: impl IntoIterator<Item = (ExactActorRef, MovementLocalPosition)>,
+        now_us: u64,
+    ) -> Vec<ExactActorRef> {
+        let viewers = players
+            .iter()
+            .filter_map(|player| runtime.read_actor_position(*player).ok())
+            .map(|snapshot| snapshot.position())
+            .collect::<Vec<_>>();
+        let idle = standing
+            .into_iter()
+            .filter(|(actor, _)| runtime.contains_live_creature(*actor))
+            .filter_map(|(actor, at)| {
+                let key = self.key(actor)?;
+                let entry = self.entries.get(&key)?;
+                (entry.state.actor() == actor && entry.due_us.is_none())
+                    .then_some((at.floor, at.x, at.y, key))
+            })
+            .collect();
+        self.wake_idle(&viewers, idle, now_us).0
+    }
+
     /// The wake of `viewers` in turn, bounded independently of the product of players and
     /// creatures: one walk of the table with one `position_of` per idle creature builds an index
     /// by (floor, x, y); each viewer then examines only the index rows of its view box, at most
@@ -136,7 +176,16 @@ impl CreatureAiTable {
                 let position = position_of(entry.state.actor())?;
                 Some((position.floor, position.x, position.y, *identity))
             })
-            .collect::<BTreeSet<_>>();
+            .collect();
+        self.wake_idle(viewers, idle, now_us)
+    }
+
+    fn wake_idle(
+        &mut self,
+        viewers: &[MovementLocalPosition],
+        idle: BTreeSet<(i16, i32, i32, [u8; 16])>,
+        now_us: u64,
+    ) -> (Vec<ExactActorRef>, usize) {
         let floors = idle.iter().map(|key| key.0).collect::<BTreeSet<_>>();
         let mut woken = Vec::new();
         let mut taken = BTreeSet::new();
@@ -182,10 +231,9 @@ impl CreatureAiTable {
 
     /// The thinks to start at `now_us` under `CREATUREAI0-RL-05`, in (due, placement) order,
     /// each counted against the window, and the earliest due think left in the table
-    /// (SPAWN-CEILINGS-1, Codex 4243397472). The same selection as `take_due`, but one read-only
-    /// walk of the table keeps only the window's remaining budget in a bounded heap: it neither
-    /// collects nor sorts every due think, so a backlog of n due thinks costs a window
-    /// `O(n log 1,024)` reads and `O(1,024)` memory instead of an `O(n log n)` sort of n.
+    /// (SPAWN-CEILINGS-1, Codex 4243397472). The same selection as `take_due`. The pending
+    /// thinks are held in that order, so the cost is the thinks taken and refused, not the
+    /// creatures of the table or their backlog.
     pub fn take_due_bounded(&mut self, now_us: u64) -> (Vec<ExactActorRef>, Option<u64>) {
         self.take_due_bounded_where(now_us, CREATUREAI0_THINKS_PER_WINDOW, |_, _| true)
     }
@@ -202,36 +250,27 @@ impl CreatureAiTable {
             self.window_started = 0;
         }
         let budget = limit.min(CREATUREAI0_THINKS_PER_WINDOW.saturating_sub(self.window_started));
-        let mut taken = BinaryHeap::with_capacity(budget.min(self.entries.len()));
+        // The pending thinks lie in (due, placement) order: this reads the ones it takes, the
+        // refused ones before them and the first one left.
+        let mut taken = Vec::new();
         let mut rest: Option<u64> = None;
-        let mut leave = |due: u64| rest = Some(rest.map_or(due, |rest| rest.min(due)));
-        for (identity, entry) in &self.entries {
-            let Some(due) = entry.due_us else {
-                continue;
-            };
-            if due > now_us || !accepts(entry.state.actor(), &entry.state) {
-                leave(due);
+        self.entries.thinks();
+        for (due, identity) in self.entries.settled_thinks() {
+            if *due <= now_us
+                && taken.len() < budget
+                && let Some(entry) = self.entries.get(identity)
+                && accepts(entry.state.actor(), &entry.state)
+            {
+                taken.push(entry.state.actor());
                 continue;
             }
-            let key = (due, *identity);
-            if taken.len() < budget {
-                taken.push(key);
-            } else if taken.peek().is_some_and(|latest| key < *latest) {
-                if let Some((left, _)) = taken.pop() {
-                    leave(left);
-                }
-                taken.push(key);
-            } else {
-                leave(due);
+            rest.get_or_insert(*due);
+            if *due > now_us || taken.len() >= budget {
+                break;
             }
         }
-        let taken = taken.into_sorted_vec();
         self.window_started += taken.len();
-        let actors = taken
-            .iter()
-            .filter_map(|(_, identity)| self.entries.get(identity))
-            .map(|entry| entry.state.actor())
-            .collect();
+        let actors = taken;
         (actors, rest)
     }
 

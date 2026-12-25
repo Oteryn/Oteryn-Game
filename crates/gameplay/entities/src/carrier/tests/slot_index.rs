@@ -160,6 +160,50 @@ fn slot_index_agrees(runtime: &ChannelRuntimeV1, centre: MovementLocalPosition, 
     }
 }
 
+/// The census near `centre` and the creatures on it against the census of everyone. An actor of
+/// another context refuses the full census; the narrow one then has nothing to be compared with.
+fn slot_census_agrees(
+    runtime: &ChannelRuntimeV1,
+    centre: MovementLocalPosition,
+    reach: u16,
+    also: Option<ExactActorRef>,
+) {
+    let Ok(all) = runtime.positioned_melee_census() else {
+        return;
+    };
+    let near = |at: MovementLocalPosition| {
+        at.x.abs_diff(centre.x) <= u32::from(reach) && at.y.abs_diff(centre.y) <= u32::from(reach)
+    };
+    let wanted = |row: &(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )| { row.2.is_some() || near(row.1.position()) || Some(row.0) == also };
+    let mut found = runtime
+        .positioned_melee_census_near([centre], reach, also)
+        .expect("near census");
+    assert!(found.iter().all(|row| all.contains(row)));
+    found.retain(wanted);
+    assert_eq!(
+        found,
+        all.iter()
+            .copied()
+            .filter(|row| wanted(row))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        runtime.positioned_creatures_at(centre),
+        all.iter()
+            .filter(|row| row.2.is_none() && row.1.position() == centre)
+            .map(|row| (row.0, row.1))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        runtime.any_positioned_live_creature(),
+        all.iter().any(|row| row.2.is_none())
+    );
+}
+
 /// The narrow view holds what the full view holds there after any sequence of inserts, moves,
 /// floor changes, deaths, removals and rollbacks. Half of the runs hold actors of another
 /// position context.
@@ -185,11 +229,13 @@ fn narrow_views_follow_every_slot_change() {
             let reach = draws.below(24) as u16;
             let random = draws.cell();
             slot_index_agrees(&runtime, random, reach);
+            slot_census_agrees(&runtime, random, reach, draws.actor(&actors));
             // The cell an actor stands on is where the view is surely not empty.
             if let Some(held) = draws.actor(&actors)
                 && let Ok(at) = runtime.read_actor_position(held)
             {
                 slot_index_agrees(&runtime, at.position(), reach);
+                slot_census_agrees(&runtime, at.position(), reach, None);
             }
         }
     }

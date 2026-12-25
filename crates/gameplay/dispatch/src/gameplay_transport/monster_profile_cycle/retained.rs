@@ -1,4 +1,5 @@
 //! One original native Think batch and its ordered, cancellation-safe consumers.
+use super::turn_catalogue::TurnCatalogue;
 use super::*;
 use crate::ai_think::profile_schedule::ProfileAbilityProposal;
 use crate::ai_think::summon_plan::ReservedNativeThinkBatch;
@@ -273,6 +274,7 @@ pub(in crate::gameplay_transport) struct ProfilePassSnapshot {
 pub(in crate::gameplay_transport) struct ProfilePassOwner {
     pending: Option<Arc<PendingProfilePass>>,
     pub(super) memory: super::memory_turn::MemoryTurnState,
+    catalogue: Option<Arc<TurnCatalogue>>,
     #[cfg(test)]
     pause_after_physical: Option<(usize, Arc<tokio::sync::Notify>)>,
     #[cfg(test)]
@@ -285,6 +287,17 @@ pub(in crate::gameplay_transport) struct ProfilePassOwner {
         Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
 }
 impl ProfilePassOwner {
+    pub(in crate::gameplay_transport) fn catalogue(
+        &mut self,
+        native: &NativeGameplayState,
+    ) -> Arc<TurnCatalogue> {
+        if let Some(held) = self.catalogue.as_ref().filter(|held| held.is_of(native)) {
+            return Arc::clone(held);
+        }
+        let read = Arc::new(TurnCatalogue::read(native));
+        self.catalogue = Some(Arc::clone(&read));
+        read
+    }
     pub(in crate::gameplay_transport) fn has_pending(&self) -> bool {
         self.pending.is_some()
     }

@@ -659,6 +659,68 @@ impl ChannelRuntimeV1 {
     > {
         self.census(true)
     }
+    /// The rows of [`Self::positioned_melee_census`] that a pass over the played areas needs, in
+    /// the same order: every player, the creatures at most `reach` columns and rows from one of
+    /// `centres`, some farther ones, and the `also` named creatures wherever they stand.
+    pub fn positioned_melee_census_near(
+        &self,
+        centres: impl IntoIterator<Item = MovementLocalPosition>,
+        reach: u16,
+        also: impl IntoIterator<Item = ExactActorRef>,
+    ) -> Result<
+        Vec<(
+            ExactActorRef,
+            MovementPositionSnapshot,
+            Option<GameSessionId>,
+        )>,
+        CarrierError,
+    > {
+        let slots = &self.carrier.slots;
+        let mut indexes = slots
+            .player_indexes()
+            .collect::<std::collections::BTreeSet<_>>();
+        for centre in centres {
+            let centre = LocalPosition {
+                x: centre.x,
+                y: centre.y,
+                floor: centre.floor,
+            };
+            indexes.extend(slots.indexes_near(self.pinned_position_context(), centre, reach));
+        }
+        indexes.extend(
+            also.into_iter()
+                .filter_map(|actor| usize::try_from(actor.actor_local_id()).ok()?.checked_sub(1)),
+        );
+        self.census_of(indexes.into_iter(), true)
+    }
+    /// The live creatures standing on `cell`, with their positions, in the order of
+    /// [`Self::positioned_melee_census`]. Only that cell's slots are read.
+    pub fn positioned_creatures_at(
+        &self,
+        cell: MovementLocalPosition,
+    ) -> Vec<(ExactActorRef, MovementPositionSnapshot)> {
+        let at = LocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor: cell.floor,
+        };
+        let indexes = self
+            .carrier
+            .slots
+            .indexes_at(self.pinned_position_context(), at);
+        self.census_of(indexes, true)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, position, session)| session.is_none() && position.position() == cell)
+            .map(|(actor, position, _)| (actor, position))
+            .collect()
+    }
+    /// Whether the Channel holds any positioned live creature. The first one answers.
+    pub fn any_positioned_live_creature(&self) -> bool {
+        self.carrier.slots.iter().any(|slot| {
+            matches!(slot, Slot::CreatureOccupied { health, position: Some(_), .. } if *health > 0)
+        })
+    }
     /// The players of [`Self::positioned_melee_census`], in the same order, without reading the
     /// position of every creature of the World first.
     pub fn positioned_player_sessions(

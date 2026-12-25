@@ -10,15 +10,18 @@
 //! which hold a player, an NPC, a mastered creature, a creature of a linked encounter or with a
 //! native health event or a pending spell reservation, and which may stand on or near a given cell. Every mutable access forgets the
 //! chunk's answer and the next question reads the chunk again, so no writer keeps an index and a
-//! question about a few actors does not visit the World's creatures. An answer only names
+//! question about a few actors does not visit the World's creatures. The slots also lie in
+//! buckets by map area ([`cell_index`]) for the questions about a place. An answer only names
 //! candidates: the caller checks each named slot as it checked every slot before.
+
+mod cell_index;
 
 use super::{LocalPosition, PreProductionPositionContext, Slot, VersionedPosition};
 use oteryn_gameplay_content::content::native_monster_callbacks::requires_native_health_event;
 use std::{
     ops::{Deref, DerefMut, Index, IndexMut},
     sync::{
-        Arc,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -65,6 +68,8 @@ pub struct SlotStore {
     answers: Vec<ChunkAnswer>,
     /// The cell key of each slot, valid while its chunk's answer is known.
     cells: Vec<AtomicU64>,
+    /// Asked under the owner's lock, so nobody waits for it.
+    index: Mutex<cell_index::CellIndex>,
     len: usize,
 }
 
@@ -79,6 +84,7 @@ impl SlotStore {
         Self {
             answers: chunks.iter().map(|_| ChunkAnswer::default()).collect(),
             cells: (0..len).map(|_| AtomicU64::new(NO_CELL)).collect(),
+            index: Mutex::new(cell_index::CellIndex::new(len, chunks.len())),
             chunks,
             len,
         }
@@ -147,8 +153,8 @@ impl SlotStore {
         context: PreProductionPositionContext,
         cell: LocalPosition,
     ) -> impl Iterator<Item = usize> + '_ {
-        let cell = cell_key(&cell);
-        self.indexes_where(context, move |key| key == cell)
+        let key = cell_key(&cell);
+        self.indexes_where(context, cell, 0, move |held| held == key)
     }
 
     /// The slots a question about the cells at most `reach` columns and rows from `centre`, on
@@ -160,19 +166,46 @@ impl SlotStore {
         reach: u16,
     ) -> impl Iterator<Item = usize> + '_ {
         let reach = u32::from(reach);
-        self.indexes_where(context, move |key| {
+        self.indexes_where(context, centre, reach, move |key| {
             cell_column_row(key).is_some_and(|(x, y)| {
                 x.abs_diff(centre.x) <= reach && y.abs_diff(centre.y) <= reach
             })
         })
     }
 
+    fn cell_index(&self) -> MutexGuard<'_, cell_index::CellIndex> {
+        self.index.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The slots that `wanted` accepts and the uncertain ones, read from the areas within `reach`
+    /// of `centre`, or from every slot when the areas cannot answer.
     fn indexes_where(
         &self,
         context: PreProductionPositionContext,
+        centre: LocalPosition,
+        reach: u32,
+        wanted: impl Fn(u64) -> bool + Copy,
+    ) -> std::vec::IntoIter<usize> {
+        let context = context_key(&context);
+        let named = self
+            .cell_index()
+            .candidates(self, context, (centre.x, centre.y), reach);
+        if let Some(mut slots) = named {
+            slots.retain(|slot| {
+                let key = self.cells[*slot].load(Ordering::Relaxed);
+                key == ANY_CELL || wanted(key)
+            });
+            return slots.into_iter();
+        }
+        let every: Vec<usize> = self.every_index_where(context, wanted).collect();
+        every.into_iter()
+    }
+
+    fn every_index_where(
+        &self,
+        context: u64,
         wanted: impl Fn(u64) -> bool + Copy,
     ) -> impl Iterator<Item = usize> {
-        let context = context_key(&context);
         (0..self.chunks.len()).flat_map(move |chunk| {
             let held = self.know(chunk);
             let first = chunk * CHUNK_SLOTS;
@@ -371,6 +404,10 @@ impl IndexMut<usize> for SlotStore {
     fn index_mut(&mut self, index: usize) -> &mut Slot {
         let chunk = index / CHUNK_SLOTS;
         *self.answers[chunk].context.get_mut() = 0;
+        self.index
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .forget(chunk);
         &mut Arc::make_mut(&mut self.chunks[chunk])[index % CHUNK_SLOTS]
     }
 }
@@ -398,6 +435,7 @@ impl Clone for SlotStore {
                 .iter()
                 .map(|cell| AtomicU64::new(cell.load(Ordering::Relaxed)))
                 .collect(),
+            index: Mutex::new(self.cell_index().clone()),
             len: self.len,
         }
     }
