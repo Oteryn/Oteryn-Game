@@ -11,7 +11,6 @@ from unittest.mock import patch
 import quest_chest_bindings as chests
 import world_region_codec as codec
 
-
 HOLDS = "tools/content-schema/world-authoring/quest-chest-holds.json"
 
 
