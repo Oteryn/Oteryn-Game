@@ -369,11 +369,24 @@ async fn wait_inventory(
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if &inventory_units(client)? == expected {
+        let observed = inventory_units(client)?;
+        if &observed == expected {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("native-inventory-quantity-deadline".into());
+            let differs = |a: &BTreeMap<u32, u64>, b: &BTreeMap<u32, u64>| -> Vec<(u32, u64)> {
+                a.iter()
+                    .filter(|(id, count)| b.get(id) != Some(count))
+                    .map(|(id, count)| (*id, *count))
+                    .collect()
+            };
+            return Err(format!(
+                "native-inventory-quantity-deadline: session={:?} expected={:?} observed={:?}",
+                client.join_snapshot().game_session_id,
+                differs(expected, &observed),
+                differs(&observed, expected),
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
         client.take_events();
