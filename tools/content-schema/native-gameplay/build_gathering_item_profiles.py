@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """FIXM09: normalize the bounded Crystal gathering operands through the native importer.
 
 Donor 201189f: skinning.lua:1,4,29,51,71,75,109,113,158-172,333-339,356;
@@ -19,12 +18,10 @@ import build_source_item_profiles as native
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'tools/content-migration'))
-from gathering_item_profiles import mechanical_rod_policy
+from gathering_item_profiles import IDS, mechanical_rod_policy
+
 OUTPUT = 'tools/content-schema/native-gameplay/gathering-item-profiles.json'
 REVISION = '201189f871d23597b82caf88fd611454a2ddefb8'
-IDS = {3580, 4012, 4026, 4063, 4098, 4138, 4325, 5876, 5877, 5878, 5905, 5906,
-       5908, 5942, 5948, 5969, 5973, 5984, 5995, 6006, 6040, 7158, 7159, 7200,
-       7236, 7237, 7441, 7442, 7444, 7445, 7446, 9306}
 
 
 def build(checkout):

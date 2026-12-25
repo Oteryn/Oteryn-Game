@@ -311,6 +311,7 @@ def apply_native(root, generated, *, retained_keys=()):
 
 def outputs(root=ROOT, *, source_root=None):
     from import_cyclopedia_global import attack_fields, launcher_fields, load_capture
+    from item_detail_source_facts import GLOBAL_WEAPON_RANGES
 
     profiles, held, counts = source_profiles(source_root or root)
     capture = load_capture(source_root or root)
@@ -332,7 +333,10 @@ def outputs(root=ROOT, *, source_root=None):
                     if attack and not attack_fields(attack)
                     else None
                 )
-                records.append(profile_record(row, profiles[item_id], captured))
+                record = profile_record(row, profiles[item_id], captured)
+                if item_id in GLOBAL_WEAPON_RANGES:
+                    record["profile"]["range_cells"] = GLOBAL_WEAPON_RANGES[item_id]
+                records.append(record)
         result[path.relative_to(root).as_posix()] = encode(document)
     result[RANGED_PROFILES] = encode(
         {

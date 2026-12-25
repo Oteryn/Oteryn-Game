@@ -173,6 +173,7 @@ pub enum ScheduleError {
     /// The event ends before it starts.
     EndBeforeStart(String),
     InvalidSeasonalWindow(String),
+    InvalidIslandExclusions,
 }
 
 /// A validated event schedule.
@@ -344,6 +345,7 @@ fn embedded_schedule() -> &'static Result<Schedule, ScheduleError> {
 
 /// The boot check: it refuses an unreadable schedule, which would leave every rate neutral.
 pub fn check() -> Result<(), ScheduleError> {
+    exclusions().ok_or(ScheduleError::InvalidIslandExclusions)?;
     embedded_schedule()
         .as_ref()
         .map(|_| ())
@@ -394,9 +396,15 @@ pub fn current_unix_micros() -> i64 {
         .unwrap_or(0)
 }
 
-/// Global excludes the two starting islands. The surface footprints identify
-/// the islands by horizontal position, including their underground levels.
-pub fn exaltation_overload_allowed_at(x: i32, y: i32) -> bool {
+#[derive(Deserialize)]
+struct Footprint {
+    min_x: i32,
+    max_x: i32,
+    min_y: i32,
+    max_y: i32,
+}
+
+fn parse_exclusions(source: &str) -> Option<[Footprint; 2]> {
     #[derive(Deserialize)]
     struct Islands {
         records: Vec<Island>,
@@ -413,34 +421,41 @@ pub fn exaltation_overload_allowed_at(x: i32, y: i32) -> bool {
         footprint: Option<Footprint>,
     }
 
-    #[derive(Deserialize)]
-    struct Footprint {
-        min_x: i32,
-        max_x: i32,
-        min_y: i32,
-        max_y: i32,
+    let islands: Islands = serde_json::from_str(source).ok()?;
+    let mut dawnport = None;
+    let mut rookgaard = None;
+    for island in islands.records {
+        let island = island.declaration;
+        let slot = match island.name.as_str() {
+            "Dawnport" => &mut dawnport,
+            "Rookgaard" => &mut rookgaard,
+            _ => continue,
+        };
+        let footprint = island.footprint?;
+        if footprint.min_x > footprint.max_x
+            || footprint.min_y > footprint.max_y
+            || slot.replace(footprint).is_some()
+        {
+            return None;
+        }
     }
+    Some([dawnport?, rookgaard?])
+}
 
-    static EXCLUDED: OnceLock<Option<Vec<Footprint>>> = OnceLock::new();
-    EXCLUDED
-        .get_or_init(|| {
-            let islands: Islands = serde_json::from_str(ISLANDS).ok()?;
-            let mut excluded = Vec::new();
-            for island in islands.records {
-                let island = island.declaration;
-                if matches!(island.name.as_str(), "Dawnport" | "Rookgaard") {
-                    excluded.push(island.footprint?);
-                }
-            }
-            (excluded.len() == 2).then_some(excluded)
+fn exclusions() -> Option<&'static [Footprint; 2]> {
+    static EXCLUDED: OnceLock<Option<[Footprint; 2]>> = OnceLock::new();
+    EXCLUDED.get_or_init(|| parse_exclusions(ISLANDS)).as_ref()
+}
+
+/// Global excludes the two starting islands. The surface footprints identify
+/// the islands by horizontal position, including their underground levels.
+pub fn exaltation_overload_allowed_at(x: i32, y: i32) -> bool {
+    exclusions().is_some_and(|islands| {
+        islands.iter().all(|island| {
+            !((island.min_x..=island.max_x).contains(&x)
+                && (island.min_y..=island.max_y).contains(&y))
         })
-        .as_ref()
-        .is_some_and(|islands| {
-            islands.iter().all(|island| {
-                !((island.min_x..=island.max_x).contains(&x)
-                    && (island.min_y..=island.max_y).contains(&y))
-            })
-        })
+    })
 }
 
 /// Experience, a loot chance or skill tries under `percent` (floor).
@@ -573,6 +588,24 @@ mod tests {
         assert!(schedule.rates_at(end).double_daily_rewards);
         assert!(!schedule.rates_at(end + 1).double_daily_rewards);
         Ok(())
+    }
+
+    #[test]
+    fn overload_requires_both_distinct_valid_islands() {
+        let islands = parse_exclusions(ISLANDS).expect("embedded island footprints");
+        for island in islands {
+            assert!(!exaltation_overload_allowed_at(island.min_x, island.max_y));
+        }
+        assert!(exaltation_overload_allowed_at(i32::MAX, i32::MAX));
+        assert!(parse_exclusions(&ISLANDS.replace("Rookgaard", "Dawnport")).is_none());
+        assert!(parse_exclusions(&ISLANDS.replace("Dawnport", "missing")).is_none());
+        let mut data: serde_json::Value = serde_json::from_str(ISLANDS).expect("islands");
+        for row in data["records"].as_array_mut().expect("records") {
+            if row["declaration"]["name"] == "Dawnport" {
+                row["declaration"]["footprint"]["min_x"] = i32::MAX.into();
+            }
+        }
+        assert!(parse_exclusions(&data.to_string()).is_none());
     }
 
     #[test]
