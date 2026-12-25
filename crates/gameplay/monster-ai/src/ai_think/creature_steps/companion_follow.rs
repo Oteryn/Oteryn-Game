@@ -2,9 +2,8 @@
 use super::*;
 use crate::movement::path_search::chebyshev;
 
-/// Crystal creature.cpp `getPathSearchParams`: an attacker walks next to its target, a follower
-/// stops two tiles from its master.
-const ATTACK_WITHIN: u16 = 1;
+/// Crystal monster.cpp:2723-2737 `getPathSearchParams`: a follower stops two tiles from its
+/// master, an attacker at its own target distance. A summon never steps back from its target.
 const MASTER_WITHIN: u16 = 2;
 
 impl CreatureMotion {
@@ -27,6 +26,7 @@ impl CreatureMotion {
             actor,
             at: known,
             within,
+            attacks,
         } = self.goal
         else {
             return true;
@@ -44,6 +44,7 @@ impl CreatureMotion {
                 actor,
                 at: lead,
                 within,
+                attacks,
             };
             if !self.follows_closely(at) {
                 self.route = None;
@@ -82,55 +83,59 @@ impl CreatureAiTable {
                 continue;
             };
             let at = at.position();
-            let place = |lead: ExactActorRef, within| {
+            let attack_within = entry.state.profile.targeting().target_distance_tiles.max(1);
+            let place = |lead: ExactActorRef, within, attacks| {
                 let position = runtime.read_actor_position(lead).ok()?.position();
-                (position.floor == at.floor).then_some((lead, position, within))
+                (position.floor == at.floor).then_some((lead, position, within, attacks))
             };
             let lead = walk
                 .order
                 .attack
-                .and_then(|target| place(target, ATTACK_WITHIN))
+                .and_then(|target| place(target, attack_within, true))
                 .or_else(|| {
                     walk.order
                         .follow
-                        .and_then(|master| place(master, MASTER_WITHIN))
+                        .and_then(|master| place(master, MASTER_WITHIN, false))
                 })
                 .filter(|_| entry.state.profile.behavior().movement.can_walk);
             let motion = &entry.motion;
             let stands = matches!(motion.goal, MovementGoal::Stand);
-            let Some((lead, position, within)) = lead else {
+            let Some((lead, position, within, attacks)) = lead else {
                 if !stands && let Some(entry) = self.entry_mut(actor) {
                     entry.motion.stop();
                 }
                 continue;
             };
             // The step timer keeps a walk to the same lead up to date.
-            if matches!(motion.goal, MovementGoal::Follow { actor, within: held, .. }
-                if actor == lead && held == within)
+            if matches!(motion.goal, MovementGoal::Follow { actor, within: held, attacks: fights, .. }
+                if actor == lead && held == within && fights == attacks)
                 && motion.content == content
                 && motion.navigation == navigation
             {
                 continue;
             }
             let near = chebyshev(at, position) <= i64::from(within);
-            if stands && (near || walk.tried == Some(position)) {
+            // An attacker at its distance may dance once per think.
+            let rests = near && !attacks;
+            if stands && (rests || walk.tried == Some(position)) {
                 continue;
             }
             let Some(entry) = self.entry_mut(actor) else {
                 continue;
             };
             entry.motion.stop();
-            if near {
+            if rests {
                 continue;
             }
             entry.motion.goal = MovementGoal::Follow {
                 actor: lead,
                 at: position,
                 within,
+                attacks,
             };
             entry.motion.content = content;
             entry.motion.navigation = navigation;
-            entry.motion.pending = Some(now);
+            entry.motion.pending = (!near).then_some(now);
             if let Some(walk) = &mut entry.state.companion {
                 walk.tried = Some(position);
             }

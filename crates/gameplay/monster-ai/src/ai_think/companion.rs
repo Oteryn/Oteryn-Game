@@ -30,6 +30,16 @@ pub(super) struct CompanionWalk {
     pub(super) tried: Option<MovementLocalPosition>,
 }
 
+/// What one companion chose in its think. The selected melee is read from its state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanionThought {
+    pub actor: ExactActorRef,
+    pub target: Option<ExactActorRef>,
+    /// Its due spells, on `target` or, for a defence, on itself.
+    pub proposals: Vec<ProfileAbilityProposal>,
+    pub voice_index: Option<usize>,
+}
+
 #[derive(Debug, Clone, Copy)]
 struct CompanionRow {
     actor: ExactActorRef,
@@ -146,15 +156,15 @@ impl CreatureAiTable {
         }
     }
 
-    /// Runs the companion thinks due at `now_us` and returns each companion that has a target
-    /// with that target. Its attack clock ran; the selected melee is read from its state.
+    /// Runs the companion thinks due at `now_us` and returns what each chose. A companion
+    /// without a target still speaks and casts its defences, as any creature does.
     pub fn think_companions(
         &mut self,
         runtime: &ChannelRuntimeV1,
         now_us: u64,
         root: &GameplayDecisionRoot,
         revisions: &RevisionSet,
-    ) -> Vec<(ExactActorRef, ExactActorRef)> {
+    ) -> Vec<CompanionThought> {
         let due = self
             .companions
             .0
@@ -170,7 +180,7 @@ impl CreatureAiTable {
                 row.actor
             })
             .collect::<Vec<_>>();
-        let mut attacking = Vec::new();
+        let mut thoughts = Vec::with_capacity(due.len());
         for actor in due {
             let (Some(health), Ok(at)) = (
                 runtime.live_creature_health(actor),
@@ -224,11 +234,14 @@ impl CreatureAiTable {
             entry.sequence = sequence;
             // The think sets no goal; `follow_orders` does.
             entry.motion.seen_think = sequence;
-            if let Some(target) = report.target {
-                attacking.push((actor, target));
-            }
+            thoughts.push(CompanionThought {
+                actor,
+                target: report.target,
+                proposals: report.proposals,
+                voice_index: report.voice_index,
+            });
         }
-        attacking
+        thoughts
     }
 
     /// The companions a wild creature may choose as a target (Crystal monster.cpp `isOpponent`).

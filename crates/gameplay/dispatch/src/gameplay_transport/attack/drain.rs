@@ -59,6 +59,13 @@ pub(super) struct SelectedSwing {
     pub(super) ordinal: u16,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CompanionHit {
+    creature: ExactActorRef,
+    think: u64,
+    spell: Option<creature_blow::SpellBlow>,
+}
+
 /// A PvP swing the attacker's pass drew for a player target; its defence is met after
 /// the pass (PVP-DEFENCE-1).
 #[derive(Debug, Clone)]
@@ -66,7 +73,7 @@ pub(super) struct PvpSwing {
     primary: ExactActorRef,
     /// The attacker's creature that dealt the hit, and the think it chose it in. Absent for a
     /// swing of the attacker itself.
-    companion: Option<(ExactActorRef, u64)>,
+    companion: Option<CompanionHit>,
     target_session: GameSessionId,
     leech: Option<crate::spell::delayed_execution::SpellLeechTarget>,
     pub(super) actor: ExactActorRef,
@@ -2678,11 +2685,20 @@ impl ChannelAttackStates {
         (master, session): (ExactActorRef, GameSessionId),
         target: ExactActorRef,
     ) -> Option<()> {
-        let think = (blow.attacker, blow.sequence);
+        // The conditions of a companion have no owner on players.
+        if blow.only_conditions() {
+            return None;
+        }
+        let think = CompanionHit {
+            creature: blow.attacker,
+            think: blow.sequence,
+            spell: blow.spell,
+        };
         // A creature whose last hits still wait for their read hits nobody meanwhile.
         if self.pending_pvp.iter().any(|hit| {
-            hit.companion
-                .is_some_and(|queued| queued.0 == think.0 && queued != think)
+            hit.companion.is_some_and(|queued| {
+                queued.creature == think.creature && queued.think != think.think
+            })
         }) {
             return None;
         }
@@ -2996,7 +3012,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return PvpLanding::Done(true);
         }
         let reaches = match hit.companion {
-            Some((companion, _)) => companion_reaches(runtime, room, companion, hit),
+            Some(companion) => companion_reaches(runtime, room, companion, hit),
             None => {
                 hit.weapon.ranged.is_some()
                     || target_facts(runtime, room, hit.actor, hit.session, hit.target, now)
@@ -3076,7 +3092,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         });
         let (physical_raw, secondary_raw, converted_element) = components;
         // The physical primary meets a block even on a pure elemental swing.
-        let block = if hit.weapon.ranged.is_some() {
+        let spell = hit.companion.and_then(|companion| companion.spell);
+        let block = if hit.weapon.ranged.is_some() || spell.is_some() {
             None
         } else {
             attack.preview_pvp_block(runtime, states, hit.target, target_session, now)
@@ -3105,11 +3122,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     armor,
                 )
             };
-            reduce(physical_raw, defence, 0).and_then(|damage| {
-                player_melee_after_defence(damage, protection, |protected| {
-                    reduce(protected, None, armor)
+            // A spell of the attacker's creature meets the armour only where it says so.
+            let physical = spell.is_none_or(|spell| {
+                spell.kind == Some(crate::player_lethal::PlayerHitKind::Physical)
+            });
+            if !physical {
+                Some(physical_raw)
+            } else if spell.is_some_and(|spell| !spell.armor) {
+                player_melee_after_defence(physical_raw, protection, Some)
+            } else {
+                reduce(physical_raw, defence, 0).and_then(|damage| {
+                    player_melee_after_defence(damage, protection, |protected| {
+                        reduce(protected, None, armor)
+                    })
                 })
-            })
+            }
         }) else {
             return PvpLanding::Done(true);
         };
@@ -3135,7 +3162,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return PvpLanding::Done(true);
             };
             crate::spell::cast::WheelAttackComponents {
-                primary: (primary, crate::player_lethal::PlayerHitKind::Physical),
+                primary: (
+                    primary,
+                    spell
+                        .and_then(|spell| spell.kind)
+                        .unwrap_or(crate::player_lethal::PlayerHitKind::Physical),
+                ),
                 secondary: (
                     u32::try_from(secondary_raw).unwrap_or(0),
                     match converted_element {
@@ -3355,7 +3387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 hit.actor,
                 hit.target,
                 applied,
-                swing_element(&hit.weapon),
+                hit_element(hit),
                 perfect_shot,
             )
         {
@@ -3373,21 +3405,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 /// Whether the attacker's creature may still hit `hit`'s target: it is the attacker's, stands
-/// next to the target and outside a protection zone.
+/// within its reach of the target and outside a protection zone.
 fn companion_reaches(
     runtime: &ChannelRuntimeV1,
     room: &QualifiedNativeEntryRoom,
-    companion: ExactActorRef,
+    companion: CompanionHit,
     hit: &PvpSwing,
 ) -> bool {
-    let owned = runtime.companion_snapshot(companion).is_ok_and(|snapshot| {
-        snapshot
-            .state
-            .master
-            .is_some_and(|master| (master.actor, master.session) == (hit.actor, hit.session))
-    });
+    let owned = runtime
+        .companion_snapshot(companion.creature)
+        .is_ok_and(|snapshot| {
+            snapshot
+                .state
+                .master
+                .is_some_and(|master| (master.actor, master.session) == (hit.actor, hit.session))
+        });
     let (Ok(from), Ok(to)) = (
-        runtime.read_actor_position(companion),
+        runtime.read_actor_position(companion.creature),
         runtime.read_actor_position(hit.target),
     ) else {
         return false;
@@ -3397,9 +3431,35 @@ fn companion_reaches(
     owned
         && same_place
         && from.floor == to.floor
-        && from.x.abs_diff(to.x) <= 1
-        && from.y.abs_diff(to.y) <= 1
+        && companion_range(companion.spell, from, to)
         && in_protection_zone(room, from) == Some(false)
+}
+
+/// Whether `from` and `to` on one floor are within a melee hit or within `spell`'s range.
+fn companion_range(
+    spell: Option<creature_blow::SpellBlow>,
+    from: MovementLocalPosition,
+    to: MovementLocalPosition,
+) -> bool {
+    let within = match spell {
+        None => 1,
+        Some(spell) if spell.range == 0 => {
+            return crate::ai_think::companion::companion_sees(from, to);
+        }
+        Some(spell) => u32::from(spell.range),
+    };
+    from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) <= within
+}
+
+fn hit_element(hit: &PvpSwing) -> oteryn_protocol_oteryn::damage_element::DamageElement {
+    match hit
+        .companion
+        .and_then(|companion| companion.spell)
+        .and_then(|spell| spell.kind)
+    {
+        Some(kind) => crate::gameplay_transport::analyser::element(kind),
+        None => swing_element(&hit.weapon),
+    }
 }
 
 /// The element of a swing's primary damage: a wand, rod or storm arrow deals its own.

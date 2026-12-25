@@ -156,6 +156,14 @@ impl CreatureBehaviourProfile {
         self.native
     }
 
+    /// Crystal monster.cpp:1024 `selectTarget` asks `isHostile() || isSummon()`: a creature of a
+    /// player fights for its master, whatever its species does in the wild.
+    #[must_use]
+    pub(super) fn of_companion(mut self) -> Self {
+        self.behavior.targeting.hostile = true;
+        self
+    }
+
     pub(crate) const fn default_source_faction(&self) -> bool {
         self.default_source_faction
     }

@@ -9,6 +9,7 @@
 use super::*;
 use crate::ai_think::companion::{CompanionOrder, companion_sees};
 use crate::ai_think::targeting::plane_distance;
+use crate::foundation::ConditionDefinition;
 use crate::gameplay_transport::attack::creature_blow::CreatureBlow;
 use crate::gameplay_transport::attack::in_protection_zone_rule;
 use crate::map::boot::BundleMap;
@@ -17,6 +18,8 @@ use crate::movement::monster_map::{ZonePass, house_at};
 use oteryn_gameplay_entities::{CompanionMaster, CompanionSnapshot, OwnerDamageCommand};
 use oteryn_gameplay_progression::hit_training::HitBlock;
 use std::collections::BTreeMap;
+
+mod casts;
 
 /// How long a standing companion may miss that its master moved or chose a target.
 pub(super) const ORDER_PERIOD_US: u64 = 250_000;
@@ -33,11 +36,12 @@ pub(super) struct CompanionTurn<'a> {
     pub(super) map: Option<&'a BundleMap>,
     pub(super) room: &'a QualifiedNativeEntryRoom,
     pub(super) content: &'a crate::content::native_gameplay::NativeGameplayState,
+    pub(super) chat: &'a crate::gameplay_transport::chat_intent::ChatRuntime,
     pub(super) now: oteryn_simulation_determinism::SemanticTimeMicros,
 }
 
 impl CompanionTurn<'_> {
-    /// Gives each companion its order for this turn, then runs the due attacks.
+    /// Gives each companion its order for this turn, then runs the due attacks, spells and voices.
     pub(super) fn orders(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -77,17 +81,18 @@ impl CompanionTurn<'_> {
             ai.order_companion(actor, order);
             masters.insert(actor.actor_local_id(), master);
         }
-        let attacking = states.monster_melee.creature_ai.think_companions(
+        let thoughts = states.monster_melee.creature_ai.think_companions(
             runtime,
             self.now.get(),
             &crate::gameplay_transport::monster_profile_cycle::native_think_root(self.content),
             revisions,
         );
-        if attacking.is_empty() {
+        if thoughts.is_empty() {
             return;
         }
         let catalogue = states.native_profile_pass.catalogue(self.content);
-        for (actor, target) in attacking {
+        for thought in thoughts {
+            let actor = thought.actor;
             let Some(master) = masters.get(&actor.actor_local_id()) else {
                 continue;
             };
@@ -96,8 +101,32 @@ impl CompanionTurn<'_> {
                 &states.monster_melee.creature_ai,
                 actor,
             );
-            for blow in self.blows(runtime, states, &catalogue, actor, target) {
-                self.strike(runtime, states, attack, *master, (&blow, target));
+            if let Some(voice) = thought.voice_index.and_then(|index| {
+                let state = states.monster_melee.creature_ai.state(actor)?;
+                let voices = state.profile().behavior().voices.as_ref()?;
+                voices.entries.get(index)
+            }) {
+                self.chat.publish_monster_speech(runtime, actor, voice);
+            }
+            for (blow, conditions) in thought
+                .target
+                .map(|target| self.blows(runtime, states, &catalogue, actor, target))
+                .into_iter()
+                .flatten()
+            {
+                let Some(target) = thought.target else {
+                    break;
+                };
+                self.strike(
+                    runtime,
+                    states,
+                    attack,
+                    *master,
+                    (&blow, target, conditions.as_slice()),
+                );
+            }
+            for proposal in &thought.proposals {
+                self.cast(runtime, states, attack, *master, (&catalogue, proposal));
             }
         }
     }
@@ -251,8 +280,8 @@ impl CompanionTurn<'_> {
         )
     }
 
-    /// The hits `attacker`'s last think chose for `target`, if both still stand next to each
-    /// other outside a protection zone.
+    /// The melee hits, with their conditions, `attacker`'s last think chose for `target`, if both
+    /// still stand next to each other outside a protection zone.
     fn blows(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -260,7 +289,7 @@ impl CompanionTurn<'_> {
         catalogue: &TurnCatalogue,
         attacker: ExactActorRef,
         target: ExactActorRef,
-    ) -> Vec<CreatureBlow> {
+    ) -> Vec<(CreatureBlow, Vec<ConditionDefinition>)> {
         let place = |actor| {
             let at = runtime.read_actor_position(actor).ok()?.position();
             (self.protected(at) == Some(false)).then_some(at)
@@ -304,12 +333,14 @@ impl CompanionTurn<'_> {
                         entry.definition.minimum,
                         entry.definition.maximum,
                     )?;
-                Some(CreatureBlow {
+                let blow = CreatureBlow {
                     attacker,
                     sequence,
                     entry: index,
                     damage,
-                })
+                    spell: None,
+                };
+                Some((blow, entry.conditions))
             })
             .collect()
     }
@@ -322,12 +353,16 @@ impl CompanionTurn<'_> {
         states: &mut ChannelSpellStates,
         attack: &mut ChannelAttackStates,
         master: CompanionMaster,
-        (blow, target): (&CreatureBlow, ExactActorRef),
+        (blow, target, conditions): (&CreatureBlow, ExactActorRef, &[ConditionDefinition]),
     ) {
         if !runtime.contains_live_creature(target) {
             // Refused here means the master let go of the player; there is nothing to hit.
             let _ =
                 attack.queue_companion_hit(runtime, blow, (master.actor, master.session), target);
+            return;
+        }
+        if blow.only_conditions() {
+            self.condition(runtime, master, (blow, target), conditions);
             return;
         }
         let Ok(snapshot) = runtime.companion_snapshot(target) else {
@@ -349,7 +384,11 @@ impl CompanionTurn<'_> {
             self.emit(runtime, cue);
             return;
         };
-        let mut stream = b"companion-melee:".to_vec();
+        let mut stream = if blow.spell.is_some() {
+            b"companion-spell:".to_vec()
+        } else {
+            b"companion-melee:".to_vec()
+        };
         stream.extend_from_slice(&blow.attacker.placement_identity());
         stream.extend_from_slice(&blow.entry.to_be_bytes());
         let Ok(result) = runtime.commit_source_damage_at_us(
@@ -383,7 +422,7 @@ impl CompanionTurn<'_> {
                     master.actor,
                     target,
                     removed,
-                    oteryn_protocol_oteryn::damage_element::DamageElement::Physical,
+                    crate::gameplay_transport::analyser::element(blow.kind()),
                     false,
                 )
             });
@@ -400,6 +439,9 @@ impl CompanionTurn<'_> {
                 },
                 self.now.get(),
             ));
+        } else if result.applied {
+            // Crystal combat.cpp `CombatHealthFunc`: a hit that did damage brings its conditions.
+            self.condition(runtime, master, (blow, target), conditions);
         }
     }
 
@@ -425,7 +467,7 @@ impl CompanionTurn<'_> {
         }
         let catalogue = states.native_profile_pass.catalogue(self.content);
         for (actor, target) in biting {
-            for blow in self.blows(runtime, states, &catalogue, actor, target) {
+            for (blow, _) in self.blows(runtime, states, &catalogue, actor, target) {
                 self.bite(runtime, attack, &blow, target);
             }
         }

@@ -37,15 +37,79 @@ pub(in crate::gameplay_transport) fn apply(
     native: &NativeGameplayState,
     proposal: &ProfileAbilityProposal,
 ) -> Result<OwnerDamageResult, CarrierError> {
+    if runtime.current_live_creature_identity(proposal.issuer)? != b"oteryn:creature.fugue" {
+        return Err(CarrierError::CreatureTargetMismatch);
+    }
+    let heal = prepare(runtime, native, "oteryn:creature.fugue", proposal)?;
+    if heal.removes_paralysis {
+        return Err(CarrierError::PlanConflict);
+    }
+    runtime.commit_creature_self_heal(
+        ledger,
+        &heal.registration,
+        proposal.issuer,
+        heal.sequence,
+        heal.draw,
+    )
+}
+
+/// The healing defence a player's creature chose, whatever its species.
+pub(in crate::gameplay_transport) fn heal_companion(
+    runtime: &mut ChannelRuntimeV1,
+    ledger: &mut CreatureSelfHealLedger,
+    native: &NativeGameplayState,
+    proposal: &ProfileAbilityProposal,
+    now: u64,
+) -> Result<OwnerDamageResult, CarrierError> {
+    let creature = runtime.companion_snapshot(proposal.issuer)?;
+    if creature.state.master.is_none() {
+        return Err(CarrierError::CreatureTargetMismatch);
+    }
+    let heal = prepare(
+        runtime,
+        native,
+        &creature.state.policy.definition_key,
+        proposal,
+    )?;
+    if heal.removes_paralysis {
+        return runtime.commit_creature_self_heal_and_cure(
+            ledger,
+            &heal.registration,
+            proposal.issuer,
+            heal.sequence,
+            heal.draw,
+            now,
+        );
+    }
+    runtime.commit_creature_self_heal(
+        ledger,
+        &heal.registration,
+        proposal.issuer,
+        heal.sequence,
+        heal.draw,
+    )
+}
+
+struct PreparedHeal {
+    registration: crate::foundation::CreatureSelfHealRegistration,
+    sequence: u64,
+    draw: i64,
+    removes_paralysis: bool,
+}
+
+/// The heal of one think of `creature`, drawn from its own healing defence.
+fn prepare(
+    runtime: &ChannelRuntimeV1,
+    native: &NativeGameplayState,
+    creature: &str,
+    proposal: &ProfileAbilityProposal,
+) -> Result<PreparedHeal, CarrierError> {
     use crate::ai_think::profile_schedule::ScheduleList;
-    if proposal.list != ScheduleList::Defence
-        || proposal.target != proposal.issuer
-        || runtime.current_live_creature_identity(proposal.issuer)? != b"oteryn:creature.fugue"
-    {
+    if proposal.list != ScheduleList::Defence || proposal.target != proposal.issuer {
         return Err(CarrierError::CreatureTargetMismatch);
     }
     let row = native
-        .creature_records("oteryn:creature.fugue")
+        .creature_records(creature)
         .next()
         .ok_or(CarrierError::PlanConflict)?;
     let crate::content::ProjectV2AuthoringProfileData::Behavior(behavior) = &row
@@ -90,9 +154,6 @@ pub(in crate::gameplay_transport) fn apply(
         &proposal.ability.key,
     )
     .map_err(|_| CarrierError::PlanConflict)?;
-    if source.removes_paralysis() {
-        return Err(CarrierError::PlanConflict);
-    }
     let registration = source.register(runtime)?;
     let digest = Sha256::digest(id.as_bytes());
     let mut occurrence = [0; 16];
@@ -106,13 +167,12 @@ pub(in crate::gameplay_transport) fn apply(
     .map_err(|_| CarrierError::PlanConflict)?;
     let (minimum, maximum) = source.magnitude_range();
     let draw = minimum + roll % (maximum - minimum + 1);
-    runtime.commit_creature_self_heal(
-        ledger,
-        &registration,
-        proposal.issuer,
+    Ok(PreparedHeal {
+        registration,
         sequence,
-        i64::try_from(draw).map_err(|_| CarrierError::InvalidDamage)?,
-    )
+        draw: i64::try_from(draw).map_err(|_| CarrierError::InvalidDamage)?,
+        removes_paralysis: source.removes_paralysis(),
+    })
 }
 
 /// Run source think rules against current creature positions and the same

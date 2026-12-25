@@ -739,6 +739,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map: self.bundle_map(),
             room,
             content,
+            chat: &self.states.chat,
             now: semantic_now,
         };
         companion_turn.orders(&mut runtime, &mut states, &mut attack, &revisions);

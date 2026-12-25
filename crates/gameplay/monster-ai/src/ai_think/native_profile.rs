@@ -123,8 +123,11 @@ fn companion_state(
         .read_actor_position(actor)
         .map_err(|_| ProfileRefusal::Invalid)?
         .position();
-    let mut state =
-        CreatureAiState::new(actor, project_native(runtime, native, &creature)?, anchor);
+    let mut state = CreatureAiState::new(
+        actor,
+        project_native(runtime, native, &creature)?.of_companion(),
+        anchor,
+    );
     state.creature_key = Some(creature.key);
     state.creature_revision = Some(creature.revision);
     Ok(state)

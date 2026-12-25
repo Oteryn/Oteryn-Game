@@ -1,13 +1,81 @@
 //! What the creatures of players read and use of the attack owner.
 use super::*;
+use crate::player_lethal::PlayerHitKind;
 use oteryn_gameplay_progression::hit_training::HitBlock;
 
-/// One melee hit of a creature on a creature, before the target's defence.
+/// One hit of a creature, before its target's defence.
 pub(in crate::gameplay_transport) struct CreatureBlow {
     pub(in crate::gameplay_transport) attacker: ExactActorRef,
     pub(in crate::gameplay_transport) sequence: u64,
     pub(in crate::gameplay_transport) entry: u16,
     pub(in crate::gameplay_transport) damage: u32,
+    /// The hit of a spell or a ranged attack; absent for melee.
+    pub(in crate::gameplay_transport) spell: Option<SpellBlow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::gameplay_transport) struct SpellBlow {
+    /// Absent where the spell brings conditions and no damage.
+    pub(in crate::gameplay_transport) kind: Option<PlayerHitKind>,
+    pub(in crate::gameplay_transport) armor: bool,
+    /// In tiles; 0 has no limit but sight.
+    pub(in crate::gameplay_transport) range: u16,
+}
+
+impl CreatureBlow {
+    pub(in crate::gameplay_transport) fn only_conditions(&self) -> bool {
+        self.spell.is_some_and(|spell| spell.kind.is_none())
+    }
+
+    pub(in crate::gameplay_transport) fn kind(&self) -> PlayerHitKind {
+        self.spell.map_or(PlayerHitKind::Physical, |spell| {
+            spell.kind.unwrap_or(PlayerHitKind::Mitigated)
+        })
+    }
+}
+
+/// Crystal `Creature::blockHit` for a hit that no shield stops: a physical one meets the armour
+/// where the spell says so, any other only the creature's mitigation and resistance.
+pub(super) fn unblocked_damage(
+    policy: &oteryn_gameplay_content::content::creature_policy::CompiledCreaturePolicy,
+    damage: i64,
+    kind: PlayerHitKind,
+    armor: bool,
+    reduce: impl Fn(i64, bool, u32) -> Option<(i64, HitBlock)>,
+) -> Option<(HitBlock, i64)> {
+    if armor && kind == PlayerHitKind::Physical {
+        return drain::creature_melee_damage(
+            policy,
+            damage,
+            false,
+            policy.armor.unwrap_or(0),
+            reduce,
+        );
+    }
+    let element = element_key(kind);
+    if policy.damage_immunities.iter().any(|key| key == element) {
+        return Some((HitBlock::Immunity, 0));
+    }
+    let landed = oteryn_gameplay_combat_rules::resolution::creature_damage_response(
+        policy, damage, element,
+    )?;
+    Some((HitBlock::Unblocked, landed))
+}
+
+const fn element_key(kind: PlayerHitKind) -> &'static str {
+    match kind {
+        PlayerHitKind::Physical => "physical",
+        PlayerHitKind::Energy => "energy",
+        PlayerHitKind::Fire => "fire",
+        PlayerHitKind::Earth => "earth",
+        PlayerHitKind::Ice => "ice",
+        PlayerHitKind::Holy => "holy",
+        PlayerHitKind::Death => "death",
+        PlayerHitKind::LifeDrain => "life_drain",
+        PlayerHitKind::ManaDrain => "mana_drain",
+        PlayerHitKind::Drowning => "drowning",
+        PlayerHitKind::Undefined | PlayerHitKind::Mitigated => "undefined",
+    }
 }
 
 impl ChannelAttackStates {
@@ -32,6 +100,26 @@ impl ChannelAttackStates {
     ) -> Option<(HitBlock, i64)> {
         let constants = AttackConstants::checked_in()?;
         let policy = &target.state.policy;
+        if let Some(spell) = blow.spell {
+            return unblocked_damage(
+                policy,
+                i64::from(blow.damage),
+                spell.kind?,
+                spell.armor,
+                |damage, _, armor| {
+                    oteryn_gameplay_combat_rules::resolution::swing_mitigated_with_block(
+                        root,
+                        constants,
+                        blow.attacker.placement_identity(),
+                        (target.actor.placement_identity(), blow.sequence),
+                        blow.entry,
+                        damage,
+                        None,
+                        armor,
+                    )
+                },
+            );
+        }
         if oteryn_gameplay_combat_rules::resolution::creature_physically_immune(policy) {
             return Some((HitBlock::Immunity, 0));
         }
