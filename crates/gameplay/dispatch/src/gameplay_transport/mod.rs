@@ -277,6 +277,7 @@ mod torch_lifecycle;
 mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
+mod use_admission;
 mod use_receipt_recovery;
 #[cfg(test)]
 #[path = "../../tests/support/value_command_guard.rs"]

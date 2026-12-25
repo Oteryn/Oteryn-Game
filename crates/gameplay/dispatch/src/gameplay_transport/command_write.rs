@@ -121,7 +121,7 @@ pub(crate) fn with_command_write<F: Future>(
     start: WriteState,
     future: F,
 ) -> impl Future<Output = (F::Output, WriteState)> {
-    let future = Box::pin(future);
+    let future = Box::pin(super::use_admission::with_use_attempt(future));
     COMMAND_WRITE.scope(Cell::new(start), async move {
         let output = PREWRITE_CHECKOUT.scope(Cell::new(false), future).await;
         (output, current_write())

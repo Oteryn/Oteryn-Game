@@ -22,6 +22,7 @@ enum Case {
     EatAndReadmit,
     StaleGeneration,
     FullZeroUnit,
+    PassesOfOneUse,
 }
 
 #[test]
@@ -51,6 +52,15 @@ fn f_c09_old_generation_cannot_consume_food() -> TestResult {
 #[test]
 fn f_c09_zero_unit_food_is_refused_when_full() -> TestResult {
     run_case(Case::FullZeroUnit, "f_c09_zero_unit_food_is_refused_when_full")
+}
+
+/// The owners of a carried USE share one read, and the meal itself is the second pass.
+#[test]
+fn f_c09_one_plain_use_makes_two_passes() -> TestResult {
+    run_case(
+        Case::PassesOfOneUse,
+        "f_c09_one_plain_use_makes_two_passes",
+    )
 }
 
 fn run_case(case: Case, name: &'static str) -> TestResult {
@@ -416,6 +426,53 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                     .is_none()
             );
             return Ok(());
+        }
+        Case::PassesOfOneUse => {
+            let key = ItemKey::Instance(id(71));
+            let handle = oteryn_protocol_oteryn::item_view::ItemHandle::new(1).ok_or("handle")?;
+            let intent = UseIntent {
+                target: UseTarget::Item(handle),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            };
+            let command = |offset| UseCommand {
+                game_session_id: session,
+                command_id: admitted.continuity.next_command_id + offset,
+                item_fence: admitted.item_fence,
+            };
+            let owners = |command| {
+                owner.use_event_item(deps.actor, command, intent.clone(), Some(key), true)
+            };
+            // Outside a command attempt nothing is handed on: each owner reads for itself.
+            let (declined, cold) =
+                crate::durability::observe_passes(Box::pin(owners(command(0)))).await;
+            assert!(declined.map_err(debug)?.is_none(), "food belongs to no event owner");
+            assert!(cold > 10, "the cold control made {cold} passes");
+            let (((eaten, owned), _), used) = crate::durability::observe_passes(
+                crate::gameplay_transport::with_command_write(
+                    crate::gameplay_transport::WriteState::not_issued(),
+                    async {
+                        let command = command(1);
+                        let (declined, owned) =
+                            crate::durability::observe_passes(owners(command)).await;
+                        let eaten = match declined {
+                            Ok(None) => {
+                                owner
+                                    .complete_carried_use(deps.actor, command, key, Some(handle))
+                                    .await
+                            }
+                            _ => None,
+                        };
+                        (eaten, owned)
+                    },
+                ),
+            )
+            .await;
+            assert_eq!(eaten.ok_or("eaten")?.disposition, UseDisposition::Committed);
+            assert_eq!(owned, 1, "all event owners together");
+            assert_eq!(used, 1, "the meal, which reads no inventory again");
+            return assert_inventory(h, 1, 1).await;
         }
         Case::FullZeroUnit => {
             {

@@ -31,7 +31,38 @@ pub struct ItemUseInventory {
     pub torches: std::collections::BTreeMap<[u8; 16], TorchTime>,
 }
 
+/// What the owners of one USE ask before any of them prepares a write.
+#[derive(Debug, Clone, Copy)]
+pub struct UseQuestion {
+    pub command: crate::foundation::CommandRef,
+    /// The used item instance, if the USE names one.
+    pub source: Option<[u8; 16]>,
+    /// The transaction a timed-item USE of this command would have.
+    pub timed_transaction: [u8; 16],
+}
+
+/// One answer for every owner of a USE, taken at one cut of the Character.
+#[derive(Debug, Clone)]
+pub struct UseAdmission {
+    pub inventory: ItemUseInventory,
+    /// Some owner of a carried USE has a receipt of this command. False proves that none has.
+    pub answered_before: bool,
+    /// The used item is a torch, wherever it lies.
+    pub torch: bool,
+}
+
 impl ItemUseInventory {
+    /// The definition of the carried or worn `item`.
+    pub fn definition_of(&self, item: [u8; 16]) -> Option<&super::super::item_mint::TypedDefinitionRef> {
+        self.backpack
+            .iter()
+            .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
+            .chain(self.nested.iter().map(|(_, entry)| &entry.item))
+            .chain(self.equipment.iter())
+            .find(|held| held.item_instance_id == item)
+            .map(|held| &held.definition)
+    }
+
     /// Whether this snapshot names `item`. It names nothing that lies in a quiver.
     pub fn holds(&self, item: [u8; 16]) -> bool {
         let is = |held: &InventoryItem| held.item_instance_id == item;
@@ -226,6 +257,96 @@ impl DurabilityRoot {
             CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
             CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error),
         })
+    }
+
+    /// The first read of a carried USE, for all of its owners. It answers whether any of them has a
+    /// receipt of the command and reads the carried tree in the same transaction, so a command
+    /// that was not answered before needs no receipt read and no second inventory read. The
+    /// Character root lock makes it wait for a write of the same command still in flight.
+    ///
+    /// The receipt question is wider than that of each owner: a row of any of them sends the USE
+    /// to the owners' own receipt reads, which compare the original intent.
+    pub async fn read_use_admission(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        question: UseQuestion,
+    ) -> Result<UseAdmission> {
+        if question.command.game_session_id() != fence.game_session_id {
+            return Err(ItemUseError::InvalidInput);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ItemUseError::AuthorityRejected)?;
+        let node = node.clone();
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let root = match assert_item_only_fence(&mut tx, &fence, &node).await? {
+                        Ok(root) => root,
+                        Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
+                        Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                    };
+                    let (answered_before, torch): (bool, bool) = sqlx::query_as(
+                        "WITH asked AS (
+                            SELECT encode($1,'hex')::uuid AS session, $2::text::numeric AS command,
+                                   encode($3,'hex')::uuid AS character
+                         )
+                         SELECT EXISTS(SELECT 1 FROM game_item_use_records r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_item_craft_records r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_item_consume_transform_records r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_coin_exchange_receipts r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_torch_transitions r WHERE r.game_session_id=a.session AND r.command_id=a.command)
+                             OR EXISTS(SELECT 1 FROM game_item_timed_commands r WHERE r.transaction_id=encode($5,'hex')::uuid)
+                             OR EXISTS(SELECT 1 FROM game_quest_callback_consumptions r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_quest_carried_presence r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_quest_world_tool_reads r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_world_change_escort_actions r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_quest_corpse_transforms r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command)
+                             OR EXISTS(SELECT 1 FROM game_quest_reward_sources r WHERE r.character_id=a.character AND r.cause_id=a.session AND r.cause_ordinal=a.command),
+                                EXISTS(SELECT 1 FROM game_item_instances i
+                                       CROSS JOIN LATERAL game_torch_stage(i.definition_production_key) stage
+                                       WHERE i.item_instance_id=encode($4::bytea,'hex')::uuid
+                                         AND i.definition_family='Item' AND i.definition_revision_ref='definition-r1')
+                         FROM asked a",
+                    )
+                    .bind(fence.game_session_id.as_bytes().as_slice())
+                    .bind(question.command.command_id().get().to_string())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(question.source.map(|item| item.to_vec()))
+                    .bind(question.timed_transaction.as_slice())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    reconcile_carried_death_tree(&mut tx, &fence, &node, None).await?;
+                    match read_use_inventory(
+                        &mut tx,
+                        &fence,
+                        root.content_revision,
+                        root.ruleset_revision,
+                    )
+                    .await
+                    {
+                        Ok(inventory) => {
+                            // As in `checkout_initial_carried_view`: the repair belongs to no
+                            // command, so for the command this pass is a read.
+                            commit_semantic_read(tx, deadline).await?;
+                            Ok(Ok(UseAdmission {
+                                inventory,
+                                answered_before,
+                                torch,
+                            }))
+                        }
+                        Err(ItemUseError::Unavailable(error)) => Err(error),
+                        Err(error) => Ok(Err(error)),
+                    }
+                })
+            })
+            .await?
     }
 
     /// Observe both domain-9 custody halves at the same committed Character cut.

@@ -472,9 +472,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // hold it now. Wait for it before any write instead of refusing the USE.
         let retry = super::AdmissionRetryBudget::for_command(self.root);
         let inventory = super::item_craft::retry_item_use_holder(&retry, async || {
-            self.root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await
+            self.use_inventory(fence).await
         })
         .await
         // Nothing is written yet: a holder busy to the end repeats the command, any other
@@ -704,11 +702,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // the lane. Check again before interpreting its missing tool.
             permit = Some(self.optional_spell_lane_permit().await.ok_or(reject)?);
         };
-        let inventory = match self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-        {
+        let inventory = match self.use_inventory(fence).await {
             Ok(inventory) => inventory,
             // An unresolved carried source may belong to another owner. Its
             // historical receipt must remain reachable after a scope change.

@@ -64,7 +64,7 @@ pub mod soul_war_source;
 pub mod temple_scroll;
 mod tibiadrome;
 
-pub use carried_inventory::{CarriedItemText, ItemUseInventory};
+pub use carried_inventory::{CarriedItemText, ItemUseInventory, UseAdmission, UseQuestion};
 mod hireling_lamp;
 pub(super) use carried_inventory::{read_carried_inventory, read_use_inventory};
 use carried_source::lock_use_path;
