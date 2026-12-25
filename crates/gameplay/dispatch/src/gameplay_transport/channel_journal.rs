@@ -762,8 +762,13 @@ impl ChannelJournal {
         items: &[[u8; 16]],
         deadline: Instant,
     ) -> bool {
-        self.saved_until(|list| list.last_touching(parties, items), parties, items, deadline)
-            .await
+        self.saved_until(
+            |list| list.last_touching(parties, items),
+            parties,
+            items,
+            deadline,
+        )
+        .await
     }
 
     /// Wait until every unsaved item action of `party` is saved, for a read of what it carries.

@@ -53,7 +53,10 @@ pub(super) async fn results(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
 ) -> Vec<String> {
-    let Ok(Some(fence)) = admission.observed_quest_fence(command.game_session_id).await else {
+    let Ok(Some(fence)) = admission
+        .observed_quest_fence(command.game_session_id)
+        .await
+    else {
         return vec!["The results are unavailable.".into()];
     };
     let Ok(results) = admission
