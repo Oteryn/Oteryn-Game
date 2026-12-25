@@ -5,7 +5,7 @@ use crate::durability::market::{EndState, MarketOfferId};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-const SWORD: &str = "oteryn:item.test.sword";
+const SWORD: &str = "oteryn:item.tibia.i3264";
 const NOW: i64 = 10 * LIFETIME_US;
 
 fn uuid(kind: u8, number: u32) -> Id {
