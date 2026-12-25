@@ -170,7 +170,7 @@ const INVENTORY: &[Worker] = &[
         name: "kill and task rewards",
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
-        line: 3966,
+        line: 3979,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
             "task_reward_worker_discards_stale_lease_and_settles_current_death",
@@ -222,7 +222,7 @@ const INVENTORY: &[Worker] = &[
         name: "timed items",
         owner: "tick_timed_items",
         source: "crates/gameplay/dispatch/src/gameplay_transport/timed_item_clock.rs",
-        line: 330,
+        line: 332,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/timed_item_worker_liveness.rs",
             "timed_item_worker_liveness_removes_unbound_clock_and_executes_due_timer",
