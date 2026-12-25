@@ -3593,22 +3593,10 @@ async fn combat_rejoin(
 enum Attacker<'a> {
     /// Any of these monsters, each named by its exact identity and generation.
     OneOf(&'a [oteryn_dev_client::EntityRef]),
-    Exact(oteryn_dev_client::EntityRef),
     /// Any monster on a tile beside the observing player, in reach of his Challenge.
     BesideObserver,
-}
-
-async fn monster_hit(
-    victim: &mut DevClientSession,
-    observer: &mut DevClientSession,
-    monster: oteryn_dev_client::EntityRef,
-    seconds: u64,
-) -> TestResult<u64> {
-    Ok(
-        monster_hit_by(victim, observer, Attacker::Exact(monster), seconds)
-            .await?
-            .1,
-    )
+    /// Any monster on a tile beside the victim.
+    BesideVictim,
 }
 
 /// Waits for one attributed hit on `victim` with its health frame: the monster and the sequence.
@@ -3647,7 +3635,6 @@ async fn monster_hit_by(
                     shown.push((started.elapsed().as_millis(), event.kind));
                 }
                 let attacker = match (wanted, event.kind) {
-                    (Attacker::Exact(monster), _) => Some(monster),
                     (
                         Attacker::OneOf(monsters),
                         PresentationEventKind::ValueText {
@@ -3662,6 +3649,16 @@ async fn monster_hit_by(
                             ..
                         },
                     ) => adjacent_creatures(observer)?
+                        .iter()
+                        .map(|entry| entry.entity)
+                        .find(|entity| *entity == attacker),
+                    (
+                        Attacker::BesideVictim,
+                        PresentationEventKind::ValueText {
+                            attacker: Some(attacker),
+                            ..
+                        },
+                    ) => adjacent_creatures(victim)?
                         .iter()
                         .map(|entry| entry.entity)
                         .find(|entity| *entity == attacker),
@@ -3687,14 +3684,12 @@ async fn monster_hit_by(
         if tokio::time::Instant::now() >= until {
             // Effects on the victim's tile tell a blocked swing from a monster that never swung.
             return Err(format!(
-                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit:?} wanted={wanted:?} victim_effects={effects:?} victim_at={:?} monster={:?} health={health}->{:?} vitals_ms={vitals:?} shown_ms={shown:?}",
+                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit:?} wanted={wanted:?} victim_effects={effects:?} victim_at={:?} beside_victim={:?} health={health}->{:?} vitals_ms={vitals:?} shown_ms={shown:?}",
                 victim.world_spatial().actor_position,
-                match wanted {
-                    Attacker::Exact(monster) => {
-                        creature(victim, monster).map(|entry| entry.position).ok()
-                    }
-                    Attacker::OneOf(_) | Attacker::BesideObserver => None,
-                },
+                adjacent_creatures(victim)?
+                    .iter()
+                    .map(|entry| (entry.entity, entry.position))
+                    .collect::<Vec<_>>(),
                 victim.actor_vitals().map(|vitals| vitals.health),
             )
             .into());
@@ -3770,13 +3765,12 @@ async fn challenge(
         // A shield, a weapon or armor blocks most swings of a rat; the row needs hits that land.
         with_idle_observer(&mut peer, unequip(client, &BLOCKING)).await?;
         with_idle_observer(client, unequip(&mut peer, &BLOCKING)).await?;
-        let mut monster = with_idle_observer(client, rat(&mut peer, world))
-            .await?
-            .entity;
-        row.pass(
-            "competing-player-attacked",
-            monster_hit(&mut peer, client, monster, 15).await?,
-        );
+        with_idle_observer(client, rat(&mut peer, world)).await?;
+        // Another monster can reach the peer before the rat found there does: the one that really
+        // hits is the one the caster walks to.
+        let (mut monster, attacked) =
+            monster_hit_by(&mut peer, client, Attacker::BesideVictim, 15).await?;
+        row.pass("competing-player-attacked", attacked);
         let mut attempts = 0;
         loop {
             let target_at = creature(&peer, monster)?.position;
