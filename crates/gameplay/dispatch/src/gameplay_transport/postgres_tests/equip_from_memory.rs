@@ -3,6 +3,7 @@
 use super::full_world_support::*;
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::memory_cast_fixtures::{Owner, prove};
+use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{observe_passes, with_single_stalled_commit_response};
 use crate::gameplay_transport::channel_journal::{RunEnd, Unsaved};

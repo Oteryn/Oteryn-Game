@@ -735,7 +735,8 @@ fn login_composed_in_one_pass_commits_and_an_exact_replay_changes_nothing() -> T
         assert_eq!(first, again);
         assert_eq!(login.account_floor().await?, Some(("1".into(), true)));
 
-        let request = login.request(&first, &subject, now)?;
+        // Not `now`: the guards have the time of their composition, which may be later.
+        let request = login.request(&first, &subject, clock(&login.h.pool).await?)?;
         let outcome = login
             .commit(&Prepared {
                 composition: *first,
