@@ -1,0 +1,4711 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32764-31758",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31758,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31758,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31758,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32765-31758",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31758,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31758,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31758,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32766-31758",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31758,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31758,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31758,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32764-31759",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31759,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31759,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31759,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32765-31759",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31759,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31759,
+            "floor": -10
+          },
+          "appearance": 470,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31759,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32766-31759",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31759,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31759,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31759,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32764-31760",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31760,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31760,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31760,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32765-31760",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31760,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31760,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31760,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32766-31760",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31760,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31760,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31760,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32764-31761",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31761,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31761,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31761,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32765-31761",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31761,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31761,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31761,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32766-31761",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31761,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31761,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31761,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32764-31762",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31762,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31762,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31762,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32765-31762",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31762,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31762,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31762,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32766-31762",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31762,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31762,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31762,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32764-31763",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31763,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32764,
+            "y": 31763,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31763,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You have been succesfully g-rayed. Now let Doctor Gnomedix inspect your ears!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32765-31763",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31763,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32765,
+            "y": 31763,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31763,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You have been succesfully g-rayed. Now let Doctor Gnomedix inspect your ears!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32766-31763",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31763,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32766,
+            "y": 31763,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31763,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You have been succesfully g-rayed. Now let Doctor Gnomedix inspect your ears!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/x-ray-32767-31763",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32767,
+          "y": 31763,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32767,
+            "y": 31763,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:1-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        },
+        "magic": {
+          "position": {
+            "x": 32767,
+            "y": 31763,
+            "floor": -10
+          },
+          "effect": 13
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You have been succesfully g-rayed. Now let Doctor Gnomedix inspect your ears!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/ear-exam",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32767,
+          "y": 31771,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32767,
+            "y": 31771,
+            "floor": -10
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:1-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "endurance": {
+          "trial": "bigfoot/ear",
+          "areas": [
+            {
+              "minimum": {
+                "x": 32767,
+                "y": 31771,
+                "floor": -10
+              },
+              "maximum": {
+                "x": 32767,
+                "y": 31771,
+                "floor": -10
+              }
+            }
+          ],
+          "seconds": 30,
+          "messages": [
+            {
+              "at_seconds": 2,
+              "text": "Gnomedix: So let the examination begin! Now don't move. Don't be afraid. The good doctor gnome won't hurt you - hopefully!",
+              "effect": 2
+            },
+            {
+              "at_seconds": 6,
+              "text": "Gnomedix: Now! Now! Don't panic! It's all over soon!"
+            },
+            {
+              "at_seconds": 10,
+              "text": "Gnomedix: Let me try a bigger chisel!",
+              "effect": 3
+            },
+            {
+              "at_seconds": 14,
+              "text": "Gnomedix: We're almost don... holy gnome! What's THIS???"
+            },
+            {
+              "at_seconds": 18,
+              "text": "Gnomedix: I need a drill! Gnomenursey, quick!"
+            },
+            {
+              "at_seconds": 22,
+              "text": "Gnomedix: Hold still now! This might tickle a little..",
+              "effect": 32
+            },
+            {
+              "at_seconds": 26,
+              "text": "Gnomedix: Take this, you evil ... whatever you are!"
+            },
+            {
+              "at_seconds": 30,
+              "text": "Gnomedix: I got it! Yikes! What was that? Uhm, well ... you passed the ear examination. Talk to Gnomaticus for your next test.",
+              "effect": 4
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/ear-finish-32767-31770",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32767,
+          "y": 31770,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32767,
+            "y": 31770,
+            "floor": -10
+          },
+          "appearance": 14776,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:1-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "requires_endurance": "bigfoot/ear"
+      },
+      "requires_world_admission": true,
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32767,
+            "y": 31771,
+            "floor": -10
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/ear-finish-32767-31772",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32767,
+          "y": 31772,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32767,
+            "y": 31772,
+            "floor": -10
+          },
+          "appearance": 15002,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:1-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "requires_endurance": "bigfoot/ear"
+      },
+      "requires_world_admission": true,
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32767,
+            "y": 31771,
+            "floor": -10
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/ear-finish-32768-31771",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32768,
+          "y": 31771,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32768,
+            "y": 31771,
+            "floor": -10
+          },
+          "appearance": 15000,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 11
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:1-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "requires_endurance": "bigfoot/ear"
+      },
+      "requires_world_admission": true,
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32767,
+            "y": 31771,
+            "floor": -10
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/lane-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32751,
+          "y": 31789,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 31789,
+            "floor": -10
+          },
+          "appearance": 15717,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:1-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_range": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "every_seconds": 4
+        },
+        "magic": {
+          "position": {
+            "x": 32751,
+            "y": 31789,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-1-hit-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32751,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-1-hit-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32751,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-1-hit-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32751,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-1-hit-4",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32751,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-1-hit-5",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32751,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 14
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-1-innocent",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32751,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15711
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32751,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You've hit the wrong target and have to start all over!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/lane-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32753,
+          "y": 31789,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 31789,
+            "floor": -10
+          },
+          "appearance": 15717,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:1-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_range": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "every_seconds": 4
+        },
+        "magic": {
+          "position": {
+            "x": 32753,
+            "y": 31789,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-2-hit-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32753,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-2-hit-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32753,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-2-hit-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32753,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-2-hit-4",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32753,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-2-hit-5",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32753,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 14
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-2-innocent",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32753,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15711
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32753,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You've hit the wrong target and have to start all over!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/lane-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32755,
+          "y": 31789,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32755,
+            "y": 31789,
+            "floor": -10
+          },
+          "appearance": 15717,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:1-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_range": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "every_seconds": 4
+        },
+        "magic": {
+          "position": {
+            "x": 32755,
+            "y": 31789,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-3-hit-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32755,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32755,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-3-hit-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32755,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32755,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-3-hit-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32755,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32755,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-3-hit-4",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32755,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32755,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-3-hit-5",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32755,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32755,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 14
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15710
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "Hit!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/cannon-3-innocent",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32755,
+          "y": 31788,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32755,
+            "y": 31788,
+            "floor": -10
+          },
+          "appearance": 15709,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/shooting",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_shooting.lua:1-34",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:19-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "target_hit": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "appearance": 15711
+        },
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32755,
+            "y": 31784,
+            "floor": -10
+          },
+          "effect": 37
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You've hit the wrong target and have to start all over!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/endurance-enter",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32760,
+          "y": 31813,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32760,
+            "y": 31813,
+            "floor": -10
+          },
+          "appearance": 15320,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32759,
+        "y": 31812,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 17,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_endurance.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:55-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "failure_teleport": {
+        "x": 32760,
+        "y": 31811,
+        "floor": -10
+      },
+      "failure_message": "Luckily you do not have to take the endurance at this time."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/endurance-finish",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32750,
+          "y": 31775,
+          "floor": -11
+        },
+        "native": {
+          "position": {
+            "x": 32750,
+            "y": 31775,
+            "floor": -11
+          },
+          "appearance": 15472,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32760,
+        "y": 31811,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 18
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_endurance.lua:1-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:450-453",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-1-tone-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32776,
+          "y": 31804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "appearance": 15713,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-1-tone-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32776,
+          "y": 31804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "appearance": 15713,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone2",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-1-tone-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32776,
+          "y": 31804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "appearance": 15713,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone3",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-1-tone-4",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32776,
+          "y": 31804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "appearance": 15713,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone4",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-1-tone-5",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32776,
+          "y": 31804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "appearance": 15713,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone5",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-1-tone-6",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32776,
+          "y": 31804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "appearance": 15713,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone6",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-1-tone-7",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32776,
+          "y": 31804,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "appearance": 15713,
+          "ordinal": 3
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 22
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone7",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32776,
+            "y": 31804,
+            "floor": -10
+          },
+          "effect": 36
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "That was the correct note! Now you know your soul melody!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-2-tone-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32781,
+          "y": 31807,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "appearance": 15714,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone1",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-2-tone-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32781,
+          "y": 31807,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "appearance": 15714,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone2",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-2-tone-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32781,
+          "y": 31807,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "appearance": 15714,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone3",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-2-tone-4",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32781,
+          "y": 31807,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "appearance": 15714,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone4",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-2-tone-5",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32781,
+          "y": 31807,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "appearance": 15714,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone5",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-2-tone-6",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32781,
+          "y": 31807,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "appearance": 15714,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone6",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-2-tone-7",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32781,
+          "y": 31807,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "appearance": 15714,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 22
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone7",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32781,
+            "y": 31807,
+            "floor": -10
+          },
+          "effect": 36
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "That was the correct note! Now you know your soul melody!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-3-tone-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32777,
+          "y": 31812,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "appearance": 15716,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone1",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-3-tone-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32777,
+          "y": 31812,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "appearance": 15716,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone2",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-3-tone-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32777,
+          "y": 31812,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "appearance": 15716,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone3",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-3-tone-4",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32777,
+          "y": 31812,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "appearance": 15716,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone4",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-3-tone-5",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32777,
+          "y": 31812,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "appearance": 15716,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone5",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-3-tone-6",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32777,
+          "y": 31812,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "appearance": 15716,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone6",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-3-tone-7",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32777,
+          "y": 31812,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "appearance": 15716,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 22
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone7",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32777,
+            "y": 31812,
+            "floor": -10
+          },
+          "effect": 36
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "That was the correct note! Now you know your soul melody!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-4-tone-1",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32771,
+          "y": 31810,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "appearance": 15715,
+          "ordinal": 4
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone1",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-4-tone-2",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32771,
+          "y": 31810,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "appearance": 15715,
+          "ordinal": 4
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone2",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-4-tone-3",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32771,
+          "y": 31810,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "appearance": 15715,
+          "ordinal": 4
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone3",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-4-tone-4",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32771,
+          "y": 31810,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "appearance": 15715,
+          "ordinal": 4
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone4",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-4-tone-5",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32771,
+          "y": 31810,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "appearance": 15715,
+          "ordinal": 4
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone5",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-4-tone-6",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32771,
+          "y": 31810,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "appearance": 15715,
+          "ordinal": 4
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 21,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone6",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "effect": 19
+        }
+      },
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot/melody-4-tone-7",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32771,
+          "y": 31810,
+          "floor": -10
+        },
+        "native": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "appearance": 15715,
+          "ordinal": 4
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 21,
+          "maximum": 21,
+          "set": 22
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone7",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_status",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_music.lua:1-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomelvis.lua:68-81",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 32771,
+            "y": 31810,
+            "floor": -10
+          },
+          "effect": 36
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "That was the correct note! Now you know your soul melody!"
+    }
+  ]
+}

@@ -1,0 +1,1422 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/tar-enter-32748",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32748,
+          "y": 31489,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32748,
+            "y": 31489,
+            "floor": -8
+          },
+          "appearance": 1857,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1318-1327",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "endurance": {
+          "trial": "cults-of-tibia/tar",
+          "areas": [
+            {
+              "minimum": {
+                "x": 32737,
+                "y": 31489,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32761,
+                "y": 31512,
+                "floor": -8
+              }
+            }
+          ],
+          "seconds": 90,
+          "effect": 16,
+          "messages": [
+            {
+              "at_seconds": 30,
+              "text": "Your body is heating up, the air around you is flickering."
+            },
+            {
+              "at_seconds": 60,
+              "text": "Your body is heating up, the air around you is flickering."
+            },
+            {
+              "at_seconds": 90,
+              "text": "The heat is now unbearable, the blood in your body feels like lava. There's almost no strength left in you - act quickly!"
+            }
+          ]
+        }
+      },
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32748,
+            "y": 31488,
+            "floor": -8
+          }
+        ]
+      },
+      "success_message": "As you enter the tar pits, you feel the heat around you rising dramatically. Survive the heat long enough to prove worthy."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/tar-first",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32750,
+          "y": 31508,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32750,
+            "y": 31508,
+            "floor": -8
+          },
+          "appearance": 25738,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": -1,
+          "maximum": 2,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar_access_door",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1318-1327",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "requires_endurance": "cults-of-tibia/tar"
+      },
+      "requires_world_admission": true,
+      "success_message": "Embrace the stigma of bad fortune. The tar does not feel so hot anymore. You passed the tar trial.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar_at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 60
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/tar-second",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32746,
+          "y": 31469,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32746,
+            "y": 31469,
+            "floor": -8
+          },
+          "appearance": 15468,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1318-1327"
+      ],
+      "requires_world_admission": true,
+      "success_message": "Your body reacts to this strange green substance as you reach out to touch it. You feel an urge for more of this energy.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar_at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 60
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/tar-exit-31450",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32736,
+          "y": 31450,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 31450,
+            "floor": -8
+          },
+          "appearance": 27866,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32736,
+            "y": 31450,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32737,
+        "y": 31451,
+        "floor": -8
+      },
+      "success_message": "You traverse the tar unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/tar-exit-31451",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32736,
+          "y": 31451,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 31451,
+            "floor": -8
+          },
+          "appearance": 27866,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32736,
+            "y": 31451,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32737,
+        "y": 31451,
+        "floor": -8
+      },
+      "success_message": "You traverse the tar unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/tar-exit-31452",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32736,
+          "y": 31452,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 31452,
+            "floor": -8
+          },
+          "appearance": 25739,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32736,
+            "y": 31452,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32737,
+        "y": 31451,
+        "floor": -8
+      },
+      "success_message": "You traverse the tar unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/sulphur-enter-32693",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32693,
+          "y": 31479,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32693,
+            "y": 31479,
+            "floor": -8
+          },
+          "appearance": 4406,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1317",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "endurance": {
+          "trial": "cults-of-tibia/sulphur",
+          "areas": [
+            {
+              "minimum": {
+                "x": 32647,
+                "y": 31479,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32710,
+                "y": 31519,
+                "floor": -8
+              }
+            }
+          ],
+          "seconds": 90,
+          "effect": 8,
+          "messages": [
+            {
+              "at_seconds": 30,
+              "text": "The sulphur is burning your skin. You almost feel your body melting away in acid."
+            },
+            {
+              "at_seconds": 60,
+              "text": "The sulphur is burning your skin. You almost feel your body melting away in acid."
+            },
+            {
+              "at_seconds": 90,
+              "text": "The acid burning is now unbearable, your skin feels like a sieve. There's almost no strength left in you - act quickly!"
+            }
+          ]
+        }
+      },
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32693,
+            "y": 31478,
+            "floor": -8
+          }
+        ]
+      },
+      "success_message": "As you enter the sulphur pits, you feel the dry, burning vapours of the sulphur all around you. Prove worthy, survive the acid."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/sulphur-first",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32680,
+          "y": 31485,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32680,
+            "y": 31485,
+            "floor": -8
+          },
+          "appearance": 25738,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": -1,
+          "maximum": 2,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur_access_door",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1317",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "requires_endurance": "cults-of-tibia/sulphur"
+      },
+      "requires_world_admission": true,
+      "success_message": "Embrace the stigma of vanity. The sulphur does not burn your skin anymore. You passed the trial.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur_at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 60
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/sulphur-second",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32664,
+          "y": 31504,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32664,
+            "y": 31504,
+            "floor": -8
+          },
+          "appearance": 15468,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:1-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1317"
+      ],
+      "requires_world_admission": true,
+      "success_message": "You are now ready to prove your worth. Take heart and cross the threshold of sulphur.",
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur_at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 60
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/sulphur-exit-31443",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31443,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 31443,
+            "floor": -8
+          },
+          "appearance": 25740,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1317",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32717,
+            "y": 31443,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32718,
+        "y": 31444,
+        "floor": -8
+      },
+      "success_message": "You traverse the sulphur unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/sulphur-exit-31444",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31444,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 31444,
+            "floor": -8
+          },
+          "appearance": 25740,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1317",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32717,
+            "y": 31444,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32718,
+        "y": 31444,
+        "floor": -8
+      },
+      "success_message": "You traverse the sulphur unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/sulphur-exit-31445",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32717,
+          "y": 31445,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 31445,
+            "floor": -8
+          },
+          "appearance": 25740,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_tar.lua:124-157",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1300-1317",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32717,
+            "y": 31445,
+            "floor": -8
+          },
+          "effect": 3
+        }
+      },
+      "failure_teleport": {
+        "x": 32718,
+        "y": 31444,
+        "floor": -8
+      },
+      "success_message": "You traverse the sulphur unharmed.",
+      "failure_message": "You are not ready yet."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/ice-enter-32710",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32710,
+          "y": 31440,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32710,
+            "y": 31440,
+            "floor": -8
+          },
+          "appearance": 354,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "endurance": {
+          "trial": "cults-of-tibia/ice",
+          "areas": [
+            {
+              "minimum": {
+                "x": 32677,
+                "y": 31393,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32722,
+                "y": 31440,
+                "floor": -8
+              }
+            },
+            {
+              "minimum": {
+                "x": 32696,
+                "y": 31429,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32728,
+                "y": 31435,
+                "floor": -8
+              }
+            }
+          ],
+          "seconds": 120,
+          "effect": 53,
+          "messages": [
+            {
+              "at_seconds": 30,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 60,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 90,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 120,
+              "text": "The icy cold is grasping to you. You can barely move anymore."
+            }
+          ]
+        }
+      },
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32709,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32710,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32711,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      },
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/ice-enter-32709",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32709,
+          "y": 31440,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32709,
+            "y": 31440,
+            "floor": -8
+          },
+          "appearance": 351,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "endurance": {
+          "trial": "cults-of-tibia/ice",
+          "areas": [
+            {
+              "minimum": {
+                "x": 32677,
+                "y": 31393,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32722,
+                "y": 31440,
+                "floor": -8
+              }
+            },
+            {
+              "minimum": {
+                "x": 32696,
+                "y": 31429,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32728,
+                "y": 31435,
+                "floor": -8
+              }
+            }
+          ],
+          "seconds": 120,
+          "effect": 53,
+          "messages": [
+            {
+              "at_seconds": 30,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 60,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 90,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 120,
+              "text": "The icy cold is grasping to you. You can barely move anymore."
+            }
+          ]
+        }
+      },
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32708,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32709,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32710,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      },
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/ice-enter-32708",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32708,
+          "y": 31440,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32708,
+            "y": 31440,
+            "floor": -8
+          },
+          "appearance": 351,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "endurance": {
+          "trial": "cults-of-tibia/ice",
+          "areas": [
+            {
+              "minimum": {
+                "x": 32677,
+                "y": 31393,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32722,
+                "y": 31440,
+                "floor": -8
+              }
+            },
+            {
+              "minimum": {
+                "x": 32696,
+                "y": 31429,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32728,
+                "y": 31435,
+                "floor": -8
+              }
+            }
+          ],
+          "seconds": 120,
+          "effect": 53,
+          "messages": [
+            {
+              "at_seconds": 30,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 60,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 90,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 120,
+              "text": "The icy cold is grasping to you. You can barely move anymore."
+            }
+          ]
+        }
+      },
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32707,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32708,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32709,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      },
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/ice-enter-32706",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32706,
+          "y": 31440,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32706,
+            "y": 31440,
+            "floor": -8
+          },
+          "appearance": 6700,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "endurance": {
+          "trial": "cults-of-tibia/ice",
+          "areas": [
+            {
+              "minimum": {
+                "x": 32677,
+                "y": 31393,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32722,
+                "y": 31440,
+                "floor": -8
+              }
+            },
+            {
+              "minimum": {
+                "x": 32696,
+                "y": 31429,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32728,
+                "y": 31435,
+                "floor": -8
+              }
+            }
+          ],
+          "seconds": 120,
+          "effect": 53,
+          "messages": [
+            {
+              "at_seconds": 30,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 60,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 90,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 120,
+              "text": "The icy cold is grasping to you. You can barely move anymore."
+            }
+          ]
+        }
+      },
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32705,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32706,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32707,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      },
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/ice-enter-32707",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32707,
+          "y": 31440,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32707,
+            "y": 31440,
+            "floor": -8
+          },
+          "appearance": 6699,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "endurance": {
+          "trial": "cults-of-tibia/ice",
+          "areas": [
+            {
+              "minimum": {
+                "x": 32677,
+                "y": 31393,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32722,
+                "y": 31440,
+                "floor": -8
+              }
+            },
+            {
+              "minimum": {
+                "x": 32696,
+                "y": 31429,
+                "floor": -8
+              },
+              "maximum": {
+                "x": 32728,
+                "y": 31435,
+                "floor": -8
+              }
+            }
+          ],
+          "seconds": 120,
+          "effect": 53,
+          "messages": [
+            {
+              "at_seconds": 30,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 60,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 90,
+              "text": "Your body temperature sinks. You can see your breath freezing in the cold."
+            },
+            {
+              "at_seconds": 120,
+              "text": "The icy cold is grasping to you. You can barely move anymore."
+            }
+          ]
+        }
+      },
+      "step_requirements": {
+        "previous_positions": [
+          {
+            "x": 32706,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32707,
+            "y": 31441,
+            "floor": -8
+          },
+          {
+            "x": 32708,
+            "y": 31441,
+            "floor": -8
+          }
+        ]
+      },
+      "success_message": "As you enter the icy cavern, you feel an unnatural frostiness. The ice cold air stings in your face. Survive and prove worthy."
+    },
+    {
+      "key": "oteryn:quest-callback/cults-of-tibia/ice-first",
+      "quest": "oteryn:quest.cults_of_tibia_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32698,
+          "y": 31405,
+          "floor": -8
+        },
+        "native": {
+          "position": {
+            "x": 32698,
+            "y": 31405,
+            "floor": -8
+          },
+          "appearance": 25751,
+          "ordinal": 0
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/tar",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/sulphur",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/ice",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/movements_ice.lua:1-101",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1328-1340",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57-128"
+      ],
+      "effects": {
+        "requires_endurance": "cults-of-tibia/ice"
+      },
+      "requires_world_admission": true,
+      "success_message": "You are now washed and ready to purify yourself in the chambers of purification."
+    }
+  ]
+}
