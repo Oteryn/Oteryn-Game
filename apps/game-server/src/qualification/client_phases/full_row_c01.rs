@@ -157,7 +157,11 @@ fn surroundings(client: &DevClientSession, creature: EntityRef) -> String {
     let here = client.world_spatial().actor_position;
     let mut held = "absent".to_owned();
     let mut others = Vec::new();
-    for entry in client.world_entities().into_iter().flat_map(|view| view.iter()) {
+    for entry in client
+        .world_entities()
+        .into_iter()
+        .flat_map(|view| view.iter())
+    {
         let at = entry.position;
         let gap = at.x.abs_diff(here.x).max(at.y.abs_diff(here.y));
         let shown = format!(
