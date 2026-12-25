@@ -1,6 +1,7 @@
 //! E2EF4: real-world economy/social probes, with fail-closed full-row evidence.
 //! No clock overrides or invented wire handles. Declared fixtures (`declare_seeded`): Premium, the
-//! E03 coins, converters and last charge, the S03 opposing guild and the S18 speakers.
+//! E03 coins, converters and last charge, the S01 meeting place, the S03 opposing guild and the S18
+//! speakers.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef};
 
@@ -2521,8 +2522,108 @@ async fn sellable_item(
     Ok(None)
 }
 
-/// Leads both members to a place beside an authored spawn where nothing narrows the cave, so
-/// neither bars the other's way to the creature that comes to them.
+/// A place beside one of these authored points where nothing narrows the cave, so neither of two
+/// members bars the other's way to the creature that comes to them.
+fn open_beside(world: &BundleWorld, points: &[(TilePos, u32)], at: TilePos) -> bool {
+    points.iter().any(|(point, _)| {
+        at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 3
+    }) && (-1..=1).all(|dy| {
+        (-1..=1).all(|dx| {
+            town_actions::offset(at, dx, dy).is_some_and(|at| {
+                world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
+            })
+        })
+    })
+}
+
+/// The open place under this town with the fewest authored creatures in view. The sewer way to
+/// the nearest one leads through a corridor full of rats, which starting members fight one by one.
+fn quiet_meeting_place(
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> Option<TilePos> {
+    let points = super::full_row_p05::spawn_points(spawns, creature);
+    let crowd = |at: TilePos| {
+        spawns
+            .sources
+            .iter()
+            .filter(|source| source.floor == at.floor)
+            .flat_map(|source| &source.points)
+            .filter(|point| at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 8)
+            .count()
+    };
+    let mut places = BTreeMap::new();
+    for (point, _) in &points {
+        // Native floors fall with depth.
+        if point.floor != TOWN.floor - 1 || apart_from(*point, TOWN) > 40 {
+            continue;
+        }
+        for (dx, dy) in (-3..=3).flat_map(|dy| (-3..=3).map(move |dx| (dx, dy))) {
+            if let Some(at) = town_actions::offset(*point, dx, dy)
+                && open_beside(world, &points, at)
+            {
+                places.insert(at, crowd(at));
+            }
+        }
+    }
+    let crowds: std::collections::BTreeSet<_> = places.values().copied().collect();
+    // Only a place on the town's own ways: both members walk home from it.
+    crowds.into_iter().find_map(|fewest| {
+        town_actions::nearest_town_goal(world, TOWN, |at| {
+            (places.get(&at) == Some(&fewest)).then_some(at)
+        })
+        .map(|(at, _)| at)
+    })
+}
+
+/// Starts both members beside each other at the meeting place and returns the peer.
+async fn start_at_meeting_place(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> TestResult<DevClientSession> {
+    let spot = quiet_meeting_place(world, spawns, creature)
+        .ok_or("S01 fixture: no open place beside an authored spawn under the town")?;
+    let beside = town_actions::offset(spot, 1, 0).ok_or("S01 fixture: no tile beside the place")?;
+    character_prep::declare_seeded(
+        "S01",
+        "placement",
+        "the way to the rats leads through a corridor of them that outlasts the row for two starting characters",
+    );
+    let basis = spatial_basis::current(client)?;
+    keep_alive(
+        client,
+        reset_fixture_position(clients, 0, basis.position(spot)),
+    )
+    .await?;
+    full_e2ef5::player_logout(client).await?;
+    reset_fixture_position(clients, 1, basis.position(beside)).await?;
+    *client = connect_world(clients, 0x8d).await?;
+    let peer = keep_alive(client, connect_character(clients, 0x82, 0)).await?;
+    for (who, session, at) in [("leader", &*client, beside), ("peer", &peer, spot)] {
+        let entered = tile(session.world_spatial().actor_position)?;
+        // A creature on the tile moves the entry to a neighbour of it.
+        if entered.floor != at.floor || apart_from(entered, at) > 2 {
+            return Err(
+                format!("S01 fixture: {who} entered at {entered:?} instead of {at:?}").into(),
+            );
+        }
+    }
+    evidence(&format!("E2EF4_OBSERVATION S01 meeting-place={spot:?}"));
+    Ok(peer)
+}
+
+fn apart_from(a: TilePos, b: TilePos) -> u16 {
+    a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
+}
+
+/// Leads both members to an open place beside an authored spawn.
 async fn meet_in_the_open(
     client: &mut DevClientSession,
     peer: &mut DevClientSession,
@@ -2537,16 +2638,11 @@ async fn meet_in_the_open(
             .tile(at.x, at.y, at.floor)
             .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
     };
-    let open = |at: TilePos| {
-        points.iter().any(|(point, _)| {
-            at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 3
-        }) && (-1..=1)
-            .all(|dy| (-1..=1).all(|dx| town_actions::offset(at, dx, dy).is_some_and(&free)))
-    };
     let from = tile(peer.world_spatial().actor_position)?;
-    let (spot, peer_path) =
-        town_actions::nearest_town_goal(world, from, |at| open(at).then_some(at))
-            .ok_or("shared-xp-split: no open place beside an authored spawn")?;
+    let (spot, peer_path) = town_actions::nearest_town_goal(world, from, |at| {
+        open_beside(world, &points, at).then_some(at)
+    })
+    .ok_or("shared-xp-split: no open place beside an authored spawn")?;
     let from = tile(client.world_spatial().actor_position)?;
     let beside = |at: TilePos| {
         at != spot
@@ -2677,7 +2773,8 @@ async fn party(
         .map_err(|e| format!("party view: {e:?}").into())
     }
     let journey = tokio::time::Instant::now();
-    let mut peer = keep_alive(client, connect_character(clients, 0x82, 0)).await?;
+    const RAT: &str = "oteryn:creature.rat";
+    let mut peer = start_at_meeting_place(client, clients, world, spawns, RAT).await?;
     let result: TestResult = async {
         let position = tile(peer.world_spatial().actor_position)?;
         keep_alive(&mut peer, approach_position(client, position, world)).await?;
@@ -2726,7 +2823,6 @@ async fn party(
         }
         row.pass("leadership", "current-query-selected-member-is-leader");
         let split: TestResult = async {
-            const RAT: &str = "oteryn:creature.rat";
             evidence(&format!("E2EF4_OBSERVATION S01 party-formed={:?}", journey.elapsed()));
             // Each member asks for his own facts at the same time.
             let (mine, theirs) = tokio::join!(
