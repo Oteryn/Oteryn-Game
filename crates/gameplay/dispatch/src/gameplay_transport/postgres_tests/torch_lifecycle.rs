@@ -1,13 +1,20 @@
 use super::fixture::{Harness, debug, id, run};
+use super::memory_cast_fixtures::Owner;
+use super::unsaved_play_fixtures::{assert_custody, restart};
+use super::worn_gear_fixtures::remember;
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::with_single_stalled_commit_response;
 use crate::foundation::{
-    ChannelContentPin, CharacterId, CharacterLease, MovementLocalPosition, WorldId,
+    ChannelContentPin, CharacterId, CharacterLease, ExactActorRef, MovementLocalPosition, WorldId,
 };
+use crate::gameplay_transport::channel_journal::RunEnd;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
 use crate::gameplay_transport::item_view::ItemKey;
+use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 
@@ -25,6 +32,9 @@ enum Case {
     Pause,
     Moves,
     Stages,
+    Memory,
+    Expiry,
+    Crash,
 }
 
 #[test]
@@ -60,6 +70,30 @@ fn torch_deadline_uses_original_boundary_across_burn_stages() -> TestResult {
         return Ok(());
     }
     on_big_stack(Case::Stages)
+}
+
+#[test]
+fn a_torch_used_twice_before_its_save_burns_the_time_between_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    on_big_stack(Case::Memory)
+}
+
+#[test]
+fn a_torch_that_burns_down_before_its_save_changes_after_it_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    on_big_stack(Case::Expiry)
+}
+
+#[test]
+fn a_crash_leaves_a_torch_as_it_was_saved_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    on_big_stack(Case::Crash)
 }
 
 fn on_big_stack(case: Case) -> TestResult {
@@ -98,6 +132,9 @@ fn scenario(case: Case) -> TestResult {
             Case::Pause => "torch_pause",
             Case::Moves => "torch_custody",
             Case::Stages => "torch_stages",
+            Case::Memory => "torch_memory",
+            Case::Expiry => "torch_memory_expiry",
+            Case::Crash => "torch_memory_crash",
         };
         eprintln!("POSTGRES_CASE_STARTED {name}");
         let harness = Harness::create_with_admission_seed(admin, name, true, false).await?;
@@ -181,6 +218,22 @@ fn scenario(case: Case) -> TestResult {
             .map_err(|_| "fence read")?
             .ok_or("fence")?
             .item_fence();
+        if matches!(case, Case::Memory | Case::Expiry | Case::Crash) {
+            let player = (deps.actor, fence);
+            let outcome = match case {
+                Case::Memory => use_twice(pool, &owner, player).await,
+                Case::Expiry => burn_down(pool, &mut owner, player).await,
+                _ => crash(pool, &mut owner, player).await,
+            };
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            // A failed check still removes its database.
+            let cleanup = harness.cleanup().await;
+            outcome?;
+            eprintln!("POSTGRES_CASE_COMPLETED {name}");
+            return cleanup;
+        }
         let command = |command_id| UseCommand {
             game_session_id: session,
             command_id,
@@ -386,6 +439,197 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+type Player = (ExactActorRef, CurrentCharacterItemFence);
+
+/// How long the first stage burns.
+const FULL_MS: i64 = 600_000;
+
+/// USE of the torch, if memory answers it.
+async fn use_from_memory(
+    owner: &Owner<'_, '_, '_>,
+    (actor, fence): Player,
+    command_id: u64,
+) -> Option<UseDisposition> {
+    let command = UseCommand {
+        game_session_id: fence.game_session_id,
+        command_id,
+        item_fence: Some(fence),
+    };
+    let intent = UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    };
+    let torch = Some(ItemKey::Instance(id(TORCH)));
+    owner
+        .use_map_object_from_memory(actor, command, &intent, torch, None)
+        .await
+        .map(|outcome| outcome.disposition)
+}
+
+/// One round of the saver, as a planned stop makes it.
+async fn save(owner: &Owner<'_, '_, '_>) -> RunEnd {
+    let stop = CancellationToken::new();
+    stop.cancel();
+    owner.run_list_saver(&stop).await
+}
+
+async fn wait(milliseconds: u64) {
+    tokio::time::sleep(std::time::Duration::from_millis(milliseconds)).await;
+}
+
+async fn database_now(pool: &sqlx::PgPool) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+            .fetch_one(pool)
+            .await?,
+    )
+}
+
+/// The moments of the stored uses, by command.
+async fn moments(pool: &sqlx::PgPool) -> TestResult<Vec<i64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT occurred_at_ms FROM game_torch_transitions \
+          WHERE command_id IS NOT NULL ORDER BY command_id",
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
+async fn drain(owner: &Owner<'_, '_, '_>) {
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .next_item_deadline_pass_us = 0;
+    owner.drain_source_item_deadlines().await;
+}
+
+async fn use_twice(pool: &sqlx::PgPool, owner: &Owner<'_, '_, '_>, player: Player) -> TestResult {
+    let done = Some(UseDisposition::Committed);
+    remember(owner, player.1.game_session_id).await?;
+    let start = database_now(pool).await?;
+    assert_eq!(use_from_memory(owner, player, 1).await, done);
+    wait(1_500).await;
+    assert_eq!(use_from_memory(owner, player, 2).await, done);
+    // A repeat is answered and does not light it again.
+    assert_eq!(use_from_memory(owner, player, 2).await, done);
+    wait(1_500).await;
+    assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2920".into(), 1));
+    assert_eq!(moments(pool).await?, Vec::<i64>::new());
+
+    // Both uses are one save. The answer to its COMMIT is lost, and the repeat finds them.
+    let before_save = database_now(pool).await?;
+    let (end, lost) = with_single_stalled_commit_response(0, save(owner)).await;
+    assert_eq!(end, RunEnd::Saved);
+    assert!(lost, "a save reached COMMIT");
+    let [lit, out] = moments(pool).await?[..] else {
+        return Err("each use is stored once".into());
+    };
+    let burned = out - lit;
+    assert!(
+        burned >= 1_000 && start <= lit && out < before_save,
+        "{burned} ms"
+    );
+    assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2920".into(), 1));
+    assert_eq!(timer(pool).await?, (None, Some(FULL_MS - burned)));
+
+    // Memory goes on from the same time. The deadline is counted from the use, not from the save.
+    assert_eq!(use_from_memory(owner, player, 3).await, done);
+    wait(1_000).await;
+    assert_eq!(save(owner).await, RunEnd::Saved);
+    let relit = *moments(pool).await?.last().ok_or("the third use")?;
+    let (deadline, left) = timer(pool).await?;
+    let left_in_memory = deadline.ok_or("a deadline")? - relit;
+    assert_eq!(left, None);
+    assert_eq!(left_in_memory, FULL_MS - burned);
+    refused_moments(pool, player, relit).await?;
+    assert_custody(pool).await
+}
+
+/// The database takes no moment of the future, none that is too old and none before the last one.
+async fn refused_moments(pool: &sqlx::PgPool, (_, fence): Player, last: i64) -> TestResult {
+    let now = database_now(pool).await?;
+    for moment in [now + 60_000, now - 100_000, last - 1] {
+        let refused: Result<i16, _> = sqlx::query_scalar(
+            "SELECT game_torch_use_at(encode($1,'hex')::uuid, s.game_session_id, 9, \
+                    decode('01','hex'), s.scope_ownership_generation, s.current_generation, \
+                    game_character_uuid_v7(), 'oteryn:item.tibia.i2921', $3) \
+               FROM game_durability_reconnect_sessions s \
+              WHERE s.game_session_id=encode($2,'hex')::uuid",
+        )
+        .bind(id(TORCH).as_slice())
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .bind(moment)
+        .fetch_one(pool)
+        .await;
+        let Err(error) = refused else {
+            return Err(format!("{moment} was taken at {now}").into());
+        };
+        let code = error.as_database_error().and_then(|error| error.code());
+        assert_eq!(code.as_deref(), Some("23514"), "{moment} at {now}");
+    }
+    assert_eq!(moments(pool).await?.len(), 3);
+    Ok(())
+}
+
+/// The light of the torch ends before the database knows that it was lit.
+async fn burn_down(
+    pool: &sqlx::PgPool,
+    owner: &mut Owner<'_, '_, '_>,
+    player: Player,
+) -> TestResult {
+    let done = Some(UseDisposition::Committed);
+    remember(owner, player.1.game_session_id).await?;
+    assert_eq!(use_from_memory(owner, player, 1).await, done);
+    assert_eq!(use_from_memory(owner, player, 2).await, done);
+    assert_eq!(save(owner).await, RunEnd::Saved);
+    // One second is left. The next owner reads that.
+    sqlx::query(
+        "UPDATE game_torch_clocks SET remaining_ms=1000 \
+          WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(TORCH).as_slice())
+    .execute(pool)
+    .await?;
+    restart(owner).await?;
+
+    assert_eq!(use_from_memory(owner, player, 3).await, done);
+    wait(1_300).await;
+    // It is not put out after its end, and it does not change before its save.
+    assert_eq!(use_from_memory(owner, player, 4).await, None);
+    drain(owner).await;
+    assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2920".into(), 1));
+
+    assert_eq!(save(owner).await, RunEnd::Saved);
+    drain(owner).await;
+    let lit = *moments(pool).await?.last().ok_or("the third use")?;
+    assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2923".into(), 1));
+    // The next stage begins at the end of the last one, however late that was seen.
+    assert_eq!(timer(pool).await?, (Some(lit + 1_000 + 300_000), None));
+    assert_custody(pool).await
+}
+
+/// The process ends with a torch that was put out and not saved. It still burns, from its use.
+async fn crash(pool: &sqlx::PgPool, owner: &mut Owner<'_, '_, '_>, player: Player) -> TestResult {
+    let done = Some(UseDisposition::Committed);
+    remember(owner, player.1.game_session_id).await?;
+    assert_eq!(use_from_memory(owner, player, 1).await, done);
+    assert_eq!(save(owner).await, RunEnd::Saved);
+    let burns = timer(pool).await?;
+    assert!(burns.0.is_some());
+
+    assert_eq!(use_from_memory(owner, player, 2).await, done);
+    restart(owner).await?;
+    assert_eq!(save(owner).await, RunEnd::Saved);
+    assert_eq!(read(pool).await?, ("oteryn:item.tibia.i2921".into(), 1));
+    assert_eq!(timer(pool).await?, burns);
+    assert_eq!(moments(pool).await?.len(), 1);
+    assert_custody(pool).await
 }
 
 // The source profiles are supplied in the test activation only while the

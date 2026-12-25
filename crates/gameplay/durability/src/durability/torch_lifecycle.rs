@@ -12,6 +12,10 @@ use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{CommandRef, MovementLocalPosition};
 use oteryn_protocol_oteryn::world_object::{MAX_USE_INTENT_BYTES, UseDisposition};
 
+mod queued;
+pub(super) use queued::read_times;
+pub use queued::{QueuedTorch, TorchTime, plan_torch};
+
 pub struct TorchUse {
     pub command: CommandRef,
     pub item: Option<[u8; 16]>,

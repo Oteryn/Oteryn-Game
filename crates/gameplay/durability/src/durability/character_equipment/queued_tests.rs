@@ -133,6 +133,7 @@ fn character(bag: &[(u8, &str)], on: &[(u8, u8, &str)]) -> (ItemUseInventory, Eq
         keys: Vec::new(),
         fluids: Default::default(),
         bound: Default::default(),
+        torches: Default::default(),
     };
     let worn = EquipmentSnapshot {
         character: [1; 16],

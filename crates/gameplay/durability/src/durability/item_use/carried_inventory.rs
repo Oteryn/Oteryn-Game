@@ -7,6 +7,7 @@ use super::super::character_equipment::{
 use super::super::db::{begin_semantic_transaction, commit_semantic_read};
 use super::super::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX};
 use super::super::item_transfer::{CharacterBackpack, InventoryItem};
+use super::super::torch_lifecycle::{self, TorchTime};
 use super::*;
 use oteryn_gameplay_items::hotkey_search::{HotkeyRefusal, first_source};
 
@@ -25,6 +26,8 @@ pub struct ItemUseInventory {
     pub fluids: std::collections::BTreeMap<[u8; 16], u8>,
     /// The items with a binding (`game_item_bindings`). Their transactions refuse some moves.
     pub bound: std::collections::BTreeSet<[u8; 16]>,
+    /// What each torch in the main backpack itself has left. A torch without one is not known.
+    pub torches: std::collections::BTreeMap<[u8; 16], TorchTime>,
 }
 
 impl ItemUseInventory {
@@ -532,7 +535,7 @@ pub(in crate::durability) async fn read_carried_inventory(
     )
     .bind(character.as_bytes().as_slice())
     .bind(ITEM_LOOP_DEPTH_MAX)
-    .fetch_all(connection)
+    .fetch_all(&mut *connection)
     .await?;
     let mut inventory = ItemUseInventory {
         content_revision,
@@ -543,6 +546,7 @@ pub(in crate::durability) async fn read_carried_inventory(
         keys: Vec::new(),
         fluids: std::collections::BTreeMap::new(),
         bound: std::collections::BTreeSet::new(),
+        torches: std::collections::BTreeMap::new(),
     };
     let mut seen = std::collections::BTreeSet::new();
     let mut tree_items = 0_i64;
@@ -620,6 +624,7 @@ pub(in crate::durability) async fn read_carried_inventory(
             }
         }
     }
+    inventory.torches = torch_lifecycle::read_times(connection, &inventory).await?;
     Ok(inventory)
 }
 
@@ -638,6 +643,7 @@ mod key_tests {
             keys: vec![([7; 16], 4321)],
             fluids: Default::default(),
             bound: Default::default(),
+            torches: Default::default(),
         };
         assert_eq!(inventory.key_action([7; 16]), Some(4321));
         assert_eq!(inventory.key_action([8; 16]), None);
