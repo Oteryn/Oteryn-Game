@@ -4020,6 +4020,8 @@ mod tests {
         // i53168-i53172).
         // The Global client Market adds 200 wares (market_ware_item_profiles.py), and the
         // Heart of Destruction the worn ring of Silversun i22170.
+        // The 24 new Global definitions enter through the Market packet. The client
+        // admission packet adds i12904, i20182, i21323 and i21947 separately.
         assert_eq!(
             state.item_profiles().count(),
             10_818
@@ -4044,6 +4046,8 @@ mod tests {
                 + 5
                 + 200
                 + 1
+                + 24
+                + 4
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

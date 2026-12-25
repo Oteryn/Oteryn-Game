@@ -644,6 +644,9 @@ def materialize_item_tree(
     from w4_content import extend_corpses
 
     extend_corpses(ROOT, item_records)
+    from client_item_admissions import extend_records as extend_client_items
+
+    extend_client_items(item_records, ROOT, capture)
     from lower_global_item_admissions import apply_admissions as apply_global_admissions
 
     if unlowered_candidates is not None:

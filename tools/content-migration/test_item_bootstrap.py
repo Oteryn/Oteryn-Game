@@ -237,6 +237,7 @@ def input_helpers(root, *, real_conditional=False):
         ("boss_movement_item_profiles", "extend_records"),
         ("boss_corpse_terminal_reference", "extend_records"),
         ("qready1_cradle_item_profiles", "extend_records"),
+        ("client_item_admissions", "extend_records"),
         # The Cook quest and Magnolia torch constructors read the real client capture.
         ("cook_quest_items", "extend_references"),
         ("magnolia_torch", "extend_references"),
