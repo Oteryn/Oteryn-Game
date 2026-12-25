@@ -707,9 +707,15 @@ async fn decay(
             break sequence;
         }
         if Instant::now() >= deadline {
+            let visible = live
+                .world_entities()
+                .is_some_and(|entities| entities.get(&corpse.entity.entity).is_some());
             return Err(format!(
-                "no leave delta at {at:?};corpse={:?};loot={:?}",
-                corpse.entity.entity, corpse.entries
+                "no leave delta at {at:?};corpse={:?};loot={:?};still-visible={visible};created={:?};now={}",
+                corpse.entity.entity,
+                corpse.entries,
+                committed.as_ref().map(|(_, created)| created),
+                database_time_ms(clients).await?
             )
             .into());
         }
@@ -856,8 +862,11 @@ async fn loot_all(
         .iter()
         .map(|entry| entry.item)
         .collect::<std::collections::BTreeSet<_>>();
+    // LootAll also reports the corpses of other rats killed beside this one. With nothing
+    // admitted they prove the same refusal, and the unchanged backpack below covers them too.
     if status != CommandStatus::Accepted
-        || result.items.len() != corpse.entries.len()
+        || result.items.len() < corpse.entries.len()
+        || (taking > 0 && result.items.len() != corpse.entries.len())
         || unique.len() != result.items.len()
         || result.items.iter().filter(|entry| entry.accepted).count() != taking
     {
