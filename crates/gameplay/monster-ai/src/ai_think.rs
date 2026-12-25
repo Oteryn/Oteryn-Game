@@ -9,6 +9,7 @@
 mod attack_facing;
 pub mod behaviour_profile;
 mod channel_owner;
+pub mod companion;
 mod creature_steps;
 pub mod creature_think_hook;
 mod entries;
@@ -150,6 +151,8 @@ pub struct CreatureAiState {
     /// The admitted creature definition key, `oteryn:creature.<name>`; selects the think hook.
     creature_key: Option<String>,
     creature_revision: Option<String>,
+    /// Set for a creature a player owns: it walks and fights by its owner's orders.
+    companion: Option<companion::CompanionWalk>,
 }
 
 impl std::fmt::Debug for CreatureAiState {
@@ -192,6 +195,7 @@ impl CreatureAiState {
             last: None,
             creature_key: None,
             creature_revision: None,
+            companion: None,
         }
     }
 
@@ -274,6 +278,13 @@ struct CreatureAiEntry {
     place: Option<entries::Place>,
 }
 
+impl CreatureAiEntry {
+    /// Waits for a player to wake it. A companion has no think of its own to wake.
+    fn is_idle(&self) -> bool {
+        self.due_us.is_none() && self.state.companion.is_none()
+    }
+}
+
 /// The Channel's creature thinks (§2.1 item 1, `CREATUREAI0-RL-05`). Each creature holds at most
 /// one pending think (`AI01-PENDING-TIMERS-PER-ACTOR`); an idle creature holds none until a
 /// player move or admission wakes it. At most `CREATUREAI0_THINKS_PER_WINDOW` thinks start per
@@ -290,6 +301,7 @@ pub struct CreatureAiTable {
     step_timers: Option<creature_steps::StepLane>,
     think_hooks: creature_think_hook::CreatureThinkHooks,
     plans: plans::ReadyPlans,
+    companions: companion::Companions,
 }
 
 impl CreatureAiTable {
@@ -409,7 +421,7 @@ impl CreatureAiTable {
         let mut seen = self
             .entries
             .iter()
-            .filter(|(_, entry)| entry.due_us.is_none())
+            .filter(|(_, entry)| entry.is_idle())
             .filter_map(|(identity, entry)| {
                 let position = position_of(entry.state.actor())?;
                 targeting::perceives(entry.state.profile.is_native(), position, player)

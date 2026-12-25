@@ -97,6 +97,7 @@ impl CreatureAiTable {
             return Ok(self.entries.first_step(|_| true));
         }
         self.sweep_dead(runtime);
+        self.follow_orders(runtime, runtime.content_pin().map_revision_digest(), now);
         // The creatures this turn can change. One that only waits for a later step reads no
         // tile and blocks nothing here; its turn comes with its deadline.
         let work = self.movement_work(runtime, through_us);
@@ -205,12 +206,8 @@ impl CreatureAiTable {
             let Some(entry) = self.entry(actor) else {
                 continue;
             };
-            let (target, exact) = match entry.motion.goal {
-                MovementGoal::Chase { at, .. } | MovementGoal::KeepDistance { at, .. } => {
-                    (at, false)
-                }
-                MovementGoal::WalkBack { spawn } => (spawn, true),
-                _ => continue,
+            let Some((target, exact)) = entry.motion.goal.searched() else {
+                continue;
             };
             let Ok(position) = runtime.read_actor_position(actor) else {
                 return Ok(None);

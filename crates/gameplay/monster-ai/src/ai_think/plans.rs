@@ -231,6 +231,7 @@ impl CreatureAiState {
             last: None,
             creature_key: None,
             creature_revision: None,
+            companion: None,
         }
     }
 }
@@ -472,7 +473,9 @@ impl MovementGoal {
     /// The cell a route is searched to, and whether the creature must stand on it.
     pub(super) fn searched(self) -> Option<(MovementLocalPosition, bool)> {
         match self {
-            Self::Chase { at, .. } | Self::KeepDistance { at, .. } => Some((at, false)),
+            Self::Chase { at, .. } | Self::KeepDistance { at, .. } | Self::Follow { at, .. } => {
+                Some((at, false))
+            }
             Self::WalkBack { spawn } => Some((spawn, true)),
             _ => None,
         }

@@ -835,3 +835,98 @@ fn all_native_monster_profiles_think_without_schedule_refusals() -> Result<(), S
         Ok(())
     })
 }
+
+/// Crystal monster.cpp `isOpponent`: a hostile monster attacks the summons of a player as it
+/// attacks the player.
+#[test]
+fn a_wild_monster_targets_the_convinced_creature_of_a_player() -> Result<(), String> {
+    use crate::ai_think::companion::CompanionOrder;
+    run(|native, mut runtime| {
+        let session =
+            crate::foundation::GameSessionId::decode(&uuid(4)).map_err(|e| format!("{e:?}"))?;
+        let reserved = runtime
+            .reserve_fresh_session(session)
+            .map_err(|e| format!("{e:?}"))?;
+        let player = runtime
+            .commit_fresh_session(reserved)
+            .map_err(|e| format!("{e:?}"))?;
+        runtime
+            .initialize_pinned_test_position(player, at(104, 100))
+            .map_err(|e| format!("{e:?}"))?;
+        let wild = actor(&mut runtime, "oteryn:creature.rat", at(100, 100))?;
+        let convinced = actor(&mut runtime, "oteryn:creature.rat", at(101, 100))?;
+        let rat = reference(native, "oteryn:creature.rat")?;
+        let mut table = CreatureAiTable::default();
+        for creature in [wild, convinced] {
+            table
+                .admit_native_creature(&runtime, native, creature, &rat, 0)
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        assert_eq!(table.due(convinced), Some(0), "wild until it is convinced");
+
+        let snapshot = runtime
+            .companion_snapshot(convinced)
+            .map_err(|e| format!("{e:?}"))?;
+        runtime
+            .compare_assign_companion(player, session, &snapshot)
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(
+            runtime
+                .player_companions()
+                .iter()
+                .map(|(actor, master, familiar)| (*actor, master.actor, *familiar))
+                .collect::<Vec<_>>(),
+            [(convinced, player, false)]
+        );
+        table
+            .refresh_current_native_creature(&runtime, native, convinced)
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(table.state(convinced).is_none(), "its wild thinks are over");
+        table
+            .admit_companion(&runtime, native, convinced, 0)
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(table.is_companion(convinced));
+        assert_eq!(table.due(convinced), None);
+        table
+            .refresh_current_native_creature(&runtime, native, convinced)
+            .map_err(|e| format!("{e:?}"))?;
+        assert!(table.is_companion(convinced), "the refresh keeps it");
+
+        // The player is in view and no legal target; the companion stands in a protection zone.
+        let players = [super::super::targeting::TargetCandidate {
+            actor: player,
+            position: at(104, 100),
+            eligible: false,
+            invisible: false,
+            recifar_disguise: false,
+            health: 100,
+            damage: 0,
+        }];
+        let reports = think(&mut table, &mut runtime, &players, 0)?;
+        assert_eq!(reports.len(), 1, "the companion does not think with them");
+        assert_eq!(reports[0].0, wild);
+        assert_eq!(reports[0].1.target, None);
+
+        table.order_companion(
+            convinced,
+            CompanionOrder {
+                attack: None,
+                follow: Some(player),
+                exposed: true,
+            },
+        );
+        let now = table.due(wild).ok_or("the wild rat stays awake")?;
+        let reports = think(&mut table, &mut runtime, &players, now)?;
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].1.target, Some(convinced));
+        assert!(
+            reports[0]
+                .1
+                .proposals
+                .iter()
+                .all(|proposal| proposal.target != convinced),
+            "its melee owner bites the companion; no spell owner is asked"
+        );
+        Ok(())
+    })
+}

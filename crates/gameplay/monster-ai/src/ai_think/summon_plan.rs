@@ -1,7 +1,9 @@
 //! One targeting pass followed by the native attack/defence/summon schedule.
 pub mod summon_path;
 use super::near_players::NearPlayers;
-use super::profile_schedule::{MonsterSummonFacts, NativeAttackFacts, ProfileScheduleInput};
+use super::profile_schedule::{
+    MonsterSummonFacts, NativeAttackFacts, ObservedSummonCount, ProfileScheduleInput,
+};
 use super::*;
 use crate::foundation::ChannelRuntimeV1;
 
@@ -356,6 +358,67 @@ impl CreatureAiState {
         selected.report
     }
 
+    /// A companion's think: its target is the one its owner ordered, it chooses no goal, and of
+    /// its schedule only the native melee clock counts.
+    pub(super) fn think_ordered(
+        &mut self,
+        sequence: u64,
+        facts: &CreatureThinkFacts<'_>,
+    ) -> ThinkReport {
+        let target = facts.players.first();
+        let selected = PreparedCreatureThink {
+            report: ThinkReport {
+                sequence,
+                target: target.map(|target| target.actor),
+                target_changed: false,
+                goal: MovementGoal::Stand,
+                proposals: Vec::new(),
+                summon_proposals: Vec::new(),
+                voice_index: None,
+                refusal: None,
+                fleeing: false,
+                idle: false,
+                over_budget: false,
+                units: 1 + self.profile.entry_count(),
+            },
+            attack_target: target.map(|target| AttackTarget {
+                actor: target.actor,
+                same_floor_distance: (target.position.floor == facts.position.floor).then(|| {
+                    u16::try_from(targeting::plane_distance(facts.position, target.position))
+                        .unwrap_or(u16::MAX)
+                }),
+            }),
+            forced_target: None,
+            forced_distance: None,
+            change_ticks_ms: 0,
+            target_disappeared: false,
+        };
+        // A summon summons nothing; the clock its entries share with the defences still runs.
+        let summons = self
+            .profile
+            .behavior()
+            .summons
+            .as_ref()
+            .map(|summons| MonsterSummonFacts {
+                occurrence: ThinkOccurrence {
+                    actor: self.actor,
+                    sequence,
+                },
+                is_summon: true,
+                target_with_path: None,
+                total_count: 0,
+                entry_counts: summons
+                    .entries
+                    .iter()
+                    .map(|entry| ObservedSummonCount {
+                        creature: entry.creature.clone(),
+                        count: 0,
+                    })
+                    .collect(),
+            });
+        self.finish_think(selected, facts, summons.as_ref())
+    }
+
     pub(super) async fn think_current(
         &mut self,
         sequence: u64,
@@ -684,7 +747,8 @@ impl CreatureAiTable {
         // The current pass may have committed player chase before starting these thinks.
         // Preserve the owner's eligibility/vitals facts, refresh only its positioned census.
         // By area, so a think looks at the players near its creature and not at all of them.
-        let players = NearPlayers::new(players.iter().filter_map(|candidate| {
+        let companions = self.companion_candidates(runtime, now_us);
+        let players = NearPlayers::new(players.iter().chain(&companions).filter_map(|candidate| {
             let position = runtime.read_actor_position(candidate.actor).ok()?;
             (position.context() == runtime.pinned_movement_context()).then_some(TargetCandidate {
                 position: position.position(),
@@ -782,7 +846,7 @@ impl CreatureAiTable {
                 revisions,
             };
             let sequence = reserved.occurrence.sequence;
-            if let Ok(report) = entry
+            if let Ok(mut report) = entry
                 .state
                 .think_current(
                     sequence,
@@ -801,6 +865,10 @@ impl CreatureAiTable {
                     runtime.clear_source_player_damage(actor);
                 }
                 self.record_native_attack_positions(actor, runtime);
+                // The spell owners hit players by their session; a companion is only bitten.
+                report
+                    .proposals
+                    .retain(|proposal| !self.is_companion(proposal.target));
                 if let Some(reader) = reader.as_deref_mut() {
                     consume(runtime, self, actor, &report, reader);
                 }
