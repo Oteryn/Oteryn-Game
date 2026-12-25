@@ -27,6 +27,9 @@ const POSITIONS_WITHIN: Duration = Duration::from_secs(1);
 /// reach are taken in a later round.
 const TRAINING_WITHIN: Duration = Duration::from_secs(1);
 
+/// As [`POSITIONS_WITHIN`], for the time that worn items were used up.
+const WEAR_WITHIN: Duration = Duration::from_secs(1);
+
 /// From one line about ordinary saves to the next.
 const LINE_EVERY: Duration = Duration::from_secs(60);
 
@@ -127,6 +130,10 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
             .is_err()
         {
             operator_event("event=channel_save_training_late");
+        }
+        let wear = self.owner.record_everybody_s_wear(journal);
+        if tokio::time::timeout(WEAR_WITHIN, wear).await.is_err() {
+            operator_event("event=channel_save_wear_late");
         }
     }
 

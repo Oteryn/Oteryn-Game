@@ -268,6 +268,7 @@ mod tibiadrome;
 mod timed_item;
 mod timed_item_clock;
 mod timed_item_content;
+mod timed_item_save;
 mod timed_item_use;
 mod timed_item_wire;
 mod torch_lifecycle;

@@ -176,6 +176,14 @@ impl QueuedItem {
         self.keys.push(SORT_KEY);
         self
     }
+
+    /// The action takes time from an item as well. `game_item_timed_state_writes` has one row for
+    /// each physical transaction (migration 0058), so the next one ends the group.
+    #[must_use]
+    pub fn taking_time(mut self) -> Self {
+        self.keys.push(TIME_KEY);
+        self
+    }
 }
 
 impl QueuedItem {
@@ -214,6 +222,8 @@ impl QueuedItem {
 
 /// Stands for the one permutation of a transaction. No UUIDv7, so no item has it.
 const SORT_KEY: [u8; 16] = *b"container-sort-1";
+/// As [`SORT_KEY`], for the one time that a transaction takes.
+const TIME_KEY: [u8; 16] = *b"item-time-taken1";
 
 /// Which actions may share one physical transaction.
 ///
@@ -231,7 +241,9 @@ const SORT_KEY: [u8; 16] = *b"container-sort-1";
 /// - the equipment row of a Character, which one receipt moves by one revision
 ///   (`game_item_use_consistency_guard` with a worn source, `game_equipment_state_proven`);
 /// - the permutation of a container, of which a transaction has one
-///   ([`QueuedItem::sorting_a_container`]).
+///   ([`QueuedItem::sorting_a_container`]);
+/// - the time taken from an item, of which a transaction has one as well
+///   ([`QueuedItem::taking_time`]).
 ///
 /// A container that is only on the way to an item is read and not changed, so any number of
 /// actions may share it. It is a key of the action that moves the container itself.

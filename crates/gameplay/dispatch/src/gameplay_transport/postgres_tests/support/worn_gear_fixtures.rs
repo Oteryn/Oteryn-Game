@@ -8,11 +8,16 @@ pub(super) const HEAD: i16 = 1;
 
 /// Test-only custody: both helmets in the main backpack.
 pub(super) async fn seed_helmets(h: &Harness) -> TestResult {
+    seed_in_the_backpack(h, &[STEEL, BRASS]).await
+}
+
+/// Test-only custody: seed, definition and place in the main backpack of each item.
+pub(super) async fn seed_in_the_backpack(h: &Harness, items: &[(u8, &str, i64)]) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    for (seed, key, ordinal) in [STEEL, BRASS] {
+    for &(seed, key, ordinal) in items {
         sqlx::raw_sql(sqlx::AssertSqlSafe(
             crate::durability::item_fee_burn::test_support::item(seed, key, "definition-r1", 1),
         ))

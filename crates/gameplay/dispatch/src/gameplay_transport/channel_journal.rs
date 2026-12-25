@@ -401,13 +401,14 @@ impl ChannelJournal {
             .push_item(item, from, after, Instant::now())
     }
 
-    /// One shot out of the worn quiver, which the copy of the carried items does not name. The
-    /// caller changes its copy of the quiver when this succeeds. [`NotRecorded::Differs`] while a
-    /// command or the server may write the stored items of the session.
-    pub fn record_shot(&self, shot: QueuedItem) -> Result<(), NotRecorded> {
+    /// An action beside what the copy of the carried items names: a shot out of the worn quiver, or
+    /// the time that a worn item was used up. The caller changes its own copy when this succeeds.
+    /// [`NotRecorded::Differs`] while a command or the server may write the stored items of the
+    /// session.
+    pub fn record_beside(&self, item: QueuedItem) -> Result<(), NotRecorded> {
         self.lock()
             .ok_or(NotRecorded::Off)?
-            .push_beside(shot, Instant::now())
+            .push_beside(item, Instant::now())
     }
 
     /// A command of `session` is about to read or write stored items. Until
@@ -1034,7 +1035,7 @@ impl Drop for CommitFirst<'_> {
 }
 
 /// UUIDv7 bytes for a save or a receipt.
-fn new_id() -> Option<[u8; 16]> {
+pub(super) fn new_id() -> Option<[u8; 16]> {
     let mut bytes = SecureIdentifiers::random::<16>()?;
     bytes[6] = (bytes[6] & 15) | 0x70;
     bytes[8] = (bytes[8] & 63) | 0x80;

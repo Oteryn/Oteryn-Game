@@ -286,6 +286,14 @@
       "note": "Collecting tries, mana and hunting stamina for a save took too long; the save goes on without the rest and the next one collects them."
     },
     {
+      "event": "channel_save_wear_late",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Collecting the time that worn items were used up for a save took too long; the save goes on without it and the next one collects it."
+    },
+    {
       "event": "channel_saves",
       "level": "info",
       "span": false,

@@ -1711,12 +1711,12 @@ async fn a_shot_stands_beside_the_carried_items() {
     load(&journal, A);
     let before = journal.carried(session(A)).expect("loaded");
     assert_eq!(
-        journal.record_shot(item(1, A, &[70, 71])),
+        journal.record_beside(item(1, A, &[70, 71])),
         Err(NotRecorded::Differs),
         "another action needs the copy"
     );
-    journal.record_shot(shot(1)).expect("first");
-    journal.record_shot(shot(2)).expect("second");
+    journal.record_beside(shot(1)).expect("first");
+    journal.record_beside(shot(2)).expect("second");
     let after = journal.carried(session(A)).expect("still known");
     assert!(Arc::ptr_eq(&before, &after));
     journal.forget_carried(session(A).character);
@@ -1732,7 +1732,7 @@ async fn a_shot_stands_beside_the_carried_items() {
     let other = journal.write_carried(own, Unsaved::OvertakeAllBut(&[id(72)]));
     assert!(other.is_some(), "another stack");
     assert_eq!(
-        journal.record_shot(shot(3)),
+        journal.record_beside(shot(3)),
         Err(NotRecorded::Differs),
         "the server writes"
     );
@@ -1758,11 +1758,13 @@ async fn no_shot_comes_under_a_stored_command() {
     let own = session(A).game_session;
     let shot = |number, actor| item(number, actor, &[70 + actor]).beside_the_carried();
     journal.begin_command(own);
-    assert_eq!(journal.record_shot(shot(1, A)), Err(NotRecorded::Differs));
-    journal.record_shot(shot(2, B)).expect("B gave no command");
+    assert_eq!(journal.record_beside(shot(1, A)), Err(NotRecorded::Differs));
+    journal
+        .record_beside(shot(2, B))
+        .expect("B gave no command");
     journal.end_command(own);
     journal
-        .record_shot(shot(1, A))
+        .record_beside(shot(1, A))
         .expect("the command is over");
 }
 
