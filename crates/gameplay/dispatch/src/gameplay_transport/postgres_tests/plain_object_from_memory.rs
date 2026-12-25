@@ -306,8 +306,8 @@ fn appearance_key(
     crate::map::view::placement_key(spot, ordinal).ok_or_else(|| "placement".into())
 }
 
-/// Puts the actor beside a closed door of the loaded region that has no requirement, no quest
-/// and no House.
+/// Puts the actor beside a closed door of the loaded region that has no key, no requirement,
+/// no quest and no House.
 fn stand_at_a_door(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut crate::foundation::ChannelRuntimeV1,
@@ -328,6 +328,7 @@ fn stand_at_a_door(
         if depth != 7
             || !doors.blocks(at)
             || doors.opening_requirement(key).is_some()
+            || doors.authored_closed(key) != Some(crate::map::door::AuthoredClosedDoor::Plain)
             || map.facts.pinned().house_tile(at)
             || claims_use(owner, map, at, key)
             || owner.bears_reward(map, &target(owner, key, 0)?)

@@ -43,6 +43,16 @@ pub(super) async fn verify(
         .await
         .ok_or("one list for one Channel")?;
     let journal = Arc::clone(owner.states.journal.get().ok_or("the list is on")?);
+    // A node records its active Content before it opens a Channel, and a saved move proves it.
+    let content = owner.runtime.lock().await.content_pin().clone();
+    let scope = [owner.world_id.as_bytes(), owner.channel_id.as_bytes()];
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+        .bind(scope[0].as_slice()).bind(scope[1].as_slice()).execute(&harness.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+        .bind(scope[0].as_slice()).bind(scope[1].as_slice())
+        .bind(content.server_artifact_digest().as_slice())
+        .bind(content.client_artifact_digest().as_slice())
+        .bind(content.frame_binding_digest().as_slice()).execute(&harness.pool).await?;
     let actor = admitted.runtime_actor.ok_or("wire actor")?;
     let played = owner
         .current_quest_fence(admitted.game_session_id)

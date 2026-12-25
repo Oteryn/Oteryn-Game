@@ -76,7 +76,7 @@ async fn stored_backpack(
         match h.root.read_character_backpack(authority, character).await {
             Err(ItemTransferError::Unavailable(error))
                 if error.is_holder_unavailable() && tokio::time::Instant::now() < until => {}
-            read => return Ok(read.map_err(debug)?),
+            read => return read.map_err(debug),
         }
     }
 }
