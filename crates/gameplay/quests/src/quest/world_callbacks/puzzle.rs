@@ -12,6 +12,7 @@ const MAX_SWAP_DURATION_MS: u32 = 3_600_000;
 const MAX_EJECT_SPAN: u16 = 64;
 /// The farthest a committed Use credits other players.
 const MAX_CREDIT_RADIUS: u8 = 8;
+const MAX_GATHERING: usize = 8;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +95,54 @@ fn valid_floor(position: Position) -> bool {
     (-15..=0).contains(&position.floor)
 }
 
+/// Where one player of a gathering stands and where it goes.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GatheringStation {
+    pub from: Position,
+    pub to: Position,
+}
+
+/// The players on the stations pass when the last one steps on. The first station is the
+/// native source of the row.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Gathering {
+    pub stations: Vec<GatheringStation>,
+    /// A player without the storage values must carry this item. Nobody loses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carries: Option<String>,
+    /// The magic effect on every destination.
+    pub effect: u16,
+}
+
+impl Gathering {
+    pub fn stands_at(&self, position: Position) -> bool {
+        self.stations.iter().any(|station| station.from == position)
+    }
+
+    fn valid(&self, callback: &Callback) -> bool {
+        let native = callback.selector.native.as_ref();
+        (2..=MAX_GATHERING).contains(&self.stations.len())
+            && self.stations.iter().enumerate().all(|(index, station)| {
+                valid_floor(station.from)
+                    && valid_floor(station.to)
+                    && !self.stands_at(station.to)
+                    && !self.stations[..index]
+                        .iter()
+                        .any(|other| other.from == station.from)
+            })
+            && native.is_some_and(|native| native.position == self.stations[0].from)
+            && self.carries.as_deref().is_none_or(|item| {
+                item.starts_with("oteryn:item.") && crate::quest::valid_quest_key(item)
+            })
+            && (1..=255).contains(&self.effect)
+            && !callback.return_on_failure
+            && credits_only_storage(callback, Trigger::StepIn)
+            && callback.storage.iter().any(|state| state.at_least)
+    }
+}
+
 fn valid_name(name: &str) -> bool {
     (1..=64).contains(&name.len())
         && name
@@ -113,17 +162,16 @@ pub(super) fn distinct_forms(left: &Callback, right: &Callback) -> bool {
 }
 
 /// A credited bystander meets no price, reward or world check, so the row may hold
-/// nothing but raised storage values.
-fn credits_only_storage(callback: &Callback) -> bool {
+/// nothing but raised and checked storage values.
+fn credits_only_storage(callback: &Callback, trigger: Trigger) -> bool {
     callback.actor_kind == ActorKind::Player
-        && callback.trigger == Trigger::Use
+        && callback.trigger == trigger
         && !callback.storage.is_empty()
         && callback.storage.iter().all(|state| {
-            state.at_least
+            state.at_least != state.preserve
                 && state.set_if.is_none()
                 && state.add.is_none()
                 && !state.increment
-                && !state.preserve
                 && !state.read_only
         })
         && callback.operation_count() == 0
@@ -165,8 +213,13 @@ pub(super) fn valid(callback: &Callback) -> bool {
             .as_ref()
             .is_none_or(EjectPlayers::valid)
         && effects.credit_radius.is_none_or(|radius| {
-            (1..=MAX_CREDIT_RADIUS).contains(&radius) && credits_only_storage(callback)
+            (1..=MAX_CREDIT_RADIUS).contains(&radius)
+                && credits_only_storage(callback, Trigger::Use)
         })
+        && effects
+            .gathering
+            .as_ref()
+            .is_none_or(|gathering| gathering.valid(callback))
         && effects
             .reset_to
             .is_none_or(|appearance| appearance != 0 && effects.reset_after_ms.is_some())

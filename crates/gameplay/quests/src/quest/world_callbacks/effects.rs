@@ -367,6 +367,9 @@ pub struct CallbackEffects {
     /// storage values too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit_radius: Option<u8>,
+    /// A player on every station at once: each gets the row's storage values and all pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gathering: Option<super::Gathering>,
     /// The appearance the selected placement must show now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires_form: Option<u16>,

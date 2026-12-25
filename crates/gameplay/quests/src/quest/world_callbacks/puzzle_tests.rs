@@ -138,3 +138,44 @@ fn a_credit_radius_raises_storage_only_and_forms_part_the_rows_of_one_source() -
     assert!(registered(1629)?.is_err());
     Ok(())
 }
+
+#[test]
+fn a_gathering_needs_a_station_for_every_player_and_credits_storage_only() {
+    let position = |x: u16| json!({"x": x, "y": 100, "floor": -7});
+    let mut gate = row("oteryn:quest-callback/t15/gathering", "step_in");
+    gate["return_on_failure"] = json!(false);
+    gate["storage"] = json!([
+        {"track": "oteryn:quest-progress/t15/mission",
+            "minimum": 3, "maximum": 5, "set": 3, "preserve": true},
+        {"track": "oteryn:quest-progress/t15/stage",
+            "minimum": 0, "maximum": 1, "set": 1, "at_least": true}
+    ]);
+    gate["effects"] = json!({"gathering": {
+        "stations": [{"from": position(100), "to": position(110)},
+            {"from": position(105), "to": position(111)}],
+        "carries": "oteryn:item.tibia.i8225", "effect": 11}});
+    assert!(accepted(std::slice::from_ref(&gate)));
+    let with = |change: &dyn Fn(&mut Value)| {
+        let mut row = gate.clone();
+        change(&mut row);
+        accepted(&[row])
+    };
+    assert!(!with(&|row| row["trigger"] = json!("use")));
+    assert!(!with(&|row| row["storage"] = json!([])));
+    assert!(!with(&|row| row["experience"] = json!(5)));
+    let stations = |row: &mut Value, stations| row["effects"]["gathering"]["stations"] = stations;
+    let at = |from: u16, to: u16| json!({"from": position(from), "to": position(to)});
+    assert!(!with(&|row| stations(row, json!([at(100, 110)]))));
+    assert!(!with(&|row| stations(
+        row,
+        json!([at(105, 110), at(100, 111)])
+    )));
+    assert!(!with(&|row| stations(
+        row,
+        json!([at(100, 110), at(100, 111)])
+    )));
+    assert!(!with(&|row| stations(
+        row,
+        json!([at(100, 105), at(105, 111)])
+    )));
+}

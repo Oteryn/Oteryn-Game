@@ -33,6 +33,7 @@ mod endurance;
 pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
+mod gathering;
 mod goblin_elevator;
 mod ground_stack;
 pub(super) mod maior;
@@ -3601,7 +3602,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         self.step_demon_helmet_plates(actor, session, origin, entered)
             .await;
-        entered
+        self.step_gathering(actor, session, origin, entered).await
     }
 
     #[allow(
@@ -3650,6 +3651,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .filter(move |c| {
                             c.actor_kind == world_callbacks::ActorKind::Player
                                 && c.trigger == trigger
+                                && c.effects.gathering.is_none()
                                 && self.calendar_admits(c)
                                 && c.sources
                                     .iter()

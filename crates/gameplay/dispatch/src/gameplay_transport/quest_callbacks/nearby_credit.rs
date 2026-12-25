@@ -1,6 +1,7 @@
 //! The storage credit of every other player near a committed Use, such as the lava pumps
 //! of the Dangerous Depths, which open the way for the whole team at once.
 use super::*;
+use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::quest_state::SourceStepOccurrence;
 
 fn near(at: MovementLocalPosition, centre: MovementLocalPosition, radius: u8) -> bool {
@@ -29,7 +30,7 @@ fn bystanders(
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A player whose current copy already shows every value needs no further receipt.
-    fn holds_credit(&self, callback: &Callback, session: GameSessionId) -> bool {
+    pub(super) fn holds_credit(&self, callback: &Callback, session: GameSessionId) -> bool {
         self.states.quest_sessions.lock().is_ok_and(|sessions| {
             sessions
                 .get(&session)
@@ -53,10 +54,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         user: ExactActorRef,
         command: UseCommand,
     ) {
-        let (Some(radius), Some(catalogue)) = (
-            callback.effects.credit_radius,
-            self.quest_catalogue.as_ref(),
-        ) else {
+        let Some(radius) = callback.effects.credit_radius else {
             return;
         };
         let Ok(id) = CommandId::new(command.command_id) else {
@@ -83,33 +81,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::super::operator_event("event=nearby_quest_credit_skipped reason=fence");
                 continue;
             };
-            let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-            let outcome = slot
-                .commit_quest_transition(
-                    self.root,
-                    self.character,
-                    self.holder,
-                    fence,
-                    QuestTransitionRequest {
-                        transition_key: callback.key.clone(),
-                        cause: QuestCause::NearbyUse(occurrence),
-                    },
-                    std::sync::Arc::clone(catalogue),
-                )
-                .await;
-            drop(slot);
-            match outcome {
-                Ok(
-                    QuestTransitionOutcome::Committed(_)
-                    | QuestTransitionOutcome::AlreadyCommitted(_),
-                ) => self.schedule_quest_refresh(session),
-                Ok(_) => {}
-                Err(error) => {
-                    self.schedule_quest_refresh(session);
-                    super::super::operator_event(&format!(
-                        "event=nearby_quest_credit_skipped reason={error:?}"
-                    ));
-                }
+            let slot = self.revision_sequencer.acquire(fence.character_id).await;
+            self.credit_player(callback, fence, slot, occurrence).await;
+        }
+    }
+
+    /// Commits the row's storage values for one player and answers whether that player has
+    /// them now.
+    pub(super) async fn credit_player(
+        &self,
+        callback: &Callback,
+        fence: CurrentCharacterGameplayFence,
+        mut slot: RevisionSlot,
+        occurrence: SourceStepOccurrence,
+    ) -> bool {
+        let Some(catalogue) = self.quest_catalogue.as_ref() else {
+            return false;
+        };
+        let session = fence.game_session_id;
+        let outcome = slot
+            .commit_quest_transition(
+                self.root,
+                self.character,
+                self.holder,
+                fence,
+                QuestTransitionRequest {
+                    transition_key: callback.key.clone(),
+                    cause: QuestCause::NearbyUse(occurrence),
+                },
+                std::sync::Arc::clone(catalogue),
+            )
+            .await;
+        drop(slot);
+        self.schedule_quest_refresh(session);
+        match outcome {
+            Ok(
+                QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
+            ) => true,
+            Ok(_) => false,
+            Err(error) => {
+                super::super::operator_event(&format!(
+                    "event=nearby_quest_credit_skipped reason={error:?}"
+                ));
+                false
             }
         }
     }
