@@ -5649,12 +5649,7 @@ async fn imbuement_journey(
     let payment_before = player_gold(client).await?;
     let materials_before = inventory_counts(client)?;
     let active = apply_imbue(client, target, 1, 1).await?;
-    verify_recipe_consumption(
-        &definitions,
-        &materials_before,
-        &inventory_counts(client)?,
-        basic.materials,
-    )?;
+    wait_recipe_consumption(client, &definitions, &materials_before, basic.materials).await?;
     verify_gold_payment(payment_before, player_gold(client).await?, basic.apply_gold)?;
     row.pass("shrine-apply");
     let refusal_inventory = inventory_counts(client)?;
@@ -5792,12 +5787,13 @@ async fn imbuement_journey(
         player_gold(client).await?,
         strong.apply_gold,
     )?;
-    verify_recipe_consumption(
+    wait_recipe_consumption(
+        client,
         &definitions,
         &inscription_materials,
-        &inventory_counts(client)?,
         strong.materials,
-    )?;
+    )
+    .await?;
     row.pass("scroll-create");
     use_on(
         client,
@@ -6515,6 +6511,26 @@ fn verify_gold_payment(before: u64, after: u64, charge: u64) -> TestResult {
     }
     Ok(())
 }
+/// The paid materials leave the shown inventory with the delta that follows the reply, or, when
+/// the server cannot read the inventory at that moment, with a later one
+/// (connection/item_use_view_refresh.rs:16). Waits for the exact counts, as `wait_units` does.
+async fn wait_recipe_consumption(
+    client: &mut DevClientSession,
+    definitions: &crate::content::item_ref::ItemDefinitionIndex,
+    before: &BTreeMap<u32, u64>,
+    materials: &[(&str, u32)],
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let result =
+            verify_recipe_consumption(definitions, before, &inventory_counts(client)?, materials);
+        if result.is_ok() || tokio::time::Instant::now() >= deadline {
+            return result;
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    }
+}
 fn verify_recipe_consumption(
     definitions: &crate::content::item_ref::ItemDefinitionIndex,
     before: &BTreeMap<u32, u64>,
@@ -6529,15 +6545,11 @@ fn verify_recipe_consumption(
             .definition_ref("Item", key, revision)
             .ok_or("material reference missing")?
             .get();
-        if before
-            .get(&reference)
-            .copied()
-            .unwrap_or(0)
-            .checked_sub(after.get(&reference).copied().unwrap_or(0))
-            != Some(u64::from(count))
-        {
+        let held = before.get(&reference).copied().unwrap_or(0);
+        let left = after.get(&reference).copied().unwrap_or(0);
+        if held.checked_sub(left) != Some(u64::from(count)) {
             return Err(format!(
-                "native recipe material consumption mismatch:{key};required={count}"
+                "native recipe material consumption mismatch:{key};required={count};before={held};after={left}"
             )
             .into());
         }
@@ -7967,7 +7979,17 @@ async fn forge_hunt_inner(
                     .map_err(|e| format!("forge loot:{e:?}"))?
                     != native::item_view::ItemMoveOutcome::Moved
             {
-                return Err(format!("fiendish sliver loot refused:{reply:?}").into());
+                // Outcome 9 names no cause. The server logs one as `item_move_refused` only when
+                // the durable owner refused; the memory path answers it without a line.
+                return Err(format!(
+                    "fiendish sliver loot refused:{reply:?};handle={};count={};corpse={corpse};corpse-slivers={amount};slivers-before={before};slivers-now={};main-backpack={:?};top-level-stacks={}",
+                    item.handle,
+                    item.count,
+                    client.slivers(sliver),
+                    client.inventory.main_backpack.as_ref().map(|bag| bag.handle),
+                    client.inventory.entries.len(),
+                )
+                .into());
             }
         }
         client.barrier().await?;
