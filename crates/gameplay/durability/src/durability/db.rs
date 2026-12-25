@@ -210,6 +210,15 @@ pub fn checkout_refusal_ended_attempt(read_only: bool) -> Option<super::HolderBu
         .then_some(super::HolderBusy(()))
 }
 
+/// Whether a tracked attempt had the holder and every pass is proven to have ended as a read, so
+/// an owner that failed without naming its error has issued nothing. An attempt without any pass
+/// proves nothing: its owner may have failed somewhere this record does not see.
+pub fn attempt_only_read() -> bool {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(|used| used.acquired > 0 && used.only_read())
+}
+
 /// The holder passes of a tracked attempt as log fields, to explain an attempt without a result.
 pub fn holder_use_fields() -> Option<String> {
     let site = |site: Option<Site>| {
@@ -265,6 +274,17 @@ fn update_holder_use(update: impl FnOnce(&mut HolderUse)) {
 #[cfg(any(test, feature = "test-support"))]
 pub fn note_refused_checkout_for_test() {
     note_holder_use(None);
+}
+
+/// Record a pass that ended as a read without a root, for owners replaced by a test double.
+#[cfg(any(test, feature = "test-support"))]
+#[track_caller]
+pub fn note_read_pass_for_test() {
+    note_holder_use(Some(std::panic::Location::caller()));
+    update_holder_use(|used| {
+        used.commits = used.commits.saturating_add(1);
+        used.read_commits = used.read_commits.saturating_add(1);
+    });
 }
 
 /// Counts a pass that got its connection, for tests only.

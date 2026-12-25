@@ -840,6 +840,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     admitted.first_entry = FirstEntryOutcome::AwaitingSpellRepair;
                 }
             }
+            // The first cast must not wait for the read of its caster.
+            if self.casts_from_memory() {
+                self.states
+                    .owner_copies
+                    .expect_casts(admitted.game_session_id);
+            }
         }
         Ok(admitted)
     }

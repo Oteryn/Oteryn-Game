@@ -29,7 +29,7 @@ pub struct TalismanRead {
     pub stamp: Option<String>,
 }
 
-fn stored(error: EquipmentError) -> DurabilityError {
+pub(super) fn stored(error: EquipmentError) -> DurabilityError {
     match error {
         EquipmentError::Durability(error) => error,
         EquipmentError::Database(error) => error.into(),
@@ -38,7 +38,7 @@ fn stored(error: EquipmentError) -> DurabilityError {
 }
 
 /// An optional part that cannot be decoded is absent and leaves the rest of the read usable.
-fn optional<T>(
+pub(super) fn optional<T>(
     read: std::result::Result<T, DurabilityError>,
 ) -> std::result::Result<Option<T>, DurabilityError> {
     match read {
@@ -115,9 +115,14 @@ impl DurabilityRoot {
                     )
                     .await
                     .map_err(stored)?;
-                    let quiver =
-                        read_quiver_entries(&mut tx, world_id.as_bytes(), &equipment, content)
-                            .await?;
+                    let quiver = read_quiver_entries(
+                        &mut tx,
+                        world_id.as_bytes(),
+                        &equipment,
+                        content,
+                        true,
+                    )
+                    .await?;
                     let worn = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                     // The Character root is locked: no board or proficiency writer runs now.
                     let stamp = read_talisman_stamp(&mut tx, fence.character_id).await?;
