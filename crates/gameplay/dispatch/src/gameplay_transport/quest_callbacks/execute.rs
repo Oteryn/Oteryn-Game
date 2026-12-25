@@ -3823,6 +3823,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) {
                 states.owner_wake.notify_one();
             }
+            if self.states.quest_callbacks.publish_target_range(
+                map,
+                (actor, session),
+                callback,
+                self.owner_now().get(),
+            ) {
+                states.owner_wake.notify_one();
+            }
             if let QuestCause::Use(command) = cause {
                 super::vitals::publish(
                     map,

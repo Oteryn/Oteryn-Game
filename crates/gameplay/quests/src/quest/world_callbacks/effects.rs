@@ -381,6 +381,12 @@ pub struct CallbackEffects {
     /// The player must have passed this endurance trial in the current session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires_endurance: Option<String>,
+    /// Starts the shooting lane of the entered tile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_range: Option<super::TargetRange>,
+    /// Needs this target in the user's own lane and takes it down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_hit: Option<super::TargetHit>,
     /// This row is one drawn outcome of its source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chance_band: Option<super::ChanceBand>,
