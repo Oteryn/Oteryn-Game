@@ -64,7 +64,7 @@ sql_reads	sql-read-28 C1-STATIC crates/gameplay/durability/src/durability/house_
 sql_reads	sql-read-08 C1-STATIC crates/gameplay/durability/src/durability/hunting_xp.rs:131 game_character_store_xp_boosts
 sql_reads	sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/item_craft/crusher.rs:287 game_atelier_decision_root
 sql_reads	sql-read-13 C1-STATIC crates/gameplay/durability/src/durability/item_forge_live/storage.rs:288 game_forge_decision_root
-sql_reads	sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/item_imbuement.rs:615 game_type2_audit_activation
+sql_reads	sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/item_imbuement.rs:614 game_type2_audit_activation
 sql_reads	sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/floor_transform/expiry.rs:124 game_floor_transform_recipes
 sql_reads	sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/floor_transform/expiry.rs:34 game_floor_transform_recipes
 sql_reads	sql-read-17 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/monster_item_push.rs:97 game_monster_item_push_stack_profiles
