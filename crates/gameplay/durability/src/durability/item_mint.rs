@@ -39,7 +39,7 @@ use super::item_mint_audit::{
     self as audit, AuditError, CreatureDeathOccurrenceRefV1, ITEM_LIFECYCLE_LIVE,
     LOOT_MINT_TYPED_CAUSE, MintEventIdentity, OneItemGroundV1, OneItemMintV1, OneItemProvenanceV1,
     OneItemStateV1, OneItemTypedDefinitionRevisionV1, RL08_RETRY_WORK_UNITS_MAX,
-    SelectedType2Tuple,
+    SelectedType2Tuple, Type2Transaction,
 };
 use super::item_transfer_audit::OneItemContainerEntryV1;
 use super::runtime_scope_assignment::{
@@ -1346,15 +1346,7 @@ impl DurabilityRoot {
         source: Option<source_death::SourceCorpseMintProof<'_>>,
         work: CorpseMintWork<'_>,
     ) -> Result<Vec<ItemMintOutcome>> {
-        if candidate.request.cause.purpose_key != CORPSE_MATERIALIZATION_PURPOSE_KEY {
-            return Err(ItemMintError::InvalidInput);
-        }
-        // D3 §4.1: the corpse's own MINT is always draw_ordinal = 0, the
-        // reserved sentinel ordinal no ordinary loot entry's own cause ever
-        // uses; the DB's own CHECK (migration 0013) enforces this too.
-        if candidate.request.cause.draw_ordinal != 0 || candidate.corpse_entry.is_some() {
-            return Err(ItemMintError::InvalidInput);
-        }
+        let (frozen, frozen_children) = frozen_corpse(candidate, children)?;
         if boss.is_some()
             && candidate
                 .request
@@ -1389,21 +1381,6 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemMintError::AuthorityRejected)?;
-        if children.len() > 4096 {
-            return Err(ItemMintError::CapacityExceeded);
-        }
-        let mut parents = vec![candidate.item_instance_id];
-        let mut frozen_children = Vec::with_capacity(children.len());
-        for child in children.iter() {
-            let placement = child.corpse_entry.ok_or(ItemMintError::InvalidInput)?;
-            if child.request.cause.death != candidate.request.cause.death
-                || !parents.contains(&placement.corpse_item_instance_id)
-            {
-                return Err(ItemMintError::InvalidInput);
-            }
-            frozen_children.push((FrozenMint::of(child), placement));
-            parents.push(child.item_instance_id);
-        }
         if let Some(claim) = &tutorial_corruptor {
             let death = candidate.request.cause.death;
             if Some(*claim.fence.character_id.as_bytes()) != top_damage_character_id
@@ -1478,7 +1455,16 @@ impl DurabilityRoot {
                 .await?
             }
         };
-        let frozen = FrozenMint::of(candidate);
+        let batch = CorpseBatch {
+            corpse: frozen,
+            children: frozen_children,
+            top_damage_character_id,
+            boss,
+            tutorial_corruptor,
+            bank_robbery,
+            achievement,
+            source,
+        };
         let node = node.clone();
         let mut context = permit;
 
@@ -1488,252 +1474,16 @@ impl DurabilityRoot {
                 let mut tx = begin_type2_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
                 lock_admission_relations(&mut tx).await?;
-                lock_cause(&mut tx, &frozen.request.cause).await?;
-
-                if let Some(row) = load_receipt(&mut tx, &frozen.request.cause).await? {
-                    let committed = match decode_corpse_receipt(
-                        &row,
-                        &frozen.intent_binding,
-                        top_damage_character_id,
-                    )? {
-                        Ok(committed) => committed,
-                        Err(error) => return Ok(Err(error)),
-                    };
-                    if let Some(source) = &source
-                        && !source.matches_committed(&mut tx, &frozen).await?
-                    {
-                        return Ok(Err(ItemMintError::ConflictingCause));
-                    }
-                    let mut outcomes = vec![ItemMintOutcome::AlreadyCommitted(committed)];
-                    for (child, _) in &frozen_children {
-                        let Some(row) = load_receipt(&mut tx, &child.request.cause).await? else {
-                            let live =
-                                fence_is_live(&mut tx, &child.request.cause.death, &node).await?;
-                            return Ok(Err(if live {
-                                ItemMintError::ConflictingCandidate
-                            } else {
-                                ItemMintError::AuthorityRejected
-                            }));
-                        };
-                        if row.try_get::<Vec<u8>, _>("intent_binding")? != child.intent_binding {
-                            return Ok(Err(ItemMintError::ConflictingCause));
-                        }
-                        outcomes.push(ItemMintOutcome::AlreadyCommitted(decode_receipt(&row)?));
-                    }
-                    if let Some((death, work)) = achievement {
-                        // A retained corpse may predate the achievement roster.
-                        // Replaying loot is historical; creating work needs the live fence.
-                        if !fence_is_live(&mut tx, &frozen.request.cause.death, &node).await? {
-                            return Ok(Err(ItemMintError::AuthorityRejected));
-                        }
-                        work.retain(&mut tx, death).await?;
-                    }
-                    tx.commit(deadline).await?;
-                    return Ok(Ok(outcomes));
-                }
-
-                // Historical receipts above remain replayable. A fresh tutorial
-                // batch locks and qualifies its Character before any item row.
-                if let Some(claim) = &tutorial_corruptor
-                    && super::character_progression::assert_gameplay_fence(
-                        &mut tx,
-                        &claim.fence,
-                        &node,
-                    )
-                    .await?
-                    .is_err()
-                {
-                    return Ok(Err(ItemMintError::AuthorityRejected));
-                }
-                let Some(row) = load_reservation(&mut tx, &frozen.request.cause).await? else {
-                    return Ok(Err(ItemMintError::ConflictingCandidate));
+                let writer = CorpseBatchWriter {
+                    permit,
+                    recovery: &recovery,
+                    node: &node,
                 };
-                let stored: Vec<u8> = row.try_get("intent_binding")?;
-                if stored != frozen.intent_binding {
-                    return Ok(Err(ItemMintError::ConflictingCause));
-                }
-                let reservation = decode_reservation(&row)?;
-                if reservation.transaction_id != frozen.transaction_id
-                    || reservation.event_id != frozen.event_id
-                    || reservation.item_instance_id != frozen.item_instance_id
-                {
-                    return Ok(Err(ItemMintError::ConflictingCandidate));
-                }
-
-                if mint_identity_reused(&mut tx, &frozen).await? {
-                    return Ok(Err(ItemMintError::ConflictingCandidate));
-                }
-
-                // D3 §4.2: the per-scope corpse-cap advisory lock, taken
-                // before fence_is_live and before this MINT's own insert
-                // -- never a freeze-time-only count.
-                if !corpse_ground_admits(&mut tx, &frozen.request).await? {
-                    return Ok(Err(ItemMintError::CapacityExceeded));
-                }
-
-                // DUR-03 §32 / D52: the reservation's fence must be live:
-                // the death's generation is the current assignment held by
-                // the reserving node's current incarnation.
-                if !fence_matches(&reservation, &node)
-                    || !fence_is_live(&mut tx, &frozen.request.cause.death, &node).await?
-                {
-                    return Ok(Err(ItemMintError::AuthorityRejected));
-                }
-
-                let robbery_epoch = if let Some(firing) = bank_robbery {
-                    let scope = frozen.request.cause.death.runtime_scope;
-                    let Some(epoch) =
-                        super::world_event::bank_robbery::claim_death(&mut tx, scope, firing)
-                            .await?
-                    else {
-                        return Ok(Err(ItemMintError::AuthorityRejected));
-                    };
-                    Some(epoch)
-                } else {
-                    None
-                };
-
-                // Capacity is checked only for a fresh Ground root, after the
-                // historical receipt and the real current writer fence above.
-                let death = &frozen.request.cause.death;
-                if let Err(error) =
-                    super::ground_cell_limit::check_ground_cell_root_insert_with_recovery(
-                        &mut tx,
-                        permit,
-                        &recovery,
-                        &node,
-                        (death.runtime_scope, death.scope_ownership_generation.get()),
-                        &frozen.request.ground,
-                        &frozen.item_instance_id,
-                    )
-                    .await
-                {
-                    return Ok(Err(error.into_item_mint_error()));
-                }
-
-                let tuple = match tx.frozen_tuple(&frozen.envelope) {
-                    Ok(tuple) => tuple,
-                    Err(error) => return Ok(Err(error.into())),
-                };
-                match top_damage_character_id {
-                    Some(owner) => {
-                        insert_corpse_mint(&mut tx, permit, &frozen, tuple, owner).await?
-                    }
-                    None => {
-                        insert_mint_with_corpse_attribution(&mut tx, permit, &frozen, tuple, None)
-                            .await?
-                    }
-                }
-                if let Some(source) = &source {
-                    source.insert(&mut tx, &frozen).await?;
-                }
-                if let Some((spawn, cycle, policy)) = &boss {
-                    let death = &frozen.request.cause.death;
-                    let key = super::boss_encounter::BossClockKey {
-                        world: death.world_id,
-                        channel: death
-                            .runtime_scope
-                            .channel_id()
-                            .ok_or(DurabilityError::InvalidStoredState)?,
-                        spawn: spawn.clone(),
-                    };
-                    super::boss_encounter::advance_death_in_transaction(
-                        &mut tx,
-                        &key,
-                        death.scope_ownership_generation,
-                        *cycle,
-                        *policy,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::InvalidStoredState)?;
-                }
-                let mut child_outcomes = Vec::with_capacity(frozen_children.len());
-                for (child, placement) in &frozen_children {
-                    lock_cause(&mut tx, &child.request.cause).await?;
-                    let Some(row) = load_reservation(&mut tx, &child.request.cause).await? else {
-                        return Ok(Err(ItemMintError::ConflictingCandidate));
-                    };
-                    let stored: Vec<u8> = row.try_get("intent_binding")?;
-                    if stored != child.intent_binding {
-                        return Ok(Err(ItemMintError::ConflictingCause));
-                    }
-                    let reservation = decode_reservation(&row)?;
-                    if reservation.transaction_id != child.transaction_id
-                        || reservation.event_id != child.event_id
-                        || reservation.item_instance_id != child.item_instance_id
-                    {
-                        return Ok(Err(ItemMintError::ConflictingCandidate));
-                    }
-                    if mint_identity_reused(&mut tx, child).await? {
-                        return Ok(Err(ItemMintError::ConflictingCandidate));
-                    }
-
-                    // DUR-03 §32 / D52: the reservation's fence must be live.
-                    if !fence_matches(&reservation, &node)
-                        || !fence_is_live(&mut tx, &child.request.cause.death, &node).await?
-                    {
-                        return Ok(Err(ItemMintError::AuthorityRejected));
-                    }
-
-                    let tuple = match tx.frozen_tuple(&child.envelope) {
-                        Ok(tuple) => tuple,
-                        Err(error) => return Ok(Err(error.into())),
-                    };
-                    if placement.corpse_item_instance_id == frozen.item_instance_id {
-                        insert_corpse_loot_mint(&mut tx, permit, child, tuple, placement).await?;
-                    } else {
-                        insert_nested_loot_mint(&mut tx, child, tuple, placement).await?;
-                    }
-                    child_outcomes.push(ItemMintOutcome::Committed(CommittedItemMint {
-                        transaction_id: child.transaction_id,
-                        event_id: child.event_id,
-                        item_instance_id: child.item_instance_id,
-                        occurred_at_unix_ms: child.occurred_at_unix_ms,
-                        envelope_sha256: child.envelope_sha256,
-                    }));
-                }
-                if let Some(epoch) = robbery_epoch {
-                    let mut bags = Vec::new();
-                    for (child, placement) in &frozen_children {
-                        if child.request.item.production_key
-                            == super::world_event::bank_robbery::BAG
-                        {
-                            if child.request.quantity != 1
-                                || placement.corpse_item_instance_id != frozen.item_instance_id
-                            {
-                                return Ok(Err(ItemMintError::InvalidInput));
-                            }
-                            bags.push((placement.placement_ordinal, child.item_instance_id));
-                        }
-                    }
-                    if bags.is_empty() {
-                        return Ok(Err(ItemMintError::InvalidInput));
-                    }
-                    super::world_event::bank_robbery::bind_bags(
-                        &mut tx,
-                        frozen.request.cause.death.world_id,
-                        &epoch,
-                        &bags,
-                    )
-                    .await?;
-                }
-                if let Some(claim) = &tutorial_corruptor {
-                    super::tutorial_corruptor::consume_in_transaction(&mut tx, &node, claim)
-                        .await?;
-                }
-                if let Some((death, work)) = achievement {
-                    work.retain(&mut tx, death).await?;
-                }
-                let committed = CommittedItemMint {
-                    transaction_id: frozen.transaction_id,
-                    event_id: frozen.event_id,
-                    item_instance_id: frozen.item_instance_id,
-                    occurred_at_unix_ms: frozen.occurred_at_unix_ms,
-                    envelope_sha256: frozen.envelope_sha256,
+                let outcomes = match write_corpse_batch(&mut tx, writer, batch).await? {
+                    Ok(outcomes) => outcomes,
+                    Err(error) => return Ok(Err(error)),
                 };
                 tx.commit(deadline).await?;
-                let mut outcomes = vec![ItemMintOutcome::Committed(committed)];
-                outcomes.extend(child_outcomes);
                 Ok(Ok(outcomes))
             })
         })
@@ -2057,6 +1807,331 @@ impl DurabilityRoot {
             })
             .await?
     }
+}
+
+/// One corpse and everything that its MINT transaction writes.
+struct CorpseBatch {
+    corpse: FrozenMint,
+    /// Each after its container.
+    children: Vec<(FrozenMint, CorpseContainerPlacement)>,
+    top_damage_character_id: Option<[u8; 16]>,
+    boss: Option<(String, u64, oteryn_gameplay_content::content::BossPolicy)>,
+    tutorial_corruptor: Option<super::tutorial_corruptor::TutorialCorruptorClaim>,
+    bank_robbery: Option<[u8; 16]>,
+    achievement: Option<(
+        CreatureDeathOccurrenceKey,
+        super::account_achievement::BossDeathAchievementWork,
+    )>,
+    source: Option<source_death::FrozenSourceCorpseProof>,
+}
+
+/// Who writes a [`CorpseBatch`].
+#[derive(Clone, Copy)]
+struct CorpseBatchWriter<'a> {
+    permit: &'a SpellLanePermit,
+    recovery: &'a CharacterRecoveryFenceV1,
+    node: &'a NodeIncarnationProof,
+}
+
+/// The candidates of one corpse and of its loot, when they belong together.
+fn frozen_corpse(
+    corpse: &ItemMintCandidate,
+    children: &[ItemMintCandidate],
+) -> Result<(FrozenMint, Vec<(FrozenMint, CorpseContainerPlacement)>)> {
+    // D3 §4.1: the corpse's own MINT is always draw_ordinal = 0, the
+    // reserved sentinel ordinal no ordinary loot entry's own cause ever
+    // uses; the DB's own CHECK (migration 0013) enforces this too.
+    if corpse.request.cause.purpose_key != CORPSE_MATERIALIZATION_PURPOSE_KEY
+        || corpse.request.cause.draw_ordinal != 0
+        || corpse.corpse_entry.is_some()
+    {
+        return Err(ItemMintError::InvalidInput);
+    }
+    if children.len() > 4096 {
+        return Err(ItemMintError::CapacityExceeded);
+    }
+    let mut parents = vec![corpse.item_instance_id];
+    let mut frozen_children = Vec::with_capacity(children.len());
+    for child in children {
+        let placement = child.corpse_entry.ok_or(ItemMintError::InvalidInput)?;
+        if child.request.cause.death != corpse.request.cause.death
+            || !parents.contains(&placement.corpse_item_instance_id)
+        {
+            return Err(ItemMintError::InvalidInput);
+        }
+        frozen_children.push((FrozenMint::of(child), placement));
+        parents.push(child.item_instance_id);
+    }
+    Ok((FrozenMint::of(corpse), frozen_children))
+}
+
+/// Write one corpse with its loot, or find the receipts of an earlier commit. The caller has
+/// asserted `recovery`, holds the admission relations, and ends the transaction. Each cause has its
+/// reservation, and after an error nothing of the transaction may be kept.
+async fn write_corpse_batch(
+    tx: &mut Type2Transaction<'_>,
+    CorpseBatchWriter {
+        permit,
+        recovery,
+        node,
+    }: CorpseBatchWriter<'_>,
+    batch: CorpseBatch,
+) -> std::result::Result<Result<Vec<ItemMintOutcome>>, DurabilityError> {
+    let CorpseBatch {
+        corpse: frozen,
+        children: frozen_children,
+        top_damage_character_id,
+        boss,
+        tutorial_corruptor,
+        bank_robbery,
+        achievement,
+        source,
+    } = batch;
+    lock_cause(tx, &frozen.request.cause).await?;
+
+    if let Some(row) = load_receipt(tx, &frozen.request.cause).await? {
+        let committed = match decode_corpse_receipt(
+            &row,
+            &frozen.intent_binding,
+            top_damage_character_id,
+        )? {
+            Ok(committed) => committed,
+            Err(error) => return Ok(Err(error)),
+        };
+        if let Some(source) = &source
+            && !source.matches_committed(tx, &frozen).await?
+        {
+            return Ok(Err(ItemMintError::ConflictingCause));
+        }
+        let mut outcomes = vec![ItemMintOutcome::AlreadyCommitted(committed)];
+        for (child, _) in &frozen_children {
+            let Some(row) = load_receipt(tx, &child.request.cause).await? else {
+                let live =
+                    fence_is_live(tx, &child.request.cause.death, node).await?;
+                return Ok(Err(if live {
+                    ItemMintError::ConflictingCandidate
+                } else {
+                    ItemMintError::AuthorityRejected
+                }));
+            };
+            if row.try_get::<Vec<u8>, _>("intent_binding")? != child.intent_binding {
+                return Ok(Err(ItemMintError::ConflictingCause));
+            }
+            outcomes.push(ItemMintOutcome::AlreadyCommitted(decode_receipt(&row)?));
+        }
+        if let Some((death, work)) = achievement {
+            // A retained corpse may predate the achievement roster.
+            // Replaying loot is historical; creating work needs the live fence.
+            if !fence_is_live(tx, &frozen.request.cause.death, node).await? {
+                return Ok(Err(ItemMintError::AuthorityRejected));
+            }
+            work.retain(tx, death).await?;
+        }
+        return Ok(Ok(outcomes));
+    }
+
+    // Historical receipts above remain replayable. A fresh tutorial
+    // batch locks and qualifies its Character before any item row.
+    if let Some(claim) = &tutorial_corruptor
+        && super::character_progression::assert_gameplay_fence(
+            tx,
+            &claim.fence,
+            node,
+        )
+        .await?
+        .is_err()
+    {
+        return Ok(Err(ItemMintError::AuthorityRejected));
+    }
+    let Some(row) = load_reservation(tx, &frozen.request.cause).await? else {
+        return Ok(Err(ItemMintError::ConflictingCandidate));
+    };
+    let stored: Vec<u8> = row.try_get("intent_binding")?;
+    if stored != frozen.intent_binding {
+        return Ok(Err(ItemMintError::ConflictingCause));
+    }
+    let reservation = decode_reservation(&row)?;
+    if reservation.transaction_id != frozen.transaction_id
+        || reservation.event_id != frozen.event_id
+        || reservation.item_instance_id != frozen.item_instance_id
+    {
+        return Ok(Err(ItemMintError::ConflictingCandidate));
+    }
+
+    if mint_identity_reused(tx, &frozen).await? {
+        return Ok(Err(ItemMintError::ConflictingCandidate));
+    }
+
+    // D3 §4.2: the per-scope corpse-cap advisory lock, taken
+    // before fence_is_live and before this MINT's own insert
+    // -- never a freeze-time-only count.
+    if !corpse_ground_admits(tx, &frozen.request).await? {
+        return Ok(Err(ItemMintError::CapacityExceeded));
+    }
+
+    // DUR-03 §32 / D52: the reservation's fence must be live:
+    // the death's generation is the current assignment held by
+    // the reserving node's current incarnation.
+    if !fence_matches(&reservation, node)
+        || !fence_is_live(tx, &frozen.request.cause.death, node).await?
+    {
+        return Ok(Err(ItemMintError::AuthorityRejected));
+    }
+
+    let robbery_epoch = if let Some(firing) = bank_robbery {
+        let scope = frozen.request.cause.death.runtime_scope;
+        let Some(epoch) =
+            super::world_event::bank_robbery::claim_death(tx, scope, firing)
+                .await?
+        else {
+            return Ok(Err(ItemMintError::AuthorityRejected));
+        };
+        Some(epoch)
+    } else {
+        None
+    };
+
+    // Capacity is checked only for a fresh Ground root, after the
+    // historical receipt and the real current writer fence above.
+    let death = &frozen.request.cause.death;
+    if let Err(error) =
+        super::ground_cell_limit::check_ground_cell_root_insert_with_recovery(
+            tx,
+            permit,
+            recovery,
+            node,
+            (death.runtime_scope, death.scope_ownership_generation.get()),
+            &frozen.request.ground,
+            &frozen.item_instance_id,
+        )
+        .await
+    {
+        return Ok(Err(error.into_item_mint_error()));
+    }
+
+    let tuple = match tx.frozen_tuple(&frozen.envelope) {
+        Ok(tuple) => tuple,
+        Err(error) => return Ok(Err(error.into())),
+    };
+    match top_damage_character_id {
+        Some(owner) => {
+            insert_corpse_mint(tx, permit, &frozen, tuple, owner).await?
+        }
+        None => {
+            insert_mint_with_corpse_attribution(tx, permit, &frozen, tuple, None)
+                .await?
+        }
+    }
+    if let Some(source) = &source {
+        source.insert(tx, &frozen).await?;
+    }
+    if let Some((spawn, cycle, policy)) = &boss {
+        let death = &frozen.request.cause.death;
+        let key = super::boss_encounter::BossClockKey {
+            world: death.world_id,
+            channel: death
+                .runtime_scope
+                .channel_id()
+                .ok_or(DurabilityError::InvalidStoredState)?,
+            spawn: spawn.clone(),
+        };
+        super::boss_encounter::advance_death_in_transaction(
+            tx,
+            &key,
+            death.scope_ownership_generation,
+            *cycle,
+            *policy,
+        )
+        .await
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    }
+    let mut child_outcomes = Vec::with_capacity(frozen_children.len());
+    for (child, placement) in &frozen_children {
+        lock_cause(tx, &child.request.cause).await?;
+        let Some(row) = load_reservation(tx, &child.request.cause).await? else {
+            return Ok(Err(ItemMintError::ConflictingCandidate));
+        };
+        let stored: Vec<u8> = row.try_get("intent_binding")?;
+        if stored != child.intent_binding {
+            return Ok(Err(ItemMintError::ConflictingCause));
+        }
+        let reservation = decode_reservation(&row)?;
+        if reservation.transaction_id != child.transaction_id
+            || reservation.event_id != child.event_id
+            || reservation.item_instance_id != child.item_instance_id
+        {
+            return Ok(Err(ItemMintError::ConflictingCandidate));
+        }
+        if mint_identity_reused(tx, child).await? {
+            return Ok(Err(ItemMintError::ConflictingCandidate));
+        }
+
+        // DUR-03 §32 / D52: the reservation's fence must be live.
+        if !fence_matches(&reservation, node)
+            || !fence_is_live(tx, &child.request.cause.death, node).await?
+        {
+            return Ok(Err(ItemMintError::AuthorityRejected));
+        }
+
+        let tuple = match tx.frozen_tuple(&child.envelope) {
+            Ok(tuple) => tuple,
+            Err(error) => return Ok(Err(error.into())),
+        };
+        if placement.corpse_item_instance_id == frozen.item_instance_id {
+            insert_corpse_loot_mint(tx, permit, child, tuple, placement).await?;
+        } else {
+            insert_nested_loot_mint(tx, child, tuple, placement).await?;
+        }
+        child_outcomes.push(ItemMintOutcome::Committed(CommittedItemMint {
+            transaction_id: child.transaction_id,
+            event_id: child.event_id,
+            item_instance_id: child.item_instance_id,
+            occurred_at_unix_ms: child.occurred_at_unix_ms,
+            envelope_sha256: child.envelope_sha256,
+        }));
+    }
+    if let Some(epoch) = robbery_epoch {
+        let mut bags = Vec::new();
+        for (child, placement) in &frozen_children {
+            if child.request.item.production_key
+                == super::world_event::bank_robbery::BAG
+            {
+                if child.request.quantity != 1
+                    || placement.corpse_item_instance_id != frozen.item_instance_id
+                {
+                    return Ok(Err(ItemMintError::InvalidInput));
+                }
+                bags.push((placement.placement_ordinal, child.item_instance_id));
+            }
+        }
+        if bags.is_empty() {
+            return Ok(Err(ItemMintError::InvalidInput));
+        }
+        super::world_event::bank_robbery::bind_bags(
+            tx,
+            frozen.request.cause.death.world_id,
+            &epoch,
+            &bags,
+        )
+        .await?;
+    }
+    if let Some(claim) = &tutorial_corruptor {
+        super::tutorial_corruptor::consume_in_transaction(tx, node, claim)
+            .await?;
+    }
+    if let Some((death, work)) = achievement {
+        work.retain(tx, death).await?;
+    }
+    let committed = CommittedItemMint {
+        transaction_id: frozen.transaction_id,
+        event_id: frozen.event_id,
+        item_instance_id: frozen.item_instance_id,
+        occurred_at_unix_ms: frozen.occurred_at_unix_ms,
+        envelope_sha256: frozen.envelope_sha256,
+    };
+    let mut outcomes = vec![ItemMintOutcome::Committed(committed)];
+    outcomes.extend(child_outcomes);
+    Ok(Ok(outcomes))
 }
 
 fn validate_request(
