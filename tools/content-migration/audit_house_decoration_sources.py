@@ -12,6 +12,8 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
+from furniture_names import load_catalogue
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/content-schema/item-authoring'))
 import engine_items
@@ -19,7 +21,6 @@ from appearance_membership import ADMITTED, IN_REPO_SOURCES
 
 COVERAGE = 'docs/reference/content-prep/season-20261107/house-decoration-rotation-coverage.json'
 CATALOGUE = 'tools/content-schema/native-gameplay/house-decoration-actions.json'
-FURNITURE = 'crates/gameplay/dispatch/src/gameplay_transport/furniture_catalog.rs'
 ROTATION_EXCEPTIONS = {
     (9034, 9039): 'requires_dracoyle_decay_owner',
     (9039, 9035): 'requires_dracoyle_decay_owner',
@@ -38,6 +39,17 @@ SOURCE_HASHES = {
 }
 
 
+def furniture_seed_ids():
+    """Seed transforms from endpoints and targets. Only display names expand ranges."""
+    catalogue = load_catalogue()
+    return {
+        item
+        for table in ("wrap_transforms", "construction_kits")
+        for row in catalogue[table]
+        for item in row
+    }
+
+
 def donor_rotations(name, xml_raw, appearances):
     """Follow the furniture list and donor wrap entries through their form changes."""
     attributes = {}
@@ -48,9 +60,7 @@ def donor_rotations(name, xml_raw, appearances):
         for item in range(low, high + 1):
             attributes[item] = attrs
 
-    furniture = (ROOT / FURNITURE).read_text()
-    tuples = re.findall(r'^    \((\d+), (\d+)(?:, (\d+))?\),$', furniture, re.M)
-    seeds = {int(number) for row in tuples for number in row if number}
+    seeds = furniture_seed_ids()
     pending = seeds | {item for item, attrs in attributes.items()
                        if 'wrapableto' in attrs
                        or attrs.get('primarytype', '').lower() in ('decoration', 'furniture')}
