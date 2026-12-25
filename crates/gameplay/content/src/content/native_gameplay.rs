@@ -4018,6 +4018,8 @@ mod tests {
         // Quest callback rewards add six (quest_callback_profiles.py: i3547, i3548, i6113,
         // i9626, i9627, i12740) and the storm arrows five (storm_arrow_profiles.py:
         // i53168-i53172).
+        // The Global client Market adds 200 wares (market_ware_item_profiles.py), and the
+        // Heart of Destruction the worn ring of Silversun i22170.
         assert_eq!(
             state.item_profiles().count(),
             10_818
@@ -4040,6 +4042,8 @@ mod tests {
                 + 1
                 + 6
                 + 5
+                + 200
+                + 1
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

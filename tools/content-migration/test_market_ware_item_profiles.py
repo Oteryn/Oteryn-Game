@@ -55,10 +55,7 @@ class MarketWareItemProfilesTest(unittest.TestCase):
 
     def test_a_weapon_without_combat_facts_stays_unequippable(self):
         for identifier in (26001, 26007, 34331):
-            [pattern] = self.record(identifier)["semantics"]["equipment"]["value"][
-                "patterns"
-            ]["value"]
-            self.assertEqual(pattern["level"], wares.U)
+            self.assertNotIn("equipment", self.record(identifier)["semantics"])
 
 
 if __name__ == "__main__":

@@ -3,8 +3,9 @@
 Owner decision 2026-12-25: the Global Cyclopedia capture is the newest source, so every Item it
 marks tradeable needs a native profile. Identity comes from the canonical definition, custody and
 collision from the pinned client appearance, and displayed values from the capture. A donor XML
-row adds only its item type. Combat facts the capture does not show stay UNKNOWN, which keeps
-those weapons unequippable. No use effect is inferred.
+row adds only its item type. The capture shows no combat value for a mayhem, remedy or carving
+weapon or a golden replica, and a held weapon without one refuses every attack and spell, so such
+a ware has no equipment slot. No use effect is inferred.
 """
 
 import argparse
@@ -87,7 +88,10 @@ def complete_displayed(identifier, semantics, basic):
     patterns = (
         semantics["equipment"].get("value", {}).get("patterns", {}).get("value", [])
     )
-    if len(patterns) != 1 or patterns[0]["primary_slot"] == K("WEAPON"):
+    if len(patterns) != 1:
+        return
+    if patterns[0]["primary_slot"] == K("WEAPON"):
+        semantics["equipment"] = copy.deepcopy(U)
         return
     # The dialog names a required level or vocation whenever the Item has one.
     vocations = [

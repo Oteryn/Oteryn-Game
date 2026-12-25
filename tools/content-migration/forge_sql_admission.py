@@ -72,7 +72,12 @@ def policy():
         # admission must exclude them without changing their existing custody.
         if row["admission"]["stack_class"] != "NonStackable":
             continue
-        patterns = row["semantics"]["equipment"]["value"]["patterns"]["value"]
+        # A ware without an equipment slot (the mayhem, remedy and carving weapons) is traded,
+        # never forged: ForgeItemShape finds no slot for it either.
+        equipment = row["semantics"].get("equipment", {})
+        if equipment.get("state") != "KNOWN":
+            continue
+        patterns = equipment["value"]["patterns"]["value"]
         slots = {SLOTS[p["primary_slot"]["value"]] for p in patterns}
         if len(slots) != 1:
             raise ValueError("FORGE_SQL_PROFILE_SLOT")
