@@ -125,6 +125,10 @@ pub(super) async fn settle_and_save(
     assert_eq!(end, RunEnd::Saved);
     assert!(store.committed.load(Ordering::Acquire) >= 2, "sent twice");
     assert_eq!(receipts(h).await?, (2, 1, 1), "paid once");
+    let credits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_task_board_receipts")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(credits, 0, "nobody has a board that wants the kill");
     for (member, point) in points {
         assert_eq!(gate.unsaved_point(member), None);
         let stored: (i64, i64) = sqlx::query_as(

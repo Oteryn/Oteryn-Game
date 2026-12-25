@@ -22,6 +22,7 @@ use super::{DurabilityError, DurabilityRoot, prey, world_party};
 use crate::domain::CharacterId;
 use crate::foundation::{PartySnapshot, WorldId};
 use oteryn_gameplay_progression::daily_reward::xp_boost::{XpBoostGrant, active_xp_boost_lines};
+use oteryn_gameplay_quests::quest::task_board::full::WantedKills;
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +64,7 @@ pub struct KillPicture {
     boost_minutes: bool,
     prey: Vec<PreySlot>,
     talisman: BountyTalismanSnapshot,
+    wanted: WantedKills,
     masteries: Vec<String>,
     party: PartySnapshot,
     leader_blocked: bool,
@@ -92,6 +94,12 @@ impl KillPicture {
     #[must_use]
     pub const fn talisman(&self) -> &BountyTalismanSnapshot {
         &self.talisman
+    }
+
+    /// Whether the task board counts a kill of `race`.
+    #[must_use]
+    pub fn wants(&self, race: &str) -> bool {
+        self.wanted.contains(race)
     }
 
     #[must_use]
@@ -358,6 +366,7 @@ async fn read_characters(
     for (character, party) in parties {
         let id = character.as_bytes();
         let state = states.get(&character);
+        let (talisman, wanted) = task_board::observe_board(tx, id, world.as_bytes()).await?;
         let (daily, store) = hunting_xp::read_boost_grants(tx, id, world.as_bytes(), false).await?;
         pictures.insert(
             character,
@@ -369,7 +378,8 @@ async fn read_characters(
                 store,
                 boost_minutes: state.is_none_or(|(_, minutes)| *minutes),
                 prey: slots.remove(&character).unwrap_or_default(),
-                talisman: task_board::observe_talisman(tx, id, world.as_bytes()).await?,
+                talisman,
+                wanted,
                 masteries: animus_mastery::read_in_transaction(tx, character).await?,
                 leader_blocked: party.leader.is_some_and(|leader| blocked.contains(&leader)),
                 party,

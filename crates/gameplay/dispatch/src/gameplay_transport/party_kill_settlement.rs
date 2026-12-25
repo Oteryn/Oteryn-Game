@@ -136,7 +136,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .map_err(|_| rejected())?
                         .0
                 };
-            recipients.push(TaskBoardKillRecipient { fence, occurrence });
+            recipients.push(TaskBoardKillRecipient {
+                fence,
+                occurrence,
+                unwanted: false,
+            });
         }
         let KillPass {
             runtime,

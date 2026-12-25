@@ -232,6 +232,8 @@ struct CorpseBonusLoot {
 pub(super) struct TaskBoardKillRecipient {
     pub fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
     pub occurrence: [u8; 16],
+    /// Memory knows that no task of the board wants this kill, so there is nothing to write.
+    pub unwanted: bool,
 }
 
 /// Carrier floors use the positive spawn-floor convention; map overlay floors are separate.
@@ -5937,6 +5939,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(DurabilityError::CommitRejected);
         };
         for recipient in recipients {
+            if recipient.unwanted {
+                self.restore_quest_copy(recipient.fence.game_session_id)
+                    .await;
+                continue;
+            }
             let Some(current) = self
                 .current_quest_fence_durable(recipient.fence.game_session_id)
                 .await?

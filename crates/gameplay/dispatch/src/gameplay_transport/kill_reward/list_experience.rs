@@ -319,6 +319,8 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         let plan = plan_shared_xp_from_memory(runtime, states, entry, pictures, &levels).ok()?;
         let observed = entry.activity_observed_at?.get();
         let rate = entry.event_experience_rate();
+        let race = entry.row.as_ref().and_then(|row| row.race.as_ref());
+        let race = race.map(|race| race.key());
         let mut members = Vec::with_capacity(plan.members.len());
         let mut recipients = Vec::new();
         for member in &plan.members {
@@ -332,12 +334,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             } else {
                 states.live_stamina(member.actor, member.session)
             };
-            let modifiers = pictures.get(&member.character)?.modifiers(
-                &entry.creature,
-                member.premium,
-                live_stamina,
-                point.level,
-            )?;
+            let picture = pictures.get(&member.character)?;
+            let modifiers =
+                picture.modifiers(&entry.creature, member.premium, live_stamina, point.level)?;
             let shares = [member.share, member.event_neutral_share];
             let amount = member_experience(shares, 0, rate, &modifiers, member.premium).ok()?;
             let (occurrence, _) = runtime
@@ -383,6 +382,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                         ..self.fence
                     },
                     occurrence,
+                    unwanted: race.is_some_and(|race| !picture.wants(race)),
                 });
             }
         }

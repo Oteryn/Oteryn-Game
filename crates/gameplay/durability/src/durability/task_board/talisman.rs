@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use oteryn_gameplay_quests::quest::task_board::{
     self,
-    full::{BountyStatus, TaskBoardData},
+    full::{BountyStatus, TaskBoardData, WantedKills},
 };
 use sqlx::{Postgres, Row, Transaction};
 
@@ -139,43 +139,69 @@ async fn read_talisman_for_character(
     character: &[u8; 16],
     world: &[u8; 16],
 ) -> Result<BountyTalismanSnapshot, DurabilityError> {
+    let board = concat!(board_sql!(), " FOR UPDATE");
+    let Some(data) = read_board(tx, character, world, board).await? else {
+        return Ok(BountyTalismanSnapshot::default());
+    };
     let statements = [
-        concat!(board_sql!(), " FOR UPDATE"),
         concat!(levels_sql!(), " FOR UPDATE"),
         concat!(item_sql!(), " FOR UPDATE OF i"),
     ];
-    read_talisman(tx, character, world, statements).await
+    read_talisman(tx, character, world, &data, statements).await
 }
 
-/// The same projection for a copy in memory, which writes nothing from it: no row is locked.
-pub(in crate::durability) async fn observe_talisman(
+/// The same projection for a copy in memory, which writes nothing from it: no row is locked. With
+/// it the kills that the board counts.
+pub(in crate::durability) async fn observe_board(
     tx: &mut Transaction<'_, Postgres>,
     character: &[u8; 16],
     world: &[u8; 16],
-) -> Result<BountyTalismanSnapshot, DurabilityError> {
-    let statements = [board_sql!(), levels_sql!(), item_sql!()];
-    read_talisman(tx, character, world, statements).await
+) -> Result<(BountyTalismanSnapshot, WantedKills), DurabilityError> {
+    let Some(data) = read_board(tx, character, world, board_sql!()).await? else {
+        return Ok(Default::default());
+    };
+    let statements = [levels_sql!(), item_sql!()];
+    let talisman = read_talisman(tx, character, world, &data, statements).await?;
+    let period: Option<i64> = if data.weekly.as_ref().is_some_and(|board| !board.finished) {
+        sqlx::query_scalar("SELECT game_task_board_period(encode($1,'hex')::uuid)")
+            .bind(world.as_slice())
+            .fetch_one(&mut **tx)
+            .await?
+    } else {
+        None
+    };
+    Ok((talisman, data.wanted_kills(period)))
+}
+
+async fn read_board(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    world: &[u8; 16],
+    statement: &'static str,
+) -> Result<Option<TaskBoardData>, DurabilityError> {
+    let row = sqlx::query(statement)
+        .bind(character.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    if row.try_get::<Vec<u8>, _>("world")? != world.as_slice() {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    serde_json::from_value(row.try_get("body")?)
+        .map(Some)
+        .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
 async fn read_talisman(
     tx: &mut Transaction<'_, Postgres>,
     character: &[u8; 16],
     world: &[u8; 16],
-    [board, tracks_of, extra_slot]: [&'static str; 3],
+    data: &TaskBoardData,
+    [tracks_of, extra_slot]: [&'static str; 2],
 ) -> Result<BountyTalismanSnapshot, DurabilityError> {
     let character = character.as_slice();
-    let row = sqlx::query(board)
-        .bind(character)
-        .fetch_optional(&mut **tx)
-        .await?;
-    let Some(row) = row else {
-        return Ok(BountyTalismanSnapshot::default());
-    };
-    if row.try_get::<Vec<u8>, _>("world")? != world.as_slice() {
-        return Err(DurabilityError::InvalidStoredState);
-    }
-    let data: TaskBoardData = serde_json::from_value(row.try_get("body")?)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
     if data.bounty.state != BountyStatus::Active {
         return Ok(BountyTalismanSnapshot::default());
     }
@@ -208,7 +234,7 @@ async fn read_talisman(
     } else {
         false
     };
-    Ok(BountyTalismanSnapshot::from_board(&data, &tracks, equipped))
+    Ok(BountyTalismanSnapshot::from_board(data, &tracks, equipped))
 }
 
 impl DurabilityRoot {

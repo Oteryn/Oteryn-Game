@@ -193,6 +193,7 @@ mod tests {
     use super::*;
     use crate::durability::task_board::BountyTalismanSnapshot;
     use crate::foundation::{PartyMemberSnapshot, PartyPresence, PartySnapshot};
+    use oteryn_gameplay_quests::quest::task_board::full::WantedKills;
 
     fn bytes(seed: u8) -> [u8; 16] {
         let mut value = [seed; 16];
@@ -228,6 +229,7 @@ mod tests {
             boost_minutes: false,
             prey: Vec::new(),
             talisman: BountyTalismanSnapshot::default(),
+            wanted: WantedKills::default(),
             masteries: Vec::new(),
             party: PartySnapshot {
                 world: bytes(90),
