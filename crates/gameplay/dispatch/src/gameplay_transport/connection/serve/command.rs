@@ -790,7 +790,8 @@ fn looks_past_memory(command: ClientCommandView<'_>, selected: &SelectedCapabili
         | wire::store::browse::COMMAND_TYPE_BANNERS
         | wire::house::COMMAND_TYPE_HOUSE_QUERY
         | wire::house::COMMAND_TYPE_HOUSE_AUCTION_LIST
-        | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY => true,
+        | wire::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+        | wire::party::COMMAND_TYPE_PARTY_QUERY => true,
         wire::npc_shop::COMMAND_TYPE_NPC_SHOP => looks_at_npc_shop(command, selected),
         wire::item_forge::COMMAND_TYPE_ITEM_FORGE => {
             wire::item_forge::Request::decode(command.payload).is_some_and(|request| {
