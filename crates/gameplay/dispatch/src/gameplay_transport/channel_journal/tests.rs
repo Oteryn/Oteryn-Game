@@ -300,6 +300,8 @@ struct Durable {
     ids: BTreeMap<u8, ChannelBatchId>,
     /// How many saves the store takes at once. 0 is one.
     streams: usize,
+    /// How many more times the store cannot be opened.
+    closed: usize,
     /// The saves on their way: the stream, and the Characters and items that each one has.
     out: Vec<(u8, Vec<[u8; 16]>)>,
     /// The most saves that were on their way at once.
@@ -505,6 +507,10 @@ impl ChannelStore for Store {
             if durable.replaced {
                 return Err(OpenFailure::LostRight);
             }
+            if durable.closed > 0 {
+                durable.closed -= 1;
+                return Err(OpenFailure::Later);
+            }
             let mut last = [0; SAVE_STREAMS];
             for (stream, number) in &durable.last {
                 last[usize::from(*stream)] = *number;
@@ -597,6 +603,32 @@ impl ChannelOwner for Owner {
             .unwrap_or_else(PoisonError::into_inner)
             .push(report);
     }
+}
+
+/// An owner that knows one position and tells it when it is asked.
+struct Walker;
+
+impl ChannelOwner for Walker {
+    async fn collect(&self, journal: &ChannelJournal) {
+        journal
+            .record_position(session(A), position(1, 100))
+            .expect("the list is open");
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
+/// The database does not answer at first while the node stops already. The last position of the
+/// player is still asked for before the stop closes the list.
+#[tokio::test(start_paused = true)]
+async fn a_stop_before_the_store_opens_saves_the_last_values() {
+    let (journal, store) = (journal(), Store::default());
+    store.with(|durable| durable.closed = 2);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    shutdown.cancel();
+    let end = journal.run(&store, &Walker, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::Saved);
+    assert_eq!(store.with(|durable| durable.number), 1);
 }
 
 /// Run `play` beside the saver. The saver is gone when it returns, as in a crash.
