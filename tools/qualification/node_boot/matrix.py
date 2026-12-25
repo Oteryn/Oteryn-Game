@@ -95,6 +95,11 @@ GROUP_ROWS = {
         "M02.full", "M03.floor-step-relogin", "M03.full", "M04.full", "M05.full", "M07.full",
         "S18.say-echo", "S18.whisper-echo", "W15a.list-relogin",
     ),
+    "corerows": (
+        "I01.full", "I04.full", "I06.full", "I07.full", "I08.full", "I09.full", "I12.full",
+        "I13.full", "I15.full", "I16.full", "M01.step-relogin", "M01.turn-result",
+        "M03.floor-step-relogin", "S18.say-echo", "S18.whisper-echo", "W15a.list-relogin",
+    ),
     "f4": ("E01.full", "E03.full", "E04.full", "E05.full", "E07.full", "S01.full", "S03.full",
            "S09.full", "S18.full"),
     "f5": ("C13.full", "C16a.full", "C16b.full", "C16c.full", "C16d.full", "C17a.full",
@@ -258,7 +263,8 @@ def group_partition(groups: list[str]) -> list[list[str]]:
     These are the combinations the single-machine run already executes
     together; a group gets its own shard only through the custom set.
     """
-    journey = [g for g in groups if g != "rows" and not opt_in(g) and (g not in {"c19a", "p16"} or "f6" not in groups)]
+    parents = {"c19a": "f6", "corerows": "core", "p16": "f6"}
+    journey = [g for g in groups if g != "rows" and not opt_in(g) and parents.get(g) not in groups]
     numbered = {g: int(m[1]) for g in journey if (m := re.fullmatch(r"f(\d+)[a-z]*", g))}
     parts = [
         [g for g in journey if g not in numbered],
