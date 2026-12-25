@@ -120,7 +120,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
     rune_rows(clients, world).await;
     character_prep::declare_seeded(
         "E2EF5",
-        "level-100-sorcerer-magic-level-5,level-100-knight,bank-gold",
+        "level-100-sorcerer-magic-level-5,level-100-elite-knight,bank-gold",
         "level, vocation, magic level and opening gold are fixtures; every rune is bought and cast by the player",
     );
     let prepared = async {
@@ -210,9 +210,40 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
     release_fixture(clients, 1).await;
 }
 
-/// C17d casts from slot 0, which must be a Knight; the caster is the competing player.
+/// Both C17d journeys start with a dedicated Knight and buy promotion before casting.
+pub(super) async fn challenge_caster(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    if full_row_p20::promotion_for(clients, &clients.characters[0])
+        .await?
+        .is_some()
+    {
+        return admit_row(clients, tag, 0).await;
+    }
+    let starter = admit_row(clients, tag, 0).await?;
+    let mut knight = provisioning::provision_profile(starter, clients, 0, 100, "knight").await?;
+    let coin = crate::domain::currency::Coin::Crystal;
+    let price = oteryn_gameplay_progression::promotion::PROMOTION_PRICE;
+    if !price.is_multiple_of(coin.worth()) {
+        return Err("promotion price is not a whole number of crystal coins".into());
+    }
+    character_prep::grant_item(
+        &knight,
+        character_prep::item_id(coin.production_key())?,
+        u32::try_from(price / coin.worth())?,
+    )
+    .await?;
+    harness_support::seed_logout(&mut knight).await?;
+    drop(knight);
+    let funded = connect_character(clients, 0xd6, 0).await?;
+    full_row_g23::purchase_promotion(funded, clients, world, npcs).await
+}
+
 async fn challenge_row(clients: &SeamClients<'_>, world: &BundleWorld) {
-    match prepared_slot(clients, "NODE_BOOT_C17D_ACCOUNT", 0, "knight").await {
+    match character_prep::dedicated_slots(clients, &[(0, "NODE_BOOT_C17D_ACCOUNT")]).await {
         Ok((accounts, characters)) => {
             let clients = &SeamClients {
                 accounts: &accounts,
@@ -1155,8 +1186,15 @@ mod tests {
             assert!(require_spell_vocation(spell, Vocation::Knight).is_err(), "{words}");
         }
         let challenge = book.spoken("exeta res").ok_or("Challenge absent")?.spell;
-        require_spell_vocation(challenge, Vocation::Knight)?;
+        require_spell_vocation(challenge, Vocation::EliteKnight)?;
+        assert!(require_spell_vocation(challenge, Vocation::Knight).is_err());
         assert!(require_spell_vocation(challenge, Vocation::Sorcerer).is_err());
+        let staff = book
+            .spoken("exeta vis")
+            .ok_or("Enchant Staff absent")?
+            .spell;
+        require_spell_vocation(staff, Vocation::MasterSorcerer)?;
+        assert!(require_spell_vocation(staff, Vocation::Sorcerer).is_err());
         Ok(())
     }
 
@@ -2531,7 +2569,13 @@ async fn combat_row(
     let watch = row.0.watch();
     let result: TestResult = async {
         let _row = watch.enter();
-        let mut client = admit_row(clients, tag, character).await?;
+        let mut client = if id == "C17d" {
+            let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+            let metadata = served_walk(&bytes)?;
+            challenge_caster(clients, world, &metadata.npcs, tag).await?
+        } else {
+            admit_row(clients, tag, character).await?
+        };
         let mut peer_cancelled = false;
         let mut completed = false;
         let deadline = format!("{id} 420s journey deadline; required actions unproven");
@@ -3371,7 +3415,7 @@ async fn challenge(
     let vocation = current_vocation(client).await?;
     if !spell.vocations.contains(&vocation) {
         return Err(format!(
-            "Challenge requires an admitted Knight vocation {:?}; character_index=0 served={vocation:?}; source:tools/qualification/node_boot/stage_scenarios.sh",
+            "Challenge requires an admitted Elite Knight vocation {:?}; character_index=0 served={vocation:?}; source:tools/qualification/node_boot/stage_scenarios.sh",
             spell.vocations
         ).into());
     }

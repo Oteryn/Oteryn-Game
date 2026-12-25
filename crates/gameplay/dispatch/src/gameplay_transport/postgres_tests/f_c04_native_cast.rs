@@ -318,7 +318,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let initial = DurableBuildState::default();
     let vocation = match case {
         Case::ClientFocus => "monk",
-        Case::ClientChallenge => "knight",
+        Case::ClientChallenge => "elite_knight",
         _ => "druid",
     };
     let caster_build = convert_vocation(formula, &initial, vocation).map_err(debug)?;
