@@ -162,6 +162,23 @@ pub async fn connect_root(
         owner,
         MAX_ROOT_CA_BYTES,
     )?;
+    if let Some(cores) = database
+        .cores
+        .filter(|cores| *cores < database.write_connections)
+    {
+        // Allowed, for tests of the database server.
+        let number = |number: u32| oteryn_error_codes::FieldValue::U64(u64::from(number));
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &oteryn_error_codes::Line::new(
+                oteryn_error_codes::Level::Warn,
+                "node",
+                "database_connections_above_cores",
+            )
+            .field("write_connections", number(database.write_connections))
+            .field("cores", number(cores)),
+        );
+    }
     let config = DurabilityRootConfig::new(
         database.transport_ip,
         database.port,
@@ -181,6 +198,7 @@ pub async fn connect_root(
         group: database
             .save_group()
             .ok_or(StartupError::Database("save_group"))?,
+        runtime_threads: database.runtime_threads,
     });
     let root = DurabilityRoot::new(config).map_err(|_| StartupError::Database("root"))?;
     require_ready(&root).await?;

@@ -4,6 +4,7 @@ use super::channel_journal::{
     ChannelJournal, ChannelOwner, RunEnd, SaveReport, SavedCredits, Timing,
 };
 use super::{ComposedFreshAdmission, operator_event};
+use crate::durability::WriteCounts;
 use crate::durability::channel_batch::{ChannelStore, DurableChannelStore};
 use crate::durability::cyclopedia_tracker::TrackerKind;
 use crate::foundation::RuntimeScopeRefV1;
@@ -80,6 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let owner = ListOwner {
             owner: self,
             log: Mutex::new(Log::new(Instant::now())),
+            writes: Mutex::new(self.root.write_figures().counts),
         };
         let end = journal
             .run(store, &owner, &self.revision_sequencer, stop)
@@ -94,6 +96,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 struct ListOwner<'o, 'a, 'f, 's> {
     owner: &'o ComposedFreshAdmission<'a, 'f, 's>,
     log: Mutex<Log>,
+    /// The counts of the write connections in the last line.
+    writes: Mutex<WriteCounts>,
 }
 
 impl ListOwner<'_, '_, '_, '_> {
@@ -150,6 +154,16 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
         }
         let journal = self.owner.states.journal.get().filter(|_| due);
         if let Some(figures) = journal.and_then(|journal| journal.take_figures()) {
+            let connections = self.owner.root.write_figures();
+            let writes = self.writes.lock().map_or_else(
+                |_| WriteCounts::default(),
+                |mut last| {
+                    let new = connections.counts.since(&last);
+                    *last = connections.counts;
+                    new
+                },
+            );
+            let window = u64::try_from(figures.since.elapsed().as_millis()).unwrap_or(u64::MAX);
             let millis = |time: Duration| {
                 FieldValue::U64(u64::try_from(time.as_millis()).unwrap_or(u64::MAX))
             };
@@ -159,7 +173,7 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
             oteryn_error_codes::emit(
                 "oteryn-game-server",
                 &Line::new(Level::Info, "gameplay_transport", "channel_saves")
-                    .field("window_ms", millis(figures.since.elapsed()))
+                    .field("window_ms", FieldValue::U64(window))
                     .field("produced", FieldValue::U64(figures.produced))
                     .field("saved", FieldValue::U64(figures.saved))
                     .field("groups", FieldValue::U64(figures.groups))
@@ -177,6 +191,21 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
                     .field(
                         "transaction_p99_us",
                         micros(figures.transaction.percentile(99)),
+                    )
+                    .field("connections_in_use", FieldValue::U64(connections.in_use))
+                    .field("connections_idle", FieldValue::U64(connections.idle))
+                    .field("connections_waiting", FieldValue::U64(connections.waiting))
+                    .field("connection_wait_p50_us", micros(writes.wait.percentile(50)))
+                    .field("connection_wait_p99_us", micros(writes.wait.percentile(99)))
+                    .field(
+                        "commits_per_s_tenths",
+                        FieldValue::U64(writes.commits.saturating_mul(10_000) / window.max(1)),
+                    )
+                    .field("lock_waits", FieldValue::U64(writes.lock_waits))
+                    .field("deadlocks", FieldValue::U64(writes.deadlocks))
+                    .field(
+                        "serialization_failures",
+                        FieldValue::U64(writes.serialization_failures),
                     ),
             );
         }

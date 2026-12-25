@@ -328,7 +328,7 @@ impl Stage<'_, '_, '_> {
         self.beside_on(&self.h.root, journal, owner, play).await
     }
 
-    /// As [`Self::beside`], with the saver on another root.
+    /// As [`Self::beside`], with the saver on another root, whose authority this stage has.
     async fn beside_on<T>(
         &self,
         root: &DurabilityRoot,
@@ -2139,7 +2139,14 @@ fn a_mixed_group_on_the_ground_is_saved_as_a_whole_postgres() -> TestResult {
             },
         )
         .await?;
-        let saved = stage.beside_on(&root, &journal, &owner, async {
+        // The authority of one root is refused by another.
+        let seal = stage.h.recovery.seal_current().map_err(debug)?;
+        let own = root.open_character_authority(&seal).await.map_err(debug)?;
+        let saver = Stage {
+            h: stage.h,
+            authority: &own,
+        };
+        let saved = saver.beside_on(&root, &journal, &owner, async {
             Ok(journal.items_saved(&sessions, &[], soon()).await)
         });
         assert!(maybe_lost(true, 1, saved).await?);
@@ -3091,9 +3098,16 @@ fn two_independent_saves_run_on_two_connections_postgres() -> TestResult {
             stage.load(&journal, who).await?;
         }
         let root = wide_root(stage).await?;
+        // The authority of one root is refused by another.
+        let seal = stage.h.recovery.seal_current().map_err(debug)?;
+        let own = root.open_character_authority(&seal).await.map_err(debug)?;
+        let saver = Stage {
+            h: stage.h,
+            authority: &own,
+        };
         let (a, b) = (A.save()?, B.save()?);
         let held = hold_item(stage, dropped).await?;
-        stage
+        saver
             .beside_on(&root, &journal, &owner, async {
                 drop_now(&journal, A, (dropped, None), 0)?;
                 move_now(&journal, B, &into(moved, bag), 1)?;
@@ -3127,9 +3141,16 @@ fn two_saves_of_one_corpse_keep_their_order_postgres() -> TestResult {
         let journal = stage.beside_corpse(corpse).await?;
         let owner = Owner::new(&[]);
         let root = wide_root(stage).await?;
+        // The authority of one root is refused by another.
+        let seal = stage.h.recovery.seal_current().map_err(debug)?;
+        let own = root.open_character_authority(&seal).await.map_err(debug)?;
+        let saver = Stage {
+            h: stage.h,
+            authority: &own,
+        };
         let (a, b) = (A.save()?, B.save()?);
         let held = hold_item(stage, first).await?;
-        stage
+        saver
             .beside_on(&root, &journal, &owner, async {
                 assert!(loot_now(&journal, A, (corpse, first), 0)?);
                 journal.save_early();

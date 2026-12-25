@@ -1,39 +1,7 @@
 //! How the background save keeps up, in numbers: no name, no Character and no item.
-use std::collections::BTreeMap;
+pub use crate::durability::Spread;
 use std::time::Duration;
 use tokio::time::Instant;
-
-/// Durations as counts, each rounded down by 3 percent at most, so a minute with a million of
-/// them takes no more memory than one with a thousand.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Spread {
-    counts: BTreeMap<u64, u64>,
-    total: u64,
-}
-
-impl Spread {
-    fn add(&mut self, value: Duration) {
-        let micros = u64::try_from(value.as_micros()).unwrap_or(u64::MAX);
-        // The six highest bits stay.
-        let cut = (u64::BITS - micros.leading_zeros()).saturating_sub(6);
-        *self.counts.entry((micros >> cut) << cut).or_default() += 1;
-        self.total += 1;
-    }
-
-    /// The value that `percent` of all durations do not exceed. Zero when there is none.
-    #[must_use]
-    pub fn percentile(&self, percent: u64) -> Duration {
-        let rank = self.total.saturating_mul(percent).div_ceil(100).max(1);
-        let mut seen = 0;
-        for (micros, count) in &self.counts {
-            seen += count;
-            if seen >= rank {
-                return Duration::from_micros(*micros);
-            }
-        }
-        Duration::ZERO
-    }
-}
 
 /// What the list did since `since`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,14 +29,8 @@ impl Figures {
             produced: 0,
             saved: 0,
             groups: 0,
-            lag: Spread {
-                counts: BTreeMap::new(),
-                total: 0,
-            },
-            transaction: Spread {
-                counts: BTreeMap::new(),
-                total: 0,
-            },
+            lag: Spread::new(),
+            transaction: Spread::new(),
             oldest: Duration::ZERO,
         }
     }

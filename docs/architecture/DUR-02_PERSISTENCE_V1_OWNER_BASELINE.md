@@ -206,7 +206,7 @@ change that also gives **every** commit-first action its call of (j). Tests: `th
 through a chain of such mutations. In (a), (c) and (h) only this order counts. A mutation is committed with or after every earlier one that it depends on; two that do not depend
 on each other have no order, and their saves may run at once on several connections. What is durable is then a set that is closed under "depends on": it never holds
 an effect without its cause, for one Character or across several. No save is sent while one that it depends on has no answer, and the drops, pickups, loot and corpses of a Channel are one owner, so one save of them runs at a time.
-Each scope has up to seven streams of save numbers (migrations 5280 and 5284); within one stream a save is sent only after the answer to the one before it, and an unknown COMMIT is asked
+Each scope has up to 63 streams of save numbers (migrations 5280, 5284 and 5286); within one stream a save is sent only after the answer to the one before it, and an unknown COMMIT is asked
 again with the same number in the same stream. (b) counts the oldest mutation of all. Tests: `an_entry_waits_for_every_save_that_shares_an_owner`, `independent_groups_are_saved_at_once`,
 `two_independent_saves_run_on_two_connections_postgres`, `two_saves_of_one_corpse_keep_their_order_postgres`.
 

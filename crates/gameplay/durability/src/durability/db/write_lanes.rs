@@ -19,7 +19,7 @@ use super::{
     HOLDER_RELEASE_FLOOR, HOLDER_RETURN_POLL, IssuedSemanticPass, PassBudget, PassOwner,
     ROOT_RECOVERY_WINDOW, ROOT_TOTAL_RESIDENT_BYTES, RootRuntime, Site, holder_deadline,
     holder_queue, holder_recovery, holder_wait_forbidden, note_checkout_refusal, note_holder_use,
-    note_undone_pass, pass_issuance_deadline, read_pool,
+    note_undone_pass, pass_issuance_deadline, read_pool, write_figures,
 };
 use crate::durability::{
     CheckoutOutcome, CheckoutResult, DurabilityError, HolderBusy, SqlxFailureClass,
@@ -35,7 +35,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
 /// The most write connections one root may be configured with.
-pub const MAX_WRITE_CONNECTIONS: u32 = 8;
+pub const MAX_WRITE_CONNECTIONS: u32 = 64;
 
 /// Who waits for the commit of a shared pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +153,13 @@ impl WriteLanes {
             }
         }
         self.changed.notify_waiters();
+    }
+
+    /// The pools that are open.
+    pub(super) fn pools(&self) -> impl Iterator<Item = &PgPool> {
+        self.lanes
+            .iter()
+            .filter_map(|lane| lane.pool.get().and_then(Option::as_ref))
     }
 
     /// Close the pools and keep a late pass from opening one that teardown missed.
@@ -448,6 +455,7 @@ impl DurabilityRoot {
         if budget.is_some_and(|budget| budget <= now) {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
+        let waiting = write_figures::Waiting::begin();
         loop {
             self.wait_unblocked(&keys, deadline).await?;
             let (lane, turn) = self.take_lane(&keys, usage, deadline).await?;
@@ -487,6 +495,7 @@ impl DurabilityRoot {
                 pass: self.pass_deadline(),
                 end: budget,
             };
+            waiting.served();
             return Ok(IssuedSemanticPass {
                 runtime: self.runtime.clone(),
                 recovery: Arc::clone(&self.recovery),
@@ -720,9 +729,30 @@ mod tests {
             settings(0, true),
             settings(2, false),
             settings(MAX_WRITE_CONNECTIONS + 1, true),
+            WriteSettings {
+                runtime_threads: super::super::MAX_RUNTIME_THREADS + 1,
+                ..WriteSettings::default()
+            },
         ] {
             assert!(refused.check().is_err(), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn the_database_tasks_have_one_thread_for_each_core_up_to_four_unless_told() {
+        let workers = super::super::runtime_workers;
+        assert_eq!(
+            [0, 1, 2, 4, 32].map(|cores| workers(0, cores)),
+            [1, 1, 2, 4, 4]
+        );
+        assert_eq!([1, 6, 64].map(|threads| workers(threads, 2)), [1, 6, 64]);
+    }
+
+    /// A scope has a stream of save numbers for each lane that saves may use.
+    #[test]
+    fn every_background_lane_has_a_stream() {
+        let lanes = WriteLanes::new(MAX_WRITE_CONNECTIONS).lanes.len();
+        assert_eq!(crate::durability::channel_batch::SAVE_STREAMS, lanes - 1);
     }
 
     #[test]

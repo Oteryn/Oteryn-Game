@@ -307,10 +307,19 @@
         "lag_p99_ms",
         "oldest_unsaved_ms",
         "transaction_p50_us",
-        "transaction_p99_us"
+        "transaction_p99_us",
+        "connections_in_use",
+        "connections_idle",
+        "connections_waiting",
+        "connection_wait_p50_us",
+        "connection_wait_p99_us",
+        "commits_per_s_tenths",
+        "lock_waits",
+        "deadlocks",
+        "serialization_failures"
       ],
       "codes": [],
-      "note": "The background saves of one Channel since the last line, about every ten seconds while somebody plays: entries that play produced and that were saved, committed groups and ten times the mean number of entries in one, the time from an action to its COMMIT, the age of the oldest unsaved entry, and the time of one transaction from its first statement to the answer of its COMMIT. No player and no item."
+      "note": "The background saves of one Channel since the last line, about every ten seconds while somebody plays: entries that play produced and that were saved, committed groups and ten times the mean number of entries in one, the time from an action to its COMMIT, the age of the oldest unsaved entry, and the time of one transaction from its first statement to the answer of its COMMIT. Then the write connections of the whole process: those with a pass, the open ones without one and the requests that wait now; and since the last line the time that requests waited for a connection, ten times the COMMITs in a second, the transactions that needed 5 ms or longer for the locks they begin with, those that PostgreSQL ended to break a deadlock (40P01), and the refusals with 40001. No player and no item."
     },
     {
       "event": "channel_session_closed",

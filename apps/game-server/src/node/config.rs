@@ -67,13 +67,19 @@ pub struct DatabaseConfig {
     #[serde(default = "default_read_connections")]
     pub read_connections: u32,
     /// Connections that write at the same time. One, the default, sends every write through the
-    /// holder. More need `slot_member_lock` and `cores`.
+    /// holder; 64 are the most. More than one need `slot_member_lock`. A connection is opened when
+    /// it is needed and closed after ten minutes without use. PostgreSQL has to allow the
+    /// connections of every process together (`max_connections`).
     #[serde(default = "default_write_connections")]
     pub write_connections: u32,
-    /// The cores of the database server. Required with more than one write connection, because
-    /// more connections than cores only wait for each other.
+    /// The cores of the database server. More write connections than these mostly wait for each
+    /// other there, so the node says so in one line when it starts.
     #[serde(default)]
     pub cores: Option<u32>,
+    /// The worker threads for the database tasks of this process. 0 takes one for each core, at
+    /// most four; 64 are the most.
+    #[serde(default)]
+    pub runtime_threads: u32,
     /// Every connection holds a shared lock of the slot, so a new owner of the slot starts only
     /// after all of them have ended. A node without this setting waits for them as well when it
     /// starts, and gives up with `recovering_slot_members`.
@@ -721,8 +727,8 @@ fn check_database(database: &DatabaseConfig) -> Result<(), ConfigError> {
     if writes > 1 && !database.slot_member_lock {
         return reject("database.slot_member_lock");
     }
-    if writes > 1 && database.cores.is_none_or(|cores| cores < writes) {
-        return reject("database.cores");
+    if database.runtime_threads > crate::durability::MAX_RUNTIME_THREADS {
+        return reject("database.runtime_threads");
     }
     if !(1..=64).contains(&database.save_group_items) {
         return reject("database.save_group_items");
@@ -1748,21 +1754,26 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
         assert!(!defaults.slot_member_lock);
         assert!(defaults.background_synchronous_commit);
 
+        assert_eq!(defaults.runtime_threads, 0);
+
         let lock = "slot_member_lock = true";
-        assert!(parse(&format!("write_connections = 4\n{lock}\ncores = 4")).is_ok());
+        // The number of cores warns and refuses nothing.
+        for cores in ["cores = 64", "cores = 3", ""] {
+            for count in [1, 4, 64] {
+                let parsed = parse(&format!("write_connections = {count}\n{lock}\n{cores}"));
+                assert_eq!(parsed.map(|found| found.write_connections), Ok(count));
+            }
+        }
         assert_eq!(
             refused("write_connections = 2\ncores = 4"),
             Some("database.slot_member_lock")
         );
+        assert!(parse("runtime_threads = 64").is_ok());
         assert_eq!(
-            refused(&format!("write_connections = 2\n{lock}")),
-            Some("database.cores")
+            refused("runtime_threads = 65"),
+            Some("database.runtime_threads")
         );
-        assert_eq!(
-            refused(&format!("write_connections = 4\n{lock}\ncores = 3")),
-            Some("database.cores")
-        );
-        for count in [0, 9] {
+        for count in [0, 65] {
             assert_eq!(
                 refused(&format!("write_connections = {count}\n{lock}\ncores = 64")),
                 Some("database.write_connections")

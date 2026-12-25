@@ -204,7 +204,10 @@ pub use db::{
     HolderCommitError, begin_semantic_transaction, begin_transaction as begin_holder_transaction,
     commit_holder_transaction, commit_holder_transaction_with_peer,
 };
-pub use db::{MAX_WRITE_CONNECTIONS, SlotMember, WriteSettings};
+pub use db::{
+    MAX_RUNTIME_THREADS, MAX_WRITE_CONNECTIONS, SlotMember, Spread, WriteCounts, WriteFigures,
+    WriteSettings,
+};
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
 #[must_use]
@@ -525,6 +528,7 @@ impl DurabilityError {
         {
             return Self::CommitOutcomeUnknown;
         }
+        db::note_refused_by_server(&error);
         let class = SqlxFailureClass::classify(&error);
         drop(error);
         if matches!(
@@ -543,6 +547,7 @@ impl DurabilityError {
 
 impl From<sqlx::Error> for DurabilityError {
     fn from(error: sqlx::Error) -> Self {
+        db::note_refused_by_server(&error);
         let class = SqlxFailureClass::classify(&error);
         drop(error);
         Self::Database(class)

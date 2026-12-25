@@ -218,6 +218,7 @@ impl DurabilityRoot {
         // From the first refusal on, a returned holder goes to this owner before owners
         // refused later (see `HolderWaiter`).
         let mut waiter = None;
+        let waiting = super::write_figures::Waiting::begin();
         let mut attempt = 1_u32;
         loop {
             if self.pool.is_closed() {
@@ -236,7 +237,10 @@ impl DurabilityRoot {
                 self.premium_checkout_attempt(attempt, started.elapsed(), pass.is_ok());
             }
             match pass {
-                Ok(pass) => return Ok(pass),
+                Ok(pass) => {
+                    waiting.served();
+                    return Ok(pass);
+                }
                 Err(error) if error.is_holder_unavailable() && !holder_wait_forbidden() => {}
                 Err(error) if error.is_holder_unavailable() => {
                     if self.wait_step_turn(caller).await {

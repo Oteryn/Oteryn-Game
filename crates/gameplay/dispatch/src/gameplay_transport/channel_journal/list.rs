@@ -1439,6 +1439,13 @@ impl List {
         std::mem::take(&mut self.credited)
     }
 
+    /// Whether a save of `stream` still has no final answer, so it is the next one there.
+    pub(super) fn has_sent(&self, stream: u8) -> bool {
+        self.flights
+            .iter()
+            .any(|flight| flight.save.stream == stream)
+    }
+
     /// The save to send now in `stream`: the one on its way there, or the next one. `None` when
     /// nothing waits that may go beside the saves of the other streams, or no identifier could be
     /// made.

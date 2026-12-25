@@ -296,7 +296,7 @@ struct Durable {
     /// How many saves with a number were committed.
     number: u64,
     /// The last number and identity in each stream.
-    last: LastSaves,
+    last: BTreeMap<u8, u64>,
     ids: BTreeMap<u8, ChannelBatchId>,
     /// How many saves the store takes at once. 0 is one.
     streams: usize,
@@ -448,7 +448,7 @@ impl Durable {
     }
 
     fn apply_batch(&mut self, stream: u8, batch: &ChannelBatch) {
-        let last = &mut self.last[usize::from(stream)];
+        let last = self.last.entry(stream).or_default();
         assert_eq!(batch.number, *last + 1, "one save after the other");
         *last = batch.number;
         for save in &batch.characters {
@@ -505,7 +505,11 @@ impl ChannelStore for Store {
             if durable.replaced {
                 return Err(OpenFailure::LostRight);
             }
-            Ok(durable.last)
+            let mut last = [0; SAVE_STREAMS];
+            for (stream, number) in &durable.last {
+                last[usize::from(*stream)] = *number;
+            }
+            Ok(last)
         })
     }
 
@@ -2845,6 +2849,33 @@ async fn a_blocked_save_holds_up_only_its_own_character() {
             assert_eq!(store.total(A), 10);
         } => {}
     }
+}
+
+/// With the most connections there are, 63 players have each a save of his own at the same time.
+#[tokio::test(start_paused = true)]
+async fn sixty_three_players_are_saved_at_once() {
+    let timing = Timing {
+        group_items: 1,
+        ..Timing::default()
+    };
+    let journal = ChannelJournal::new(true, scope(), generation(), rules(), timing);
+    let (store, owner) = (Store::default(), Owner::default());
+    store.with(|durable| {
+        (durable.streams, durable.latency) = (SAVE_STREAMS, Duration::from_secs(1));
+    });
+    let players = u8::try_from(SAVE_STREAMS).expect("few");
+    for player in 1..=players {
+        load(&journal, player);
+        act(&journal, player, player, &[180 + player]).expect("potion");
+    }
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    shutdown.cancel();
+    let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::Saved);
+    store.with(|durable| {
+        assert_eq!(durable.items.len(), SAVE_STREAMS);
+        assert_eq!(durable.most_out, SAVE_STREAMS, "one save in each stream");
+    });
 }
 
 /// A newer owner is told once, however many saves were on their way, and every one of them has

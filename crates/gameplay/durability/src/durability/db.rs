@@ -37,6 +37,7 @@ mod quest_clock;
 mod read_pool;
 mod ready_admission;
 mod slot_fence;
+mod write_figures;
 mod write_lanes;
 
 pub use channel_save::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
@@ -50,6 +51,8 @@ use owner_places::OwnerPlaces;
 pub use read_pool::MAX_READ_CONNECTIONS;
 use slot_fence::SlotFence;
 pub use slot_fence::SlotMember;
+pub(super) use write_figures::refused as note_refused_by_server;
+pub use write_figures::{Spread, WriteCounts, WriteFigures};
 pub(super) use write_lanes::LaneUse;
 pub use write_lanes::MAX_WRITE_CONNECTIONS;
 use write_lanes::{LanePass, WriteLanes};
@@ -900,11 +903,15 @@ impl Drop for PassOwner {
         }
     }
 }
-/// The workers that the memory budget of the root pays for. The runtime has one for each write
-/// connection, so that the work of one connection never waits for that of another. The stacks of
-/// the further ones stand beside the budget, like the connections of the read and lane pools.
+/// The workers that the memory budget of the root pays for. [`WriteSettings::runtime_threads`]
+/// tells how many the runtime has. The stacks of the further ones stand beside the budget, like
+/// the connections of the read and lane pools.
 const WP3_RUNTIME_WORKER_THREADS: usize = 1;
 const WP3_RUNTIME_MAX_BLOCKING_THREADS: usize = 1;
+/// The most worker threads that the database tasks of a process may be configured with.
+pub const MAX_RUNTIME_THREADS: u32 = 64;
+/// The most of them that an automatic number has.
+const AUTOMATIC_RUNTIME_THREADS: usize = 4;
 const WP3_RUNTIME_WORKER_STACK_BYTES: usize = 2 * 1024 * 1024;
 const STATEMENT_CACHE_CAPACITY: usize = 100;
 const TLS_SERVER_NAME_MAX_BYTES: usize = 253;
@@ -1456,7 +1463,8 @@ pub struct DurabilityRootConfig {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WriteSettings {
     /// Connections that write at the same time. With more than one, the holder stays beside them
-    /// for the passes that have to run alone. At most the cores of the database server.
+    /// for the passes that have to run alone. More than the database server has cores mostly
+    /// wait for each other there.
     pub connections: u32,
     /// Whether every connection holds the member lock of the slot (see `db/slot_fence.rs`).
     pub member_lock: bool,
@@ -1466,6 +1474,12 @@ pub struct WriteSettings {
     pub background_synchronous_commit: bool,
     /// How many item actions one background save takes, and for how long.
     pub group: GroupLimits,
+    /// The worker threads of the database tasks of this process; 0 takes one for each core, at
+    /// most four. The first root of the process decides. They move the bytes of the connections,
+    /// open and close them and run the root's own tasks, so they need not be as many as the
+    /// connections. No order depends on their number: a pass waits in the holder queue or for its
+    /// lane, whichever thread runs it.
+    pub runtime_threads: u32,
 }
 
 impl Default for WriteSettings {
@@ -1475,6 +1489,7 @@ impl Default for WriteSettings {
             member_lock: false,
             background_synchronous_commit: true,
             group: GroupLimits::default(),
+            runtime_threads: 0,
         }
     }
 }
@@ -1486,6 +1501,7 @@ impl WriteSettings {
         if !(1..=MAX_WRITE_CONNECTIONS).contains(&self.connections)
             || (self.connections > 1 && !self.member_lock)
             || !self.group.valid()
+            || self.runtime_threads > MAX_RUNTIME_THREADS
         {
             return Err(DurabilityError::InvalidConfiguration);
         }
@@ -1705,12 +1721,17 @@ fn build_root_pool(config: DurabilityRootConfig) -> (PgPool, RootIReservation) {
     (pool, root_i_reservation)
 }
 
-fn build_wp3_runtime_owned(
-    write_connections: u32,
-) -> Result<tokio::runtime::Runtime, DurabilityError> {
-    let workers = usize::try_from(write_connections)
-        .map_err(|_| DurabilityError::InvalidConfiguration)?
-        .max(WP3_RUNTIME_WORKER_THREADS);
+/// How many workers `threads` means on a machine with `cores`.
+fn runtime_workers(threads: u32, cores: usize) -> usize {
+    match usize::try_from(threads) {
+        Ok(threads @ 1..) => threads,
+        _ => cores.clamp(WP3_RUNTIME_WORKER_THREADS, AUTOMATIC_RUNTIME_THREADS),
+    }
+}
+
+fn build_wp3_runtime_owned(threads: u32) -> Result<tokio::runtime::Runtime, DurabilityError> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let workers = runtime_workers(threads, cores);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(workers)
         .max_blocking_threads(WP3_RUNTIME_MAX_BLOCKING_THREADS)
@@ -1726,9 +1747,7 @@ fn build_wp3_runtime_owned(
 }
 
 /// The one runtime of this process. Its first root decides how many workers it has.
-fn production_runtime_handle(
-    write_connections: u32,
-) -> Result<tokio::runtime::Handle, DurabilityError> {
+fn production_runtime_handle(threads: u32) -> Result<tokio::runtime::Handle, DurabilityError> {
     if let Some(runtime) = PRODUCTION_RUNTIME.get() {
         return Ok(runtime.handle().clone());
     }
@@ -1742,7 +1761,7 @@ fn production_runtime_handle(
     }
 
     PRODUCTION_RUNTIME
-        .set(build_wp3_runtime_owned(write_connections)?)
+        .set(build_wp3_runtime_owned(threads)?)
         .map_err(|_| DurabilityError::RootNotReady)?;
     Ok(PRODUCTION_RUNTIME
         .get()
@@ -1998,12 +2017,12 @@ impl DurabilityRoot {
             sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>();
 
         let runtime = if production {
-            RootRuntime::Dedicated(production_runtime_handle(writes.connections)?)
+            RootRuntime::Dedicated(production_runtime_handle(writes.runtime_threads)?)
         } else {
             #[cfg(any(test, feature = "test-support"))]
             {
                 RootRuntime::OwnedTestFixture {
-                    runtime: Arc::new(build_wp3_runtime_owned(writes.connections)?),
+                    runtime: Arc::new(build_wp3_runtime_owned(writes.runtime_threads)?),
                     quest_clock: quest_clock::new(),
                 }
             }
@@ -4150,7 +4169,9 @@ where
     tokio::time::timeout_at(deadline, send())
         .await
         .map_err(|_| HolderCommitError::OutcomeUnknown)?
-        .map_err(HolderCommitError::Commit)
+        .map_err(HolderCommitError::Commit)?;
+    write_figures::committed();
+    Ok(())
 }
 
 pub async fn connect(database_url: &str, max_connections: u32) -> Result<PgPool, DurabilityError> {
@@ -4325,15 +4346,20 @@ pub(super) async fn lock_admission_domain(
 pub(super) async fn lock_admission_relations(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<(), DurabilityError> {
-    if let Some(keys) = pass_locks::shared_keys() {
-        return pass_locks::lock_shared(transaction, &keys, SHARED_ADMISSION_RELATIONS_LOCK).await;
-    }
-    // Lexical order, complete current ledger. Immediate FK/unique/index work on
-    // these relations cannot introduce a new competing writer/row lock after L.
-    sqlx::query(ADMISSION_RELATIONS_LOCK)
-        .execute(&mut **transaction)
-        .await?;
-    Ok(())
+    let started = Instant::now();
+    let locked = if let Some(keys) = pass_locks::shared_keys() {
+        pass_locks::lock_shared(transaction, &keys, SHARED_ADMISSION_RELATIONS_LOCK).await
+    } else {
+        // Lexical order, complete current ledger. Immediate FK/unique/index work on
+        // these relations cannot introduce a new competing writer/row lock after L.
+        sqlx::query(ADMISSION_RELATIONS_LOCK)
+            .execute(&mut **transaction)
+            .await
+            .map(drop)
+            .map_err(DurabilityError::from)
+    };
+    write_figures::locks_answered(started);
+    locked
 }
 
 /// Waits until every session-fenced writer of `session` has committed or rolled back, so that a

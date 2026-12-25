@@ -212,6 +212,8 @@ impl ChannelJournal {
     ) -> bool {
         let (mut out, mut sent) = (Vec::new(), false);
         loop {
+            // Nothing for one free stream is nothing for the next one either.
+            let mut nothing_new = false;
             for stream in 0..streams {
                 if !may_start() {
                     break;
@@ -219,17 +221,23 @@ impl ChannelJournal {
                 if out.iter().any(|(busy, _)| *busy == stream) {
                     continue;
                 }
-                let next = self.with(|list| list.cut(stream, true, &mut new_id));
-                if let Some(save) = next.flatten() {
-                    let send = async move {
-                        let settled = self.send(store, owner, sequencer, save).await;
-                        if matches!(settled, Some(Settled::Again)) {
-                            tokio::time::sleep(self.timing.retry).await;
-                        }
-                    };
-                    out.push((stream, Box::pin(send)));
-                    sent = true;
-                }
+                let next = self.with(|list| {
+                    (!nothing_new || list.has_sent(stream))
+                        .then(|| list.cut(stream, true, &mut new_id))
+                        .flatten()
+                });
+                let Some(save) = next.flatten() else {
+                    nothing_new = true;
+                    continue;
+                };
+                let send = async move {
+                    let settled = self.send(store, owner, sequencer, save).await;
+                    if matches!(settled, Some(Settled::Again)) {
+                        tokio::time::sleep(self.timing.retry).await;
+                    }
+                };
+                out.push((stream, Box::pin(send)));
+                sent = true;
             }
             if out.is_empty() {
                 return sent;

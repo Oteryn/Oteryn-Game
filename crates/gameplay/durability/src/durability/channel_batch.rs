@@ -52,8 +52,9 @@ use std::time::{Duration, Instant};
 type Result<T> = std::result::Result<T, CharacterProgressionError>;
 
 const INVALID: CharacterProgressionError = CharacterProgressionError::InvalidInput;
-/// The most saves of one scope at once. Each has its own stream of numbers.
-pub const SAVE_STREAMS: usize = 7;
+/// The most saves of one scope at once: one for each write connection but the one that is kept for
+/// waiting players. Each has its own stream of numbers (migration 5286).
+pub const SAVE_STREAMS: usize = 63;
 /// The most Characters and kills of one save. A longer list is saved in several.
 pub const MAX_BATCH_CHARACTERS: usize = 1_024;
 pub const MAX_BATCH_KILLS: usize = 2_048;
