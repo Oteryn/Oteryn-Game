@@ -2691,19 +2691,38 @@ async fn player_spell(
         return Err(format!("{words}: compiled spell requires player teacher acquisition; no teacher route implemented in this journey").into());
     }
     let observed_level = level(client).await?;
-    let before = client
-        .actor_vitals()
-        .copied()
-        .ok_or("caster vitals absent")?;
-    let result = client
-        .cast_spell(player_spell_index(book, words)?, target, aim)
-        .await?;
+    let index = player_spell_index(book, words)?;
+    // The typed outcome folds a busy refusal into Rejected, so the raw reply tells them apart.
+    // Busy changed nothing: the same cast is sent again within the bound of
+    // `command_unless_busy`. Any other refusal fails with its payload.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let (before, result, reply) = loop {
+        let before = client
+            .actor_vitals()
+            .copied()
+            .ok_or("caster vitals absent")?;
+        client.session_mut().capture_command_result();
+        let result = client.cast_spell(index, target, aim).await?;
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("cast result frame was not retained")?;
+        let (_, reply) =
+            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+        let busy = reply.status == CommandStatus::Rejected
+            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        if !busy || tokio::time::Instant::now() >= deadline {
+            break (before, result, reply);
+        }
+        evidence(&format!("PLAYER_SPELL busy words={words:?}, sent again"));
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     let crate::spell::ManaCost::Fixed(cost) = spell.mana else {
         return Err("combat journey requires the pinned fixed mana cost".into());
     };
     if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast
     {
-        return Err(format!("{words} native player cast refused: {:?}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, spell.level, before.mana, spell.vocations, spell.premium).into());
+        return Err(format!("{words} native player cast refused: {:?} status={:?} payload={:?}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, reply.status, reply.payload, spell.level, before.mana, spell.vocations, spell.premium).into());
     }
     if result.actor_vitals_delta.as_ref().is_none_or(|delta| {
         delta.server_sequence == 0
