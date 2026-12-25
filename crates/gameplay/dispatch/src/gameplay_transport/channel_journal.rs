@@ -394,6 +394,19 @@ impl ChannelJournal {
             .push_loot(item, from, after, Instant::now())
     }
 
+    /// As [`ChannelJournal::record_loot`] for one action on several corpses: each as it was
+    /// planned from, and as the action leaves it.
+    pub fn record_quick_loot(
+        &self,
+        item: QueuedItem,
+        carried: (&Arc<ItemUseInventory>, ItemUseInventory),
+        corpses: Vec<(Arc<CorpseCopy>, CorpseCopy)>,
+    ) -> Result<(), NotRecorded> {
+        self.lock()
+            .ok_or(NotRecorded::Off)?
+            .push_quick_loot(item, carried, corpses, Instant::now())
+    }
+
     /// What the corpse holds now, unsaved loot included. `None` when memory does not know it.
     #[must_use]
     pub fn corpse(&self, corpse: [u8; 16]) -> Option<Arc<CorpseCopy>> {

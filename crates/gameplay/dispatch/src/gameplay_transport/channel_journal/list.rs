@@ -993,19 +993,39 @@ impl List {
         (after, left): (ItemUseInventory, CorpseCopy),
         now: Instant,
     ) -> Result<(), NotRecorded> {
-        let id = from_corpse.corpse;
-        if left.corpse != id
-            || !self
-                .corpses
-                .get(&id)
-                .is_some_and(|known| Arc::ptr_eq(&known.copy, from_corpse))
-        {
+        self.push_quick_loot(
+            item,
+            (from, after),
+            vec![(Arc::clone(from_corpse), left)],
+            now,
+        )
+    }
+
+    /// As [`Self::push_loot`] for one action on several corpses: each as it was planned from, and
+    /// as the action leaves it.
+    pub(super) fn push_quick_loot(
+        &mut self,
+        item: QueuedItem,
+        (from, after): (&Arc<ItemUseInventory>, ItemUseInventory),
+        corpses: Vec<(Arc<CorpseCopy>, CorpseCopy)>,
+        now: Instant,
+    ) -> Result<(), NotRecorded> {
+        let current = corpses.iter().all(|(planned, left)| {
+            left.corpse == planned.corpse
+                && self
+                    .corpses
+                    .get(&planned.corpse)
+                    .is_some_and(|known| Arc::ptr_eq(&known.copy, planned))
+        });
+        if !current {
             return Err(NotRecorded::Differs);
         }
         self.push_item(item, from, after, now)?;
-        self.corpse_reads.remove(&id);
-        if let Some(known) = self.corpses.get_mut(&id) {
-            known.copy = Arc::new(left);
+        for (_, left) in corpses {
+            self.corpse_reads.remove(&left.corpse);
+            if let Some(known) = self.corpses.get_mut(&left.corpse) {
+                known.copy = Arc::new(left);
+            }
         }
         Ok(())
     }

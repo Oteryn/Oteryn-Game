@@ -26,6 +26,7 @@ use crate::durability::item_use::ItemUseInventory;
 use tokio::time::Instant;
 
 mod loot;
+mod quick_loot;
 
 /// How far from a player a command may use an item on the Ground.
 const DROP_REACH: u32 = 8;

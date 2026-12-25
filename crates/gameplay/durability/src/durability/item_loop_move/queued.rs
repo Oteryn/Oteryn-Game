@@ -8,8 +8,9 @@
 //!
 //! Only the backpack tree is planned here, a drop of a plain item from it, and the pickup of a
 //! drop that is not saved yet ([`plan_dropped_pickup`]). The caller proves that the tile of a drop
-//! is a plain one with room. Every other pickup, a depot, a corpse, an Inbox, a House and
-//! equipment have owners, limits or derived values that only their transaction decides.
+//! is a plain one with room. [`quick_loot`] empties corpses with the same rules. Every other
+//! pickup, a depot, an Inbox, a House and equipment have owners, limits or derived values that
+//! only their transaction decides.
 use super::*;
 use crate::durability::item_mint_audit::{Type2Transaction, check_uuid_v7};
 use crate::durability::item_queue::{
@@ -19,6 +20,8 @@ use crate::durability::item_use::ItemUseInventory;
 use crate::durability::spell_owner_commit::SpellLane;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+
+pub mod quick_loot;
 
 /// The ids and results of a move as they were shown to the player.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -262,34 +265,16 @@ pub fn plan_dropped_pickup<C: ItemLoopContent>(
         definition: lying.definition.clone(),
         quantity: lying.quantity,
     };
-    // Their pickup starts a timer, or is undone by the server, and only the transaction knows it.
-    let special = [
-        first_move_decay::MIMAR_CRYSTAL_KEY,
-        crate::durability::world_event::bank_robbery::BAG,
-    ]
-    .contains(&source.definition.production_key.as_str());
     let into_the_pouch = match request.destination {
         LoopDestination::MainBackpack => false,
-        LoopDestination::Container(parent) => inventory
-            .nested
-            .iter()
-            .map(|(_, entry)| &entry.item)
-            .chain(
-                inventory
-                    .backpack
-                    .iter()
-                    .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
-            )
-            .any(|item| {
-                item.item_instance_id == parent && item.definition.production_key == GOLD_POUCH
-            }),
+        LoopDestination::Container(parent) => is_carried_pouch(inventory, parent),
         LoopDestination::Ground(_) => true,
     };
     let weight = content.weight_of(&source.definition).ok().and_then(|unit| {
         crate::durability::item_transfer::queued::carried_weight(inventory, content)?
             .checked_add(u64::from(unit) * u64::from(source.quantity))
     });
-    if special
+    if only_its_transaction_knows(&source.definition)
         || into_the_pouch
         || request.item != source.item_instance_id
         || request.pickup_cell.as_ref() != Some(&lying.ground.spatial_position)
@@ -318,7 +303,32 @@ pub fn plan_dropped_pickup<C: ItemLoopContent>(
     }
 }
 
-/// `lifted` lies on the Ground: the source is not in the tree then.
+/// The pickup of such an item starts a timer, or is undone by the server.
+fn only_its_transaction_knows(definition: &TypedDefinitionRef) -> bool {
+    [
+        first_move_decay::MIMAR_CRYSTAL_KEY,
+        crate::durability::world_event::bank_robbery::BAG,
+    ]
+    .contains(&definition.production_key.as_str())
+}
+
+fn is_carried_pouch(inventory: &ItemUseInventory, item: [u8; 16]) -> bool {
+    inventory
+        .nested
+        .iter()
+        .map(|(_, entry)| &entry.item)
+        .chain(
+            inventory
+                .backpack
+                .iter()
+                .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
+        )
+        .any(|carried| {
+            carried.item_instance_id == item && carried.definition.production_key == GOLD_POUCH
+        })
+}
+
+/// `lifted` lies on the Ground or in a corpse: the source is not in the tree then.
 fn plan<C: ItemLoopContent>(
     inventory: &ItemUseInventory,
     content: &C,
