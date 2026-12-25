@@ -12650,7 +12650,7 @@
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z08-x125-y124.b3:1:sha256:b37687ad30db1d15d0ce2af67348a70d979a9b61e002123e7b6547ecaf9cfc3a",
+        "content/world/placements/region-z08-x125-y124.b3:1:sha256:cbb2eca618440962928676ed2b29da36529527c38f676ee5214a74cbc3e6be5b",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
     },
@@ -12732,7 +12732,7 @@
       "success_message": "The Lich Knight encounter is settled. Your expedition may continue.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z08-x125-y124.b3:1:sha256:b37687ad30db1d15d0ce2af67348a70d979a9b61e002123e7b6547ecaf9cfc3a",
+        "content/world/placements/region-z08-x125-y124.b3:1:sha256:cbb2eca618440962928676ed2b29da36529527c38f676ee5214a74cbc3e6be5b",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
     },
@@ -13036,7 +13036,7 @@
       "success_message": "The spectral trail leads you back to the Lich Knights.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z08-x125-y124.b3:1:sha256:b37687ad30db1d15d0ce2af67348a70d979a9b61e002123e7b6547ecaf9cfc3a",
+        "content/world/placements/region-z08-x125-y124.b3:1:sha256:cbb2eca618440962928676ed2b29da36529527c38f676ee5214a74cbc3e6be5b",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ]
     },
@@ -13098,7 +13098,7 @@
       "success_message": "King Zelos is defeated. Investigate the Cobra Bastion.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5",
-        "content/world/placements/region-z08-x125-y124.b3:1:sha256:b37687ad30db1d15d0ce2af67348a70d979a9b61e002123e7b6547ecaf9cfc3a",
+        "content/world/placements/region-z08-x125-y124.b3:1:sha256:cbb2eca618440962928676ed2b29da36529527c38f676ee5214a74cbc3e6be5b",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ],
       "state_ops": [
