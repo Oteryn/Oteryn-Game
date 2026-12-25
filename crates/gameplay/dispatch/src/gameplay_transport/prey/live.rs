@@ -1,5 +1,6 @@
 use super::*;
 use crate::gameplay_transport::AdmissionRetryBudget;
+use crate::gameplay_transport::connection::AdmittedSession;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::durability::prey::{PreyCheckpoint, PreyCheckpointBatch};
@@ -49,6 +50,46 @@ impl ChannelSpellStates {
         for state in &mut self.prey {
             if state.actor == actor && state.session == source { state.session = destination; }
         }
+        for entry in &mut self.prey_deferred {
+            if entry.runtime_actor == Some(actor) && entry.game_session_id == source {
+                entry.game_session_id = destination;
+            }
+        }
+    }
+
+    /// Remember an admitted session whose Prey is not loaded. Installing the actor's Prey
+    /// ends it.
+    pub(in crate::gameplay_transport) fn defer_prey(&mut self, admitted: AdmittedSession) {
+        self.prey_deferred
+            .retain(|entry| entry.runtime_actor != admitted.runtime_actor);
+        self.prey_deferred.push(admitted);
+    }
+
+    pub(in crate::gameplay_transport) fn prey_is_deferred(&self, session: GameSessionId) -> bool {
+        self.prey_deferred
+            .iter()
+            .any(|entry| entry.game_session_id == session)
+    }
+
+    /// The next deferred session that still controls its actor. It goes to the back, so one
+    /// that keeps failing never holds up the others.
+    pub(in crate::gameplay_transport) fn next_deferred_prey(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+    ) -> Option<AdmittedSession> {
+        self.prey_deferred.retain(|entry| {
+            entry.runtime_actor.is_some_and(|actor| {
+                runtime
+                    .player_control_facts(actor, entry.game_session_id)
+                    .is_ok()
+                    || runtime
+                        .house_player_control_facts(actor, entry.game_session_id)
+                        .is_ok()
+            })
+        });
+        let next = *self.prey_deferred.first()?;
+        self.prey_deferred.rotate_left(1);
+        Some(next)
     }
 
     pub(in crate::gameplay_transport) fn clear_prey(&mut self, session: GameSessionId) {
@@ -97,6 +138,7 @@ impl ChannelSpellStates {
 
     fn install_admitted_prey(&mut self, actor: ExactActorRef, session: GameSessionId,
         reply: wire::Reply, permanent: [bool; 3], defense_mode: PreyDefenseMode) {
+        self.prey_deferred.retain(|entry| entry.runtime_actor != Some(actor));
         if let Some(p) = self
             .prey
             .iter_mut()

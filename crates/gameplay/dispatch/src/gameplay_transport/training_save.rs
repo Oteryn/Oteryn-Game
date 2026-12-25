@@ -114,6 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ = cadence.tick() => {}
                 () = self.states.training_checkpoint_due.notified() => {}
             }
+            Box::pin(self.run_deferred_prey_load()).await;
             let now = self.owner_now().get();
             let due: Vec<_> = self
                 .states

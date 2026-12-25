@@ -1275,6 +1275,14 @@
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
     },
     {
+      "event": "prey_load_deferred",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "An entering player's Prey could not be loaded within its window because the database stayed busy. The login goes on, Prey commands answer busy, and the periodic pass or the next Prey command loads it. Connection trace in the log envelope; no player identifiers."
+    },
+    {
       "event": "prey_store_delivery_unresolved",
       "level": "warn",
       "span": false,
