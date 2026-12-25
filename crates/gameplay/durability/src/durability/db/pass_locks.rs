@@ -13,7 +13,6 @@
 use super::format_trace;
 use crate::domain::CharacterId;
 use crate::durability::DurabilityError;
-use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use crate::foundation::RuntimeScopeRefV1;
 use std::cell::Cell;
 use std::future::Future;

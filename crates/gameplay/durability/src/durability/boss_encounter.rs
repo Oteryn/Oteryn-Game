@@ -5,9 +5,7 @@
 
 use super::DurabilityError;
 use super::character_authority::assert_recovery_fence;
-use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
-};
+use super::db::lock_admission_relations;
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation, scope_key};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 #[cfg(test)]

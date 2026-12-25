@@ -123,7 +123,8 @@ pub(in crate::durability) async fn observe_talisman(
     fence: CurrentCharacterGameplayFence,
 ) -> Result<BountyTalismanSnapshot, DurabilityError> {
     let character = fence.character_id.as_bytes();
-    let world = fence.runtime_scope.world_id().as_bytes();
+    let world = fence.runtime_scope.world_id();
+    let world = world.as_bytes();
     let Some(data) = read_board(tx, character, world, board_sql!()).await? else {
         return Ok(BountyTalismanSnapshot::default());
     };
