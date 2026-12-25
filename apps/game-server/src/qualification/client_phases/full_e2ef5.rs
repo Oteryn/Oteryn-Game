@@ -3212,7 +3212,7 @@ async fn unequip_hands(client: &mut DevClientSession) -> TestResult {
     unequip(client, &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand]).await
 }
 
-async fn unequip(
+pub(super) async fn unequip(
     client: &mut DevClientSession,
     slots: &[oteryn_protocol_oteryn::item_view::EquipmentSlot],
 ) -> TestResult {
@@ -3830,6 +3830,18 @@ async fn challenge(
             );
         }
         row.pass("expiry-normal-targeting", expiry);
+        // The way home is a narrow sewer passage, and a player who stands in it never leaves by
+        // itself. Whoever is nearer to the town goes first.
+        let steps_home = |from: TilePos| {
+            town_action_route(world, from, |at| at == TOWN, true).map(|path| path.len())
+        };
+        let peer_steps = steps_home(tile(peer.world_spatial().actor_position)?);
+        let caster_steps = steps_home(cell);
+        if let (Some(peer_steps), Some(caster_steps)) = (peer_steps, caster_steps)
+            && peer_steps <= caster_steps
+        {
+            with_idle_observer(client, return_to_protection_zone(&mut peer, world)).await?;
+        }
         with_idle_observer(&mut peer, combat_rejoin(row, client, clients, world, 0xc6)).await
     })
     .await

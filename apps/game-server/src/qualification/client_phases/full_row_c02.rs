@@ -463,8 +463,22 @@ async fn attack_damage(
         }
     }
 }
-fn bow_debit(previous: &mut u64, current: u64) -> bool {
-    if previous.checked_sub(current) != Some(1) {
+/// The most shots an attack that was open for `open` can have fired: one at once and one more per
+/// full attack interval of the server (`swing` in `gameplay_transport/attack/drain.rs`).
+fn most_shots(open: Duration) -> TestResult<u64> {
+    let interval = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
+        .ok_or("attack-constants-absent")?
+        .attack_interval_micros();
+    let intervals = u64::try_from(open.as_micros())?
+        .checked_div(interval)
+        .ok_or("attack-interval-is-zero")?;
+    Ok(intervals.saturating_add(1))
+}
+
+/// Takes the new arrow count. A shot costs one arrow, but the inventory view can come late and
+/// show several shots in one frame: no more arrows may be gone than `shots` can have been fired.
+fn bow_debit(previous: &mut u64, current: u64, start: u64, shots: u64) -> bool {
+    if current >= *previous || start.checked_sub(current).is_none_or(|spent| spent > shots) {
         return false;
     }
     *previous = current;
@@ -474,19 +488,35 @@ fn bow_debit(previous: &mut u64, current: u64) -> bool {
 #[test]
 fn bow_miss_then_hit_spends_one_arrow_per_attempt() {
     let mut remaining = 10;
-    assert!(bow_debit(&mut remaining, 9));
-    assert!(bow_debit(&mut remaining, 8));
-    assert!(!bow_debit(&mut remaining, 6));
-    assert!(!bow_debit(&mut remaining, 9));
+    assert!(!bow_debit(&mut remaining, 8, 10, 1));
+    assert!(bow_debit(&mut remaining, 9, 10, 1));
+    assert!(bow_debit(&mut remaining, 8, 10, 2));
+    assert!(!bow_debit(&mut remaining, 6, 10, 3));
+    assert!(!bow_debit(&mut remaining, 9, 10, 3));
     assert_eq!(remaining, 8);
+    // One late frame shows two shots, which need a full attack interval between them.
+    assert!(bow_debit(&mut remaining, 6, 10, 4));
 }
 
-async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResult<(u64, u64)> {
+#[test]
+fn a_second_shot_needs_a_full_attack_interval() -> TestResult {
+    assert_eq!(most_shots(Duration::from_millis(1_999))?, 1);
+    assert_eq!(most_shots(Duration::from_millis(2_000))?, 2);
+    Ok(())
+}
+
+/// The first shot, up to its accepted stop. The last value is the number of shots that can still
+/// be missing in the inventory view then.
+async fn bow_shot(
+    client: &mut DevClientSession,
+    arrows: NonZeroU32,
+) -> TestResult<((u64, u64), u64)> {
     let attacker = own(client)?;
     let victim = target(client)?;
     let before_health = target_health(client, victim).ok_or("bow-target-health-absent")?;
     let before = count(client, arrows)?;
     client.take_events();
+    let opened = tokio::time::Instant::now();
     let reply = client.session_mut().attack_target(Some(&victim)).await?;
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("bow-attack-reply={reply:?}").into());
@@ -502,8 +532,9 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
                 SessionEvent::Inventory(delta) => {
                     let observed = inventory_count(&delta.value, arrows);
                     if observed != remaining {
-                        if !bow_debit(&mut remaining, observed) {
-                            return Err(format!("bow-invalid-arrow-debit:remaining={remaining}:observed={observed}").into());
+                        let shots = most_shots(opened.elapsed())?;
+                        if !bow_debit(&mut remaining, observed, before, shots) {
+                            return Err(format!("bow-invalid-arrow-debit:before={before}:remaining={remaining}:observed={observed}:most-shots={shots}").into());
                         }
                         inventory_sequence = delta.server_sequence;
                     }
@@ -522,22 +553,63 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
             && damage_sequence != 0
             && target_health(client, victim).is_none_or(|health| health < before_health)
         {
-            return Ok((inventory_sequence, damage_sequence));
+            stop(client).await?;
+            let unseen = most_shots(opened.elapsed())?.saturating_sub(before - remaining);
+            return Ok(((inventory_sequence, damage_sequence), unseen));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("bow-shot-timeout:reply={reply:?}:before={before}:after={}:inventory-sequence={inventory_sequence}:damage-sequence={damage_sequence}", count(client,arrows)?).into());
         }
     }
 }
-async fn consume_one_arrow(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResult {
+/// Attacks until the arrow count falls, then stops. `unseen` is the number of shots of the attack
+/// before this one that its inventory frames may not have shown yet; it returns the same for this
+/// attack.
+async fn consume_arrows(
+    client: &mut DevClientSession,
+    arrows: NonZeroU32,
+    unseen: u64,
+) -> TestResult<u64> {
     let victim = target(client)?;
     let before = count(client, arrows)?;
     client.take_events();
+    let opened = tokio::time::Instant::now();
     let reply = client.session_mut().attack_target(Some(&victim)).await?;
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("arrow-drain-attack-reply={reply:?}").into());
     }
-    if let Err(error) = wait_count(client, arrows, before - 1).await {
+    let deadline = opened + Duration::from_secs(6);
+    let mut remaining = before;
+    let mut failure = None;
+    while remaining == before && failure.is_none() {
+        for event in client.take_events() {
+            let SessionEvent::Inventory(delta) = event else {
+                continue;
+            };
+            let observed = inventory_count(&delta.value, arrows);
+            if observed == remaining {
+                continue;
+            }
+            let shots = most_shots(opened.elapsed())?.saturating_add(unseen);
+            if !bow_debit(&mut remaining, observed, before, shots) {
+                failure = Some(format!(
+                    "invalid-arrow-debit:remaining={remaining}:observed={observed}:most-shots={shots}"
+                ));
+                break;
+            }
+        }
+        if remaining == before && failure.is_none() {
+            if tokio::time::Instant::now() >= deadline {
+                failure = Some(format!(
+                    "inventory-delta-timeout:item={arrows}:observed={}",
+                    count(client, arrows)?
+                ));
+            } else {
+                client.service_liveness(Duration::from_millis(25)).await?;
+            }
+        }
+    }
+    if let Some(error) = failure {
         // An accepted attack that never shoots: say which target it was and where it stands.
         let target = client
             .world_entities()
@@ -550,7 +622,8 @@ async fn consume_one_arrow(client: &mut DevClientSession, arrows: NonZeroU32) ->
         )
         .into());
     }
-    stop(client).await
+    stop(client).await?;
+    Ok(most_shots(opened.elapsed())?.saturating_sub(before - remaining))
 }
 async fn stop(client: &mut DevClientSession) -> TestResult {
     let r = client.session_mut().attack_target(None).await?;
@@ -602,11 +675,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     equip(&mut client, arrow, EquipmentSlot::Ammo).await?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let bow_xp_before = experience(&mut client).await?;
-    let damage = bow_shot(&mut client, arrow).await?;
-    stop(&mut client).await?;
+    let (damage, mut unseen) = bow_shot(&mut client, arrow).await?;
     while count(&client, arrow)? > 0 {
         travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
-        consume_one_arrow(&mut client, arrow).await?;
+        unseen = consume_arrows(&mut client, arrow, unseen).await?;
     }
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
     let bow_xp = experience(&mut client).await?;
