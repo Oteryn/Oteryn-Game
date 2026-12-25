@@ -228,6 +228,7 @@ mod tests {
     use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
     use crate::map::boot::BundleCollisionIndexExt;
     use crate::map::boot::tests::door_world;
+    use oteryn_simulation_determinism::SemanticTimeMicros;
 
     type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
