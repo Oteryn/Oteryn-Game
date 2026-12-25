@@ -7,12 +7,16 @@ import re
 import sys
 from pathlib import Path
 
-from import_cyclopedia_global import apply_profile_weights
-from event_item_actions import PIN, table
-from compact_record_json import encode
 from audit_house_decoration_sources import (
-    ROTATION_EXCEPTIONS, SOURCE_HASHES, current_appearances, donor_rotations,
+    ROTATION_EXCEPTIONS,
+    SOURCE_HASHES,
+    current_appearances,
+    donor_rotations,
+    furniture_seed_ids,
 )
+from compact_record_json import encode
+from event_item_actions import PIN, table
+from import_cyclopedia_global import apply_profile_weights
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/content-schema/native-gameplay'))
@@ -267,7 +271,9 @@ def capture(crystal, canary, *, expand_rotations=True):
         raise ValueError('HOUSE_WRAP_XML_SOURCE_DRIFT')
     item_definitions = read('src/items/items_definitions.hpp')
     item_parse_header = read('src/items/functions/item/item_parse.hpp')
-    enum_body = re.search(r'enum ItemTypes_t\s*\{(.*?)\};', item_definitions, re.S)[1]
+    enum_body = re.search(
+        r"enum ItemTypes_t\s*\{(.*?)\};", item_definitions, re.DOTALL
+    )[1]
     enum_body = re.sub(r'//[^\n]*', '', enum_body)
     ordinal = -1
     carpet_type = None
@@ -285,8 +291,7 @@ def capture(crystal, canary, *, expand_rotations=True):
     engine = read('src/game/game.cpp')
     if 'const ItemType &newType = Item::items[newId];\n\tif (newType.id == 0) {\n\t\treturn item;' not in engine:
         raise ValueError('HOUSE_TRANSFORM_INVALID_TARGET_SOURCE_DRIFT')
-    furniture = (ROOT / 'crates/gameplay/dispatch/src/gameplay_transport/furniture_catalog.rs').read_text()
-    pending = {int(n) for row in re.findall(r'\((\d+), (\d+)(?:, (\d+))?\)', furniture) for n in row if n}
+    pending = furniture_seed_ids()
     line_ids = {}
     for line, text in enumerate(xml_raw.decode().splitlines(), 1):
         match = re.search(r'<item id="(\d+)"', text)
@@ -471,7 +476,8 @@ def apply_source_beds(records, xml, bindings):
                 female = int(attribute.get('value'))
                 if male == 0:
                     male = female
-        def target(value):
+
+        def target(value, item=item):
             if not value:
                 value = free.get(item, 0)
             if not value or value not in xml or source.attrs(xml[value]).get('type') != 'bed':
@@ -501,8 +507,9 @@ def apply_bed_semantics(records, overlay):
 
 def apply_top_order(records, overlay):
     """Crystal items.cpp:203-208 source facts survive richer specialized profiles."""
-    from qready1_reward_profiles import IDS as reward_ids
     from authored_static_item_constructors import SOURCE as authored_source
+    from qready1_reward_profiles import IDS as reward_ids
+
     reward_ids = {str(value) for value in reward_ids}
     for row in records:
         item = row['production_definition']['production_key'].removeprefix('oteryn:item.tibia.i')
