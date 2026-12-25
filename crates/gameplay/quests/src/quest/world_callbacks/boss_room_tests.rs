@@ -171,3 +171,36 @@ fn a_text_is_kept_once() {
         interned(&String::from("The minion gains greater power!"))
     ));
 }
+
+#[test]
+fn every_rule_part_refuses_its_wrong_value() {
+    let boss = "oteryn:creature.the_shatterer";
+    let with = |rule: Value| {
+        let mut row = shatterer();
+        row["phase"]["boss_room"]["fight"]["rules"] = json!([rule]);
+        accepted(row)
+    };
+    let tell = json!([{"tell": {"text": "x"}}]);
+    let when = |when: Value| with(json!({"when": when, "actions": tell}));
+    let only = |condition: Value| {
+        with(json!({"when": {"hurt": {"creature": boss}}, "only_if": [condition], "actions": tell}))
+    };
+    let act = |action: Value| with(json!({"when": "start", "actions": [action]}));
+    let (low, high) = (at(33398, 32410), at(33402, 32414));
+    for (right, wrong) in [
+        (when(json!({"full": {"creature": boss}})), when(json!({"full": {"creature": "oteryn:creature.nobody"}}))),
+        (when(json!({"step": {"creature": boss, "item": 28951}})), when(json!({"step": {"creature": boss, "item": 0}}))),
+        (when(json!({"appears": {"creatures": [boss]}})), when(json!({"appears": {"creatures": []}}))),
+        (only(json!({"health": {"creature": boss, "min": 1, "max": 2}})), only(json!({"health": {"creature": boss, "min": 3, "max": 2}}))),
+        (only(json!({"on": {"creature": boss, "item": 9192}})), only(json!({"on": {"creature": boss, "item": 0}}))),
+        (only(json!({"place": {"min": low, "max": high}})), only(json!({"place": {"min": high, "max": low}}))),
+        (act(json!({"mark": {"mark": "fed", "for_ms": 1000}})), act(json!({"mark": {"mark": "fed", "for_ms": 999}}))),
+        (act(json!({"lower": {"creature": boss, "amount": 1}})), only(json!({"marked": {"mark": "never set", "on": true}}))),
+        (act(json!({"effect": {"at": {"items": {"min": low, "max": high, "item": 9192}}, "effect": 12}})), act(json!({"effect": {"at": "here", "effect": 12}}))),
+        (act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low}]}})), act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low, "item": 0}]}}))),
+        (act(json!({"relocate": {"creature": boss, "to": low}})), act(json!({"match": {"creature": boss, "other": boss}}))),
+    ] {
+        assert!(right);
+        assert!(!wrong);
+    }
+}

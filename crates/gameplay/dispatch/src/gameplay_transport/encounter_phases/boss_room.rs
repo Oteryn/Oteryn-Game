@@ -47,8 +47,8 @@ struct Member {
 enum Event {
     Start,
     Death(&'static str, MovementLocalPosition),
-    /// The creatures of this rule are all gone.
-    Cleared(usize),
+    /// The creatures of this rule are all gone, or there again.
+    Presence(usize),
     /// The last object of this rule was used.
     Used(usize, MovementLocalPosition),
     Health {
@@ -57,6 +57,8 @@ enum Event {
         health: i64,
         maximum: i64,
         lost: i64,
+        moved: bool,
+        healed: bool,
     },
 }
 
@@ -94,6 +96,8 @@ pub(super) struct RoomFight {
     deaths: BTreeMap<&'static str, u16>,
     saved: BTreeMap<&'static str, i64>,
     states: Vec<RuleState>,
+    /// Each mark and its end.
+    marks: BTreeMap<String, u64>,
     due: Vec<Due>,
     events: Vec<Event>,
     deadline: u64,
@@ -150,6 +154,7 @@ impl RoomFight {
             fallen: Vec::new(),
             deaths: BTreeMap::new(),
             saved: BTreeMap::new(),
+            marks: BTreeMap::new(),
             due: Vec::new(),
             events: vec![Event::Start],
             deadline: now_us.saturating_add(u64::from(room.limit_ms) * 1_000),
@@ -183,7 +188,7 @@ impl RoomFight {
     fn wins(&self, creature: &str) -> bool {
         self.room
             .current()
-            .is_some_and(|fight| fight.win.iter().any(|win| win.creature == creature))
+            .is_some_and(|fight| fight.win.iter().any(|win| win.names(creature)))
     }
 
     pub(super) fn victors(
@@ -214,9 +219,12 @@ impl RoomFight {
         }
         let done = self.room.current().is_some_and(|fight| {
             fight.win.iter().all(|win| {
-                self.deaths
-                    .get(win.creature.as_str())
-                    .is_some_and(|deaths| *deaths >= u16::from(win.deaths))
+                let deaths = self
+                    .deaths
+                    .iter()
+                    .filter(|(creature, _)| win.names(creature))
+                    .fold(0_u16, |sum, (_, deaths)| sum.saturating_add(*deaths));
+                deaths >= u16::from(win.deaths)
             })
         });
         if done && !self.won {
@@ -314,23 +322,25 @@ impl RoomFight {
         }
         self.leave_due(runtime, now_us);
         self.open_portal(runtime, stage, &players)?;
-        self.schedule(now_us);
+        self.schedule(stage, now_us);
         self.run_due(runtime, stage, &players, now_us, feedback);
-        self.watch_cleared();
+        self.watch_presence();
         Ok(true)
     }
 
-    fn watch_cleared(&mut self) {
+    fn watch_presence(&mut self) {
         for (index, (rule, state)) in self.rules.iter().zip(&mut self.states).enumerate() {
-            let BossWhen::Cleared { creatures } = &rule.when else {
-                continue;
+            let (creatures, wanted) = match &rule.when {
+                BossWhen::Cleared { creatures } => (creatures, false),
+                BossWhen::Appears { creatures } => (creatures, true),
+                _ => continue,
             };
             let living = self
                 .members
                 .iter()
                 .any(|member| creatures.iter().any(|name| name == member.creature));
-            if state.present && !living {
-                self.events.push(Event::Cleared(index));
+            if state.present != living && living == wanted {
+                self.events.push(Event::Presence(index));
             }
             state.present = living;
         }
@@ -426,12 +436,14 @@ impl RoomFight {
                 gone.push((member.actor, member.at));
                 continue;
             };
-            member.at = snapshot.position;
+            let moved = std::mem::replace(&mut member.at, snapshot.position) != snapshot.position;
             if snapshot.state.policy.definition_key != member.creature {
                 // One of the creature's own powers changed its form.
                 member.creature = interned(&snapshot.state.policy.definition_key);
                 member.health = snapshot.health;
             }
+            let healed = member.health < snapshot.health
+                && snapshot.health == snapshot.maximum_health;
             let lost = (member.health - snapshot.health).max(0);
             member.health = snapshot.health;
             self.events.push(Event::Health {
@@ -440,6 +452,8 @@ impl RoomFight {
                 health: snapshot.health,
                 maximum: snapshot.maximum_health,
                 lost,
+                moved,
+                healed,
             });
         }
         for (actor, at) in gone {
@@ -492,13 +506,34 @@ impl RoomFight {
     }
 
     /// Turn what happened since the last tick into due rules.
-    fn schedule(&mut self, now_us: u64) {
+    fn schedule(&mut self, stage: &Stage<'_>, now_us: u64) {
         for event in std::mem::take(&mut self.events) {
             for index in 0..self.rules.len() {
                 let (rule, state) = (&self.rules[index], &mut self.states[index]);
                 let place = match (&rule.when, &event) {
                     (BossWhen::Start, Event::Start) => None,
-                    (BossWhen::Cleared { .. }, Event::Cleared(of)) if *of == index => None,
+                    (
+                        BossWhen::Cleared { .. } | BossWhen::Appears { .. },
+                        Event::Presence(of),
+                    ) if *of == index => None,
+                    (
+                        BossWhen::Full { creature },
+                        Event::Health {
+                            creature: seen,
+                            at,
+                            healed: true,
+                            ..
+                        },
+                    ) if creature == seen => Some(*at),
+                    (
+                        BossWhen::Step { creature, item },
+                        Event::Health {
+                            creature: seen,
+                            at,
+                            moved: true,
+                            ..
+                        },
+                    ) if creature == seen && holds_item(stage, &self.placed, *at, *item) => Some(*at),
                     (BossWhen::Used { .. }, Event::Used(of, at)) if *of == index => Some(*at),
                     (
                         BossWhen::BelowPoints { creature, health },
@@ -612,7 +647,11 @@ impl RoomFight {
                 self.due.push(due);
                 continue;
             }
-            if rule.only_if.iter().all(|condition| self.holds(condition)) {
+            if rule
+                .only_if
+                .iter()
+                .all(|condition| self.holds(runtime, stage, (due.place, now_us), condition))
+            {
                 for action in &rule.actions {
                     let mut turn = Turn {
                         runtime,
@@ -652,6 +691,7 @@ impl RoomFight {
                 | BossAction::Remove { creature }
                 | BossAction::Heal { creature, .. }
                 | BossAction::Lower { creature, .. }
+                | BossAction::Match { creature, .. }
                 | BossAction::Guard { creature, .. }
                 | BossAction::Hold { creature, .. }
                 | BossAction::Relocate { creature, .. } => creature,
@@ -663,7 +703,13 @@ impl RoomFight {
         })
     }
 
-    fn holds(&self, condition: &BossCondition) -> bool {
+    fn holds(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        stage: &Stage<'_>,
+        (place, now_us): (Option<MovementLocalPosition>, u64),
+        condition: &BossCondition,
+    ) -> bool {
         let count = |creature: &String| {
             self.members
                 .iter()
@@ -672,6 +718,42 @@ impl RoomFight {
         };
         match condition {
             BossCondition::Alive { creature } => count(creature) > 0,
+            BossCondition::Place { min, max } => {
+                place.is_some_and(|place| between(place, *min, *max))
+            }
+            BossCondition::Marked { mark, on } => {
+                self.marks.get(mark).is_some_and(|end| now_us < *end) == *on
+            }
+            BossCondition::On { creature, item } => self
+                .members
+                .iter()
+                .any(|member| {
+                    member.creature == creature
+                        && holds_item(stage, &self.placed, member.at, *item)
+                }),
+            BossCondition::Health { creature, min, max } => self.members.iter().any(|member| {
+                member.creature == creature
+                    && (i64::from(*min)..=i64::from(*max)).contains(&member.health)
+            }),
+            BossCondition::Behind {
+                creature,
+                other,
+                points,
+            } => {
+                let part = |creature: &String| {
+                    let actor = *self.actors(creature).first()?;
+                    let snapshot = runtime.companion_snapshot(actor).ok()?;
+                    Some((
+                        i128::from(snapshot.health),
+                        i128::from(snapshot.maximum_health.max(1)),
+                    ))
+                };
+                let (Some((low, low_of)), Some((high, high_of))) = (part(creature), part(other))
+                else {
+                    return false;
+                };
+                (high * low_of - low * high_of) * 100 > i128::from(*points) * low_of * high_of
+            }
             BossCondition::Absent { creature } => count(creature) == 0,
             BossCondition::Within { creature, min, max } => self
                 .members
@@ -693,8 +775,21 @@ impl RoomFight {
     fn act(&mut self, turn: &mut Turn<'_, '_>, action: &BossAction) -> Result<(), CarrierError> {
         match action {
             BossAction::Spawn { creature, .. } => self.spawn(turn, creature, action)?,
-            BossAction::Become { from, to, health } => {
+            BossAction::Become {
+                from,
+                to,
+                health,
+                here,
+            } => {
                 for actor in self.actors(from) {
+                    if *here
+                        && !self
+                            .members
+                            .iter()
+                            .any(|member| member.actor == actor && Some(member.at) == turn.place)
+                    {
+                        continue;
+                    }
                     self.become_form(turn.runtime, actor, to, *health, turn.now_us)?;
                 }
             }
@@ -716,6 +811,19 @@ impl RoomFight {
                     let left = health - i64::from(*amount);
                     self.set_health(turn.runtime, actor, left, turn.now_us)?;
                 }
+            }
+            BossAction::Match { creature, other } => {
+                let Some(&other) = self.actors(other).first() else {
+                    return Ok(());
+                };
+                let health = turn.runtime.companion_snapshot(other)?.health;
+                for actor in self.actors(creature) {
+                    self.set_health(turn.runtime, actor, health, turn.now_us)?;
+                }
+            }
+            BossAction::Mark { mark, for_ms } => {
+                let end = turn.now_us.saturating_add(u64::from(*for_ms) * 1_000);
+                self.marks.insert(mark.clone(), end);
             }
             BossAction::Guard { creature, percent } => {
                 let rule = if *percent == 100 {
@@ -769,7 +877,7 @@ impl RoomFight {
                     }
                 }
             }
-            BossAction::Carry { moves } => carry(turn, moves)?,
+            BossAction::Carry { moves } => carry(turn, &self.placed, moves)?,
             BossAction::Place { at, item } => {
                 for &at in at {
                     if self.placed.insert((at, *item)) {
@@ -1020,6 +1128,11 @@ impl RoomFight {
                     .map(|at| super::opposed_forces::local(*at))
                     .collect();
             }
+            BossPlace::Items { min, max, item } => {
+                return square(*min, *max)
+                    .filter(|&at| holds_item(turn.stage, &self.placed, at, *item))
+                    .collect();
+            }
             BossPlace::Creature(creature) => {
                 return self
                     .members
@@ -1033,21 +1146,7 @@ impl RoomFight {
                 Some(at) => around(at, 3),
                 None => return Vec::new(),
             },
-            BossPlace::Area { min, max } => {
-                let (min, max) = (
-                    super::opposed_forces::local(*min),
-                    super::opposed_forces::local(*max),
-                );
-                (min.x..=max.x)
-                    .flat_map(|x| {
-                        (min.y..=max.y).map(move |y| MovementLocalPosition {
-                            x,
-                            y,
-                            floor: min.floor,
-                        })
-                    })
-                    .collect()
-            }
+            BossPlace::Area { min, max } => square(*min, *max).collect(),
         };
         let mut candidates: Vec<_> = candidates
             .into_iter()
@@ -1078,13 +1177,23 @@ struct Turn<'a, 'b> {
 }
 
 /// Every player's target follows from the tile before the shift.
-fn carry(turn: &mut Turn<'_, '_>, moves: &[BossMove]) -> Result<(), CarrierError> {
+fn carry(
+    turn: &mut Turn<'_, '_>,
+    placed: &BTreeSet<(Position, u16)>,
+    moves: &[BossMove],
+) -> Result<(), CarrierError> {
     let players = turn.stage.players(turn.runtime)?;
     let mut groups: Vec<_> = moves.iter().map(|step| (step, Vec::new())).collect();
     for player in players {
         if let Some((_, group)) = groups
             .iter_mut()
-            .find(|(step, _)| between(player.1.position(), step.min, step.max))
+            .find(|(step, _)| {
+                let at = player.1.position();
+                between(at, step.min, step.max)
+                    && step
+                        .item
+                        .is_none_or(|item| holds_item(turn.stage, placed, at, item))
+            })
         {
             group.push(player);
         }
@@ -1108,6 +1217,40 @@ fn swap(at: Position, from: u16, to: u16) -> Cue {
 
 fn part(health: i64, maximum: i64, percent: u8) -> bool {
     i128::from(health) * 100 <= i128::from(maximum) * i128::from(percent)
+}
+
+fn square(min: Position, max: Position) -> impl Iterator<Item = MovementLocalPosition> {
+    let (min, max) = (
+        super::opposed_forces::local(min),
+        super::opposed_forces::local(max),
+    );
+    (min.x..=max.x).flat_map(move |x| {
+        (min.y..=max.y).map(move |y| MovementLocalPosition {
+            x,
+            y,
+            floor: min.floor,
+        })
+    })
+}
+
+/// Whether the tile holds this object now, from the map or placed by the fight.
+fn holds_item(
+    stage: &Stage<'_>,
+    placed: &BTreeSet<(Position, u16)>,
+    at: MovementLocalPosition,
+    item: u16,
+) -> bool {
+    let (Ok(x), Ok(y), Some(floor)) = (
+        u16::try_from(at.x),
+        u16::try_from(at.y),
+        at.floor
+            .checked_neg()
+            .and_then(|floor| i8::try_from(floor).ok()),
+    ) else {
+        return false;
+    };
+    let at = Position { x, y, floor };
+    placed.contains(&(at, item)) || (stage.mirror)(at, [item; 4]).is_some()
 }
 
 fn between(at: MovementLocalPosition, min: Position, max: Position) -> bool {

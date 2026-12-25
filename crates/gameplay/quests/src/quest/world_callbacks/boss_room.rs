@@ -93,6 +93,15 @@ pub struct BossWin {
     pub creature: String,
     #[serde(default = "one")]
     pub deaths: u8,
+    /// Other forms of this creature; the death of any form counts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forms: Vec<String>,
+}
+
+impl BossWin {
+    pub fn names(&self, creature: &str) -> bool {
+        self.creature == creature || self.forms.iter().any(|form| form == creature)
+    }
 }
 
 /// The way out that opens with the victory.
@@ -142,6 +151,12 @@ pub enum BossWhen {
     BelowPoints { creature: String, health: u32 },
     /// Each time the last living one of these creatures is gone.
     Cleared { creatures: Vec<String> },
+    /// Each time one of these creatures is there after none was.
+    Appears { creatures: Vec<String> },
+    /// Each time the creature came to a tile that holds the object `item`.
+    Step { creature: String, item: u16 },
+    /// Each time the creature is back at full health.
+    Full { creature: String },
     /// Each time the creature lost this part of its maximum health; healing gives none back.
     Lost { creature: String, percent: u8 },
     /// Each second in which the creature lost health.
@@ -166,6 +181,24 @@ pub enum BossCondition {
         min: Position,
         max: Position,
     },
+    /// A living one stands on a tile that holds the object `item`.
+    On { creature: String, item: u16 },
+    /// The health part of `creature` is more than `points` percent below that of `other`.
+    Behind {
+        creature: String,
+        other: String,
+        points: u8,
+    },
+    /// A living one has between `min` and `max` health points.
+    Health {
+        creature: String,
+        min: u32,
+        max: u32,
+    },
+    /// The tile of the event lies in this rectangle.
+    Place { min: Position, max: Position },
+    /// The mark is set (`on`) or not set.
+    Marked { mark: String, on: bool },
     /// So many of them died in this fight.
     Deaths {
         creature: String,
@@ -181,6 +214,12 @@ pub enum BossPlace {
     Spots(Vec<Position>),
     /// Random free tiles of this rectangle.
     Area { min: Position, max: Position },
+    /// Every tile of this rectangle that holds the object `item`.
+    Items {
+        min: Position,
+        max: Position,
+        item: u16,
+    },
     /// The tile of each living one.
     Creature(String),
     /// Where the creature of the trigger stood or the used object stands; with a `count`
@@ -206,6 +245,9 @@ pub struct BossMove {
     pub min: Position,
     pub max: Position,
     pub to: Position,
+    /// Only the players on a tile that holds this object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<u16>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -232,6 +274,9 @@ pub enum BossAction {
         to: String,
         #[serde(default)]
         health: BossHealth,
+        /// Only the one on the tile of the event.
+        #[serde(default)]
+        here: bool,
     },
     /// Every living one leaves without a death; its health is saved.
     Remove {
@@ -245,6 +290,16 @@ pub enum BossAction {
     Lower {
         creature: String,
         amount: u32,
+    },
+    /// Give the creature as many health points as `other` has now.
+    Match {
+        creature: String,
+        other: String,
+    },
+    /// Remember this name for the given time; a new run starts the time again.
+    Mark {
+        mark: String,
+        for_ms: u32,
     },
     /// Damage reduction in percent; 100 is immune, 0 ends it.
     Guard {
@@ -342,7 +397,7 @@ impl BossRoom {
             .iter()
             .chain(self.rotation.iter().map(|day| &day.fight))
             .any(|fight| {
-                fight.boss == creature || fight.win.iter().any(|win| win.creature == creature)
+                fight.boss == creature || fight.win.iter().any(|win| win.names(creature))
             })
     }
 
@@ -459,6 +514,17 @@ impl BossFight {
                 _ => false,
             };
         }
+        let marks: BTreeSet<_> = self
+            .rules
+            .iter()
+            .flat_map(|rule| &rule.actions)
+            .filter_map(|action| match action {
+                BossAction::Mark { mark, .. } => Some(mark),
+                _ => None,
+            })
+            .collect();
+        // One creature belongs to one entry, or a single death would count twice.
+        let mut named = BTreeSet::new();
         (1..=16).contains(&monsters.len())
             && self.native.len() <= 16
             && monsters.iter().all(|monster| monster.alternatives.is_empty())
@@ -473,27 +539,33 @@ impl BossFight {
             && self
                 .win
                 .iter()
-                .all(|win| win.deaths > 0 && known.contains(win.creature.as_str()))
-            && self
-                .win
-                .iter()
-                .map(|win| &win.creature)
-                .collect::<BTreeSet<_>>()
-                .len()
-                == self.win.len()
+                .flat_map(|win| std::iter::once(&win.creature).chain(&win.forms))
+                .all(|creature| known.contains(creature.as_str()) && named.insert(creature))
+            && self.win.iter().all(|win| win.deaths > 0)
             && self.portal.is_none_or(|portal| {
                 in_room(portal.at) && (-15..=0).contains(&portal.to.floor) && portal.item > 0
             })
             && self.rules.len() <= MAX_RULES
-            && self.rules.iter().all(|rule| rule.valid(&known, in_room))
+            && self
+                .rules
+                .iter()
+                .all(|rule| rule.valid(&known, &marks, in_room))
     }
 }
 
 impl BossRule {
-    fn valid(&self, known: &BTreeSet<&str>, in_room: &dyn Fn(Position) -> bool) -> bool {
+    fn valid(
+        &self,
+        known: &BTreeSet<&str>,
+        marks: &BTreeSet<&String>,
+        in_room: &dyn Fn(Position) -> bool,
+    ) -> bool {
         let named = |creature: &String| known.contains(creature.as_str());
         let percent = |percent: &u8| (1..100).contains(percent);
-        let here = !matches!(self.when, BossWhen::Start | BossWhen::Cleared { .. });
+        let here = !matches!(
+            self.when,
+            BossWhen::Start | BossWhen::Cleared { .. } | BossWhen::Appears { .. }
+        );
         self.delay_ms <= MAX_LIMIT_MS
             && self.jitter_ms <= MAX_LIMIT_MS
             && self
@@ -514,10 +586,11 @@ impl BossRule {
                     percent: at,
                 } => named(creature) && percent(at),
                 BossWhen::BelowPoints { creature, health } => named(creature) && *health > 0,
-                BossWhen::Cleared { creatures } => {
+                BossWhen::Cleared { creatures } | BossWhen::Appears { creatures } => {
                     (1..=16).contains(&creatures.len()) && creatures.iter().all(named)
                 }
-                BossWhen::Hurt { creature } => named(creature),
+                BossWhen::Hurt { creature } | BossWhen::Full { creature } => named(creature),
+                BossWhen::Step { creature, item } => named(creature) && *item > 0,
                 BossWhen::Used { positions, item } => {
                     spots(positions, 16, in_room) && *item > 0
                 }
@@ -530,6 +603,19 @@ impl BossRule {
                     named(creature) && in_room(*min) && in_room(*max) && rectangle(*min, *max)
                 }
                 BossCondition::Deaths { creature, min, max } => named(creature) && min <= max,
+                BossCondition::Health { creature, min, max } => {
+                    named(creature) && *max > 0 && min <= max
+                }
+                BossCondition::Place { min, max } => {
+                    here && in_room(*min) && in_room(*max) && rectangle(*min, *max)
+                }
+                BossCondition::Marked { mark, .. } => marks.contains(mark),
+                BossCondition::On { creature, item } => named(creature) && *item > 0,
+                BossCondition::Behind {
+                    creature,
+                    other,
+                    points,
+                } => named(creature) && named(other) && creature != other && percent(points),
             })
             && self
                 .actions
@@ -554,6 +640,9 @@ impl BossPlace {
         match self {
             Self::Spots(points) => spots(points, MAX_SPOTS, in_room),
             Self::Area { min, max } => in_room(*min) && in_room(*max) && rectangle(*min, *max),
+            Self::Items { min, max, item } => {
+                in_room(*min) && in_room(*max) && rectangle(*min, *max) && *item > 0
+            }
             Self::Creature(creature) => known.contains(creature.as_str()),
             Self::Here => here,
         }
@@ -593,10 +682,17 @@ impl BossAction {
                 from,
                 to,
                 health: start,
-            } => named(from) && from != to && health(start),
+                here: only,
+            } => named(from) && from != to && health(start) && (here || !only),
             Self::Remove { creature } => named(creature),
             Self::Heal { creature, amount } => named(creature) && range(amount),
             Self::Lower { creature, amount } => named(creature) && *amount > 0,
+            Self::Match { creature, other } => {
+                named(creature) && named(other) && creature != other
+            }
+            Self::Mark { mark, for_ms } => {
+                text(mark) && (1_000..=MAX_LIMIT_MS).contains(for_ms)
+            }
             Self::Guard { creature, percent } => named(creature) && *percent <= 100,
             Self::Hold { creature, .. } => named(creature),
             Self::Strike {
@@ -627,6 +723,7 @@ impl BossAction {
                         in_room(step.min)
                             && in_room(step.max)
                             && in_room(step.to)
+                            && step.item != Some(0)
                             && rectangle(step.min, step.max)
                     })
             }

@@ -400,3 +400,123 @@ fn a_creature_of_the_server_scripts_joins_only_when_the_row_expects_it() -> Resu
     assert!(!fight.runtime.contains_live_creature(form));
     Ok(())
 }
+
+#[test]
+fn a_form_that_fits_the_half_of_the_room_follows_its_boss() -> Result<(), CarrierError> {
+    // creaturescripts_izcandar.lua: the side of the room names the next form, and the
+    // health points stay.
+    let mut fight = start(
+        json!([{"when": {"appears": {"creatures": [BOSS]}}, "delay_ms": 10_000,
+            "every_ms": 2_000, "only_if": [
+            {"within": {"creature": BOSS, "min": spot(100, 100), "max": spot(116, 130)}}],
+            "actions": [{"become": {"from": BOSS, "to": FORM, "health": "keep"}}]},
+            {"when": "start", "every_ms": 2_000, "only_if": [
+            {"within": {"creature": FORM, "min": spot(117, 100), "max": spot(130, 130)}}],
+            "actions": [{"become": {"from": FORM, "to": BOSS, "health": "keep"}}]}]),
+        json!({"fight": {"win": [{"creature": BOSS, "forms": [FORM]}]}}),
+    )?;
+    let boss = fight.boss;
+    assert!(fight.tick(SECOND)?);
+    damage(&mut fight.runtime, boss, 60_000, 1)?;
+    assert!(fight.tick(2 * SECOND)?);
+    assert!(is(&fight.runtime, boss, BOSS), "not before ten seconds");
+    assert!(fight.tick(13 * SECOND)?);
+    assert!(is(&fight.runtime, boss, FORM));
+    assert_eq!(health(&fight.runtime, boss), 40_000);
+    walk(&mut fight.runtime, boss, at(116, 115))?;
+    assert!(fight.tick(16 * SECOND)?);
+    assert!(is(&fight.runtime, boss, FORM), "still his half");
+    assert!(fight.fight.is_terminal(boss));
+    assert!(fight.kill(FORM, 17 * SECOND), "either form may fall");
+    Ok(())
+}
+
+#[test]
+fn a_tile_object_starts_a_rule_and_a_mark_ends_in_time() -> Result<(), CarrierError> {
+    // movements_corrupted_nature.lua, item 28951.
+    let mut fight = start(
+        json!([{"when": {"step": {"creature": BOSS, "item": 28951}}, "actions": [
+                {"mark": {"mark": "fed", "for_ms": 5_000}}]},
+            {"when": "start", "every_ms": 1_000,
+                "only_if": [{"marked": {"mark": "fed", "on": true}}],
+                "actions": [{"tell": {"text": "fed"}}]},
+            {"when": "start", "delay_ms": 1, "actions": [
+                {"carry": {"moves": [{"min": spot(100, 100), "max": spot(130, 130),
+                    "to": spot(125, 125), "item": 23728}]}}]}]),
+        json!({}),
+    )?;
+    fight.room.mirrors.borrow_mut().insert((114, 115), 28951);
+    fight.room.mirrors.borrow_mut().insert((110, 110), 23728);
+    let boss = fight.boss;
+    assert!(fight.tick(SECOND)?);
+    assert!(fight.feedback.is_empty());
+    walk(&mut fight.runtime, boss, at(114, 115))?;
+    assert!(fight.tick(2 * SECOND)?);
+    assert_eq!(
+        *fight.room.ejected.borrow(),
+        vec![(fight.party[0].0, at(125, 125))],
+        "only the player on the vortex"
+    );
+    assert!(fight.tick(3 * SECOND)?);
+    assert_eq!(fight.feedback.len(), 2);
+    assert!(fight.tick(8 * SECOND)?);
+    assert_eq!(fight.feedback.len(), 2, "the mark is over");
+    Ok(())
+}
+
+#[test]
+fn a_brother_who_falls_behind_is_seen() -> Result<(), CarrierError> {
+    // creaturescripts_sirs.lua: more than 15 points between the two health bars.
+    let mut fight = start(
+        json!([{"when": "start", "actions": [{"spawn": {"creature": FORM,
+                "at": {"spots": [spot(105, 105)]}}}]},
+            {"when": "start", "delay_ms": 2_000, "every_ms": 1_000, "times": 2, "only_if": [
+                {"behind": {"creature": BOSS, "other": FORM, "points": 15}}],
+                "actions": [{"heal": {"creature": BOSS, "amount": [18_000, 18_000]}}]},
+            {"when": {"full": {"creature": BOSS}}, "actions": [
+                {"match": {"creature": BOSS, "other": FORM}}]}]),
+        json!({}),
+    )?;
+    let boss = fight.boss;
+    assert!(fight.tick(SECOND)?);
+    damage(&mut fight.runtime, boss, 15_000, 1)?;
+    assert!(fight.tick(3 * SECOND)?);
+    assert_eq!(health(&fight.runtime, boss), 85_000, "15 points are not more than 15");
+    damage(&mut fight.runtime, boss, 1_000, 2)?;
+    assert!(fight.tick(4 * SECOND)?);
+    assert_eq!(health(&fight.runtime, boss), 100_000);
+    assert!(fight.tick(5 * SECOND)?);
+    Ok(())
+}
+
+#[test]
+fn a_health_band_and_a_placed_object_are_conditions() -> Result<(), CarrierError> {
+    // creaturescripts_melting_death.lua style bands, and the geyser of the Souldespoiler.
+    let mut fight = start(
+        json!([
+            {"when": {"hurt": {"creature": BOSS}}, "only_if": [
+                {"health": {"creature": BOSS, "min": 60_000, "max": 65_000}}],
+                "actions": [{"spawn": {"creature": ADD, "at": {"spots": [spot(105, 105)]}}}]},
+            {"when": "start", "actions": [{"place": {"at": [spot(114, 115)], "item": 25510}}]},
+            {"when": {"step": {"creature": BOSS, "item": 25510}}, "actions": [
+                {"take": {"at": [spot(114, 115)], "item": 25510}},
+                {"become": {"from": BOSS, "to": FORM, "health": "keep"}}]}]),
+        json!({}),
+    )?;
+    let boss = fight.boss;
+    damage(&mut fight.runtime, boss, 30_000, 1)?;
+    assert!(fight.tick(SECOND)?);
+    assert_eq!(fight.count(ADD), 0, "above the band");
+    damage(&mut fight.runtime, boss, 7_000, 2)?;
+    assert!(fight.tick(2 * SECOND)?);
+    assert_eq!(fight.count(ADD), 1);
+    damage(&mut fight.runtime, boss, 13_500, 3)?;
+    assert!(fight.tick(3 * SECOND)?);
+    assert_eq!(fight.count(ADD), 1, "below the band");
+    walk(&mut fight.runtime, boss, at(114, 115))?;
+    assert!(fight.tick(4 * SECOND)?);
+    assert!(is(&fight.runtime, boss, FORM));
+    assert_eq!(health(&fight.runtime, boss), 49_500);
+    assert!(fight.fight.placed.is_empty());
+    Ok(())
+}
