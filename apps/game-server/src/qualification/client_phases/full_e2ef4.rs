@@ -2573,8 +2573,36 @@ async fn surround_live_rat(
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
 ) -> TestResult<EntityRef> {
+    let started = tokio::time::Instant::now();
     meet_in_the_open(client, peer, world, spawns, creature).await?;
-    keep_alive(peer, travel_to_spawn(client, world, spawns, creature)).await?;
+    let met = started.elapsed();
+    // A live creature in view comes to the members. Walking on to the authored point leaves it,
+    // and an emptied point fills again only after its minute.
+    let name = super::creature_sweep::display_name(creature)?;
+    let comes = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut nearby = adjacent_creature(client).is_some();
+    while !nearby
+        && tokio::time::Instant::now() < comes
+        && client.world_entities().is_some_and(|view| {
+            view.iter()
+                .any(|entry| super::creature_sweep::creature_named(entry, name))
+        })
+    {
+        keep_alive(peer, async {
+            client.service_liveness(Duration::from_millis(100)).await?;
+            Ok(())
+        })
+        .await?;
+        client.take_events();
+        nearby = adjacent_creature(client).is_some();
+    }
+    if !nearby {
+        keep_alive(peer, travel_to_spawn(client, world, spawns, creature)).await?;
+    }
+    evidence(&format!(
+        "E2EF4_OBSERVATION S01 meet={met:?} find-creature={:?} came-by-itself={nearby}",
+        started.elapsed().saturating_sub(met)
+    ));
     let target = adjacent_creature(client)
         .ok_or("shared-xp-split: authored rat route produced no adjacent live creature")?;
     let at = client
@@ -2648,6 +2676,7 @@ async fn party(
         )
         .map_err(|e| format!("party view: {e:?}").into())
     }
+    let journey = tokio::time::Instant::now();
     let mut peer = keep_alive(client, connect_character(clients, 0x82, 0)).await?;
     let result: TestResult = async {
         let position = tile(peer.world_spatial().actor_position)?;
@@ -2698,14 +2727,22 @@ async fn party(
         row.pass("leadership", "current-query-selected-member-is-leader");
         let split: TestResult = async {
             const RAT: &str = "oteryn:creature.rat";
-            let own_level = keep_alive(&mut peer, party_level(client)).await?;
-            let peer_level = keep_alive(client, party_level(&mut peer)).await?;
+            evidence(&format!("E2EF4_OBSERVATION S01 party-formed={:?}", journey.elapsed()));
+            // Each member asks for his own facts at the same time.
+            let (mine, theirs) = tokio::join!(
+                async { TestResult::Ok((party_level(client).await?, party_base_vocation(client).await?)) },
+                async {
+                    TestResult::Ok((
+                        party_level(&mut peer).await?,
+                        party_base_vocation(&mut peer).await?,
+                    ))
+                }
+            );
+            let ((own_level, first_vocation), (peer_level, second_vocation)) = (mine?, theirs?);
             // A party shares experience only while its lowest level is two thirds of its highest.
             if own_level.min(peer_level) * 3 < own_level.max(peer_level) * 2 {
                 return Err(format!("shared-xp-split: levels {own_level} and {peer_level} are too far apart to share experience").into());
             }
-            let first_vocation = keep_alive(&mut peer, party_base_vocation(client)).await?;
-            let second_vocation = keep_alive(client, party_base_vocation(&mut peer)).await?;
             let boost = keep_alive(&mut peer, client_daily_boost::reward_selection(client)).await?;
             let base = i64::try_from(client_daily_boost::boosted_xp(u64::try_from(rat_xp)?, RAT, &boost)?)?;
             let expected = two_member_share(base, [first_vocation, second_vocation])?;
@@ -2722,6 +2759,7 @@ async fn party(
                     Err(error) => return Err(error),
                 }
             };
+            evidence(&format!("E2EF4_OBSERVATION S01 surrounded={:?}", journey.elapsed()));
             let attack = peer.session_mut().attack_target(Some(&target)).await?;
             if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
                 return Err(format!("shared-xp-split: peer contribution refused: {attack:?}").into());
@@ -2754,6 +2792,11 @@ async fn party(
             row.pass("shared-xp-split", format!("exact-rat-death-receipt-base={base}-both-raw-shares={expected}"));
             Ok(())
         }.await;
+        // The leave below can still reach the journey's deadline, which would hide this error.
+        evidence(&format!(
+            "E2EF4_OBSERVATION S01 split-ended={:?} result={split:?}",
+            journey.elapsed()
+        ));
         let left: TestResult = async {
             // The leaver waits out his combat lock where no monster renews it, so he walks home
             // first. The other member walks home at the same time: a member who stands in the
