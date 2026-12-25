@@ -843,10 +843,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         entered.notify_one();
                         resume.notified().await;
                     }
-                    if let Some(returning) = returning {
-                        if returning.finish().await.is_err() {
-                            return Ok(());
-                        }
+                    if let Some(returning) = returning
+                        && returning.finish().await.is_err()
+                    {
+                        return Ok(());
                     }
                     let _ = self
                         .drain_detached_ghulosh_beam(&lane_fence, room, content, now.get())
