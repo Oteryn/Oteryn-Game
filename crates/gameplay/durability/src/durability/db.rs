@@ -899,6 +899,9 @@ impl Drop for PassOwner {
         }
     }
 }
+/// The workers that the memory budget of the root pays for. The runtime has one for each write
+/// connection, so that the work of one connection never waits for that of another. The stacks of
+/// the further ones stand beside the budget, like the connections of the read and lane pools.
 const WP3_RUNTIME_WORKER_THREADS: usize = 1;
 const WP3_RUNTIME_MAX_BLOCKING_THREADS: usize = 1;
 const WP3_RUNTIME_WORKER_STACK_BYTES: usize = 2 * 1024 * 1024;
@@ -1697,9 +1700,14 @@ fn build_root_pool(config: DurabilityRootConfig) -> (PgPool, RootIReservation) {
     (pool, root_i_reservation)
 }
 
-fn build_wp3_runtime_owned() -> Result<tokio::runtime::Runtime, DurabilityError> {
+fn build_wp3_runtime_owned(
+    write_connections: u32,
+) -> Result<tokio::runtime::Runtime, DurabilityError> {
+    let workers = usize::try_from(write_connections)
+        .map_err(|_| DurabilityError::InvalidConfiguration)?
+        .max(WP3_RUNTIME_WORKER_THREADS);
     let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(WP3_RUNTIME_WORKER_THREADS)
+        .worker_threads(workers)
         .max_blocking_threads(WP3_RUNTIME_MAX_BLOCKING_THREADS)
         .thread_stack_size(WP3_RUNTIME_WORKER_STACK_BYTES)
         .enable_io()
@@ -1712,7 +1720,10 @@ fn build_wp3_runtime_owned() -> Result<tokio::runtime::Runtime, DurabilityError>
     Ok(runtime)
 }
 
-fn production_runtime_handle() -> Result<tokio::runtime::Handle, DurabilityError> {
+/// The one runtime of this process. Its first root decides how many workers it has.
+fn production_runtime_handle(
+    write_connections: u32,
+) -> Result<tokio::runtime::Handle, DurabilityError> {
     if let Some(runtime) = PRODUCTION_RUNTIME.get() {
         return Ok(runtime.handle().clone());
     }
@@ -1726,7 +1737,7 @@ fn production_runtime_handle() -> Result<tokio::runtime::Handle, DurabilityError
     }
 
     PRODUCTION_RUNTIME
-        .set(build_wp3_runtime_owned()?)
+        .set(build_wp3_runtime_owned(write_connections)?)
         .map_err(|_| DurabilityError::RootNotReady)?;
     Ok(PRODUCTION_RUNTIME
         .get()
@@ -1981,12 +1992,12 @@ impl DurabilityRoot {
             sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>();
 
         let runtime = if production {
-            RootRuntime::Dedicated(production_runtime_handle()?)
+            RootRuntime::Dedicated(production_runtime_handle(writes.connections)?)
         } else {
             #[cfg(any(test, feature = "test-support"))]
             {
                 RootRuntime::OwnedTestFixture {
-                    runtime: Arc::new(build_wp3_runtime_owned()?),
+                    runtime: Arc::new(build_wp3_runtime_owned(writes.connections)?),
                     quest_clock: quest_clock::new(),
                 }
             }
@@ -2465,6 +2476,11 @@ impl DurabilityRoot {
             note_checkout_refusal();
             CheckoutOutcome::Busy(HolderBusy(()))
         })
+    }
+
+    /// What the root did last to get its holder: the reason when it does not start.
+    pub fn holder_step(&self) -> &'static str {
+        self.recovery.step()
     }
 
     /// Why a holder that no pass has can still not be taken.

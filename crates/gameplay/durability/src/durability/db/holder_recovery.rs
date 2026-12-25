@@ -31,11 +31,13 @@ pub(super) struct HolderRecovery {
 }
 
 /// How far the worker got with a new holder, for the line of a pass that waits for it.
-const RECOVERY_STEPS: [&str; 3] = [
+const RECOVERY_STEPS: [&str; 4] = [
     "recovering_connect",
     // The lost holder's server process, or another node, still has the slot lock.
     "recovering_slot_taken",
     "recovering_check",
+    // The slot lock is free, but another connection of the process that had it is still open.
+    "recovering_slot_members",
 ];
 
 impl HolderRecovery {
@@ -195,12 +197,17 @@ impl HolderRecovery {
                 fence.retire_idle_members();
                 return Err(DurabilityError::RootNotReady);
             }
-            self.step.store(2, Ordering::Relaxed);
+            // Keep what stopped the last attempt: a start that gives up now says it.
+            self.step.fetch_max(2, Ordering::Relaxed);
             let compatibility = schema::inspect_connection(&mut holder).await?;
             if compatibility != SchemaCompatibility::Compatible {
                 return Err(DurabilityError::SchemaIncompatible(compatibility));
             }
-            fence.claim(&mut holder).await
+            if !fence.claim(&mut holder).await? {
+                self.step.store(3, Ordering::Relaxed);
+                return Err(DurabilityError::RootNotReady);
+            }
+            Ok(())
         })
         .await
         .unwrap_or(Err(DurabilityError::RootNotReady));
@@ -252,10 +259,9 @@ impl Drop for UnsettledWrites {
             pass.unsettled();
         }
         if let Some(recovery) = &self.recovery {
-            recovery.unsettled.store(
-                recovery.checkout.load(Ordering::Acquire),
-                Ordering::Release,
-            );
+            recovery
+                .unsettled
+                .store(recovery.checkout.load(Ordering::Acquire), Ordering::Release);
         }
     }
 }
@@ -344,7 +350,10 @@ mod tests {
         drop(UnsettledWrites::new(&recovery));
         assert!(!recovery.writes_settled());
         recovery.settle_writes(1);
-        assert!(!recovery.writes_settled(), "another checkout settles nothing");
+        assert!(
+            !recovery.writes_settled(),
+            "another checkout settles nothing"
+        );
         recovery.settle_writes(0);
         assert!(recovery.writes_settled());
     }

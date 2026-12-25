@@ -841,6 +841,11 @@ for his own entries waits for those only (`List::reached_by`).
 **Several Channel processes on one database** (written, not run). A save and a player's own pass lock the admission relations in the shared mode with one write connection as well, and one lock for each owner (`DU/db/pass_locks.rs`). So the
 processes do not wait for each other. A pass that names no owner locks them `EXCLUSIVE` as before, and so does every pass of an older version, which is correct beside a new one and only slower.
 
+**More than one write connection** (written, not run; the default stays 1). `write_connections` may be 1 to 8 and needs `slot_member_lock` and `cores`. The database tasks have one worker thread for each write connection. The operator tools may claim
+their slot with the member lock too (`M/5285`). A process without the member lock waits at its start for the members of the one before it and gives up with `recovering_slot_members`; a binary from before the lock already refuses the newer schema. A melee hit or a shot at a
+player names both players, so their locks are taken in one order before the first row, and two who hit each other cannot deadlock (`checkout_players_pass`). A cast and a cycle of player fields find their victims and sources only inside the transaction. They lock the
+relations `EXCLUSIVE`, like trade, market, houses, guilds, bank, mail, Store, world events, resets and stored Ground or corpses. Hits of one World still wait for each other at the World party lock.
+
 **The corpse of an ordinary kill** (`DU/item_mint/queued.rs`, `GT/kill_reward/list_kill.rs`; written, not run). The settle still plans the loot. Then it gives the corpse and every item in it their ids, puts all of
 them as one entry into the list and binds the corpse at once: it can be opened, and its killer loots it before its save. Loot names the corpse, so it is saved behind it and goes when it goes. The save writes the
 reservations and the mints of the ordinary kill in one transaction with these ids. One read before it finds the room on the Ground; unsaved corpses count as stored ones. With 40 corpses in the scope or 32 things

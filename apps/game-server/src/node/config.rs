@@ -73,8 +73,8 @@ pub struct DatabaseConfig {
     #[serde(default)]
     pub cores: Option<u32>,
     /// Every connection holds a shared lock of the slot, so a new owner of the slot starts only
-    /// after all of them have ended. A binary without this lock must not take the slot while a
-    /// node with several write connections runs.
+    /// after all of them have ended. A node without this setting waits for them as well when it
+    /// starts, and gives up with `recovering_slot_members`.
     #[serde(default)]
     pub slot_member_lock: bool,
     /// Whether a background save waits until its commit is on disk.

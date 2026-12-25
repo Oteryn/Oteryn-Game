@@ -344,6 +344,113 @@ fn a_new_owner_of_the_slot_waits_for_every_connection_of_the_old_one() -> TestRe
     })
 }
 
+/// The same for a process with one write connection and no member lock. It names what it waits
+/// for, and after it the old process opens no connection again.
+#[test]
+fn a_process_without_the_member_lock_waits_for_the_members_too() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("lanes_slot_plain").await?;
+        let old = lane_root(&url, 2).await?;
+        let side = old.slot_member().pool(side_settings(), url.parse()?);
+        let writing = side.acquire().await?;
+        let mut admin = PgConnection::connect(&url).await?;
+        let ended: i64 = sqlx::query_scalar(
+            "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM pg_locks \
+             WHERE locktype = 'advisory' AND classid = 1330923602 AND objid = 131 \
+               AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        )
+        .fetch_one(&mut admin)
+        .await?;
+        admin.close().await?;
+        assert_eq!(ended, 1, "the holder of the old process has the slot lock");
+        let new = super::DurabilityRoot::connect_test_runtime_with_slot(&url, 131)?;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(600);
+        assert!(new.await_ready_by(deadline).await.is_err());
+        assert_eq!(new.holder_step(), "recovering_slot_members");
+        writing.close().await?;
+        new.await_ready().await?;
+        assert!(side.acquire().await.is_err());
+        eprintln!("HOLDER_PG lanes_slot_plain");
+        side.close().await;
+        old.close_test_pools().await;
+        new.close_test_pools().await;
+        database.cleanup(&new.pool).await
+    })
+}
+
+/// Player 1 hits player 2 in one process and player 2 hits player 1 in another one. Each pass
+/// writes the row of its own attacker first, so without the common order of their owners the
+/// server would end one of them as a deadlock.
+#[test]
+fn two_players_who_hit_each_other_in_two_processes_do_not_deadlock() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("lanes_both_ways").await?;
+        let mut admin = PgConnection::connect(&url).await?;
+        sqlx::raw_sql(
+            "CREATE TABLE lane_players (id bigint PRIMARY KEY, hits bigint NOT NULL); \
+             INSERT INTO lane_players VALUES (1, 0), (2, 0);",
+        )
+        .execute(&mut admin)
+        .await?;
+        for (connections, slots) in [(1, [131, 132]), (2, [133, 134])] {
+            let one = lane_root_of(&url, slots[0], connections).await?;
+            let two = lane_root_of(&url, slots[1], connections).await?;
+            for _ in 0..10 {
+                tokio::try_join!(hit(&one, 1, 2), hit(&two, 2, 1))?;
+            }
+            one.close_test_pools().await;
+            two.close_test_pools().await;
+        }
+        let hits: Vec<i64> = sqlx::query_scalar("SELECT hits FROM lane_players ORDER BY id")
+            .fetch_all(&mut admin)
+            .await?;
+        assert_eq!(hits, [40, 40]);
+        admin.close().await?;
+        eprintln!("HOLDER_PG lanes_both_ways");
+        let last = lane_root(&url, 1).await?;
+        last.close_test_pools().await;
+        database.cleanup(&last.pool).await
+    })
+}
+
+/// One hit: the row of the attacker, a while, the row of the target.
+async fn hit(
+    root: &super::DurabilityRoot,
+    attacker: i64,
+    target: i64,
+) -> Result<(), crate::durability::DurabilityError> {
+    let players = [attacker, target].map(|id| uuid_v7(id.unsigned_abs()));
+    let pass = loop {
+        // The pass never waits, and the holder of the last hit may still be on its way back.
+        match root
+            .checkout_players_pass(&players)
+            .await
+            .checkout_outcome()
+        {
+            crate::durability::CheckoutOutcome::Acquired(pass) => break pass,
+            crate::durability::CheckoutOutcome::Busy(_) => {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(error),
+        }
+    };
+    pass.run(move |holder, deadline| {
+        Box::pin(async move {
+            let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+            super::lock_admission_relations(&mut tx).await?;
+            for id in [attacker, target] {
+                sqlx::query("UPDATE lane_players SET hits = hits + 1 WHERE id = $1")
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            super::commit_semantic_transaction(tx, deadline).await
+        })
+    })
+    .await
+}
+
 /// The chat relay, the analytics spool and the recovery locator write on connections of their own.
 /// The next owner of the slot waits for them too, and an old process cannot open one again.
 #[test]

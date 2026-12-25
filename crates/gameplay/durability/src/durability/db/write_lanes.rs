@@ -21,7 +21,9 @@ use super::{
     holder_queue, holder_recovery, holder_wait_forbidden, note_checkout_refusal, note_holder_use,
     note_undone_pass, pass_issuance_deadline, read_pool,
 };
-use crate::durability::{DurabilityError, HolderBusy, SqlxFailureClass};
+use crate::durability::{
+    CheckoutOutcome, CheckoutResult, DurabilityError, HolderBusy, SqlxFailureClass,
+};
 use sqlx::pool::{PoolConnection, PoolConnectionReturnDisposition};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres};
@@ -375,6 +377,36 @@ impl DurabilityRoot {
         }
         let caller = std::panic::Location::caller();
         Box::pin(self.issue_lane_pass(keys, usage, Some(deadline), caller)).await
+    }
+
+    /// The pass of an action between `players`, for a caller that has the spell lane: refused at
+    /// once when it cannot start, like [`Self::checkout_semantic_pass`].
+    ///
+    /// It has the locks of all its players before it reads a row, taken in one order. So it can
+    /// lock their Character roots, equipment and PvP rows in any order: the pass that would take
+    /// them the other way round, in this process or in another one, names one of them too and
+    /// waits before its first row.
+    #[track_caller]
+    pub fn checkout_players_pass(
+        &self,
+        players: &[[u8; 16]],
+    ) -> impl Future<Output = CheckoutResult<IssuedSemanticPass>> {
+        let caller = std::panic::Location::caller();
+        let keys = PassKeys::new(players.iter().copied().map(PassKey::Character));
+        async move {
+            if self.write_lanes.is_empty() {
+                let pass = self.checkout_semantic_pass_at(caller).checkout_outcome();
+                return CheckoutResult::from_outcome(match pass {
+                    CheckoutOutcome::Acquired(pass) => {
+                        CheckoutOutcome::Acquired(pass.of_owners(keys))
+                    }
+                    refused => refused,
+                });
+            }
+            let _no_wait = holder_queue::NoHolderWait::enter();
+            let pass = self.issue_lane_pass(keys, LaneUse::CommitFirst, None, caller);
+            CheckoutResult::classify(Box::pin(pass).await)
+        }
     }
 
     /// Wait until the lane that these saves use is free, and open its connection if it is closed.

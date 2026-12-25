@@ -190,7 +190,7 @@ pub(crate) async fn require_ready(root: &DurabilityRoot) -> Result<(), StartupEr
     match root.maintain_ready_once().await {
         Ok(true) => Ok(()),
         Err(DurabilityError::SchemaIncompatible(state)) => Err(StartupError::Schema(state)),
-        _ => Err(StartupError::Database("ready")),
+        _ => Err(StartupError::Database(root.holder_step())),
     }
 }
 

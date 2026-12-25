@@ -154,6 +154,11 @@ pub struct LivePvpActors {
 }
 
 impl LivePvpActors {
+    /// The Characters of the attacker and of the target.
+    pub fn characters(&self) -> [[u8; 16]; 2] {
+        [&self.source_lease, &self.target_lease].map(|lease| *lease.character_id().as_bytes())
+    }
+
     pub fn capture(
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
