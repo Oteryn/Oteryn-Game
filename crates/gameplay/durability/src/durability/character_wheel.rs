@@ -869,7 +869,7 @@ impl DurabilityRoot {
 }
 
 /// The admission step of fresh admission and resume (§4 "Wheel reset" and "Load"): the Wheel
-/// reset in the Character's revision slot, then the load. `None` when the load failed: Wheel
+/// reset in the Character's revision slot, then the load. An error when the load failed: Wheel
 /// actions of the session then fail closed, and login does not. A reset that did not commit
 /// defers the load, so no allocation is published as current before a successful reset.
 pub async fn admit_character_wheel(
@@ -879,13 +879,13 @@ pub async fn admit_character_wheel(
     node: &NodeIncarnationProof,
     fence: CurrentCharacterGameplayFence,
     ruleset: &std::sync::Arc<WheelRuleset>,
-) -> Option<WheelAllocation> {
+) -> Result<WheelAllocation> {
     let mut slot = sequencer.acquire(fence.character_id).await;
     let reset = slot
         .reset_wheel(root, authority, node, fence, std::sync::Arc::clone(ruleset))
         .await;
     drop(slot);
-    if let Err(error) = &reset {
+    if let Err(error) = reset {
         oteryn_error_codes::emit(
             "oteryn-game-server",
             &oteryn_error_codes::Line::new(
@@ -898,7 +898,7 @@ pub async fn admit_character_wheel(
                 oteryn_error_codes::FieldValue::Owned(error.to_string()),
             ),
         );
-        return None;
+        return Err(error);
     }
     root.read_character_wheel(
         authority,
@@ -906,7 +906,6 @@ pub async fn admit_character_wheel(
         std::sync::Arc::clone(ruleset),
     )
     .await
-    .ok()
 }
 
 /// One stored Wheel state row with its slots.
