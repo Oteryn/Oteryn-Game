@@ -75,7 +75,7 @@ impl ReadPool {
 
 impl DurabilityRoot {
     /// Whether pooled reads leave the write holder free on this root.
-    pub(in crate::durability) fn has_read_connections(&self) -> bool {
+    pub fn has_read_connections(&self) -> bool {
         self.read_pool.connections > 0
     }
 

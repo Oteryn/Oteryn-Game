@@ -95,6 +95,8 @@ pub struct ChannelSessionStates {
     pub lost: std::sync::Mutex<std::collections::HashMap<GameSessionId, AdmittedSession>>,
     /// Wakes a resume that observed the durable loss before `lost` publication finished.
     pub(super) lost_changed: tokio::sync::Notify,
+    /// The Market of the World, for every look. A leaf lock.
+    pub(super) market: super::market::memory::MarketMemory,
     pub(super) newhaven_travel: newhaven_travel::NewhavenTravel,
     /// NPC-CMD-1a: the NPC conversation and talk limit of each session with capability 3.
     pub npc_conversations: npc_command::NpcConversations,

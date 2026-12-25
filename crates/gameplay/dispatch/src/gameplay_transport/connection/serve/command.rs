@@ -669,6 +669,7 @@ where
             session.commands.track_reply_receipt(command);
             let selected = session.selected_capabilities;
             if !answers_from_memory(command.command_type)
+                && !looks_at_market(command)
                 && authority.before_stored_items(session.admitted).await == StoredItems::Behind
             {
                 return Ok(integrity::refusal(&selected, command.command_type));
@@ -751,6 +752,16 @@ fn answers_from_memory(command_type: u32) -> bool {
             | wire::potion_durations::COMMAND_TYPE_POTION_DURATIONS_QUERY
             | wire::skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY
     )
+}
+
+/// A look at the Market. No action in memory changes an offer or a depot, so it waits for no save.
+fn looks_at_market(command: ClientCommandView<'_>) -> bool {
+    match command.command_type {
+        wire::market_details::COMMAND_TYPE_MARKET_DETAILS => true,
+        wire::market::COMMAND_TYPE_MARKET => wire::market::decode_request(command.payload)
+            .is_ok_and(|request| matches!(request.action, 1..=4)),
+        _ => false,
+    }
 }
 
 /// An owner that found the holder busy has no result to report, which used to end the connection
@@ -2081,8 +2092,7 @@ fn is_read_request(command: wire::ClientCommandView<'_>, selected: &SelectedCapa
         ),
         wire::stash::COMMAND_TYPE_STASH_INTENT => wire::stash::decode_stash_query(payload)
             .is_ok_and(|(intent, _)| intent.action == wire::stash::StashAction::Browse),
-        wire::market::COMMAND_TYPE_MARKET => wire::market::decode_request(payload)
-            .is_ok_and(|request| matches!(request.action, 1..=4)),
+        wire::market::COMMAND_TYPE_MARKET => looks_at_market(command),
         wire::charm_progression::COMMAND_TYPE_CHARM_PROGRESSION => matches!(
             wire::charm_progression::decode_charm_progression_request(payload),
             Ok(wire::charm_progression::CharmProgressionAction::Query)

@@ -1143,6 +1143,16 @@
       "note": "A Market mutation ended without a receipt, so the connection is closed and the command is replayed after reconnect. Error is a kind token. No offer, item or Character identity."
     },
     {
+      "event": "market_memory_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "A Channel could not read the changes of its World's Market, so after ten seconds a look reads the database. Logged once per run of failures. Error is a typed failure classification, or too_large when the World has more offers or executions than the memory may hold. No offer, item or player identity."
+    },
+    {
       "event": "monster_field_casts_dropped",
       "level": "warn",
       "span": false,
