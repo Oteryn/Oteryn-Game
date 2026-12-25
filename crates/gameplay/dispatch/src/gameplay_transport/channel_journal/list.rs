@@ -16,13 +16,12 @@
 //! and with no older entry that waits. So of two entries that share something the later one is
 //! sent when the earlier one is committed, or with it, and it does not matter which of the saves
 //! ends first.
-use super::{Change, Corpses, Ended, Kinds, NotRecorded, Play, SavedCredits, Timing};
+use super::{Change, Corpses, Ended, Figures, Kinds, NotRecorded, Play, SavedCredits, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
-    ExperienceRules, KillFacts, LastSaves, MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, MAX_GROUP_ITEMS,
-    SAVE_STREAMS, SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining,
-    ShorterSaves,
+    ExperienceRules, KillFacts, LastSaves, MAX_BATCH_CHARACTERS, MAX_BATCH_KILLS, SAVE_STREAMS,
+    SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining, ShorterSaves,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::experience_gate::Hold;
@@ -443,6 +442,7 @@ pub(super) struct List {
     /// The most item actions of the next save. It halves while the store is too slow for a group
     /// and doubles again with every save.
     group_items: usize,
+    figures: Figures,
     trained: BTreeMap<CharacterId, SavedTraining>,
     credited: SavedCredits,
     drops: VecDeque<Instant>,
@@ -486,7 +486,8 @@ impl List {
             reads: 0,
             round: 0,
             suspect: None,
-            group_items: MAX_GROUP_ITEMS,
+            group_items: timing.group_items,
+            figures: Figures::new(Instant::now()),
             trained: BTreeMap::new(),
             credited: SavedCredits::default(),
             drops: VecDeque::new(),
@@ -502,6 +503,14 @@ impl List {
     /// The store told the number of the last save of this owner in each stream.
     pub(super) const fn opened(&mut self, saved_batch: LastSaves) {
         self.saved_batch = saved_batch;
+    }
+
+    pub(super) fn take_figures(&mut self, now: Instant) -> Figures {
+        let mut figures = std::mem::replace(&mut self.figures, Figures::new(now));
+        figures.oldest = self
+            .oldest
+            .map_or(Duration::ZERO, |born| now.saturating_duration_since(born));
+        figures
     }
 
     pub(super) const fn scope(&self) -> (RuntimeScopeRefV1, ScopeOwnershipGeneration) {
@@ -527,6 +536,8 @@ impl List {
             && let Some(older) = self.waiting.remove(index)
         {
             born = older.born;
+        } else {
+            self.figures.produced += 1;
         }
         // A value that was replaced leaves its age here, so nothing gets younger.
         self.oldest = Some(self.oldest.map_or(born, |oldest| oldest.min(born)));
@@ -1630,8 +1641,10 @@ impl List {
                     }
                     self.drops_lost += 1;
                 }
+                let born = written().map(|entry| entry.born);
+                self.figures.group(now, born, saved.took);
                 if done == flight.entries.len() {
-                    self.group_items = (self.group_items * 2).min(MAX_GROUP_ITEMS);
+                    self.group_items = (self.group_items * 2).min(self.timing.group_items);
                 } else {
                     let rest = flight.entries.iter().skip(done).cloned().collect();
                     self.put_back(Arc::new(rest));

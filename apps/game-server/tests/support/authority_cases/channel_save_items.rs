@@ -11,7 +11,9 @@ use crate::corpse_transfer_postgres_cases::{
     put_loot, seed_second_character, set_materialized_ago, take, typed,
 };
 use crate::domain::{CharacterId, CharacterRevision};
-use crate::durability::channel_batch::{DurableChannelStore, SaveRefusalReason, SaveSession};
+use crate::durability::channel_batch::{
+    DurableChannelStore, GroupLimits, MAX_GROUP_TIME, SaveRefusalReason, SaveSession,
+};
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_equipment::{
     assert_equipment_authority_in_transaction, initialize_equipment_in_transaction,
@@ -2125,11 +2127,26 @@ fn a_mixed_group_on_the_ground_is_saved_as_a_whole_postgres() -> TestResult {
         stage.same(&memory, "nothing was saved").await?;
 
         let sessions = [A.save()?, B.save()?];
-        let saved = stage.beside(&journal, &owner, async {
+        // Time enough for all of them, however slow this computer is.
+        let root = root_with(
+            stage,
+            WriteSettings {
+                group: GroupLimits {
+                    time: MAX_GROUP_TIME,
+                    ..GroupLimits::default()
+                },
+                ..WriteSettings::default()
+            },
+        )
+        .await?;
+        let saved = stage.beside_on(&root, &journal, &owner, async {
             Ok(journal.items_saved(&sessions, &[], soon()).await)
         });
         assert!(maybe_lost(true, 1, saved).await?);
-        h.root.await_ready().await?;
+        root.close_test_pools().await;
+        let figures = journal.take_figures().ok_or("the list is on")?;
+        assert_eq!((figures.produced, figures.saved), (8, 8));
+        assert_eq!(figures.groups, 2, "the pickup is the second one");
         put(&mut memory, corpse, 1, "ground");
         for item in loot {
             put(&mut memory, item, 1, "corpse");
@@ -3032,13 +3049,17 @@ fn the_custody_check_names_every_broken_item() -> TestResult {
 
 /// A root of its own on the database of `stage`, with several write connections.
 async fn wide_root(stage: &Stage<'_, '_, '_>) -> TestResult<DurabilityRoot> {
-    let root = DurabilityRoot::connect_test_runtime(&stage.h.database.url)?.with_test_writes(
-        WriteSettings {
-            connections: 4,
-            member_lock: true,
-            ..WriteSettings::default()
-        },
-    )?;
+    let writes = WriteSettings {
+        connections: 4,
+        member_lock: true,
+        ..WriteSettings::default()
+    };
+    root_with(stage, writes).await
+}
+
+async fn root_with(stage: &Stage<'_, '_, '_>, writes: WriteSettings) -> TestResult<DurabilityRoot> {
+    let root =
+        DurabilityRoot::connect_test_runtime(&stage.h.database.url)?.with_test_writes(writes)?;
     root.await_ready().await?;
     Ok(root)
 }

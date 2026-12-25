@@ -861,6 +861,9 @@ starts asks (`server_item_write`). `GT/item_writer_contract_tests.rs` holds the 
 **What it costs.** Each entry still makes its statements. The transaction, the fence, the lane and the COMMIT are paid once for a group of up to 64 item entries, and a group under the lane ends after 50 ms like
 every other. So loot and drops of a Channel are no longer limited by one COMMIT each. **This is counted, not measured, and goes into the load tests.**
 
+**Switches and figures** (written, not run). In `[database]`: `write_connections` (1 to 8), `save_group_items` (1 to 64, default 64), `save_group_time_ms` (1 to 1000, default 50). While somebody plays, each Channel writes one line `channel_saves` about every 10 s: entries produced and saved,
+groups and the mean number of entries in one, the time from an action to its COMMIT (p50, p99), the age of the oldest unsaved entry, and the time of one transaction (p50, p99) without the wait for a connection. It names nobody (`GT/channel_journal/figures.rs`).
+
 ### 8.4 What still makes a player wait for the database
 
 **Behind the game since 8.3.1** (written, not run): plain food, potions outside of the Tibiadrome, fluids between carried vessels, every move and sort inside the backpack tree, putting on, changing and taking off plain gear, also with a hotkey, a drop on a plain tile and its pickup while the drop is unsaved, Quick Loot of a monster's corpse and Loot All as one entry while everything wanted fits, one entry of a monster's corpse into

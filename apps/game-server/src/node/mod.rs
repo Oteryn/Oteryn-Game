@@ -178,6 +178,9 @@ pub async fn connect_root(
         connections: database.write_connections,
         member_lock: database.slot_member_lock,
         background_synchronous_commit: database.background_synchronous_commit,
+        group: database
+            .save_group()
+            .ok_or(StartupError::Database("save_group"))?,
     });
     let root = DurabilityRoot::new(config).map_err(|_| StartupError::Database("root"))?;
     require_ready(&root).await?;

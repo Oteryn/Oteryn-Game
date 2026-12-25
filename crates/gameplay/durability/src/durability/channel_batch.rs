@@ -65,6 +65,34 @@ pub const MAX_GROUP_ITEMS: usize = 64;
 /// what is written, and the rest follows as the next group: nobody can enter, leave or act
 /// anywhere in the database while a group holds that lock.
 pub const GROUP_TIME: Duration = Duration::from_millis(50);
+/// A longer group could not end within one attempt.
+pub const MAX_GROUP_TIME: Duration = Duration::from_secs(1);
+
+/// How much one save takes. The defaults are the values above.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupLimits {
+    /// The most item actions, [`MAX_GROUP_ITEMS`] at most. One saves each action alone.
+    pub items: usize,
+    /// Used in the place of [`GROUP_TIME`], [`MAX_GROUP_TIME`] at most.
+    pub time: Duration,
+}
+
+impl Default for GroupLimits {
+    fn default() -> Self {
+        Self {
+            items: MAX_GROUP_ITEMS,
+            time: GROUP_TIME,
+        }
+    }
+}
+
+impl GroupLimits {
+    #[must_use]
+    pub fn valid(self) -> bool {
+        (1..=MAX_GROUP_ITEMS).contains(&self.items)
+            && (Duration::from_millis(1)..=MAX_GROUP_TIME).contains(&self.time)
+    }
+}
 /// A full rest: 42 hours.
 const FULL_STAMINA_MINUTES: u16 = 2_520;
 
@@ -601,6 +629,8 @@ pub struct SavedBatch {
     pub training: Vec<SavedTraining>,
     /// The Characters who completed the Bestiary entry of a creature with it.
     pub completed: Vec<CharacterId>,
+    /// From the first statement of its transaction until the COMMIT was answered.
+    pub took: Duration,
 }
 
 /// Why a save was refused. Repeating it unchanged is refused again.

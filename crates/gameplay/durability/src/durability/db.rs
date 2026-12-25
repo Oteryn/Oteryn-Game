@@ -1,4 +1,5 @@
 use crate::durability::DurabilityError;
+use crate::durability::channel_batch::GroupLimits;
 use crate::durability::item_mint_audit::Type2Transaction;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sqlx::pool::{PoolConnection, PoolConnectionReturnDisposition};
@@ -1463,6 +1464,8 @@ pub struct WriteSettings {
     /// the database server can lose the saves of the last moments, never part of one and never
     /// one before another that stayed. Actions that a player waits for always wait.
     pub background_synchronous_commit: bool,
+    /// How many item actions one background save takes, and for how long.
+    pub group: GroupLimits,
 }
 
 impl Default for WriteSettings {
@@ -1471,6 +1474,7 @@ impl Default for WriteSettings {
             connections: 1,
             member_lock: false,
             background_synchronous_commit: true,
+            group: GroupLimits::default(),
         }
     }
 }
@@ -1481,6 +1485,7 @@ impl WriteSettings {
     fn check(self) -> Result<(), DurabilityError> {
         if !(1..=MAX_WRITE_CONNECTIONS).contains(&self.connections)
             || (self.connections > 1 && !self.member_lock)
+            || !self.group.valid()
         {
             return Err(DurabilityError::InvalidConfiguration);
         }
@@ -1826,6 +1831,7 @@ pub struct DurabilityRoot {
     write_lanes: Arc<WriteLanes>,
     owner_places: Arc<OwnerPlaces>,
     background_synchronous_commit: bool,
+    group_limits: GroupLimits,
     holder_priority: Arc<HolderPriority>,
     /// Refused owners in arrival order; an idle holder is kept for the oldest waiting one.
     holder_queue: Arc<StdMutex<HolderQueue>>,
@@ -2038,6 +2044,7 @@ impl DurabilityRoot {
             write_lanes: Arc::new(WriteLanes::new(writes.connections)),
             owner_places: Arc::default(),
             background_synchronous_commit: writes.background_synchronous_commit,
+            group_limits: writes.group,
             holder_owner: Arc::default(),
             holder_priority: Arc::default(),
             holder_queue: Arc::default(),
@@ -2196,6 +2203,7 @@ impl DurabilityRoot {
             write_lanes: Arc::new(WriteLanes::new(1)),
             owner_places: Arc::default(),
             background_synchronous_commit: true,
+            group_limits: GroupLimits::default(),
             holder_owner: Arc::default(),
             holder_priority: Arc::default(),
             holder_queue: Arc::default(),
@@ -2230,6 +2238,7 @@ impl DurabilityRoot {
         )));
         self.write_lanes = Arc::new(WriteLanes::new(writes.connections));
         self.background_synchronous_commit = writes.background_synchronous_commit;
+        self.group_limits = writes.group;
         Ok(self)
     }
 
@@ -2481,6 +2490,11 @@ impl DurabilityRoot {
     /// What the root did last to get its holder: the reason when it does not start.
     pub fn holder_step(&self) -> &'static str {
         self.recovery.step()
+    }
+
+    /// How much one background save takes.
+    pub const fn group_limits(&self) -> GroupLimits {
+        self.group_limits
     }
 
     /// Why a holder that no pass has can still not be taken.

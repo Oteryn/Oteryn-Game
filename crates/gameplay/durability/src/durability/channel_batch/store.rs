@@ -39,7 +39,7 @@
 //! back to those of an earlier one.
 //!
 //! Beside a save run only the passes that name their owners: other saves, of this Channel or of
-//! another process, and logins and reconnects. None of them has a Character in common with it,
+//! another process, logins and reconnects, and melee hits and shots between players. None of them has a Character in common with it,
 //! because each holds the locks of its own ones. What a save writes is a row of one of its
 //! Characters, of an item that such a Character has, of its own stream, or of the Ground and the
 //! corpses of its Channel. The last ones have the owner lock 33 of the Channel, and a list has one
@@ -62,7 +62,7 @@
 //!
 //! The price: while a group is written, no ordinary writer of the whole database can begin. So a
 //! group starts no other item action once it held 3 for [`super::GROUP_TIME`], and has at most
-//! [`super::MAX_GROUP_ITEMS`].
+//! [`super::MAX_GROUP_ITEMS`]. The node may be configured with less ([`super::GroupLimits`]).
 use super::super::character_authority::{ReconciledCharacterAuthority, recovery_fence_is_current};
 use super::super::character_progression::{assert_runtime_scope_fence, numeric_u64};
 use super::super::db::{ChannelSaveKeys, ChannelSaveOutcome, lock_admission_relations};
@@ -74,15 +74,15 @@ use super::super::spell_owner_commit::SpellLanePermit;
 use super::super::{DurabilityError, DurabilityRoot, SqlxFailureClass};
 use super::write::{Stop, Stopped, uuid, write_batch};
 use super::{
-    ChannelBatch, ChannelBatchId, ChannelSave, GROUP_TIME, SAVE_STREAMS, SaveRefusal,
-    SaveRefusalReason, SavedBatch,
+    ChannelBatch, ChannelBatchId, ChannelSave, SAVE_STREAMS, SaveRefusal, SaveRefusalReason,
+    SavedBatch,
 };
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::ItemInstanceId;
 use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use std::collections::BTreeSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -288,12 +288,15 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             return SaveOutcome::LostRight;
         };
         let (stopped, writing) = (Stop::default(), Arc::new(AtomicUsize::new(LOCKING)));
+        let begun = Arc::new(OnceLock::new());
         let sending = Sending {
             recovery,
             node: self.node.clone(),
             save: save.clone(),
             stop: stopped.clone(),
             writing: Arc::clone(&writing),
+            group_time: self.root.group_limits().time,
+            begun: Arc::clone(&begun),
         };
         let outcome = match owners(save) {
             Ok(keys) if save.items.is_empty() => {
@@ -314,8 +317,15 @@ impl ChannelStore for DurableChannelStore<'_, '_, '_> {
             Err(error) => ChannelSaveOutcome::Refused(error),
         };
         match outcome {
-            ChannelSaveOutcome::Committed((true, saved)) => SaveOutcome::AlreadySaved(saved),
-            ChannelSaveOutcome::Committed((false, saved)) => SaveOutcome::Saved(saved),
+            ChannelSaveOutcome::Committed((already, saved)) => {
+                let took = begun.get().map_or(Duration::ZERO, Instant::elapsed);
+                let saved = SavedBatch { took, ..saved };
+                if already {
+                    SaveOutcome::AlreadySaved(saved)
+                } else {
+                    SaveOutcome::Saved(saved)
+                }
+            }
             ChannelSaveOutcome::Unknown => SaveOutcome::Unknown,
             ChannelSaveOutcome::Refused(error) => {
                 let (writing, stopped) = (writing.load(Ordering::Relaxed), stopped.take());
@@ -349,6 +359,10 @@ struct Sending {
     stop: Stop,
     /// See [`LOCKING`]. An error then says what it is about.
     writing: Arc<AtomicUsize>,
+    /// It starts no other item action so long after it has its locks.
+    group_time: Duration,
+    /// When its first statement was sent.
+    begun: Arc<OnceLock<Instant>>,
 }
 
 /// What was saved, and whether an earlier send had done it.
@@ -369,6 +383,7 @@ impl Sending {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ) -> Result<Begun, DurabilityError> {
         let (scope, generation) = (self.save.scope, self.save.generation);
+        self.begun.get_or_init(Instant::now);
         if !recovery_fence_is_current(tx, &self.recovery, true).await? {
             return Err(self.stop.set(Stopped::LostRight));
         }
@@ -446,7 +461,7 @@ impl Sending {
             self.item(tx, item, lane).await?;
             prove(tx).await?;
             let written = index + 1;
-            if written < self.save.items.len() && locked.elapsed() >= GROUP_TIME {
+            if written < self.save.items.len() && locked.elapsed() >= self.group_time {
                 shorter = self.save.up_to(written);
                 if shorter.is_some() {
                     break;

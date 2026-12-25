@@ -1726,6 +1726,37 @@ async fn a_group_that_is_too_slow_becomes_smaller() {
     }
 }
 
+/// The list keeps to the configured number of item actions, and counts what it did.
+#[tokio::test(start_paused = true)]
+async fn the_size_of_a_group_is_a_setting() {
+    for (group_items, groups) in [(1, vec![1; 4]), (3, vec![3, 1]), (64, vec![4])] {
+        let timing = Timing {
+            group_items,
+            ..Timing::default()
+        };
+        let journal = ChannelJournal::new(true, scope(), generation(), rules(), timing);
+        let (store, owner) = (Store::default(), Owner::default());
+        load(&journal, A);
+        for number in 1..=4 {
+            act(&journal, number, A, &[50 + number]).expect("potion");
+        }
+        let count = u64::try_from(groups.len()).expect("a few");
+        for x in 1..=3 {
+            journal
+                .record_position(session(A), position(1, x))
+                .expect("position");
+        }
+        let waiting = journal.take_figures().expect("on");
+        assert_eq!((waiting.produced, waiting.saved), (5, 0), "one position");
+        beside(&journal, &store, &owner, seconds(10)).await;
+        assert_eq!(store.with(|durable| durable.groups.clone()), groups);
+        let done = journal.take_figures().expect("on");
+        assert_eq!((done.produced, done.saved, done.groups), (0, 5, count));
+        assert_eq!(done.oldest, Duration::ZERO);
+        assert!(done.lag.percentile(99) >= Duration::from_secs(4));
+    }
+}
+
 /// The members are slow. The group ends behind the third one with what stood in the list up to
 /// there, and the rest goes out next, also when the answer of the COMMIT is lost.
 #[tokio::test(start_paused = true)]

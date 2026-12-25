@@ -298,12 +298,19 @@
       "level": "info",
       "span": false,
       "fields": [
-        "saves",
-        "entries",
-        "slowest_ms"
+        "window_ms",
+        "produced",
+        "saved",
+        "groups",
+        "mean_group_tenths",
+        "lag_p50_ms",
+        "lag_p99_ms",
+        "oldest_unsaved_ms",
+        "transaction_p50_us",
+        "transaction_p99_us"
       ],
       "codes": [],
-      "note": "Summary of the ordinary background saves of one Channel since the last line: number of saves, entries in them and the slowest one."
+      "note": "The background saves of one Channel since the last line, about every ten seconds while somebody plays: entries that play produced and that were saved, committed groups and ten times the mean number of entries in one, the time from an action to its COMMIT, the age of the oldest unsaved entry, and the time of one transaction from its first statement to the answer of its COMMIT. No player and no item."
     },
     {
       "event": "channel_session_closed",

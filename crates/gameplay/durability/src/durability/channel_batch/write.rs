@@ -942,8 +942,8 @@ pub(super) async fn saved_training(
         });
     }
     Ok(SavedBatch {
-        items: 0,
         training,
         completed,
+        ..SavedBatch::default()
     })
 }

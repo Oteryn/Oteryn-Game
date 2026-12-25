@@ -7,9 +7,11 @@
 //! table, without which the boot steps keep the ordinary semantic-pass deadline,
 //! and `listener.handshake_deadline_ms`, which is 5000 when it is absent.
 
+use crate::durability::channel_batch::GroupLimits;
 use serde::Deserialize;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub use super::metrics_exporter::MetricsConfig;
 
@@ -84,6 +86,31 @@ pub struct DatabaseConfig {
     /// some seconds later at most. `false` writes every action before its answer, as it always was.
     #[serde(default = "default_background_save")]
     pub background_save: bool,
+    /// The most item actions that one background save writes. One saves each action alone.
+    #[serde(default = "default_save_group_items")]
+    pub save_group_items: u32,
+    /// So long after a background save has its locks it starts no other item action.
+    #[serde(default = "default_save_group_time_ms")]
+    pub save_group_time_ms: u32,
+}
+
+impl DatabaseConfig {
+    /// How much one background save takes, when both settings are within their bounds.
+    pub(crate) fn save_group(&self) -> Option<GroupLimits> {
+        let limits = GroupLimits {
+            items: usize::try_from(self.save_group_items).ok()?,
+            time: Duration::from_millis(u64::from(self.save_group_time_ms)),
+        };
+        limits.valid().then_some(limits)
+    }
+}
+
+const fn default_save_group_items() -> u32 {
+    64
+}
+
+const fn default_save_group_time_ms() -> u32 {
+    50
 }
 
 const fn default_background_save() -> bool {
@@ -696,6 +723,12 @@ fn check_database(database: &DatabaseConfig) -> Result<(), ConfigError> {
     }
     if writes > 1 && database.cores.is_none_or(|cores| cores < writes) {
         return reject("database.cores");
+    }
+    if !(1..=64).contains(&database.save_group_items) {
+        return reject("database.save_group_items");
+    }
+    if database.save_group().is_none() {
+        return reject("database.save_group_time_ms");
     }
     Ok(())
 }
@@ -1667,6 +1700,39 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
         assert_eq!(parse("background_save = false"), Ok(false));
         for value in ["0", "\"off\"", "\"\""] {
             assert!(parse(&format!("background_save = {value}")).is_err());
+        }
+    }
+
+    #[test]
+    fn the_size_of_a_background_save_is_bounded() {
+        let parse = |lines: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{lines}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.save_group())
+        };
+        let refused = |lines: &str| parse(lines).err().map(|error| error.key);
+        assert_eq!(parse(""), Ok(Some(GroupLimits::default())));
+        for (lines, items, time) in [
+            ("save_group_items = 1\nsave_group_time_ms = 1", 1, 1),
+            (
+                "save_group_items = 64\nsave_group_time_ms = 1000",
+                64,
+                1_000,
+            ),
+        ] {
+            let time = Duration::from_millis(time);
+            assert_eq!(parse(lines), Ok(Some(GroupLimits { items, time })));
+        }
+        for count in [0, 65] {
+            assert_eq!(
+                refused(&format!("save_group_items = {count}")),
+                Some("database.save_group_items")
+            );
+        }
+        for time in [0, 1_001] {
+            assert_eq!(
+                refused(&format!("save_group_time_ms = {time}")),
+                Some("database.save_group_time_ms")
+            );
         }
     }
 

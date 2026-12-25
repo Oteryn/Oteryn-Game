@@ -23,16 +23,18 @@
 //! It is on by default (owner decision 2026-12-24). `background_save = false` in the `[database]`
 //! section of the node turns it off. Then the node makes no list, and the caller writes at once as
 //! it always did; a list that is off answers [`NotRecorded::Off`].
+mod figures;
 mod list;
 mod saver;
 
+pub use figures::{Figures, Spread};
 pub use saver::{ChannelOwner, RunEnd, SaveReport};
 
 use super::SecureIdentifiers;
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
-    ConditionValue, ExperiencePoint, ExperienceRules, KillFacts, PositionValue, SaveSession,
-    SavedTraining, TrainingChange,
+    ConditionValue, ExperiencePoint, ExperienceRules, KillFacts, MAX_GROUP_ITEMS, PositionValue,
+    SaveSession, SavedTraining, TrainingChange,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::experience_gate::{ExperienceGate, Hold};
@@ -48,7 +50,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-/// The clock of the list (design 3.1 and 3.2).
+/// The clock of the list (design 3.1 and 3.2), and the size of its saves.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
     /// From one save to the next.
@@ -69,6 +71,8 @@ pub struct Timing {
     pub retry: Duration,
     /// How long a planned stop may save.
     pub stop: Duration,
+    /// The most item actions of one save.
+    pub group_items: usize,
 }
 
 impl Default for Timing {
@@ -83,6 +87,7 @@ impl Default for Timing {
             attempt: Duration::from_secs(5),
             retry: Duration::from_millis(100),
             stop: Duration::from_secs(60),
+            group_items: MAX_GROUP_ITEMS,
         }
     }
 }
@@ -257,6 +262,13 @@ impl ChannelJournal {
             wake: Notify::new(),
             moved: Notify::new(),
         }
+    }
+
+    /// What the list did since the last call, and how old its oldest unsaved entry is. `None` while
+    /// the switch is off.
+    pub fn take_figures(&self) -> Option<Figures> {
+        self.lock()
+            .map(|mut list| list.take_figures(Instant::now()))
     }
 
     #[must_use]
