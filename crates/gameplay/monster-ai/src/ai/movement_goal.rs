@@ -22,11 +22,12 @@ pub enum MovementGoal {
         at: MovementLocalPosition,
     },
     /// Walk to within `within` tiles of `actor`, which stood at `at`. Unlike a chase, a step
-    /// of the actor changes the way and not the goal.
+    /// of the actor changes the way and not the goal. One that `attacks` the actor dances there.
     Follow {
         actor: ExactActorRef,
         at: MovementLocalPosition,
         within: u16,
+        attacks: bool,
     },
     Wander {
         anchor: MovementLocalPosition,
@@ -86,6 +87,24 @@ impl MovementGoal {
             Self::Chase { actor, at }
             | Self::KeepDistance { actor, at, .. }
             | Self::Flee { actor, at } => Some((actor, at)),
+            _ => None,
+        }
+    }
+
+    /// The dance of a creature that keeps `distance` tiles from what it attacks, if this is one.
+    pub(crate) fn dance(self) -> Option<Self> {
+        match self {
+            Self::Follow {
+                actor,
+                at,
+                within,
+                attacks: true,
+            } => Some(Self::KeepDistance {
+                actor,
+                at,
+                distance: within,
+            }),
+            Self::KeepDistance { .. } => Some(self),
             _ => None,
         }
     }

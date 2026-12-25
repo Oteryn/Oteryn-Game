@@ -143,12 +143,19 @@ impl CreatureAiTable {
             if let Some(home) = entry.state.spawn {
                 map.read(runtime, home).await;
             }
-            if let Some((_, target)) = entry.state.last.as_ref().and_then(|r| r.goal.target()) {
+            let dance = entry.motion.goal.dance();
+            if let Some((_, target)) = entry
+                .state
+                .last
+                .as_ref()
+                .and_then(|r| r.goal.target())
+                .or_else(|| dance.and_then(MovementGoal::target))
+            {
                 map.read_sight(runtime, at, target).await;
                 // A ranged dance checks sight from each tile it may step to.
                 if matches!(
-                    entry.motion.goal,
-                    MovementGoal::KeepDistance { distance, .. }
+                    dance,
+                    Some(MovementGoal::KeepDistance { distance, .. })
                         if crate::movement::path_search::chebyshev(at, target)
                             == i64::from(distance)
                 ) {

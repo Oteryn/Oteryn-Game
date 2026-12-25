@@ -321,7 +321,7 @@ impl CreatureAiTable {
             let movement = &entry.state.profile.behavior().movement;
             let pass = entry.state.pass();
             let near = motion.near.evaluate(at, motion.goal);
-            let goal_target = motion.goal.target();
+            let goal_target = motion.goal.dance().unwrap_or(motion.goal).target();
             let Some(step) = motion.choose_step(
                 actor,
                 at,

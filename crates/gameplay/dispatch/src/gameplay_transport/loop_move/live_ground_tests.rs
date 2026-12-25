@@ -146,3 +146,84 @@ fn live_polls_read_for_themselves_when_the_background_ends() {
     drop(kept);
     assert!(!cache.is_kept());
 }
+
+/// The ground, and whatever the map puts on it.
+struct GroundFirst;
+
+impl MapFacts for GroundFirst {
+    fn base_entry(&self, _pos: TilePos, ordinal: u8, _id: u32) -> Option<EntryFacts> {
+        use oteryn_world_bundle::bundle::TerrainKind;
+        Some(EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: Some(if ordinal == 0 {
+                TerrainKind::Ground
+            } else {
+                TerrainKind::Common
+            }),
+            appearance_id: 1,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        })
+    }
+    fn added_entry(&self, _item: &AddedItem) -> Option<EntryFacts> {
+        None
+    }
+    fn house_tile(&self, _pos: TilePos) -> bool {
+        false
+    }
+    fn base_text(&self, _placement_key: u64) -> Option<&str> {
+        None
+    }
+    fn object_revision(&self, _placement_key: u64) -> u64 {
+        0
+    }
+}
+
+/// Crystal `Player:onMoveItem`: `tile:getItemCount() > 20`, the ground not counted.
+#[test]
+fn the_twenty_second_item_does_not_go_on_a_tile() -> TestResult {
+    let index = ItemDefinitionIndex::decode(
+        br#"{"schema":"OTERYN_NATIVE_ITEM_KEYS/v1","records":[["oteryn:item.tibia.i3031","definition-r1"]]}"#,
+    )?;
+    let (bytes, pins) = crate::map::boot::tests::bundle();
+    let base = Arc::new(crate::map::load(&bytes, &pins)?);
+    let at = WorldTilePosition {
+        x: 1,
+        y: 0,
+        floor: -7,
+    };
+    let holding = |items: usize| -> Result<LoopGroundOverlay, Box<dyn std::error::Error>> {
+        let mut rows = Vec::new();
+        for n in 0..items {
+            let tag = u8::try_from(n)? + 10;
+            let mut row = lying(tag, 1, u64::from(tag))?;
+            row.item.ground.map_revision = map_revision(&base);
+            rows.push(row);
+        }
+        Ok(LoopGroundOverlay::build_with_native(
+            base.clone(),
+            scope()?,
+            &index,
+            ([7; 32], [8; 32], 1),
+            rows,
+            None,
+        ))
+    };
+    let count = |ground: &LoopGroundOverlay| {
+        items_on_tile(ground.overlay(), &ground.facts(&GroundFirst), at).ok_or("tile")
+    };
+    let full = |ground: &LoopGroundOverlay| {
+        tile_is_full(ground.overlay(), &ground.facts(&GroundFirst), at)
+    };
+    let of_the_map = count(&holding(0)?)?;
+    let twenty = holding(20 - of_the_map)?;
+    assert_eq!(count(&twenty)?, 20);
+    assert!(!full(&twenty), "the 21st item goes on it");
+    let more = holding(21 - of_the_map)?;
+    assert_eq!(count(&more)?, 21);
+    assert!(full(&more));
+    Ok(())
+}

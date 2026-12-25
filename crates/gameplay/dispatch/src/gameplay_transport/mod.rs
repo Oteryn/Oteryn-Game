@@ -71,6 +71,7 @@ mod crystal_map_traversal_tests;
 mod daily_world_variants;
 mod dawnport_departure;
 mod dawnport_trial;
+mod death_followups;
 /// DEATH-ML-LOSS-1 (CP D1433, #2193 Codex P1 4304911165) on PostgreSQL 18.6: a trained actor
 /// whose death lowers its build is rebased onto the receipt's post-loss build at respawn, so its
 /// next training save commits on the lowered durable build instead of returning `Unknown`.

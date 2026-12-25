@@ -64,6 +64,7 @@ mod corpse_store;
 mod corpse_views;
 
 mod creature_heal;
+mod creature_hit;
 mod native_callback_controls;
 mod native_creature_event_birth;
 mod native_health_change;

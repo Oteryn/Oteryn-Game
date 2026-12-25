@@ -26,7 +26,7 @@ use crate::foundation::{
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
 
-mod companion;
+pub(super) mod companion;
 mod player_areas;
 use player_areas::PlayerAreas;
 
@@ -739,8 +739,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map: self.bundle_map(),
             room,
             content,
+            chat: &self.states.chat,
             now: semantic_now,
         };
+        companion_turn.death_followups(&mut runtime, attack.kills().take_death_followups());
         companion_turn.orders(&mut runtime, &mut states, &mut attack, &revisions);
         if states.monster_melee.creature_ai.is_empty()
             && !source_due
@@ -1488,7 +1490,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         states.monster_melee = melee_owner;
-        companion_turn.bites(&mut runtime, &mut states, &mut attack, &thought_actors);
+        companion_turn.wild_attacks(&mut runtime, &mut states, &mut attack, &thought_actors);
+        companion_turn.welter_brood(&mut runtime, &mut states.welter_brood, &thought_actors);
         // Source executeConditions follows this actor's complete onAttacking phase,
         // including the native melee selection committed above. Timer-only owner
         // turns cannot expire a marker belonging to an actor that did not think.

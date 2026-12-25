@@ -10,6 +10,8 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::time::Duration;
 
 const RAT: &str = "oteryn:creature.rat";
+/// Its only certain attack is an arrow of seven tiles; it has no melee at all.
+const ARCHER: &str = "oteryn:creature.usurper_archer";
 const STURDY: i64 = 100_000;
 /// Diagonal to the wild rat on (2, 12) and next to the master on (2, 11).
 const SUMMON_AT: MovementLocalPosition = MovementLocalPosition {
@@ -24,8 +26,12 @@ enum Case {
     Attack,
     /// As above, with a rat that survives: whose damage it was is told apart.
     Shares,
+    /// As above with an archer, whose damage comes from its spells alone.
+    Shoots,
     /// The master attacks nothing; the rat is left to the summon it bites.
     Bitten,
+    /// As above, with a summon that survives: every bite of a long fight counts.
+    BittenLong,
     /// The master is 31 tiles away.
     Lost,
 }
@@ -41,8 +47,18 @@ fn the_damage_of_a_summon_is_its_masters_and_marked() -> TestResult {
 }
 
 #[test]
+fn the_arrows_of_a_summon_are_its_masters() -> TestResult {
+    run_case(async |harness| scenario(harness, Case::Shoots).await)
+}
+
+#[test]
 fn a_wild_monster_bites_a_summon_to_death() -> TestResult {
     run_case(async |harness| scenario(harness, Case::Bitten).await)
+}
+
+#[test]
+fn a_summon_stays_hurtable_in_a_long_fight() -> TestResult {
+    run_case(async |harness| scenario(harness, Case::BittenLong).await)
 }
 
 #[test]
@@ -75,12 +91,24 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             )
             .map_err(debug)?;
         let summon = runtime
-            .create_companion(master, session, RAT, SUMMON_AT, None, None, 0)
+            .create_companion(
+                master,
+                session,
+                if matches!(case, Case::Shoots) {
+                    ARCHER
+                } else {
+                    RAT
+                },
+                SUMMON_AT,
+                None,
+                None,
+                0,
+            )
             .map_err(debug)?;
         let (wild_health, summon_health) = match case {
             Case::Attack => (2, STURDY),
             Case::Bitten => (STURDY, 1),
-            Case::Shares | Case::Lost => (STURDY, STURDY),
+            Case::Shares | Case::Shoots | Case::BittenLong | Case::Lost => (STURDY, STURDY),
         };
         for (creature, health) in [(rat, wild_health), (summon, summon_health)] {
             runtime
@@ -94,7 +122,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     owner.movement_cells = (deps.room.movement_cells()).into();
     owner.clock_origin -= Duration::from_secs(10);
     match case {
-        Case::Attack | Case::Shares => {
+        Case::Attack | Case::Shares | Case::Shoots => {
             let runtime = deps.runtime.lock().await;
             assert_eq!(
                 owner.states.attack.lock().await.set_target(
@@ -112,7 +140,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
                 AttackIntentDisposition::Ok
             );
         }
-        Case::Bitten => {}
+        Case::Bitten | Case::BittenLong => {}
         Case::Lost => {
             // One pass beside its master keeps the summon.
             owner.drain_monster_melee().await;
@@ -131,7 +159,22 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             }
         }
     }
-    let ends = if matches!(case, Case::Attack | Case::Shares) {
+    if matches!(case, Case::BittenLong) {
+        // A creature keeps 16 hits; the seventeenth must still land.
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..400 {
+            owner.clock_origin -= Duration::from_secs(1);
+            owner.drain_monster_melee().await;
+            seen.insert(deps.runtime.lock().await.live_creature_health(summon));
+            if seen.len() > 18 {
+                break;
+            }
+        }
+        assert!(seen.len() > 18, "only {} bites landed", seen.len());
+        println!("POSTGRES_CASE_COMPLETED companion_cycle");
+        return Ok(());
+    }
+    let ends = if matches!(case, Case::Attack | Case::Shares | Case::Shoots) {
         rat
     } else {
         summon
@@ -148,7 +191,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             .live_creature_health(ends)
             .is_none_or(|health| {
                 health == 0
-                    || matches!(case, Case::Shares)
+                    || matches!(case, Case::Shares | Case::Shoots)
                         && i64::try_from(health).is_ok_and(|health| health < STURDY)
             })
         {
@@ -158,7 +201,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
     }
     assert!(ended, "{passes} passes left the creature alive");
 
-    if matches!(case, Case::Shares) {
+    if matches!(case, Case::Shares | Case::Shoots) {
         let mut runtime = deps.runtime.lock().await;
         let health = runtime.live_creature_health(rat).ok_or("rat")?;
         let shares = runtime
