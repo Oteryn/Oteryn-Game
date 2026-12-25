@@ -121,7 +121,7 @@ const INVENTORY: &[Worker] = &[
         name: "corpse retirement and projection",
         owner: "drain_corpse_deadline_pass",
         source: "crates/gameplay/dispatch/src/gameplay_transport/corpse_decay.rs",
-        line: 145,
+        line: 193,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/corpse_worker_liveness.rs",
             "corpse_decay_worker_liveness_parks_refused_retirement_and_retires_successor",
