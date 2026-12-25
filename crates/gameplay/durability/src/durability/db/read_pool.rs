@@ -253,6 +253,9 @@ impl DurabilityRoot {
         }
     }
 
+    // It names `Send` itself: the operation is generic over the lifetime of its connection, and a
+    // caller that is spawned could not prove it.
+    #[allow(clippy::manual_async_fn)]
     fn run_read_at<'r, T, C, F>(
         &'r self,
         caller: Site,

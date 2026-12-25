@@ -140,7 +140,7 @@ impl QueuedItemWrite for QueuedWornTime {
                 Err(CharacterProgressionError::Unavailable(error)) => return Err(error.into()),
                 Err(_) => return Err(QueuedItemError::Refused),
             }
-            self.0.write(&mut ***tx, context.fence.character_id).await
+            self.0.write(tx, context.fence.character_id).await
         })
     }
 }

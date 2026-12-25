@@ -522,7 +522,7 @@ impl<C: EquipmentMoveContent + Send + Sync + 'static> QueuedWornMove<C> {
             return Err(rejected("equipment changed since memory"));
         }
         if let Some(last) = &self.last {
-            last.write(&mut **tx, fence.character_id)
+            last.write(tx, fence.character_id)
                 .await
                 .map_err(|error| match error {
                     QueuedItemError::Unavailable(error) => EquipmentError::Durability(error),

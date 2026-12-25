@@ -123,10 +123,8 @@ fn two_processes_with_one_connection_each_save_beside_each_other() -> TestResult
     run_holder_postgres_test(async {
         let (database, url) = migrated_database("lanes_two_processes").await?;
         lane_probe(&url).await?;
-        let (one, two) = (
-            lane_root_of(&url, 131, 1).await?,
-            lane_root_of(&url, 132, 1).await?,
-        );
+        let one = lane_root_of(&url, 131, 1).await?;
+        let two = lane_root_of(&url, 132, 1).await?;
         // Who comes second, what it is, and what it sees of the two rows of each round.
         for (round, (other, alone, expected)) in [(2, false, 0), (1, false, 3), (2, true, 5)]
             .into_iter()
