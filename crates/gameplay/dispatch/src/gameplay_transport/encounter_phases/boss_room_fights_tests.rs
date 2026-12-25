@@ -7,6 +7,8 @@ use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
+#[path = "boss_room_emperor_tests.rs"]
+mod emperor;
 #[path = "boss_room_ferumbras_tests.rs"]
 mod ferumbras;
 #[path = "boss_room_open_tests.rs"]
@@ -68,10 +70,11 @@ fn enter(row: &str, creatures: &[(&str, i64)]) -> Result<Fight, CarrierError> {
         });
     }
     if let Some(EncounterPhase::BossRoom(room)) = &encounter.phase
-        && let Some(door) = room.doors.first()
+        && room.open
     {
-        // Two players of an open room wait before its door.
-        starts = vec![local(door.back); 2];
+        // Two players of an open room wait before its door, or inside when it has none.
+        let wait = room.doors.first();
+        starts = vec![local(wait.map_or(encounter.room_max, |door| door.back)); 2];
         starts[1].x -= 1;
     }
     let (mut runtime, party) = arena(&named, &starts)?;

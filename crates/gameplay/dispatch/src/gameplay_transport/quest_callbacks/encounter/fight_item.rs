@@ -187,6 +187,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         callback,
                         starter: Some(player),
                         death: None,
+                        at: None,
                         now_us,
                     };
                     if self

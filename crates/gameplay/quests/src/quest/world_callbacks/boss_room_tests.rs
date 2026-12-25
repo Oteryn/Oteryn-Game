@@ -366,7 +366,8 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
     }
     // A plain room with levers inside, the weekday room, a staged fight, a linked fight in
     // four rooms, two brothers, a boss whose death charges the cooldown, two fights that
-    // items on a creature drive, the six warzones and an open room without a door.
+    // items on a creature drive, the six warzones, Ferumbras, the crystals of the emperor,
+    // the plants of the Keeper, a fight that wounds begin and an open room without a door.
     let file: File = serde_json::from_str(include_str!("boss_room_fights.json"))?;
     super::super::validate_callbacks(&file.callbacks)?;
     let rooms: Vec<_> = file
@@ -400,6 +401,12 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
             (86_400, 36_000, false, 1),
             (86_400, 36_000, false, 1),
             (1_200, 1_728_000, false, 0),
+            (86_400, 0, false, 0),
+            (86_400, 0, false, 0),
+            (86_400, 0, false, 0),
+            (86_400, 0, false, 0),
+            (86_400, 0, false, 0),
+            (60, 0, false, 1),
             (300, 0, false, 0),
         ]
     );
@@ -434,6 +441,19 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
             "max": {"x": 33097, "y": 31979, "floor": -11}}}),
         ),
         ("warzone-gnomevil", "begins", json!("tool")),
+        ("emperor-fury", "cooldown_s", json!(60)),
+        (
+            "ugly-monster",
+            "begins",
+            json!({"harm": {"creatures": [], "odds": 5}}),
+        ),
+        (
+            "ugly-monster",
+            "begins",
+            json!({"harm": {"creatures": ["oteryn:creature.gaffir"], "odds": 0}}),
+        ),
+        // Only a wound gives the start rules their tile.
+        ("ugly-monster", "begins", json!("use")),
         (
             "warzone-abyssador",
             "begins",

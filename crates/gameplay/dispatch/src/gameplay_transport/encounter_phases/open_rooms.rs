@@ -7,7 +7,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::{
     Callback, Position,
     boss_room::{BossBegin, BossRoom, interned},
 };
-use std::sync::OnceLock;
+use std::{collections::BTreeMap, sync::OnceLock};
 
 /// Deaths kept between two ticks; the first one of a place is enough to start its fight.
 const MAX_OMENS: usize = 64;
@@ -17,6 +17,61 @@ const MAX_OMENS: usize = 64;
 pub(super) struct Omens {
     watched: OnceLock<Vec<&'static str>>,
     seen: Mutex<Vec<(&'static str, MovementLocalPosition)>>,
+    hurt: Mutex<BTreeMap<u64, Vec<Hurt>>>,
+}
+
+/// A creature whose wounds may begin a fight.
+#[derive(Debug)]
+struct Hurt {
+    actor: ExactActorRef,
+    health: i64,
+    /// It began the fight once and never will again.
+    spent: bool,
+}
+
+/// Look at the wounds since the last tick. The tile of the first creature whose chance hits.
+fn wounded(
+    runtime: &ChannelRuntimeV1,
+    encounter: &Encounter,
+    (creatures, odds): (&[String], u32),
+    known: &mut Vec<Hurt>,
+    now_us: u64,
+) -> Option<(ExactActorRef, MovementLocalPosition)> {
+    known.retain(|hurt| runtime.companion_snapshot(hurt.actor).is_ok());
+    let mut hit = None;
+    for area in encounter.areas() {
+        let (centre, reach) = boss_room::centre(area);
+        let Ok(near) = runtime.positioned_actors_near(centre, reach) else {
+            continue;
+        };
+        for (actor, place, session) in near.iter() {
+            let at = place.position();
+            if session.is_some() || !boss_room::between(at, area[0], area[1]) {
+                continue;
+            }
+            let Ok(snapshot) = runtime.companion_snapshot(*actor) else {
+                continue;
+            };
+            if !creatures.contains(&snapshot.state.policy.definition_key) {
+                continue;
+            }
+            let Some(hurt) = known.iter_mut().find(|hurt| hurt.actor == *actor) else {
+                known.push(Hurt {
+                    actor: *actor,
+                    health: snapshot.health,
+                    spent: false,
+                });
+                continue;
+            };
+            let lost = u64::try_from(hurt.health - snapshot.health).unwrap_or(0);
+            hurt.health = snapshot.health;
+            let roll = grave_danger::mix(now_us ^ actor.actor_local_generation()) % u64::from(odds);
+            if hit.is_none() && !hurt.spent && roll < lost {
+                hit = Some((*actor, at));
+            }
+        }
+    }
+    hit
 }
 
 /// The start of one open fight.
@@ -24,6 +79,8 @@ pub(in crate::gameplay_transport) struct OpenStart<'a> {
     pub(in crate::gameplay_transport) callback: &'a Callback,
     pub(in crate::gameplay_transport) starter: Option<(ExactActorRef, GameSessionId)>,
     pub(in crate::gameplay_transport) death: Option<(&'static str, MovementLocalPosition)>,
+    /// The tile of the hurt creature that began it.
+    pub(in crate::gameplay_transport) at: Option<MovementLocalPosition>,
     pub(in crate::gameplay_transport) now_us: u64,
 }
 
@@ -75,6 +132,9 @@ pub(in crate::gameplay_transport) fn start_open(
     )?;
     if let (Fight::BossRoom(fight), Some((creature, at))) = (&mut phase.fight, start.death) {
         fight.begin_with_death(creature, at);
+    }
+    if let (Fight::BossRoom(fight), Some(at)) = (&mut phase.fight, start.at) {
+        fight.begin_at(at);
     }
     active.push(phase);
     Ok(())
@@ -145,8 +205,9 @@ fn stepped(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Start the open fights whose step or death happened since the last tick. The look
-    /// costs one pass over the rows, and one small area for each row that waits for a step.
+    /// Start the open fights whose step, wound or death happened since the last tick. The look
+    /// costs one pass over the rows, and one small area for each row that waits for a step or a
+    /// wound.
     pub(in crate::gameplay_transport) fn wake_open_rooms(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -177,6 +238,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 continue;
             };
+            // Wounds are read during the fight too, so old ones never count after it.
+            let wound = match &room.begins {
+                BossBegin::Harm { creatures, odds } => {
+                    let Ok(mut hurt) = registry.omens.hurt.lock() else {
+                        continue;
+                    };
+                    let known = hurt.entry(place_key(at)).or_default();
+                    match wounded(runtime, encounter, (creatures, *odds), known, now_us) {
+                        Some(wound) => Some(wound),
+                        None => continue,
+                    }
+                }
+                _ => None,
+            };
             if matches!(room.begins, BossBegin::Use | BossBegin::Tool)
                 || registry.runs(place_key(at))
             {
@@ -196,12 +271,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let Some(omen) = omen else { continue };
                     Some(*omen)
                 }
+                BossBegin::Harm { .. } => None,
                 BossBegin::Use | BossBegin::Tool => continue,
             };
             let start = OpenStart {
                 callback,
                 starter: None,
                 death,
+                at: wound.map(|(_, at)| at),
                 now_us,
             };
             if let Err(error) = self.start_open_fight(runtime, states, cells, &start) {
@@ -209,6 +286,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     "open_encounter_refused source={} reason={error:?}",
                     callback.key
                 ));
+            } else if let Some((actor, _)) = wound
+                && let Ok(mut hurt) = registry.omens.hurt.lock()
+                && let Some(known) = hurt.get_mut(&place_key(at))
+                && let Some(entry) = known.iter_mut().find(|entry| entry.actor == actor)
+            {
+                entry.spent = true;
             }
         }
     }
@@ -259,6 +342,43 @@ mod tests {
             registry.note_death(&runtime, first, 4);
         }
         assert_eq!(seen().len(), MAX_OMENS, "a tick is never flooded");
+        Ok(())
+    }
+
+    #[test]
+    fn a_wound_is_seen_once_and_only_inside_the_room() -> Result<(), CarrierError> {
+        use super::super::stage::fixture::damage;
+        let (gaffir, rat) = ("oteryn:creature.gaffir", "oteryn:creature.rat");
+        let (mut runtime, _) = arena(&[(gaffir, 5_000), (rat, 500)], &[at(100, 100)])?;
+        let inside = spawn(&mut runtime, gaffir, at(105, 105))?;
+        let outside = spawn(&mut runtime, gaffir, at(140, 105))?;
+        let other = spawn(&mut runtime, rat, at(106, 105))?;
+        let encounter: Encounter = serde_json::from_value(serde_json::json!({
+            "minimum_level": 1, "players": [], "monsters": [],
+            "room_min": spot(100, 100), "room_max": spot(112, 130)}))
+        .map_err(|_| CarrierError::PlanConflict)?;
+        let names = [gaffir.to_owned()];
+        let mut known = Vec::new();
+        // One point of a wound out of one always hits, so this names every wound.
+        let mut look =
+            |runtime: &ChannelRuntimeV1| wounded(runtime, &encounter, (&names, 1), &mut known, 1);
+        assert_eq!(look(&runtime), None);
+        assert_eq!(look(&runtime), None, "nobody was hurt");
+        for (tag, actor) in (1..).zip([outside, other]) {
+            damage(&mut runtime, actor, 10, tag)?;
+        }
+        assert_eq!(look(&runtime), None);
+        damage(&mut runtime, inside, 10, 3)?;
+        assert_eq!(look(&runtime), Some((inside, at(105, 105))));
+        assert_eq!(look(&runtime), None, "the same wound counts once");
+        assert_eq!(known.len(), 1);
+        known[0].spent = true;
+        damage(&mut runtime, inside, 10, 4)?;
+        assert_eq!(
+            wounded(&runtime, &encounter, (&names, 1), &mut known, 1),
+            None,
+            "it called the monster before"
+        );
         Ok(())
     }
 

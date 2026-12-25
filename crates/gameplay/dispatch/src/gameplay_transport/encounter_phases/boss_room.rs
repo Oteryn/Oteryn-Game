@@ -120,7 +120,8 @@ struct Claim {
 
 #[derive(Debug)]
 enum Event {
-    Start,
+    /// The begin, with the tile of the hurt creature that caused it.
+    Start(Option<MovementLocalPosition>),
     Death(&'static str, MovementLocalPosition),
     /// The creatures of this rule are all gone, or there again.
     Presence(usize),
@@ -251,7 +252,7 @@ impl RoomFight {
             claims: Vec::new(),
             watch,
             due: Vec::new(),
-            events: vec![Event::Start],
+            events: vec![Event::Start(None)],
             hall: [encounter.room_min, encounter.room_max],
             born: now_us,
             timed: Vec::new(),
@@ -349,6 +350,11 @@ impl RoomFight {
     /// The first players of an open fight saw this creature die just before it began.
     pub(super) fn begin_with_death(&mut self, creature: &'static str, at: MovementLocalPosition) {
         self.events.push(Event::Death(creature, at));
+    }
+
+    /// A creature was hurt on this tile, which began the fight.
+    pub(super) fn begin_at(&mut self, at: MovementLocalPosition) {
+        self.events = vec![Event::Start(Some(at))];
     }
 
     /// The cooldowns that this death of a boss writes: for everyone who damaged it, or for
@@ -526,7 +532,7 @@ impl RoomFight {
         if let Some(refusal) = wanted
             .refusals
             .iter()
-            .find(|refusal| self.met(runtime, stage, (at, now), (rule, &refusal.when)))
+            .find(|refusal| self.met(runtime, stage, (at, now), &refusal.when))
         {
             return Some(ItemAnswer::Refused(Some(interned(&refusal.text))));
         }
@@ -539,10 +545,13 @@ impl RoomFight {
         let kept = match wanted.keep {
             BossKeep::Never => false,
             BossKeep::Always => true,
-            BossKeep::While(condition) => self.met(runtime, stage, (at, now), (rule, condition)),
+            BossKeep::While(condition) => self.met(runtime, stage, (at, now), condition),
+            BossKeep::Unless(condition) => !self.met(runtime, stage, (at, now), condition),
         };
         if kept {
-            if self.events.len() >= MAX_DUE {
+            // A payment that still runs decides what the next use is, so that one waits.
+            let depends = matches!(wanted.keep, BossKeep::While(_) | BossKeep::Unless(_));
+            if self.events.len() >= MAX_DUE || (depends && !self.claims.is_empty()) {
                 return Some(ItemAnswer::Refused(None));
             }
             self.events.push(Event::Used(rule, at));
@@ -557,44 +566,52 @@ impl RoomFight {
         Some(ItemAnswer::Claimed)
     }
 
-    /// Whether a condition holds for a new use of this rule. Uses that are accepted but did
-    /// not run yet count, so two players cannot both use the last step of a counter.
+    /// Whether a condition holds for a new use. Uses that are accepted but did not run yet
+    /// count, so two players cannot both use the last step of a counter.
     fn met(
         &self,
         runtime: &ChannelRuntimeV1,
         stage: &Stage<'_>,
         (at, now_us): (MovementLocalPosition, u64),
-        (rule, condition): (usize, &BossCondition),
+        condition: &BossCondition,
     ) -> bool {
-        let waiting = self
-            .claims
-            .iter()
-            .filter(|claim| claim.rule == rule)
-            .count()
-            + self
-                .events
-                .iter()
-                .filter(|event| matches!(event, Event::Used(of, _) if *of == rule))
-                .count()
-            + self.due.iter().filter(|due| due.rule == rule).count();
-        let waiting = i64::try_from(waiting).unwrap_or(i64::MAX);
         match condition {
             BossCondition::Counter { counter, min, max } => {
-                let step = self.rules[rule]
-                    .actions
-                    .iter()
-                    .find_map(|action| match action {
-                        BossAction::Count { counter: of, by } if of == counter => Some(*by),
-                        _ => None,
-                    })
-                    .unwrap_or(0);
+                let claimed = self.claims.iter().map(|claim| claim.rule);
+                let used = self.events.iter().filter_map(|event| match event {
+                    Event::Used(rule, _) => Some(*rule),
+                    _ => None,
+                });
+                let due = self.due.iter().map(|due| due.rule);
+                let waiting = claimed
+                    .chain(used)
+                    .chain(due)
+                    .map(|rule| i64::from(self.step_of(rule, counter)))
+                    .fold(0, i64::saturating_add);
                 let value = i64::from(self.counter(counter))
-                    .saturating_add(waiting.saturating_mul(i64::from(step)))
+                    .saturating_add(waiting)
                     .max(0);
                 (i64::from(*min)..=i64::from(*max)).contains(&value)
             }
             other => self.holds(runtime, stage, (Some(at), now_us), other),
         }
+    }
+
+    /// How far one use of an item moves the counter. Rules with the same trigger answer the
+    /// same use, so only the first one of them speaks for it.
+    fn step_of(&self, index: usize, counter: &str) -> i16 {
+        let Some(rule) = self.rules.get(index) else {
+            return 0;
+        };
+        let item = matches!(rule.when, BossWhen::UsedOn { .. } | BossWhen::UsedAt { .. });
+        if !item || self.rules[..index].iter().any(|r| r.when == rule.when) {
+            return 0;
+        }
+        let step = rule.actions.iter().find_map(|action| match action {
+            BossAction::Count { counter: of, by } if of == counter => Some(*by),
+            _ => None,
+        });
+        step.unwrap_or(0)
     }
 
     /// Whether this offer is for a rule of the fight.
@@ -1103,7 +1120,7 @@ impl RoomFight {
             for index in 0..self.rules.len() {
                 let (rule, state) = (&self.rules[index], &mut self.states[index]);
                 let place = match (&rule.when, &event) {
-                    (BossWhen::Start, Event::Start) => None,
+                    (BossWhen::Start, Event::Start(at)) => *at,
                     (BossWhen::Faded { mark }, Event::Faded(gone)) if mark == gone => None,
                     (BossWhen::Cleared { .. } | BossWhen::Appears { .. }, Event::Presence(of))
                         if *of == index =>
@@ -2092,7 +2109,7 @@ fn enlist(
 }
 
 /// The middle of an area and how far it reaches from there.
-fn centre([min, max]: [Position; 2]) -> (MovementLocalPosition, u16) {
+pub(super) fn centre([min, max]: [Position; 2]) -> (MovementLocalPosition, u16) {
     let (wide, high) = (max.x.abs_diff(min.x), max.y.abs_diff(min.y));
     let middle = Position {
         x: min.x + wide / 2,

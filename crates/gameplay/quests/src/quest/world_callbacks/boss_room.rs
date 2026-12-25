@@ -47,6 +47,10 @@ pub enum BossBegin {
         min: Position,
         max: Position,
     },
+    /// One of these creatures lost health inside the room: its lost points out of `odds` are
+    /// the chance, and each creature begins the fight once at most. The `start` rules may
+    /// name its tile as `here`.
+    Harm { creatures: Vec<String>, odds: u32 },
 }
 
 /// A way into an open room, open while its tile holds the object `item`. Whoever stands
@@ -266,6 +270,8 @@ pub enum BossKeep {
     Always,
     /// Only while this condition holds.
     While(BossCondition),
+    /// Always but while this condition holds.
+    Unless(BossCondition),
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -658,6 +664,11 @@ impl BossRoom {
             .any(|fight| fight.boss == creature || fight.win.iter().any(|win| win.names(creature)))
     }
 
+    /// Whether the fight begins on the tile of a hurt creature.
+    fn harmed(&self) -> bool {
+        matches!(self.begins, BossBegin::Harm { .. })
+    }
+
     pub(super) fn valid(&self, encounter: &Encounter, in_room: &dyn Fn(Position) -> bool) -> bool {
         let floor = |at: Position| (-15..=0).contains(&at.floor);
         let shared = floor(self.exit)
@@ -730,7 +741,7 @@ impl BossRoom {
             && match (&self.fight, self.rotation.is_empty()) {
                 (Some(fight), true) => {
                     self.open == encounter.monsters.is_empty()
-                        && fight.valid(&encounter.monsters, in_room)
+                        && fight.valid(&encounter.monsters, self.harmed(), in_room)
                         && match &self.begins {
                             BossBegin::Death { creature, .. } => fight.joins.contains(creature),
                             BossBegin::Tool => fight
@@ -753,7 +764,7 @@ impl BossRoom {
                                 && spots.len() == day.monsters.len()
                                 && encounter.players.iter().all(|pad| !spots.contains(&pad.to))
                                 && day.monsters.iter().all(|monster| in_room(monster.position))
-                                && day.fight.valid(&day.monsters, in_room)
+                                && day.fight.valid(&day.monsters, false, in_room)
                         })
                 }
                 _ => false,
@@ -768,6 +779,11 @@ impl BossBegin {
             Self::Step { at, item } => in_room(*at) && *item > 0,
             Self::Death { creature, min, max } => {
                 creature_key(creature) && in_room(*min) && in_room(*max) && rectangle(*min, *max)
+            }
+            Self::Harm { creatures, odds } => {
+                (1..=16).contains(&creatures.len())
+                    && creatures.iter().all(|creature| creature_key(creature))
+                    && *odds > 0
             }
         }
     }
@@ -873,7 +889,13 @@ impl BossFight {
         }
     }
 
-    fn valid(&self, monsters: &[EncounterMonster], in_room: &dyn Fn(Position) -> bool) -> bool {
+    /// `placed`: the fight starts on a tile, so its `start` rules know one.
+    fn valid(
+        &self,
+        monsters: &[EncounterMonster],
+        placed: bool,
+        in_room: &dyn Fn(Position) -> bool,
+    ) -> bool {
         let names = self.names(monsters);
         let known = &names.known;
         // One creature belongs to one entry, or a single death would count twice.
@@ -902,22 +924,23 @@ impl BossFight {
                 in_room(portal.at) && (-15..=0).contains(&portal.to.floor) && portal.item > 0
             })
             && self.rules.len() <= MAX_RULES
-            && self.rules.iter().all(|rule| rule.valid(&names, in_room))
+            && self
+                .rules
+                .iter()
+                .all(|rule| rule.valid(&names, placed, in_room))
     }
 }
 
 impl BossRule {
-    fn valid(&self, names: &Names<'_>, in_room: &dyn Fn(Position) -> bool) -> bool {
+    fn valid(&self, names: &Names<'_>, placed: bool, in_room: &dyn Fn(Position) -> bool) -> bool {
         let known = &names.known;
         let named = |creature: &String| known.contains(creature.as_str());
         let percent = |percent: &u8| (1..100).contains(percent);
-        let here = !matches!(
-            self.when,
-            BossWhen::Start
-                | BossWhen::Cleared { .. }
-                | BossWhen::Appears { .. }
-                | BossWhen::Faded { .. }
-        );
+        let here = match self.when {
+            BossWhen::Start => placed,
+            BossWhen::Cleared { .. } | BossWhen::Appears { .. } | BossWhen::Faded { .. } => false,
+            _ => true,
+        };
         self.delay_ms <= MAX_LIMIT_MS
             && self.jitter_ms <= MAX_LIMIT_MS
             && self
@@ -956,7 +979,9 @@ impl BossRule {
                         && *object > 0
                         && item_key(item)
                         && match keep {
-                            BossKeep::While(condition) => condition.valid(names, here, in_room),
+                            BossKeep::While(condition) | BossKeep::Unless(condition) => {
+                                condition.valid(names, here, in_room)
+                            }
                             BossKeep::Never | BossKeep::Always => true,
                         }
                         && refusals.len() <= 8
