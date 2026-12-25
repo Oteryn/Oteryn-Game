@@ -185,6 +185,54 @@ fn surroundings(client: &DevClientSession, creature: EntityRef) -> String {
     )
 }
 
+/// The other live creature beside the player that `event` shows biting the player, with the
+/// damage it dealt and whether the armor blocked the bite whole.
+fn other_biter(
+    client: &DevClientSession,
+    held: EntityRef,
+    own: EntityRef,
+    event: &SessionEvent,
+) -> Option<(EntityRef, u64, bool)> {
+    let here = client.world_spatial().actor_position;
+    client.world_entities()?.iter().find_map(|entry| {
+        let at = entry.position;
+        if entry.kind != EntityKind::Creature
+            || entry.entity == held
+            || at.floor != here.floor
+            || at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) > 1
+            || live_health(client, entry.entity).is_none()
+        {
+            return None;
+        }
+        let mut block = ArmorObservation::new(entry.entity, own);
+        block.observe(event);
+        let dealt = match event {
+            SessionEvent::Presentation(delta) => delta
+                .value
+                .iter()
+                .filter_map(|shown| match shown.kind {
+                    PresentationEventKind::ValueText {
+                        target,
+                        attacker: Some(attacker),
+                        primary,
+                        ..
+                    } if target == own && attacker == entry.entity => Some(primary.value),
+                    _ => None,
+                })
+                .sum(),
+            _ => 0_u64,
+        };
+        (dealt > 0 || block.seen).then_some((entry.entity, dealt, block.seen))
+    })
+}
+
+fn live_health(client: &DevClientSession, creature: EntityRef) -> Option<u8> {
+    match client.world_entities()?.get(&creature)?.detail {
+        EntityDetail::Actor { health_percent, .. } if health_percent > 0 => Some(health_percent),
+        _ => None,
+    }
+}
+
 /// `None`: the creature died before the mode was proven, so the player needs another one.
 /// The first value is the damage the creature dealt; zero when the armor blocked every bite.
 async fn mode_attack(
@@ -192,8 +240,8 @@ async fn mode_attack(
     world: &BundleWorld,
     modes: FightModes,
 ) -> TestResult<Option<(u32, bool)>> {
-    let creature = target(client)?;
-    let EntityDetail::Actor { health_percent: before, .. } = client.world_entities()
+    let mut creature = target(client)?;
+    let EntityDetail::Actor { health_percent: mut before, .. } = client.world_entities()
         .and_then(|entities| entities.get(&creature)).ok_or("step=mode observed=target-vanished")?.detail
     else { return Err("step=mode observed=target-without-health".into()); };
     client.take_events();
@@ -221,11 +269,14 @@ async fn mode_attack(
     let mut attacking = None;
     let mut targeted = false;
     let mut armor_block = ArmorObservation::new(creature, own);
+    let bite_wait = window + Duration::from_secs(10);
     loop {
         // The creature bites first: an offensive swing kills a rat before most of its bites land.
         // The kit's armor blocks most rat bites whole; the server names the biter of those too.
         let bitten = attributed.is_some() || armor_block.seen;
-        if bitten && attacking.is_none() {
+        // A creature that does not bite by itself is hit first and has to bite back.
+        let idle = tokio::time::Instant::now() >= bite_wait;
+        if (bitten || idle) && attacking.is_none() {
             let selected = client.session_mut().attack_target(Some(&creature)).await?;
             if selected.disposition != AttackIntentDisposition::Ok {
                 return Err(format!(
@@ -240,8 +291,12 @@ async fn mode_attack(
             .session_mut()
             .combat_state()
             .is_some_and(|state| state.target == Some(creature));
+        let mut engaged = None;
         for event in client.take_events() {
             armor_block.observe(&event);
+            if attacking.is_none() && engaged.is_none() {
+                engaged = other_biter(client, creature, own, &event);
+            }
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
                 target_damage |= delta.value.update.iter().any(|entry| entry.entity == creature
                     && matches!(entry.detail, EntityDetail::Actor { health_percent, .. } if health_percent < before));
@@ -258,6 +313,24 @@ async fn mode_attack(
                     }
                 }
             }
+        }
+        // The held creature stands by while another one fights the player: hold the one that
+        // fights. Nothing was attacked yet, so both damage deltas still come from one creature.
+        if attributed.is_none()
+            && !armor_block.seen
+            && let Some((other, dealt, blocked)) = engaged
+            && let Some(health) = live_health(client, other)
+        {
+            evidence(&format!(
+                "C01 held creature {creature:?} idle, now holding the biter {other:?}"
+            ));
+            creature = other;
+            before = health;
+            target_damage = false;
+            targeted = false;
+            attributed = (dealt > 0).then_some(dealt);
+            armor_block = ArmorObservation::new(creature, own);
+            armor_block.seen = blocked;
         }
         if target_damage && (attributed.is_some() || armor_block.seen) && targeted { break; }
         if target_damage && target_died(client, creature) { return Ok(None); }

@@ -2887,15 +2887,26 @@ async fn select_monster(
     if attack.disposition != AttackIntentDisposition::Ok {
         return Err(format!("ordinary attack target refused: {attack:?}").into());
     }
-    client.service_liveness(Duration::from_millis(25)).await?;
-    if client
-        .session_mut()
-        .combat_state()
-        .is_none_or(|state| state.target != target || state.modes != modes)
-    {
-        return Err("attack state frame did not retain the exact target and stand mode".into());
+    // The state is a pushed frame, not part of the reply: the server first reads the expert
+    // modes from the store (outbound.rs Dispatch::Attack), and with a busy store it sends the
+    // state only on a later combat tick. The exact target and modes stay required.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        client.service_liveness(Duration::from_millis(25)).await?;
+        let state = client.session_mut().combat_state().copied();
+        if state.is_some_and(|state| state.target == target && state.modes == modes) {
+            return Ok(());
+        }
+        let gone = target.is_some_and(|target| dead_or_gone(client, target));
+        if gone || tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "attack state frame did not retain the exact target and stand mode: \
+                 expected_target={target:?} expected_modes={modes:?} observed={state:?} \
+                 target_dead_or_gone={gone}"
+            )
+            .into());
+        }
     }
-    Ok(())
 }
 
 // The ordinary target-move TURN command changes facing without introducing

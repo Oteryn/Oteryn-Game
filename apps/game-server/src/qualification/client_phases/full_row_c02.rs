@@ -651,7 +651,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("wand-cost-or-custody:observed={wand_hit:?}").into());
     }
-    let wand_xp = finish_kill(&mut client, wand_xp_before, "wand").await?;
+    let wand_xp = finish_kill(&mut client, world, wand_xp_before, "wand").await?;
     row.pass(3, (wand_hit, wand_xp));
     let old = client.join_snapshot().game_session_id;
     let wand_xp = retreat_with_final_xp(&mut client, world, wand_xp).await?;
@@ -695,7 +695,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if rod_hit.2 != ROD_MANA || count(&client, rod)? != rod_count {
         return Err(format!("rod-cost-or-custody:observed={rod_hit:?}").into());
     }
-    let rod_xp = finish_kill(&mut client, rod_xp_before, "rod").await?;
+    let rod_xp = finish_kill(&mut client, world, rod_xp_before, "rod").await?;
     row.pass(4, (rod_hit, rod_xp));
     let old = client.join_snapshot().game_session_id;
     let rod_xp = retreat_with_final_xp(&mut client, world, rod_xp).await?;
@@ -784,9 +784,74 @@ async fn retreat_with_final_xp(
     Ok(xp)
 }
 
-async fn finish_kill(client: &mut DevClientSession, before: u64, weapon: &str) -> TestResult<u64> {
+/// The range of both weapons (Wand of Vortex and Snakebite Rod).
+const WEAPON_RANGE: i32 = 3;
+/// A rat with little health flees, and a player in STAND mode stays: the weapon falls silent.
+/// Shoot the nearest creature in range, or step after the target when there is none.
+async fn keep_in_range(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    aim: &mut Option<oteryn_dev_client::EntityRef>,
+) -> TestResult {
+    let here = client.world_spatial().actor_position;
+    let near: Vec<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|view| view.iter())
+        .filter(|entry| entry.kind == EntityKind::Creature && entry.position.floor == here.floor)
+        .filter(|entry| target_health(client, entry.entity).is_some_and(|health| health > 0))
+        .map(|entry| {
+            let at = entry.position;
+            let gap = (at.x - here.x).abs().max((at.y - here.y).abs());
+            (gap, entry.entity, at)
+        })
+        .collect();
+    let aimed = near.iter().find(|(_, entity, _)| Some(*entity) == *aim);
+    // A target that is gone can be the kill whose XP is not committed yet: the caller waits.
+    let Some(&(gap, fled, at)) = aimed else {
+        return Ok(());
+    };
+    if gap <= WEAPON_RANGE {
+        return Ok(());
+    }
+    if let Some(&(_, next, _)) = near
+        .iter()
+        .filter(|(gap, ..)| *gap <= WEAPON_RANGE)
+        .min_by_key(|(gap, ..)| *gap)
+    {
+        let reply = client.session_mut().attack_target(Some(&next)).await?;
+        evidence(&format!(
+            "C02 target {fled:?} fled to {at:?}, now shooting {next:?}: {:?}",
+            reply.disposition
+        ));
+        if reply.disposition == AttackIntentDisposition::Ok {
+            *aim = Some(next);
+        }
+        return Ok(());
+    }
+    let goal = tile(at)?;
+    let path = route(world, tile(here)?, |tile| {
+        tile.floor == goal.floor
+            && i32::from(tile.x.abs_diff(goal.x).max(tile.y.abs_diff(goal.y))) <= WEAPON_RANGE - 1
+    });
+    if let Some(direction) = path.as_deref().and_then(<[_]>::first) {
+        walk(client, world, &[*direction]).await?;
+    }
+    Ok(())
+}
+
+async fn finish_kill(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    before: u64,
+    weapon: &str,
+) -> TestResult<u64> {
     let attacker = own(client)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let mut aim = client
+        .session_mut()
+        .combat_state()
+        .and_then(|state| state.target);
     let mut reads = 0_u32;
     let mut shown = Vec::new();
     loop {
@@ -816,6 +881,7 @@ async fn finish_kill(client: &mut DevClientSession, before: u64, weapon: &str) -
             )
             .into());
         }
+        keep_in_range(client, world, &mut aim).await?;
         client.service_liveness(Duration::from_millis(250)).await?;
         for event in client.take_events() {
             if let SessionEvent::Presentation(delta) = event {
