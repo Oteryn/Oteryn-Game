@@ -11,6 +11,10 @@ use tokio::time::Instant;
 /// How long an owner that repeats its own work waits for its turn at the holder.
 const OWNER_TURN: Duration = Duration::from_millis(250);
 
+/// How long the confirmed payment of a player's command waits for its turn. The player repeats a
+/// refused one by hand, so it keeps its place in the holder order over several passes of others.
+const PAYMENT_TURN: Duration = Duration::from_secs(1);
+
 struct StepTurns {
     until: Instant,
     refused: Cell<Option<Site>>,
@@ -149,6 +153,16 @@ impl DurabilityRoot {
         &self,
     ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
         self.issue_in_turn_at(Location::caller(), None)
+    }
+
+    /// [`Self::issue_semantic_pass_in_turn`] for the one transaction of a paid NPC service: see
+    /// [`PAYMENT_TURN`].
+    #[track_caller]
+    pub(in crate::durability) fn issue_payment_pass(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
+        let turn = Instant::now() + PAYMENT_TURN;
+        self.issue_ready_semantic_pass_at(Location::caller(), None, None, Some(turn))
     }
 
     /// [`Self::issue_semantic_pass_in_turn`] for a pass that names its owners. It locks and
