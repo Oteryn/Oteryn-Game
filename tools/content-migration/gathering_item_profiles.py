@@ -1,19 +1,31 @@
-"""Admit exactly the Crystal operands reached by the FIXM09 gathering dispatcher."""
+"""Admit Crystal gathering operands and the terrain targeted by craft recipes."""
+
 import hashlib
 import json
+import sys
+from pathlib import Path
 
 from native_profile_composition import encode_native_profile
-from pathlib import Path
-import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/content-schema/native-gameplay'))
 from build_spell_item_identities import binding_index
 
 PATH = 'tools/content-schema/native-gameplay/gathering-item-profiles.json'
+# Digging's opened hole and fishing tile kinds from content/craft/recipes.json.
+# Crystal data/items/items.xml:1023,1075,13991,14006-14045,32065,42659.
+CRAFT_TERRAIN = {
+    607,
+    *range(629, 635),
+    *range(4598, 4603),
+    *range(4610, 4615),
+    13988,
+    21414,
+}
 IDS = {3580, 4012, 4026, 4063, 4098, 4138, 4325, 5876, 5877, 5878, 5905, 5906,
        5908, 5942, 5948, 5969, 5973, 5984, 5995, 6006, 6040, 7158, 7159, 7200,
        7236, 7237, 7441, 7442, 7444, 7445, 7446, 9306}
+IDS |= CRAFT_TERRAIN
 MECHANICAL_KEY = 'oteryn:item.tibia.i9306'
 MECHANICAL_CANONICAL = 'content/items/definitions/items-33000-33499.json'
 WIKI = 'imports/tibiawiki/facts/items-stats.json'

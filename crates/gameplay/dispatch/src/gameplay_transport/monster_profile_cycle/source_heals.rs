@@ -38,17 +38,21 @@ pub(in crate::gameplay_transport) fn apply(
     proposal: &ProfileAbilityProposal,
 ) -> Result<OwnerDamageResult, CarrierError> {
     use crate::ai_think::profile_schedule::ScheduleList;
-    if proposal.list != ScheduleList::Defence
-        || proposal.target != proposal.issuer
-        || runtime.current_live_creature_identity(proposal.issuer)? != b"oteryn:creature.fugue"
-    {
+    if proposal.list != ScheduleList::Defence || proposal.target != proposal.issuer {
+        return Err(CarrierError::CreatureTargetMismatch);
+    }
+    let issuer = runtime.current_live_creature_identity(proposal.issuer)?;
+    if !matches!(
+        issuer,
+        b"oteryn:creature.fugue" | b"oteryn:creature.koshei_the_deathless"
+    ) {
         return Err(CarrierError::CreatureTargetMismatch);
     }
     let row = native
         .creature_profiles()
         .records
         .iter()
-        .find(|row| row.profile.target.key == "oteryn:creature.fugue")
+        .find(|row| row.profile.target.key.as_bytes() == issuer)
         .ok_or(CarrierError::PlanConflict)?;
     let crate::content::ProjectV2AuthoringProfileData::Behavior(behavior) = &row
         .behavior

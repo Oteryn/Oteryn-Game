@@ -4044,6 +4044,7 @@ mod tests {
                 + 1
                 + 6
                 + 5
+                + 19 // Digging and fishing terrain in gathering_item_profiles.CRAFT_TERRAIN.
                 + 200
                 + 1
                 + 24

@@ -171,7 +171,10 @@ def apply_global_item_values(profiles, capture):
             if field == "modifiers":
                 if identifier in KEPT_SKILL_MODIFIERS:
                     continue
-                new = known(_merge_modifiers(old["value"], new["value"]))
+                # Lion claws: Global items.jsonl:5875 lists critical chance only.
+                # Do not restore Crystal items.xml:84661's extra damage.
+                if identifier != 50162:
+                    new = known(_merge_modifiers(old["value"], new["value"]))
             elif field == "resistances":
                 if sorted(map(repr, old["value"])) == sorted(map(repr, new["value"])):
                     continue

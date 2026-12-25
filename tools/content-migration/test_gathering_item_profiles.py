@@ -1,10 +1,10 @@
 """The existing mechanical-rod owner needs its exact portable source identity."""
 import copy
-from contextlib import contextmanager
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from contextlib import contextmanager
+from pathlib import Path
 
 import gathering_item_profiles as tool
 
@@ -55,7 +55,32 @@ class GatheringItemProfileTests(unittest.TestCase):
         planned = {'profiles': b'{"records":[]}', 'manifest': b'{"item_profiles":{}}'}
         tool.admit(ROOT, planned, 'profiles', 'manifest',
                    lambda r: r['production_definition']['production_key'], lambda v: json.dumps(v).encode())
-        self.assertEqual(len(json.loads(planned['profiles'])['records']), 32)
+        self.assertEqual(
+            len(json.loads(planned["profiles"])["records"]),
+            32 + len(tool.CRAFT_TERRAIN),
+        )
+
+    def test_craft_terrain_is_bound_to_ground_only(self):
+        recipes = json.loads((ROOT / "content/craft/recipes.json").read_bytes())
+        targets = set()
+        for row in recipes["records"]:
+            recipe = row["recipe"]
+            if recipe["target"]["kind"] == "tile_kind":
+                targets.add(recipe["target"]["definition"]["key"])
+            if "opened_target" in recipe:
+                targets.add(recipe["opened_target"]["key"])
+        profiles = {
+            r["production_definition"]["production_key"]: r
+            for r in self.packet()["records"]
+        }
+        self.assertEqual(len(tool.CRAFT_TERRAIN), 19)
+        for identifier in tool.CRAFT_TERRAIN:
+            key = f"oteryn:item.tibia.i{identifier}"
+            self.assertIn(key, targets)
+            self.assertEqual(
+                profiles[key]["admission"]["legal_destinations"], ["Ground"]
+            )
+            self.assertTrue(profiles[key]["admission"]["materializable"])
 
     def test_all_final_ice_stages_are_admitted_for_ground_sculpting(self):
         planned = {'profiles': b'{"records":[]}', 'manifest': b'{"item_profiles":{}}'}
