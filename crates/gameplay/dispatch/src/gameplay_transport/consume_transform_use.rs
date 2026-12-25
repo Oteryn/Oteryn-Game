@@ -90,11 +90,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let Ok(inventory) = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-        else {
+        let Ok(inventory) = self.use_inventory(fence).await else {
             // The history probe above returned a definite miss and cleared its
             // speculative owner.  No writer has run for this fresh request, so
             // an inventory read failure is a terminal refusal, not an
@@ -218,6 +214,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let native = self.active_generation?.native_gameplay()?;
         let fence = command.item_fence?;
+        if super::use_admission::rules_out(command, Some(item), |definition| {
+            matches!(
+                definition.production_key.as_str(),
+                LOTTERY_TICKET | "oteryn:item.tibia.i6558"
+            )
+        }) {
+            return None;
+        }
         let backpack = self
             .root
             .read_character_backpack(self.character, fence.character_id)

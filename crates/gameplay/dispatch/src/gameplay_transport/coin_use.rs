@@ -101,6 +101,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let fence = command.item_fence?;
+        if super::use_admission::rules_out(command, Some(item), |definition| {
+            matches!(
+                definition.production_key.as_str(),
+                GOLD_CONVERTER
+                    | TEMPORARY_GOLD_CONVERTER
+                    | MAGIC_CONVERTER_INACTIVE
+                    | MAGIC_CONVERTER_ACTIVE
+            )
+        }) {
+            return None;
+        }
         let backpack = self
             .root
             .read_character_backpack(self.character, fence.character_id)
@@ -614,6 +625,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let fence = command.item_fence?;
         let native = self.active_generation?.native_gameplay()?;
+        if super::use_admission::rules_out(command, Some(item), |definition| {
+            Coin::from_production_key(&definition.production_key).is_some()
+        }) {
+            return None;
+        }
         let command_id = CommandId::new(command.command_id).ok()?;
         let reference = CommandRef::new(command.game_session_id, command_id);
         self.states

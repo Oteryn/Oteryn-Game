@@ -171,7 +171,62 @@ pub struct CurrentPartyPresence {
     control: oteryn_gameplay_entities::runtime_actor_carrier::PlayerControlFacts,
 }
 
+/// The session of a [`CurrentPartyPresence`] as sampled, for a look that outlives the borrow.
+#[derive(Clone, Copy)]
+pub(in crate::durability) struct SampledPartySession {
+    binding: oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding,
+    session: GameSessionId,
+}
+
+impl SampledPartySession {
+    pub(in crate::durability) fn runtime_scope(&self) -> RuntimeScopeRefV1 {
+        self.binding.runtime_scope()
+    }
+
+    pub(in crate::durability) fn scope_generation(
+        &self,
+    ) -> crate::foundation::ScopeOwnershipGeneration {
+        self.binding.scope_generation()
+    }
+
+    /// The Character whose active session in this scope holds its lease and its account, or
+    /// `None`. It locks nothing and does not replay the session's journal, so it shows a party
+    /// and authorizes no write.
+    pub(in crate::durability) async fn observe_current_character(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<Option<[u8; 16]>, DurabilityError> {
+        let scope = self.runtime_scope();
+        let character: Option<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(character_id) FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND session_state=$2 AND world_id=encode($3,'hex')::uuid AND runtime_scope_world_id=encode($3,'hex')::uuid AND runtime_scope_channel_id IS NOT DISTINCT FROM encode($4,'hex')::uuid AND runtime_scope_instance_id IS NOT DISTINCT FROM encode($5,'hex')::uuid AND scope_ownership_generation=$6::text::numeric(20,0)")
+            .bind(self.session.as_bytes().as_slice())
+            .bind(ACTIVE)
+            .bind(scope.world_id().as_bytes().as_slice())
+            .bind(scope.channel_id().map(|channel| channel.as_bytes().to_vec()))
+            .bind(scope.instance_id().map(|instance| instance.to_vec()))
+            .bind(self.scope_generation().get().to_string())
+            .fetch_optional(&mut **tx)
+            .await?;
+        let Some(character) = character else {
+            return Ok(None);
+        };
+        if !session_claims_are_current(tx, self.session, scope).await? {
+            return Ok(None);
+        }
+        character
+            .try_into()
+            .map(Some)
+            .map_err(|_| DurabilityError::InvalidStoredState)
+    }
+}
+
 impl CurrentPartyPresence {
+    pub(in crate::durability) fn sampled(&self) -> SampledPartySession {
+        SampledPartySession {
+            binding: self.binding,
+            session: self.session,
+        }
+    }
+
     pub fn qualify(runtime: &ChannelRuntimeV1, actor: ExactActorRef, session: GameSessionId) -> Option<Self> {
         runtime.owner_fence().ok()?;
         let control = runtime.player_control_facts(actor, session).ok()?;
@@ -268,6 +323,23 @@ async fn canonical_current_party_session(
     canonical_current_source_session(tx, root, session, row, scope, false).await
 }
 
+/// Whether the account, the Character lease and the scope still name `session`.
+async fn session_claims_are_current(
+    tx: &mut Transaction<'_, Postgres>,
+    session: GameSessionId,
+    scope: RuntimeScopeRefV1,
+) -> Result<bool, DurabilityError> {
+    let mut key = crate::durability::runtime_scope_assignment::assignment_scope_key(scope);
+    if matches!(scope, RuntimeScopeRefV1::Instance { .. }) {
+        key[0] = 2;
+    }
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s JOIN game_character_roots r USING(character_id) JOIN game_durability_admission_character_guards c USING(character_id) JOIN game_durability_admission_account_guards a ON a.account_id=c.account_id JOIN game_durability_admission_runtime_guards g ON g.scope_key=$2 WHERE s.game_session_id=encode($1,'hex')::uuid AND c.account_id=r.account_id AND c.world_id=r.world_id AND c.eligible AND c.lease_generation=s.character_lease_generation AND c.holder_game_session_id=s.game_session_id AND a.presence_character_id=s.character_id AND a.holder_game_session_id=s.game_session_id AND g.ready AND g.ownership_generation=s.scope_ownership_generation)")
+        .bind(session.as_bytes().as_slice())
+        .bind(key.as_slice())
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
 // Read-only source callbacks also observe living avatars whose transport is in
 // genuine canonical grace. This does not make them eligible to issue commands.
 async fn canonical_current_source_session(
@@ -278,16 +350,10 @@ async fn canonical_current_source_session(
     scope: RuntimeScopeRefV1,
     allow_grace: bool,
 ) -> Result<bool, DurabilityError> {
-    let mut key = crate::durability::runtime_scope_assignment::assignment_scope_key(scope);
-    if matches!(scope, RuntimeScopeRefV1::Instance { .. }) {
-        key[0] = 2;
-    }
     let fresh_origin: bool = sqlx::query_scalar("SELECT fresh_replay_key IS NOT NULL OR initial_fresh_replay_key IS NOT NULL FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(session.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     // The immutable receipt cannot supersede independently current account/Character claims.
-    let claims_current: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s JOIN game_character_roots r USING(character_id) JOIN game_durability_admission_character_guards c USING(character_id) JOIN game_durability_admission_account_guards a ON a.account_id=c.account_id JOIN game_durability_admission_runtime_guards g ON g.scope_key=$2 WHERE s.game_session_id=encode($1,'hex')::uuid AND c.account_id=r.account_id AND c.world_id=r.world_id AND c.eligible AND c.lease_generation=s.character_lease_generation AND c.holder_game_session_id=s.game_session_id AND a.presence_character_id=s.character_id AND a.holder_game_session_id=s.game_session_id AND g.ready AND g.ownership_generation=s.scope_ownership_generation)")
-        .bind(session.as_bytes().as_slice()).bind(key.as_slice()).fetch_one(&mut **tx).await?;
-    if !claims_current {
+    if !session_claims_are_current(tx, session, scope).await? {
         return Ok(false);
     }
     if !fresh_origin {

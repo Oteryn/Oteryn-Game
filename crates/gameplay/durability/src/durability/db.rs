@@ -3075,13 +3075,6 @@ impl DurabilityRoot {
         self.checkout_semantic_pass_at(std::panic::Location::caller())
     }
 
-    #[track_caller]
-    pub(super) fn try_issue_tagged_semantic_pass(
-        &self,
-        tag: Tag,
-    ) -> Result<IssuedSemanticPass, DurabilityError> {
-        self.issue_tagged_semantic_pass(tag, std::panic::Location::caller())
-    }
     pub(super) fn issue_tagged_semantic_pass(
         &self,
         tag: Tag,

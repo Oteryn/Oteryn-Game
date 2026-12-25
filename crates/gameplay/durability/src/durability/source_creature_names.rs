@@ -6,6 +6,7 @@ use super::admission_journal::party_target_binding::{
 };
 use super::spell_item_transaction::{SpellItemScopeAuthority, check_scope_transaction};
 use super::{DurabilityError, DurabilityRoot};
+use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementPositionSnapshot, RuntimeScopeRefV1,
 };
@@ -235,8 +236,13 @@ impl DurabilityRoot {
         let root = self.clone();
         let node = node.clone();
         let plan = plan.clone();
+        // It locks this scope and the roots and sessions of the Characters of the plan.
+        let keys = PassKeys::new(
+            std::iter::once(PassKey::scope(plan.scope))
+                .chain((plan.entries.iter()).map(|entry| PassKey::Character(entry.character))),
+        );
         let mut context = permit;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(keys)
             .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {

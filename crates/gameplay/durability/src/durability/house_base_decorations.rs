@@ -1,11 +1,14 @@
 //! W18: static House placement state, separate from movable Item instance custody.
 use super::consume_transform::HouseActionContext;
+use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use super::house_scope_handoff::HouseId;
 use super::item_transfer::CurrentCharacterItemFence;
-use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
+use super::runtime_scope_assignment::{
+    NodeIncarnationProof, observe_current_incarnation, prove_current_incarnation,
+};
 use super::{DurabilityError, DurabilityRoot};
 use crate::durability::db::commit_semantic_read;
 use crate::foundation::CommandRef;
@@ -151,53 +154,46 @@ impl DurabilityRoot {
     ) -> Result<Option<HouseBaseDecorationSnapshot>, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if !prove_current_incarnation(&mut tx, &node).await? {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let rows = query(LOAD, &node, &context)
-                        .bind(bundle.to_vec())
-                        .fetch_all(&mut *tx)
-                        .await?;
-                    if rows.len() > 2000 {
-                        return Err(DurabilityError::InvalidStoredState);
-                    }
-                    let Some(first) = rows.first() else {
-                        // The fenced loader emits a sentinel even for an empty authorized House.
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(None);
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                if !observe_current_incarnation(tx, &node).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let rows = query(LOAD, &node, &context)
+                    .bind(bundle.to_vec())
+                    .fetch_all(&mut **tx)
+                    .await?;
+                if rows.len() > 2000 {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                let Some(first) = rows.first() else {
+                    // The fenced loader emits a sentinel even for an empty authorized House.
+                    return Ok(None);
+                };
+                let materialized = first.try_get("materialized")?;
+                let mut result = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let Some(placement) = row.try_get::<Option<String>, _>("placement_key")? else {
+                        continue;
                     };
-                    let materialized = first.try_get("materialized")?;
-                    let mut result = Vec::with_capacity(rows.len());
-                    for row in rows {
-                        let Some(placement) = row.try_get::<Option<String>, _>("placement_key")?
-                        else {
-                            continue;
-                        };
-                        result.push(HouseBaseDecoration {
-                            placement_key: placement
-                                .parse()
-                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                            definition_key: row.try_get("definition_key")?,
-                            revision: row
-                                .try_get::<String, _>("revision")?
-                                .parse()
-                                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                        });
-                    }
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Some(HouseBaseDecorationSnapshot {
-                        materialized,
-                        entries: result,
-                    }))
-                })
+                    result.push(HouseBaseDecoration {
+                        placement_key: placement
+                            .parse()
+                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                        definition_key: row.try_get("definition_key")?,
+                        revision: row
+                            .try_get::<String, _>("revision")?
+                            .parse()
+                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                    });
+                }
+                Ok(Some(HouseBaseDecorationSnapshot {
+                    materialized,
+                    entries: result,
+                }))
             })
-            .await
+        })
+        .await
     }
 
     pub async fn materialize_house_base_decorations(
@@ -255,7 +251,7 @@ impl DurabilityRoot {
             .bind(bundle.to_vec())
             .bind(command.command_id().get().to_string())
             .bind(intent);
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

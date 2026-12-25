@@ -457,24 +457,14 @@ impl DurabilityRoot {
                 DecayRetireError::AuthorityRejected,
             ));
         };
-        let pass = match self.checkout_semantic_pass().checkout_outcome() {
-            CheckoutOutcome::Acquired(pass) => pass,
-            CheckoutOutcome::Busy(busy) => {
-                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
-            }
-            CheckoutOutcome::Failed(error) => {
-                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
-            }
-        };
-        let result = pass
-            .run(move |holder, deadline| {
+        // One attempt: the caller keeps its schedule and asks again when it is refused.
+        let result = self
+            .run_look_once(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
-                    super::super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
                     let database_now_unix_ms: i64 = sqlx::query_scalar(
                         "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
                     )
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
                     let bound = COMBAT01_CORPSES_PER_SCOPE
                         + usize::try_from(super::super::item_mint::KOSHEI_REMAINS_HEADROOM)
@@ -502,7 +492,7 @@ impl DurabilityRoot {
                         .bind(scope_kind(scope))
                         .bind(scope.instance_id().map(|id| id.to_vec()))
                         .bind(item.map(|id| id.to_vec()))
-                        .fetch_all(&mut *tx)
+                        .fetch_all(&mut **tx)
                         .await?;
                     let complete = rows.len() <= bound;
                     rows.truncate(bound);
@@ -522,7 +512,6 @@ impl DurabilityRoot {
                         });
                     }
                     corpses.sort_by_key(|row| (row.materialized_at_unix_ms, row.corpse_item_instance_id));
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(CorpseDecaySchedule {
                         database_now_unix_ms,
                         complete,
@@ -531,15 +520,12 @@ impl DurabilityRoot {
                 })
             })
             .await;
-        CheckoutResult::from_outcome(
-            match result
-                .map_err(DecayRetireError::from)
-                .and_then(|result| result)
-            {
-                Ok(schedule) => CheckoutOutcome::Acquired(schedule),
-                Err(error) => CheckoutOutcome::Failed(error),
-            },
-        )
+        CheckoutResult::from_outcome(match CheckoutResult::classify(result).checkout_outcome() {
+            CheckoutOutcome::Acquired(Ok(schedule)) => CheckoutOutcome::Acquired(schedule),
+            CheckoutOutcome::Acquired(Err(error)) => CheckoutOutcome::Failed(error),
+            CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+            CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error.into()),
+        })
     }
 
     /// Drain one decayed corpse from durable state alone: one step per entry

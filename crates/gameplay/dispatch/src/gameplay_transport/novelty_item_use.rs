@@ -206,6 +206,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: encoded,
         };
+        if definition.is_none()
+            && pending_source.is_none()
+            && super::use_admission::rules_out(command, source, |definition| {
+                let key = &definition.production_key;
+                key == crate::durability::consume_transform::CRYSTAL_PACKAGE
+                    || is_watch(key)
+                    || novelty_items::rule_for_key(key).is_some()
+            })
+        {
+            return Ok(None);
+        }
         let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let content = NativeItemWeights(native).for_admission(self);
         // The original bounded USE bytes identify history even when both item and view handle
@@ -257,6 +268,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         }
         if definition.is_none()
+            && !super::use_admission::is_fresh_and_carried(command, request.source)
             && let Some(outcome) = self
                 .use_ground_event_item(actor, command, &intent, &request, &permit)
                 .await?

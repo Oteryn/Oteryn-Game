@@ -355,6 +355,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // checkout the normal command budget before deciding whether to dispatch.
         let receipt = AdmissionRetryBudget::for_command(self.root)
             .retry_durability("carried_quest_use_receipt", || async {
+                if super::use_admission::is_fresh(command) {
+                    return Ok(Ok(None));
+                }
                 match self
                     .root
                     .reconcile_quest_carried_use(
@@ -401,11 +404,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => return Ok(None),
         };
-        let Ok(inventory) = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, item_fence)
-            .await
-        else {
+        let Ok(inventory) = self.use_inventory(item_fence).await else {
             return Ok(None);
         };
         if let Some(outcome) = self

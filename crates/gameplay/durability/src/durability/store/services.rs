@@ -1,4 +1,5 @@
 //! Reserve before debit, then settle the Game effect and outbox in one transaction.
+use crate::durability::db::pass_locks::PassKeys;
 use super::super::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
@@ -10,7 +11,10 @@ use super::super::{
     runtime_scope_assignment::NodeIncarnationProof,
 };
 use super::codec::{uuid_string, uuid_v7};
-use super::storage::{account_matches, assert_store_fence, lookup_delivery, raise_owner_revision, write_receipt,ReceiptPayload};
+use super::storage::{
+    account_matches, assert_store_fence, lookup_delivery, raise_owner_revision, write_receipt,
+    ReceiptPayload,
+};
 use super::{
     DeliveryIdentity, DeliveryReceipt, PurchaseRequest, PurchaseRequestState, StoreDurabilityError,
 };
@@ -148,7 +152,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

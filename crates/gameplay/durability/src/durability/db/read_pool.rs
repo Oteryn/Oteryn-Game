@@ -12,7 +12,10 @@ use super::{
 };
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::durability::character_authority::observe_recovery_fence;
+use crate::durability::character_progression::observe_runtime_scope_fence;
+use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::{DurabilityError, HolderBusy};
+use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -404,6 +407,47 @@ impl DurabilityRoot {
         )
     }
 
+    /// Whether a periodic job has something to write: `question` is one row with one BOOLEAN,
+    /// asked where a look reads. A tick without work leaves the write connection alone, and the
+    /// write that follows a yes proves its own facts again.
+    #[track_caller]
+    pub(in crate::durability) fn finds_work(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        question: &'static str,
+    ) -> impl Future<Output = Result<bool, DurabilityError>> + Send + '_ {
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move { Ok(sqlx::query_scalar(question).fetch_one(&mut **tx).await?) })
+        })
+    }
+
+    /// [`Self::finds_work`] for a job of one Channel or Instance scope, whose World is `$1` of the
+    /// question. A holder that lost the scope is refused, as the write itself refuses it.
+    #[track_caller]
+    pub(in crate::durability) fn finds_scope_work(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        node: &NodeIncarnationProof,
+        scope: RuntimeScopeRefV1,
+        generation: u64,
+        question: &'static str,
+    ) -> impl Future<Output = Result<bool, DurabilityError>> + Send + '_ {
+        let node = node.clone();
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let generation = ScopeOwnershipGeneration::new(generation)
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
+                    return Err(DurabilityError::Unavailable);
+                }
+                Ok(sqlx::query_scalar(question)
+                    .bind(scope.world_id().as_bytes().as_slice())
+                    .fetch_one(&mut **tx)
+                    .await?)
+            })
+        })
+    }
+
     async fn run_look_at<T, F>(
         &self,
         caller: Site,
@@ -484,7 +528,7 @@ impl DurabilityRoot {
     }
 }
 
-async fn answer_look<T, F>(
+pub(super) async fn answer_look<T, F>(
     connection: &mut PoolConnection<Postgres>,
     deadline: TokioInstant,
     recovery: Option<CharacterRecoveryFenceV1>,

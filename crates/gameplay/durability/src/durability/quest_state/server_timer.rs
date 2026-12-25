@@ -1,5 +1,5 @@
 //! One original source expiry, admitted under current authority and the quest revision owner.
-use crate::durability::db::commit_semantic_read;
+use crate::durability::character_progression::observe_gameplay_fence;
 use super::*;
 use oteryn_gameplay_quests::quest::timers::{self, Recipe};
 
@@ -34,13 +34,11 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&recovery).await?;
-            assert_gameplay_fence(&mut tx,&fence,&node).await?.map_err(|_|DurabilityError::Unavailable)?;
+        self.run_look_once(recovery, move |tx|Box::pin(async move {
+            observe_gameplay_fence(tx,&fence,&node).await?.map_err(|_|DurabilityError::Unavailable)?;
             let crate::foundation::RuntimeScopeRefV1::Channel{world_id,channel_id}=fence.runtime_scope else {return Err(DurabilityError::Unavailable)};
             let rows=sqlx::query("SELECT uuid_send(l.transaction_id) AS occurrence,p.recipe,l.context->'actor_placement' AS actor FROM game_shared_switch_leases l JOIN game_quest_timer_rules p ON p.source_recipe=l.recipe WHERE l.character_id=encode($1,'hex')::uuid AND l.game_session_id=encode($2,'hex')::uuid AND l.context->'actor_placement'=$6::jsonb AND NOT EXISTS(SELECT 1 FROM game_quest_timer_observations o WHERE o.lease_id=l.transaction_id AND o.recipe=p.recipe) AND game_quest_timer_source_current(l.transaction_id,p.recipe,encode($1,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($2,'hex')::uuid,$5::text::numeric) ORDER BY l.expires_at_unix_ms,l.transaction_id,p.recipe LIMIT 8")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).bind(fence.character_lease_generation.to_string()).bind(serde_json::to_value(actor_placement).map_err(|_|DurabilityError::InvalidStoredState)?).fetch_all(&mut *tx).await?;
+                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).bind(fence.character_lease_generation.to_string()).bind(serde_json::to_value(actor_placement).map_err(|_|DurabilityError::InvalidStoredState)?).fetch_all(&mut **tx).await?;
             let mut due=Vec::with_capacity(rows.len());
             for row in rows {
                 let transition:String=row.try_get("recipe")?;
@@ -48,7 +46,6 @@ impl DurabilityRoot {
                 let bytes:Vec<u8>=row.try_get("occurrence")?;
                 due.push(DueQuestTimer {occurrence:QuestTimerOccurrence::from_bytes(bytes.try_into().map_err(|_|DurabilityError::InvalidStoredState)?)?,transition,actor_placement:serde_json::from_value(row.try_get("actor")?).map_err(|_|DurabilityError::InvalidStoredState)?});
             }
-            commit_semantic_read(tx,deadline).await?;
             Ok(due)
         })).await
     }

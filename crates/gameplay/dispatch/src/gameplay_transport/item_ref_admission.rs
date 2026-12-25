@@ -702,7 +702,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         mut outside_lane: impl AsyncFnMut(bool) -> bool,
     ) -> Result<
-        crate::durability::item_use::ItemUseInventory,
+        std::sync::Arc<crate::durability::item_use::ItemUseInventory>,
         crate::durability::item_use::ItemUseError,
     > {
         #[cfg(test)]
@@ -716,10 +716,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         loop {
-            let result = self
-                .root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await;
+            let result = self.use_inventory(fence).await;
             if !matches!(
                 &result,
                 Err(crate::durability::item_use::ItemUseError::Unavailable(error))

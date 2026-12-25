@@ -1,7 +1,6 @@
 //! Read the scheduler's committed active instances for a current Channel owner.
 use super::{
     DurabilityError, DurabilityRoot,
-    db::{begin_observation_transaction, commit_semantic_read},
     runtime_scope_assignment::{NodeIncarnationProof, observe_current_incarnation},
 };
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
@@ -25,29 +24,25 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidConfiguration);
         };
         let node = node.clone();
-        self.try_issue_background_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_observation_transaction(holder, deadline).await?;
-                    if !observe_current_incarnation(&mut tx, &node).await? {
-                        commit_semantic_read(tx, deadline).await?;
-                        return Ok(None);
-                    }
-                    let fact = node.fact();
-                    let snapshot: Option<Json<Snapshot>> = sqlx::query_scalar(OBSERVE)
-                        .bind(world_id.as_bytes().as_slice())
-                        .bind(channel_id.as_bytes().as_slice())
-                        .bind(fact.node_id().as_bytes().as_slice())
-                        .bind(fact.registration_revision().to_string())
-                        .bind(generation.get().to_string())
-                        .bind(i64::from(MAX_INSTANCES) + 1)
-                        .fetch_optional(&mut *tx)
-                        .await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(snapshot.map(|snapshot| snapshot.0))
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                if !observe_current_incarnation(tx, &node).await? {
+                    return Ok(None);
+                }
+                let fact = node.fact();
+                let snapshot: Option<Json<Snapshot>> = sqlx::query_scalar(OBSERVE)
+                    .bind(world_id.as_bytes().as_slice())
+                    .bind(channel_id.as_bytes().as_slice())
+                    .bind(fact.node_id().as_bytes().as_slice())
+                    .bind(fact.registration_revision().to_string())
+                    .bind(generation.get().to_string())
+                    .bind(i64::from(MAX_INSTANCES) + 1)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+                Ok(snapshot.map(|snapshot| snapshot.0))
             })
-            .await
+        })
+        .await
     }
 }
 

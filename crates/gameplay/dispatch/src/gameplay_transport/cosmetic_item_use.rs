@@ -54,6 +54,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
+        if super::use_admission::rules_out(command, source, |definition| {
+            oteryn_gameplay_items::item_cosmetics::rule(&definition.production_key).is_some()
+        }) {
+            return Ok(None);
+        }
         let command_ref = CommandRef::new(
             command.game_session_id,
             CommandId::new(command.command_id).map_err(|_| ())?,
@@ -125,11 +130,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map(Some);
         }
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .map_err(|_| ())?;
+        let inventory = self.use_inventory(fence).await.map_err(|_| ())?;
         let item = inventory
             .backpack
             .iter()
@@ -635,6 +636,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // this owner and meets the holder the previous owner is still returning.
             let receipt = super::AdmissionRetryBudget::for_command(self.root)
                 .retry_durability("carried_quest_selected_receipt", || async {
+                    if super::use_admission::is_fresh(command) {
+                        return Ok(Ok(None));
+                    }
                     match self
                         .root
                         .reconcile_quest_carried_use(
@@ -684,15 +688,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let inventory = match inventory {
             Some(inventory) => inventory,
             None => {
-                let Ok(read) = self
-                    .root
-                    .read_item_use_inventory(self.character, self.holder, item_fence)
-                    .await
-                else {
+                let Ok(read) = self.use_inventory(item_fence).await else {
                     return Ok(None);
                 };
                 retained = read;
-                &retained
+                &*retained
             }
         };
         let source = match source {

@@ -65,11 +65,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         }
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+        let inventory = self.use_inventory(fence).await.ok()?;
         let mut runtime = self.runtime.lock().await;
         if !rotten_essence::current(&runtime, actor, command) {
             return None;

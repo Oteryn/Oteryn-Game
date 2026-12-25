@@ -2408,6 +2408,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(legacy_error);
         }
+        // One pass answers for all owners below. A holder that is busy to the end parks the
+        // command, as the first receipt read of a USE always did.
+        if let Err(error) = self.admit_carried_use(command, source).await {
+            crate::gameplay_transport::command_write::record_prewrite_read_error(&error);
+            return Ok(Some(UseOutcome::rejected()));
+        }
         if let Some(outcome) = self
             .use_dream_catcher(actor, command, &intent, source, visible_target)
             .await
