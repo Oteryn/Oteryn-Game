@@ -404,6 +404,20 @@ impl DurabilityRoot {
         )
     }
 
+    /// Whether a periodic job has something to write: `question` is one row with one BOOLEAN,
+    /// asked where a look reads. A tick without work leaves the write connection alone, and the
+    /// write that follows a yes proves its own facts again.
+    #[track_caller]
+    pub(in crate::durability) fn finds_work(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        question: &'static str,
+    ) -> impl Future<Output = Result<bool, DurabilityError>> + Send + '_ {
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move { Ok(sqlx::query_scalar(question).fetch_one(&mut **tx).await?) })
+        })
+    }
+
     async fn run_look_at<T, F>(
         &self,
         caller: Site,
@@ -484,7 +498,7 @@ impl DurabilityRoot {
     }
 }
 
-async fn answer_look<T, F>(
+pub(super) async fn answer_look<T, F>(
     connection: &mut PoolConnection<Postgres>,
     deadline: TokioInstant,
     recovery: Option<CharacterRecoveryFenceV1>,
