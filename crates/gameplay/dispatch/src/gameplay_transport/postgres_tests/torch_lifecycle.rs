@@ -555,7 +555,7 @@ async fn use_twice(pool: &sqlx::PgPool, owner: &Owner<'_, '_, '_>, player: Playe
 /// The database takes no moment of the future, none that is too old and none before the last one.
 async fn refused_moments(pool: &sqlx::PgPool, (_, fence): Player, last: i64) -> TestResult {
     let now = database_now(pool).await?;
-    for moment in [now + 60_000, now - 100_000, last - 1] {
+    for moment in [now + 60_000, now - 90_000_000, last - 1] {
         let refused: Result<i16, _> = sqlx::query_scalar(
             "SELECT game_torch_use_at(encode($1,'hex')::uuid, s.game_session_id, 9, \
                     decode('01','hex'), s.scope_ownership_generation, s.current_generation, \

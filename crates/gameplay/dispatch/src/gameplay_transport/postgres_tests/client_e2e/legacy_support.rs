@@ -1477,6 +1477,12 @@ pub(super) async fn sell_offer(
             assert!(apply_result(&mut panel, &send(&mut client, &cancel).await?));
             assert_eq!(panel.feedback, Some("The server confirmed the market request"));
         }
+        if expired {
+            // The first look finds the offer run out and asks the World worker to close it.
+            let history = request(&mut panel, Intent::History).ok_or("first history command")?;
+            assert!(apply_result(&mut panel, &send(&mut client, &history).await?));
+            owner.run_market_jobs().await;
+        }
         let history = request(&mut panel, Intent::History).ok_or("history command")?;
         assert!(apply_result(&mut panel, &send(&mut client, &history).await?));
         assert_eq!(panel.view, MarketView::History);

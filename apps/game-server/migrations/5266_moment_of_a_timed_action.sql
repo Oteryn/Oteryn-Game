@@ -10,11 +10,12 @@ CREATE INDEX IF NOT EXISTS game_character_equipment_receipt_moments
     ON game_character_equipment_receipts (character_id, moved_at_unix_ms)
     WHERE moved_at_unix_ms IS NOT NULL;
 
--- A moment lies in the last 90 seconds. An unsaved change ends its session after 60 seconds, and
--- the last attempt of its save is over before 90. Nothing goes behind what is recorded already.
+-- A moment lies in the last day. The saver keeps what the players were answered until the database
+-- is back, however long that takes, so the bound is far beyond any outage: a refused move takes
+-- everything with it that came after it. Nothing goes behind what is recorded already.
 CREATE OR REPLACE FUNCTION game_action_moment_allowed(p_moment_ms BIGINT, p_last_ms BIGINT)
 RETURNS BOOLEAN LANGUAGE sql VOLATILE AS $$
-    SELECT p_moment_ms <= now_ms AND p_moment_ms >= now_ms - 90000
+    SELECT p_moment_ms <= now_ms AND p_moment_ms >= now_ms - 86400000
        AND p_moment_ms >= COALESCE(p_last_ms, p_moment_ms)
       FROM (SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now_ms) clock
 $$;

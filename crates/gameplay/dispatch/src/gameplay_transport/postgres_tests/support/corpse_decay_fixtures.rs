@@ -323,13 +323,6 @@ pub(super) async fn retire_hunted_corpses(
         age_past_corpse_retirement(&mut tx, corpse).await?;
     }
     tx.commit().await?;
-    owner
-        .states
-        .spell_states
-        .lock()
-        .await
-        .next_item_deadline_pass_us = 0;
-    owner.drain_source_item_deadlines().await;
     // A refused pass can leave hunted corpses for the next attempt.
     let items: Vec<_> = corpses.iter().map(|id| id.to_vec()).collect();
     let mut remaining = corpses.len();
@@ -337,6 +330,14 @@ pub(super) async fn retire_hunted_corpses(
     while remaining > 0
         && passes + remaining <= crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE
     {
+        // A corpse goes only after its last stage, and one item pass is bounded in time.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .next_item_deadline_pass_us = 0;
+        owner.drain_source_item_deadlines().await;
         owner.drain_corpse_deadline_batch(remaining).await;
         passes += remaining;
         let retired: i64 = sqlx::query_scalar(
