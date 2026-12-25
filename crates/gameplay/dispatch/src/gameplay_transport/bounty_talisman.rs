@@ -180,14 +180,14 @@ impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
         session: GameSessionId,
         race: Option<&str>,
     ) {
-        self.elite_bounties.retain(|(actor, id, _)| {
-            *id != session && runtime.player_control_facts(*actor, *id).is_ok()
-        });
+        // Another session's row ends when its reader finds no live state, or when a player joins.
+        self.elite_bounties.remove(&session);
         if let Some(race) = race
             && let Ok(Some((actor, _))) = runtime.positioned_player_for_session(session)
             && runtime.player_control_facts(actor, session).is_ok()
         {
-            self.elite_bounties.push((actor, session, race.to_owned()));
+            self.elite_bounties
+                .insert(session, (actor, race.to_owned()));
         }
     }
     /// The condition owner has already qualified the tick. Historical race facts
@@ -258,8 +258,8 @@ impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
         self.get(runtime, actor, session).is_some()
             && self
                 .elite_bounties
-                .iter()
-                .any(|(present, id, key)| *present == actor && *id == session && key == race)
+                .get(&session)
+                .is_some_and(|(present, key)| *present == actor && key == race)
     }
 }
 

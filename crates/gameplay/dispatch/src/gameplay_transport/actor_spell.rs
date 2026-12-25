@@ -160,7 +160,8 @@ pub struct ChannelSpellStates {
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
     pub(in crate::gameplay_transport) pending_hireling_lamps: Vec<super::hireling::PendingLampUse>,
     pub(super) prey: Vec<super::prey::LivePrey>,
-    pub(in crate::gameplay_transport) elite_bounties: Vec<(ExactActorRef, GameSessionId, String)>,
+    pub(in crate::gameplay_transport) elite_bounties:
+        std::collections::BTreeMap<GameSessionId, (ExactActorRef, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
     pub(in crate::gameplay_transport) owner_wake: std::sync::Arc<tokio::sync::Notify>,
     pub(super) cooldown_generations: std::collections::BTreeMap<
@@ -402,7 +403,7 @@ impl Default for ChannelSpellStates {
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
             prey: Vec::new(),
-            elite_bounties: Vec::new(),
+            elite_bounties: std::collections::BTreeMap::new(),
             hunting_stamina: Vec::new(),
             analyser: Default::default(),
             owner_wake: Default::default(),
@@ -796,7 +797,7 @@ impl ChannelSpellStates {
             ));
         }
         self.elite_bounties
-            .retain(|(actor, session, _)| runtime.player_control_facts(*actor, *session).is_ok());
+            .retain(|session, (actor, _)| runtime.player_control_facts(*actor, *session).is_ok());
         self.actors.retain(|(present, session, _)| {
             runtime.player_control_facts(*present, *session).is_ok()
                 || runtime

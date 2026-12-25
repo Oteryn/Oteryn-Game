@@ -28,6 +28,7 @@ mod cyclopedia;
 mod drain;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use drain::CLEAR_RANGED_TARGET_AFTER_PAYMENT;
+mod entries;
 pub(super) mod equipped_offence;
 pub(super) use equipped_offence::HitModifiers;
 #[path = "attack/house_transfer.rs"]
@@ -302,6 +303,8 @@ struct ActorAttack {
     last_offensive_action: Option<SemanticTimeMicros>,
     transcendence_tick_us: Option<u64>,
     imbuement_fight: Option<Arc<super::imbuement_clock::LiveImbuements>>,
+    /// When a pass last took this entry's due swing; `None` for a target no pass has seen.
+    visited_us: Option<u64>,
 }
 
 impl ActorAttack {
@@ -417,7 +420,7 @@ enum StepClock {
 /// The Channel owner's attack entries. Locked after `runtime` and `spell_states`, never before.
 #[derive(Debug, Default)]
 pub struct ChannelAttackStates {
-    entries: Vec<ActorAttack>,
+    entries: entries::AttackEntries,
     /// Drawn player impacts waiting for the spell lane to publish the exact swing.
     pending_pvp: std::collections::VecDeque<drain::PvpSwing>,
     /// At most one source-qualified Bless selection per pending player death.
@@ -779,9 +782,7 @@ fn target_facts(
 
 impl ChannelAttackStates {
     fn index(&self, actor: ExactActorRef, session: GameSessionId) -> Option<usize> {
-        self.entries
-            .iter()
-            .position(|entry| entry.actor == actor && entry.session == session)
+        self.entries.position(actor, session)
     }
 
     /// Drop the entries whose actor is no longer controlled by its session's slot, and the
@@ -912,6 +913,7 @@ impl ChannelAttackStates {
                     last_offensive_action: None,
                     transcendence_tick_us: None,
                     imbuement_fight: None,
+                    visited_us: None,
                 });
                 self.entries.len() - 1
             }
@@ -1025,6 +1027,7 @@ impl ChannelAttackStates {
                 entry.target_ref = Some(target_ref);
                 entry.target_set_at = now;
                 entry.next_ordinal = 0;
+                entry.visited_us = None;
                 // RANGED0-RL-08: only a target change clears the route and the refused cells;
                 // reselecting the held target keeps them for their TTL.
                 if previous != Some(creature) {
