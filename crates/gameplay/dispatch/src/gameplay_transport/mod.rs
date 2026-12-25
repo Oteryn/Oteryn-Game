@@ -1179,6 +1179,40 @@ struct FenceHold {
     held: bool,
     finish_logout: bool,
     channel_switch: bool,
+    position_wait: PositionWait,
+}
+
+/// How often a clean end still tries again for a commit that hides the current state of the
+/// actor from its last position. The end goes on without a position once this is used up.
+#[derive(Clone, Copy)]
+struct PositionWait {
+    left: u32,
+    /// The part of a logout's own budget that these waits may use.
+    until: Option<tokio::time::Instant>,
+}
+
+impl PositionWait {
+    const ATTEMPTS: u32 = 3;
+
+    const fn until(until: Option<tokio::time::Instant>) -> Self {
+        Self {
+            left: Self::ATTEMPTS,
+            until,
+        }
+    }
+
+    /// Takes one wait, or `false` when the end must go on now.
+    fn take(&mut self) -> bool {
+        if self.left == 0
+            || self
+                .until
+                .is_some_and(|until| tokio::time::Instant::now() >= until)
+        {
+            return false;
+        }
+        self.left -= 1;
+        true
+    }
 }
 
 impl FenceHold {
@@ -1189,6 +1223,7 @@ impl FenceHold {
             held: false,
             finish_logout: false,
             channel_switch: false,
+            position_wait: PositionWait::until(None),
         }
     }
 }
@@ -1321,6 +1356,7 @@ impl FenceHolders {
             held: true,
             finish_logout: true,
             channel_switch: hold.channel_switch,
+            position_wait: hold.position_wait,
         })
     }
 

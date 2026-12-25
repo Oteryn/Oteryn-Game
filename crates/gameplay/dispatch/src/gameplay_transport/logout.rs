@@ -498,6 +498,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .unwrap_or(deadline);
         let mut budget = AdmissionRetryBudget::for_command(self.root);
         budget.deadline = budget.deadline.min(release_deadline);
+        // The waits for the last position leave the second half of the budget to the release.
+        let mut position_wait =
+            super::PositionWait::until(Some(started + super::COMMAND_HOLDER_WINDOW / 2));
         let mut attempts = 0;
         let mut settled_death = None;
         let mut retry_stage = None;
@@ -529,6 +532,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 finished: false,
             };
             acknowledgement.hold.channel_switch = channel_switch;
+            acknowledgement.hold.position_wait = position_wait;
             let mut kills = None;
             attempts += 1;
             #[cfg(test)]
@@ -547,6 +551,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::with_holder_deadline(release_deadline, attempt),
             )
             .await;
+            position_wait = acknowledgement.hold.position_wait;
             let reply = match step {
                 ReleaseAttempt::Done(GraceExpiryResult::Released) => {
                     LogoutReply::Result(LogoutResult::Accepted)
