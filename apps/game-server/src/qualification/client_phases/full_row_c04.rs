@@ -12,8 +12,11 @@
 //!    the shared eight second special group alone, without spending mana; then require it to cast
 //!    once that group is over. The ordinary Character has no spell with a second group. The leg
 //!    runs before the journey, so both Characters never share the protection zone boundary.
-//! 5. Walk to an authored creature spawn, send ATTACK, wait for the server's feared condition
-//!    status, then send the ordinary spell CAST; require `Rejected`, no delta, and no debit.
+//! 5. Declared fixture: no creature that casts fear has an authored spawn within a player's
+//!    walk, so the qualification control socket places one devoted radiant paragon on open
+//!    ground. Send ATTACK, wait for the server's feared condition status from that creature's
+//!    own spell, then send the ordinary spell CAST; require `Rejected`, no delta, and no debit.
+//!    Leave the creature's sight afterwards, so that it cannot cast fear again in steps 6 and 7.
 //! 6. After fear expires, send CAST again and require a normal cast and debit.
 //! 7. LOGOUT, obtain a fresh admission, and re-query vitals/conditions; require the paid mana to
 //!    remain paid, fear to be absent, and a post-cooldown cast to work. Cooldowns and conditions
@@ -421,11 +424,249 @@ async fn secondary_group(
     Ok((refused, cast_again))
 }
 
+/// The fixture creature of step 5. It casts fear with 12 % every 3 s at any distance in sight, its
+/// only other attack is melee, and it never moves: from a distance it cannot hurt the Character.
+const FEAR_SOURCE: &str = "oteryn:creature.devoted_radiant_paragon";
+
+/// Every creature of the content that casts fear.
+const FEAR_CASTERS: [&str; 7] = [
+    "oteryn:creature.fungosaurus",
+    "oteryn:creature.shrieking_cry_stal",
+    "oteryn:creature.devoted_radiant_inquisitor",
+    FEAR_SOURCE,
+    "oteryn:creature.devoted_radiant_templar",
+    "oteryn:creature.devoted_radiant_zealot",
+    "oteryn:creature.doctor_marrow",
+];
+
+/// A creature perceives a player up to this many tiles away on either axis.
+const CREATURE_SIGHT: u16 = 11;
+
+/// How far from the zone exit the fixture ground may be.
+const FEAR_GROUND_RADIUS: u16 = 40;
+
+fn tiles_apart(a: TilePos, b: TilePos) -> u16 {
+    a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
+}
+
+fn protected(world: &BundleWorld, at: TilePos) -> bool {
+    world
+        .base()
+        .tile(at.x, at.y, at.floor)
+        .is_some_and(|tile| tile.protection_zone())
+}
+
+/// Plain ground outside the protection zone: no floor change, no teleport, nothing in the way.
+fn open_ground(world: &BundleWorld, at: TilePos) -> bool {
+    world
+        .base()
+        .tile(at.x, at.y, at.floor)
+        .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
+        && world.enterable(at)
+        && !world.floors().contains(at)
+        && world.floors().teleport(at).is_none()
+}
+
+/// The way over open ground from `from` to the nearest tile that a creature on `source` cannot see.
+fn way_out_of_sight(
+    world: &BundleWorld,
+    from: TilePos,
+    source: TilePos,
+    occupied: &std::collections::BTreeSet<TilePos>,
+) -> Option<Vec<StepDirection>> {
+    route_avoiding(
+        world,
+        from,
+        |at| tiles_apart(at, source) > CREATURE_SIGHT,
+        |at| {
+            at.floor == from.floor
+                && tiles_apart(at, from) <= CREATURE_SIGHT
+                && tiles_apart(at, source) > 1
+                && open_ground(world, at)
+                && !occupied.contains(&at)
+        },
+    )
+}
+
+/// The tile for the fear source of a Character on `stand`: a straight clear line inside the client
+/// view, with a short way out of the creature's sight.
+fn fear_source_tile(world: &BundleWorld, stand: TilePos) -> Option<TilePos> {
+    if !open_ground(world, stand) {
+        return None;
+    }
+    [(1, 0, 7), (-1, 0, 7), (0, 1, 6), (0, -1, 6)]
+        .into_iter()
+        .find_map(|(dx, dy, length): (i16, i16, i16)| {
+            let along = |step: i16| {
+                Some(TilePos {
+                    x: stand.x.checked_add_signed(dx * step)?,
+                    y: stand.y.checked_add_signed(dy * step)?,
+                    floor: stand.floor,
+                })
+            };
+            let clear =
+                (1..=length).all(|step| along(step).is_some_and(|at| open_ground(world, at)));
+            let source = along(length).filter(|_| clear)?;
+            way_out_of_sight(world, stand, source, &std::collections::BTreeSet::new())
+                .is_some_and(|path| path.len() <= 10)
+                .then_some(source)
+        })
+}
+
+/// Whether a creature on `source` sees no protection zone, whose edge other rows walk.
+fn sees_no_protection_zone(world: &BundleWorld, source: TilePos) -> bool {
+    let around =
+        |center: u16| center.saturating_sub(CREATURE_SIGHT)..=center.saturating_add(CREATURE_SIGHT);
+    around(source.x).all(|x| {
+        around(source.y).all(|y| {
+            !protected(
+                world,
+                TilePos {
+                    x,
+                    y,
+                    floor: source.floor,
+                },
+            )
+        })
+    })
+}
+
+/// The way to the nearest ground for the fixture, away from a protection zone if there is any.
+fn fear_ground_route(world: &BundleWorld, from: TilePos) -> Option<Vec<StepDirection>> {
+    let near = |at| tiles_apart(at, from) <= FEAR_GROUND_RADIUS;
+    route_avoiding(
+        world,
+        from,
+        |at| {
+            fear_source_tile(world, at).is_some_and(|source| sees_no_protection_zone(world, source))
+        },
+        near,
+    )
+    .or_else(|| {
+        route_avoiding(
+            world,
+            from,
+            |at| fear_source_tile(world, at).is_some(),
+            near,
+        )
+    })
+}
+
+/// Walk to open ground and place the declared fear source there, in view but out of melee reach.
+async fn place_fear_source(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<(oteryn_dev_client::EntityRef, TilePos)> {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = fear_ground_route(world, from)
+        .ok_or_else(|| format!("no open ground for the fear fixture near {from:?}"))?;
+    walk(client, world, &path).await?;
+    let stand = tile(client.world_spatial().actor_position)?;
+    let at = fear_source_tile(world, stand)
+        .ok_or_else(|| format!("no tile for the fear fixture from {stand:?}"))?;
+    character_prep::declare_seeded(
+        "C04.full",
+        "one-placed-devoted-radiant-paragon",
+        "no creature that casts fear has an authored spawn within a player's walk",
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let answer = loop {
+        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+        // Only the placement of `--spawn-forge` names an exact tile, and it asks for a Forge
+        // class: one influence stack. The creature and its spells are the ordinary ones.
+        let placement = format!(
+            "{FEAR_SOURCE} {} {} {} influenced 1",
+            at.x,
+            at.y,
+            -i16::from(at.floor)
+        );
+        match request_fixture_control(session, "--spawn-forge", placement).await {
+            Ok(answer) => break answer,
+            // A busy holder changed nothing; every other refusal is final.
+            Err(error) if error == "holder_busy" && Instant::now() < deadline => {
+                serve_until(client, Instant::now() + Duration::from_millis(500)).await?;
+            }
+            Err(error) => {
+                return Err(format!("{FEAR_SOURCE} fixture at {at:?}: {error}").into());
+            }
+        }
+    };
+    let source = parse_spawned_entity(&answer)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=C04.full declared fixture creature={FEAR_SOURCE} tile={at:?} player={stand:?} entity={source:?}"
+    ));
+    let seen = character_prep::await_state(client, "placed C04 fear source", |client, _| {
+        let view = client.world_entities()?;
+        view.get(&source).map(|entry| entry.position)
+    })
+    .await?;
+    if tile(seen)? != at {
+        return Err(format!("{FEAR_SOURCE} stands at {seen:?}; needed={at:?}").into());
+    }
+    Ok((source, at))
+}
+
+/// The fear must come from the placed creature, so no other creature that casts it may be in view.
+fn require_sole_fear_source(
+    client: &DevClientSession,
+    source: &oteryn_dev_client::EntityRef,
+) -> TestResult {
+    for creature in FEAR_CASTERS {
+        let name = creature_sweep::display_name(creature)?;
+        let other = client.world_entities().and_then(|entities| {
+            entities
+                .iter()
+                .find(|entry| {
+                    entry.entity != *source && creature_sweep::creature_named(entry, name)
+                })
+                .map(|entry| entry.position)
+        });
+        if let Some(position) = other {
+            return Err(
+                format!("a second fear source {creature} is in view at {position:?}").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Walk out of the fear source's sight. Fear refuses every step, so each one waits for its end.
+async fn leave_sight(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    source: TilePos,
+) -> TestResult {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let at = tile(client.world_spatial().actor_position)?;
+        if tiles_apart(at, source) > CREATURE_SIGHT {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("still in sight of {FEAR_SOURCE} at {at:?} after 30s").into());
+        }
+        let feared = conditions(client)
+            .await?
+            .conditions
+            .iter()
+            .any(|condition| condition.icon == 12);
+        if !feared {
+            let step = way_out_of_sight(world, at, source, &visible_blocking_tiles(client))
+                .and_then(|path| path.first().copied());
+            if let Some(step) = step
+                && client.step_retrying(step).await?.disposition == StepDisposition::Moved
+            {
+                continue;
+            }
+        }
+        serve_until(client, Instant::now() + Duration::from_millis(100)).await?;
+    }
+}
+
 async fn journey(
     row: &mut Row,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
     secondary: TestResult<(CastOutcome, CastOutcome)>,
 ) -> TestResult {
     let book = spell_book()?;
@@ -543,55 +784,8 @@ async fn journey(
         client.take_events();
     }
 
-    let mut fear_source = None;
-    let mut blocked = Vec::new();
-    for creature in [
-        "oteryn:creature.fungosaurus",
-        "oteryn:creature.shrieking_cry_stal",
-        "oteryn:creature.devoted_radiant_inquisitor",
-        "oteryn:creature.devoted_radiant_paragon",
-        "oteryn:creature.devoted_radiant_templar",
-        "oteryn:creature.devoted_radiant_zealot",
-        "oteryn:creature.doctor_marrow",
-    ] {
-        match travel_to_spawn(&mut client, world, spawns, creature).await {
-            Ok(()) => {
-                fear_source = Some(creature);
-                break;
-            }
-            Err(error) => blocked.push(format!(
-                "{creature}:authored-spawn-points={}:{error}",
-                super::full_row_p05::spawn_points(spawns, creature).len()
-            )),
-        }
-    }
-    let fear_source = fear_source.ok_or_else(|| {
-        format!(
-            "no player-walkable authored fear-source spawn; attempted={}",
-            blocked.join("|")
-        )
-    })?;
-    let here = client.world_spatial().actor_position;
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entry| {
-                entry.kind == oteryn_dev_client::EntityKind::Creature
-                    && entry.position.floor == here.floor
-                    && entry
-                        .position
-                        .x
-                        .abs_diff(here.x)
-                        .max(entry.position.y.abs_diff(here.y))
-                        <= 1
-            })
-        })
-        .copied()
-        .ok_or("combat approach has no adjacent authored creature")?;
-    let attack = client
-        .session_mut()
-        .attack_target(Some(&target.entity))
-        .await?;
+    let (source, source_tile) = place_fear_source(&mut client, world).await?;
+    let attack = client.session_mut().attack_target(Some(&source)).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
         let status = conditions(&mut client).await?;
@@ -603,11 +797,12 @@ async fn journey(
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("fear_source={fear_source} ATTACK reply={attack:?}; CONDITION_STATUS timeout without feared icon=12 last={status:?}").into());
+            return Err(format!("fear_source={FEAR_SOURCE} ATTACK reply={attack:?}; CONDITION_STATUS timeout without feared icon=12 last={status:?}").into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
     }
+    require_sole_fear_source(&client, &source)?;
     client.session_mut().attack_target(None).await?;
     let fear_mana = mana(&client)?;
     let feared = cast(&mut client, ordinary).await?;
@@ -617,6 +812,7 @@ async fn journey(
         return Err(format!("feared CAST expected rejected/no debit reply={feared:?}").into());
     }
     row.pass(5, &feared);
+    leave_sight(&mut client, world, source_tile).await?;
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     while conditions(&mut client)
@@ -673,7 +869,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result: TestResult = verdict::observe(async {
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
         let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-        let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
         let world = load_world(
             bytes,
             &pin,
@@ -692,7 +887,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         };
         verdict::indexed_timeout(
             Duration::from_secs(120),
-            journey(&mut row, clients, world, &metadata.spawns, secondary),
+            journey(&mut row, clients, world, secondary),
         )
         .await
         .map_err(|_| "C04 journey deadline after real player commands")?
@@ -747,6 +942,7 @@ mod tests {
                 let (world, _, _) = compiled_town_bundle().map_err(|error| error.to_string())?;
                 let from = TilePos { x: 32444, y: 32180, floor: -7 };
                 pz_boundary_route(&world, from).ok_or("no reachable PZ boundary from the previous journey")?;
+                fear_ground_route(&world, from).ok_or("no open ground for the fear fixture")?;
                 Ok(())
             })?
             .join()
