@@ -7543,6 +7543,19 @@ impl ForgeClient {
         operation: native::item_forge::Operation,
         occurrence: [u8; 16],
     ) -> TestResult<serde_json::Value> {
+        match self.forge_answer(operation, occurrence).await? {
+            Ok(value) => Ok(value),
+            Err(reason) => self.retained_refusal(occurrence, reason).await,
+        }
+    }
+
+    /// The served answer of one occurrence: its result, or the reason of a refusal. Only Busy,
+    /// which commits nothing, is repeated.
+    async fn forge_answer(
+        &mut self,
+        operation: native::item_forge::Operation,
+        occurrence: [u8; 16],
+    ) -> TestResult<Result<serde_json::Value, native::item_forge::RefusalReason>> {
         let payload = native::item_forge::Request {
             operation,
             occurrence,
@@ -7560,18 +7573,18 @@ impl ForgeClient {
         // Busy is not such a result: the same occurrence is sent again.
         use native::item_forge::RefusalReason;
         let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
-        let value: serde_json::Value = loop {
+        let answer = loop {
             self.service_liveness(Duration::from_millis(550)).await?;
             let reply = self.gated_command(152, 181, &payload).await?;
             if reply.status == CommandStatus::Accepted && !reply.payload.is_empty() {
-                break serde_json::from_slice(&reply.payload)?;
+                break Ok(serde_json::from_slice(&reply.payload)?);
             }
             match RefusalReason::decode(&reply.payload) {
                 Some(RefusalReason::Busy) if tokio::time::Instant::now() < busy_until => {
                     evidence("FIXTURE_RETRY step=forge reason=busy");
                 }
                 Some(reason) if reason != RefusalReason::Busy => {
-                    break self.retained_refusal(occurrence, reason).await?;
+                    break Err(reason);
                 }
                 reason => {
                     return Err(format!(
@@ -7582,7 +7595,47 @@ impl ForgeClient {
             }
         };
         self.barrier().await?;
-        Ok(value)
+        Ok(answer)
+    }
+
+    /// The current dust and its limit, from the server's own query.
+    async fn dust_balance(&mut self) -> TestResult<(u64, u64)> {
+        use native::item_forge::{COMMAND_TYPE_FORGE_DUST_QUERY, RefusalReason};
+        let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            let reply = self
+                .gated_command(152, COMMAND_TYPE_FORGE_DUST_QUERY, &[])
+                .await?;
+            if reply.status == CommandStatus::Accepted {
+                let value: serde_json::Value = serde_json::from_slice(&reply.payload)?;
+                return value["current_dust"]
+                    .as_u64()
+                    .zip(value["dust_limit"].as_u64())
+                    .ok_or_else(|| format!("forge dust reply has no balance:{value}").into());
+            }
+            if RefusalReason::decode(&reply.payload) != Some(RefusalReason::Busy)
+                || tokio::time::Instant::now() >= busy_until
+            {
+                return Err(format!("forge dust query refused:{reply:?}").into());
+            }
+            self.service_liveness(Duration::from_millis(250)).await?;
+        }
+    }
+
+    /// What the database keeps for one occurrence: its session, reply and refusal.
+    async fn stored_forge(&self, occurrence: [u8; 16]) -> TestResult<StoredForge> {
+        use sqlx::Connection;
+        let mut database = sqlx::PgConnection::connect(&self.database_url).await?;
+        let stored = sqlx::query_as(
+            "SELECT game_session_id::text,reply,refusal_reason FROM game_forge_operations
+              WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid",
+        )
+        .bind(self.character.as_slice())
+        .bind(occurrence.as_slice())
+        .fetch_all(&mut database)
+        .await?;
+        database.close().await?;
+        Ok(stored)
     }
 
     /// A refused result carries only its reason on the wire; the retained
@@ -8161,16 +8214,49 @@ async fn forge_journey(
         return Err("fresh Forge admission lost/duplicated earned dust or limit".into());
     }
     row.pass("fresh-admission-dust");
+    // A lost answer is asked for again in the same session, under a new command: the server
+    // reads the stored result of the occurrence and pays nothing (item_forge_live/storage.rs,
+    // `read_command`).
     let held = client.slivers(sliver);
+    let dust = client.dust_balance().await?;
+    if dust != (after, after_limit) {
+        return Err(
+            format!("forge dust query differs from the conversion:{dust:?};reply={value}").into(),
+        );
+    }
+    let stored = client.stored_forge(occurrence).await?;
+    let replay = client.forge(Operation::DustToSlivers, occurrence).await?;
+    let paid = (client.slivers(sliver), client.dust_balance().await?);
+    if replay != value || paid != (held, dust) {
+        return Err(format!(
+            "Forge receipt replay duplicated reward or changed retained result:first={value};replay={replay};before={:?};after={paid:?}",
+            (held, dust)
+        )
+        .into());
+    }
     let old = client.session;
     forge_release(client).await?;
     *client = ForgeClient::connect(clients, 0xd5, 0).await?;
     if client.session == old || client.slivers(sliver) != held {
         return Err("second Forge admission lost conversion slivers".into());
     }
-    let replay = client.forge(Operation::DustToSlivers, occurrence).await?;
-    if replay != value || client.slivers(sliver) != held {
-        return Err("Forge receipt replay duplicated reward or changed retained result".into());
+    // The result belongs to the session that made it. Another session is told SessionStale, and
+    // the occurrence is neither paid nor stored a second time.
+    let foreign = client
+        .forge_answer(Operation::DustToSlivers, occurrence)
+        .await?;
+    let paid = (client.slivers(sliver), client.dust_balance().await?);
+    let kept = client.stored_forge(occurrence).await?;
+    if foreign != Err(native::item_forge::RefusalReason::SessionStale)
+        || paid != (held, dust)
+        || stored.len() != 1
+        || kept != stored
+    {
+        return Err(format!(
+            "Forge occurrence of an ended session was not refused without effect:answer={foreign:?};before={:?};after={paid:?};stored={stored:?};kept={kept:?}",
+            (held, dust)
+        )
+        .into());
     }
     row.pass("receipt-replay-no-duplicate");
     Ok(())
@@ -8189,6 +8275,9 @@ fn forge_occurrence(session: native::GameSessionId, ordinal: u8) -> [u8; 16] {
     id[8] = (id[8] & 63) | 0x80;
     id
 }
+/// The rows of one Forge occurrence: `(game session, reply, refusal reason)`.
+type StoredForge = Vec<(Option<String>, serde_json::Value, Option<i16>)>;
+
 impl ForgeClient {
     async fn experience(&mut self) -> TestResult<u64> {
         let reply = self
