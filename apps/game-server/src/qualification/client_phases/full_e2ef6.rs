@@ -1937,12 +1937,76 @@ async fn service_talk(
 
 /// Greets the NPC. One that already talks to this player accepts the greeting without a line:
 /// without an open conversation the server answers `NoConversation`, which still fails here.
+/// NPCs wander, so one can leave the talk range after the player's last step. Only that refusal
+/// makes the player step after the NPC and greet again, for at most ten seconds.
 async fn greet_service(
     client: &mut DevClientSession,
+    world: &BundleWorld,
     npc: oteryn_dev_client::EntityRef,
     greeting: &str,
 ) -> TestResult {
-    service_answer(client, npc, greeting).await.map(drop)
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let refusal = match service_answer(client, npc, greeting).await {
+            Ok(_) => return Ok(()),
+            Err(error) => {
+                let refusal = error.to_string();
+                if !refusal.contains("disposition=NotInRange") {
+                    return Err(error);
+                }
+                refusal
+            }
+        };
+        let own = client.world_spatial().actor_position;
+        let seen = client
+            .world_entities()
+            .and_then(|entities| entities.get(&npc))
+            .map(|entry| entry.position);
+        evidence(&format!(
+            "E2EF6_SERVICE greeting out of range own={own:?} npc={seen:?}"
+        ));
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{refusal}; own={own:?} npc={seen:?}").into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+        step_into_talk_range(client, world, npc).await?;
+    }
+}
+
+/// Walk one step towards talk range of where the NPC stands now, if it is seen out of range.
+async fn step_into_talk_range(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npc: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::npc_service::TALK_RANGE_TILES;
+    let here = tile(client.world_spatial().actor_position)?;
+    let Some(position) = client
+        .world_entities()
+        .and_then(|entities| entities.get(&npc))
+        .map(|entry| entry.position)
+    else {
+        return Ok(());
+    };
+    let there = tile(position)?;
+    let in_range = |at| u32::from(full_row_w01b::distance(at, there)) <= TALK_RANGE_TILES;
+    if in_range(here) {
+        return Ok(());
+    }
+    let blocked = visible_blocking_tiles(client);
+    let path = route_with_landings(
+        here,
+        in_range,
+        |at| !blocked.contains(&at) && full_row_w01b::distance(at, here) <= 12,
+        |at, direction| destination(world, at, direction),
+    );
+    if let Some(direction) = path.and_then(|path| path.first().copied())
+        && let Err(error) = walk(client, world, &[direction]).await
+    {
+        // Someone may step onto the tile first: the caller looks again.
+        evidence(&format!("E2EF6_SERVICE step to the NPC refused: {error}"));
+    }
+    Ok(())
 }
 
 /// The NPC's lines for an accepted talk, or `None` when it stays silent: an NPC without a reply
@@ -2108,13 +2172,14 @@ async fn service_confirm(
 
 async fn purchase_service(
     client: &mut DevClientSession,
+    world: &BundleWorld,
     npc: oteryn_dev_client::EntityRef,
     greeting: &str,
     request: &str,
     quote: &str,
     success: &str,
 ) -> TestResult {
-    greet_service(client, npc, greeting).await?;
+    greet_service(client, world, npc, greeting).await?;
     let (offer, lines) = service_confirm(client, npc, request).await?;
     if offer != [quote] {
         return Err(
@@ -2327,7 +2392,7 @@ async fn experience_loss(
                 earn_death_prerequisites(&mut client, slot, world, spawns, 20, 20_000).await?;
                 let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.eremo").await?;
                 let quote = blessing_offer(&mut client, WISDOM).await?;
-                purchase_service(&mut client, npc, "hi", "The Wisdom of Solitude", &quote, "You have received the blessing.").await?;
+                purchase_service(&mut client, world, npc, "hi", "The Wisdom of Solitude", &quote, "You have received the blessing.").await?;
                 let held = blessings(&mut client).await?;
                 if held != ["oteryn:blessing.the_wisdom_of_solitude"] { return Err(format!("blessing purchase did not change native ownership: {held:?}").into()); }
                 row.pass("blessing-purchased", &held);
@@ -2341,9 +2406,9 @@ async fn experience_loss(
                 earn_death_prerequisites(&mut client, slot, world, spawns, 20, 20_000).await?;
                 // The promotion is paid in carried coins only; the seeded gold is in the bank.
                 let banker = approach_service(&mut client, slot, world, npcs, "oteryn:npc.naji").await?;
-                purchase_service(&mut client, banker, "hi", "withdraw 20000 gold", "Do you want to withdraw 20000 gold?", "You have withdrawn 20000 gold.").await?;
+                purchase_service(&mut client, world, banker, "hi", "withdraw 20000 gold", "Do you want to withdraw 20000 gold?", "You have withdrawn 20000 gold.").await?;
                 let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.king_tibianus").await?;
-                purchase_service(&mut client, npc, "Hail King!", "promotion", "Do you want to be promoted for 20000 gold coins?", "You are now promoted.").await?;
+                purchase_service(&mut client, world, npc, "Hail King!", "promotion", "Do you want to be promoted for 20000 gold coins?", "You are now promoted.").await?;
                 row.pass("promotion-purchased", self_look(&mut client).await?);
             }
             let held_before = blessings(&mut client).await?;
@@ -2534,13 +2599,14 @@ async fn ground_entries(
 
 async fn buy_amulet(
     client: &mut DevClientSession,
+    world: &BundleWorld,
     npc: oteryn_dev_client::EntityRef,
     definition: NonZeroU32,
 ) -> TestResult {
     use super::client_row_c20b::{AMULET_PRICE, require_amulet_price};
     use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;
-    greet_service(client, npc, "hi").await?;
+    greet_service(client, world, npc, "hi").await?;
     // trade opens its own domain; do not wait for a conversation on this command.
     let disposition = npc_shop::talk(
         client.session_mut(),
@@ -2597,6 +2663,14 @@ async fn buy_amulet(
     Ok(())
 }
 
+/// Client id, count and slot of each item, for a failure message a person can read.
+fn short_custody(items: &[(u8, u32, u32, u32, u16)]) -> Vec<(u16, u32, u8)> {
+    items
+        .iter()
+        .map(|&(slot, _, count, _, look)| (look, count, slot))
+        .collect()
+}
+
 async fn item_loss(
     row: &mut Row,
     clients: &SeamClients<'_>,
@@ -2616,7 +2690,7 @@ async fn item_loss(
         earn_death_prerequisites(&mut client, slot, world, spawns, 9, 50_000).await?;
         let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.eremo").await?;
         let amulet = provisioning::item_reference(&index, 3057)?;
-        buy_amulet(&mut client, npc, amulet).await?;
+        buy_amulet(&mut client, world, npc, amulet).await?;
         let purchased = wait_inventory(&mut client, |view| view.entries.iter().any(|item| item.item_definition_ref == amulet), "purchased Amulet of Loss inventory delta absent").await?;
         let owned = purchased.entries.iter().find(|item| item.item_definition_ref == amulet).ok_or("purchased amulet disappeared")?;
         let refused = client.move_item(&items::ItemMoveIntent { source: owned.handle, destination: items::ItemMoveDestination::Equipment(items::EquipmentSlot::RightHand) }).await?;
@@ -2676,15 +2750,14 @@ async fn item_loss(
         // Other corpses on this tile can hold a bag of the same kind. Ours holds everything the
         // death took: the main backpack and each equipped item that is no longer worn.
         let kind = |item: &items::ItemEntry| (item.item_definition_ref, item.count, item.sub_type);
-        let lost: Vec<_> = std::iter::once(&original)
+        let lost: Vec<_> = std::iter::once((0, &original))
             .chain(
                 inventory
                     .equipment
                     .iter()
-                    .map(|worn| &worn.item)
-                    .filter(|item| !after.equipment.iter().any(|kept| kept.item.handle == item.handle)),
+                    .filter(|worn| !after.equipment.iter().any(|kept| kept.item.handle == worn.item.handle))
+                    .map(|worn| (worn.slot as u8, &worn.item)),
             )
-            .map(kind)
             .collect();
         // A corpse of another row's character can hold the same starter backpack (with the 50
         // starter gold that ours has paid towards the amulet), and what is in a bag shows only
@@ -2698,13 +2771,14 @@ async fn item_loss(
             let held = used_corpse(&mut client, entry.handle).await?;
             evidence(&format!("E2EF6_GROUND C20b entry={entry:?} opened={held:?}"));
             let mut unmatched: Vec<_> = held.iter().flatten().map(kind).collect();
-            let holds_all = lost.iter().all(|item| {
-                let found = unmatched.iter().position(|held| held == item);
+            let holds_all = lost.iter().all(|&(_, item)| {
+                let found = unmatched.iter().position(|held| *held == kind(item));
                 found.map(|at| unmatched.swap_remove(at)).is_some()
             });
             let dropped = held.iter().flatten().copied().find(|item| kind(item) == kind(&original));
             let Some(bag) = dropped.filter(|_| holds_all) else {
-                candidates.push(format!("position={encounter:?} entry={entry:?} contents={held:?}"));
+                let held = held.map(|entries| short_custody(&custody(&CharacterInventory { entries, ..Default::default() })));
+                candidates.push(format!("corpse={} contents={held:?}", entry.appearance_id));
                 continue;
             };
             // A bag inside a corpse opens only after it is taken out.
@@ -2721,11 +2795,14 @@ async fn item_loss(
                 break;
             }
             evidence(&format!("E2EF6_GROUND C20b bag={bag:?} holds={observed:?} expected={expected:?}"));
-            candidates.push(format!("position={encounter:?} entry={entry:?} bag={bag:?} holds={observed:?}"));
+            candidates.push(format!("corpse={} bag={} holds={:?}", entry.appearance_id, bag.appearance_id, short_custody(&observed)));
         }
         let entries = own_bag.ok_or_else(|| {
+            let lost: Vec<_> = lost.iter().map(|(slot, item)| (item.appearance_id, item.count.get(), *slot)).collect();
             format!(
-                "dropped backpack did not retain exact earned contents: no corpse on the death tile holds all lost items and a backpack with them: lost={lost:?} expected={expected:?} before_encounter={baseline:?} candidates={candidates:?}"
+                "dropped backpack did not retain exact earned contents: no corpse on the death tile {encounter:?} holds all lost items and a backpack with them; (client id, count, slot): expected={:?} before_encounter={:?} lost={lost:?} observed={candidates:?}",
+                short_custody(&expected),
+                short_custody(&baseline),
             )
         })?;
         row.pass("ground-original-bag-contents", &entries);
@@ -2862,6 +2939,7 @@ async fn prepare_phoenix(
     let owned = holdings(client).await?;
     purchase_service(
         client,
+        world,
         npc,
         "hi",
         PHOENIX.1,
@@ -2913,7 +2991,7 @@ async fn buy_blessing(
         prepare_phoenix(client, slot, world, npcs).await?;
     }
     let npc = approach_service(client, slot, world, npcs, service.0).await?;
-    greet_service(client, npc, "hi").await?;
+    greet_service(client, world, npc, "hi").await?;
     let quote = blessing_offer(client, service).await?;
     let price = blessing_price(progress(client).await?.1, service.2);
     let gold = total_gold(client).await?;
@@ -2958,7 +3036,7 @@ async fn duplicate_blessing(
     let npc = approach_service(client, slot, world, npcs, service.0).await?;
     let held = blessings(client).await?;
     let owned = holdings(client).await?;
-    greet_service(client, npc, "hi").await?;
+    greet_service(client, world, npc, "hi").await?;
     let (_, lines) = service_confirm(client, npc, service.1).await?;
     if lines != ["You already have this blessing."] || blessings(client).await? != held {
         return Err(format!(
@@ -3462,7 +3540,7 @@ async fn blessing_services(
         if baseline.iter().any(|key| key != TWIST.2) { return Err(format!("purchase baseline still has regular blessings: {baseline:?}").into()); }
         let npc = approach_service(&mut client, slot, world, npcs, WISDOM.0).await?;
         let owned = holdings(&mut client).await?;
-        greet_service(&mut client, npc, "hi").await?;
+        greet_service(&mut client, world, npc, "hi").await?;
         let expected_quote = blessing_offer(&mut client, WISDOM).await?;
         let quote = service_talk(&mut client, npc, WISDOM.1).await?;
         if quote != [expected_quote] { return Err(format!("blessing quote unavailable: {quote:?}").into()); }
@@ -3506,7 +3584,7 @@ async fn blessing_services(
             if progress(&mut client).await?.1 == level { break; }
         }
         let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.henricus").await?;
-        purchase_service(&mut client, npc, "hi", "blessings",
+        purchase_service(&mut client, world, npc, "hi", "blessings",
             "Do you want all five regular blessings at your current level price plus 10%? You must have completed The Inquisition Quest and hold none of these blessings.",
             "You have received the blessings of the Inquisition.").await
             .map_err(|error| format!("Henricus player prerequisite/purchase blocked: requires Inquisition questline=25; {error}"))?;
@@ -3526,7 +3604,7 @@ async fn blessing_services(
         let partial = blessings(&mut client).await?;
         let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.henricus").await?;
         let owned = holdings(&mut client).await?;
-        greet_service(&mut client, npc, "hi").await?;
+        greet_service(&mut client, world, npc, "hi").await?;
         let (_, lines) = service_confirm(&mut client, npc, "blessings").await?;
         if lines != ["You already have a regular blessing. I can only provide the complete set."] || blessings(&mut client).await? != partial { return Err(format!("Henricus partial set not refused unchanged: {lines:?}").into()); }
         unchanged_holdings(&mut client, &owned, "Henricus partial-set refusal charged money").await?;

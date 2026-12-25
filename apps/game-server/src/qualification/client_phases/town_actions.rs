@@ -293,14 +293,37 @@ pub(super) async fn use_town_action(
         // A creature standing on the landing tile refuses the floor change, as it does a step.
         // The travelling character stays put and tries again until the creature has moved.
         let landing_until = tokio::time::Instant::now() + Duration::from_secs(20);
-        while after.is_err()
-            && result.disposition == UseDisposition::NotPossible
-            && tokio::time::Instant::now() < landing_until
-        {
-            evidence(&format!(
-                "town_route landing_blocked object={object:?} landing={after:?}"
-            ));
-            client.service_liveness(Duration::from_secs(1)).await?;
+        // The server lets a player use the ladder from its own tile or one beside it. A push or a
+        // chase during the walk can leave the character farther away: it walks back into reach
+        // within the same time. The refusal of a character that is in reach stays an error.
+        while after.is_err() && tokio::time::Instant::now() < landing_until {
+            let here = tile(client.world_spatial().actor_position)?;
+            let in_reach = |at| full_row_w01b::distance(at, object) <= 1;
+            if result.disposition == UseDisposition::NotPossible {
+                evidence(&format!(
+                    "town_route landing_blocked object={object:?} landing={after:?}"
+                ));
+                client.service_liveness(Duration::from_secs(1)).await?;
+            } else if result.disposition == UseDisposition::TooFar && !in_reach(here) {
+                evidence(&format!(
+                    "town_route out_of_reach object={object:?} at={here:?}"
+                ));
+                let steps = route(world, here, in_reach).ok_or_else(|| {
+                    format!("no way back from {here:?} to the ladder or sewer at {object:?}")
+                })?;
+                walk_with_landing_budget(
+                    client,
+                    &steps,
+                    |at, direction| destination(world, at, direction),
+                    None,
+                    None,
+                    Some(landing_until),
+                    |_| {},
+                )
+                .await?;
+            } else {
+                break;
+            }
             result = client.use_object(&placement, revision).await?;
         }
         if result.disposition != UseDisposition::Committed {
