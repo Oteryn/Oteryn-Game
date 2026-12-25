@@ -274,7 +274,7 @@ mod tests {
         let pools = |states: &ChannelSpellStates| {
             states
                 .get(&runtime, actor, session)
-                .map(|state| (state.health, state.mana))
+                .map(|state| (state.health, state.vitals().mana))
         };
         let full = pools(&states).ok_or("player")?;
         let command = (CommandId::new(7).map_err(|error| format!("{error:?}"))?, 1);
