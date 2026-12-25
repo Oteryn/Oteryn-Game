@@ -375,6 +375,12 @@ pub struct CallbackEffects {
     /// Alternative Use rows of one source, told apart by disjoint stored values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub storage_branch: bool,
+    /// Starts the endurance trial of the entered room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endurance: Option<super::Endurance>,
+    /// The player must have passed this endurance trial in the current session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_endurance: Option<String>,
     /// This row is one drawn outcome of its source.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chance_band: Option<super::ChanceBand>,

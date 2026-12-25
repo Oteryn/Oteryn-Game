@@ -92,6 +92,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 if let Some(map) = self.bundle_map() {
                     super::quest_callbacks::puzzle::close_orphaned(map, &runtime, &states);
+                    self.beat_endurance_trials(map, &runtime);
                 }
                 let now = self.owner_now().get();
                 states
@@ -113,6 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .and_then(super::quest_callbacks::startup_transforms::Cycle::next_due),
                     )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
+                    .chain(self.states.quest_callbacks.next_endurance_due_us())
                     .chain(states.herald_field_schedule.next_due())
                     .chain(super::quest_callbacks::phosphorus::next_due(
                         &states, &runtime,

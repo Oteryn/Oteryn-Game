@@ -84,6 +84,10 @@ pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
+mod endurance;
+pub use endurance::{BEAT_SECONDS, Endurance, EnduranceArea, EnduranceMessage};
+#[cfg(test)]
+mod endurance_tests;
 pub mod escort;
 pub mod event_minigames;
 mod feaster_routes;
@@ -1763,6 +1767,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     }
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
+    endurance::check_registry(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
     let mut startup_targets = BTreeSet::new();
     for callback in callbacks {
@@ -2249,6 +2254,7 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !endurance::valid(callback)
             || !harm::valid(callback)
             || !puzzle::valid(callback)
             || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))

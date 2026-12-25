@@ -29,6 +29,7 @@ mod dreamer_carrot;
 mod dreamer_puzzles;
 mod effects;
 mod encounter;
+mod endurance;
 pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
@@ -192,6 +193,7 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
+    endurance: std::sync::Mutex<endurance::Trials>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,

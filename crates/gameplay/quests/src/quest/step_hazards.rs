@@ -149,7 +149,7 @@ mod tests {
             }))?,
             row(json!({
                 "key": "oteryn:step-hazard/demon-oak/roots", "appearance": 918, "one_in": 24,
-                "harm": {"element": "earth", "minimum": 270, "maximum": 310, "effect": 47},
+                "harm": {"element": "earth", "minimum": 270, "maximum": 310, "effect": 51},
                 "sources": ["fixture"]
             }))?,
         ];

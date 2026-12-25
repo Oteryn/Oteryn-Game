@@ -1364,6 +1364,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if blocked && callback.effects.requires_no_pz_lock {
             return UseDisposition::NotPossible;
         }
+        if !self
+            .states
+            .quest_callbacks
+            .endurance_permits((actor, session), callback)
+        {
+            return UseDisposition::Rejected;
+        }
         if let Some(source) = callback.effects.encounter_victory.as_deref()
             && !self.has_encounter_victory(
                 runtime,
@@ -3808,6 +3815,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && let Some(removal) = &callback.effects.creature_removal
             {
                 creature_removal::publish(runtime, removal);
+            }
+            if self.states.quest_callbacks.start_endurance(
+                (actor, session),
+                callback,
+                self.owner_now().get(),
+            ) {
+                states.owner_wake.notify_one();
             }
             if let QuestCause::Use(command) = cause {
                 super::vitals::publish(
