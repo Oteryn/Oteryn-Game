@@ -103,3 +103,38 @@ fn storage_branches_share_a_selector_only_when_declared_and_disjoint() -> Result
     assert!(registered(0)?.is_err_and(|error| error.contains("duplicate callback selector")));
     Ok(())
 }
+
+#[test]
+fn a_credit_radius_raises_storage_only_and_forms_part_the_rows_of_one_source() -> Result<(), String>
+{
+    let pump = |key: &str, form: u16| {
+        let mut row = row(key, "use");
+        row["storage"] = json!([{"track": "oteryn:quest-progress/t15/stage",
+            "minimum": 0, "maximum": 1, "set": 1, "at_least": true}]);
+        row["effects"] = json!({"credit_radius": 5, "requires_form": form});
+        row
+    };
+    let whole = pump("oteryn:quest-callback/t15/pump", 1629);
+    assert!(accepted(std::slice::from_ref(&whole)));
+    let with = |field: &str, value: Value| {
+        let mut row = whole.clone();
+        row[field] = value;
+        accepted(&[row])
+    };
+    assert!(!with("effects", json!({"credit_radius": 0})));
+    assert!(!with("effects", json!({"credit_radius": 9})));
+    assert!(!with("experience", json!(10)));
+    assert!(!with("storage", json!([])));
+    assert!(!with(
+        "storage",
+        json!([{"track": "oteryn:quest-progress/t15/stage", "minimum": 0, "maximum": 1, "set": 1}])
+    ));
+    let registered = |form| {
+        let broken = pump("oteryn:quest-callback/t15/broken-pump", form);
+        let rows = json!({"schema": 1, "callbacks": [whole.clone(), broken]});
+        parse(&rows.to_string()).map(|rows| validate_registry(&rows))
+    };
+    registered(1630)??;
+    assert!(registered(1629)?.is_err());
+    Ok(())
+}

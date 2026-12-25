@@ -186,10 +186,7 @@ fn the_crystal_field_hits_its_creature_once_and_grows_back() -> Result<(), BoxEr
             first,
             "the burnt field is harmless"
         );
-        let due = map
-            .facts
-            .next_movement_decay_time()
-            .ok_or("no way back")?;
+        let due = map.facts.next_movement_decay_time().ok_or("no way back")?;
         assert!((11_000_001..=31_000_001).contains(&due), "{due}");
         map.facts.expire_movement_items(due);
         assert_eq!(shown(map)?, 11378);

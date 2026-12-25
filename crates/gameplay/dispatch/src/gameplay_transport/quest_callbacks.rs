@@ -41,6 +41,7 @@ pub(super) use make_believe::CARGO_CRATE_DISGUISE;
 mod mead;
 pub(super) mod monsters;
 mod mummy;
+mod nearby_credit;
 #[cfg(test)]
 mod owner_tests;
 mod paid_projection;
@@ -3295,6 +3296,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             result
         })
         .await;
+        if result == UseDisposition::Committed {
+            self.credit_players_nearby(callback, resolved.pos, actor, command)
+                .await;
+        }
         Some(UseOutcome {
             disposition: result,
             ..UseOutcome::rejected()

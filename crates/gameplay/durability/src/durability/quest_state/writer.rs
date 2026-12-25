@@ -1120,6 +1120,13 @@ impl DurabilityRoot {
             &source_action,
             Some(super::QuestSourceAction::RottenArea(_))
         );
+        // Another player's committed Use credits this Character without a World context.
+        let nearby_credit = context.is_none()
+            && source_action.is_none()
+            && matches!(request.cause, QuestCause::NearbyUse(_))
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key && callback.effects.credit_radius.is_some()
+            });
         if source_key != soul_input
             || area_key != area_input
             || source_action
@@ -1131,6 +1138,7 @@ impl DurabilityRoot {
                     if matches!(input.as_ref(), super::soul_war_source::SoulWarSourceAction::Step(_))
             ) && !soul_step
             || matches!(request.cause, QuestCause::SourceStep(_)) != soul_step
+            || matches!(request.cause, QuestCause::NearbyUse(_)) != nearby_credit
             || matches!(request.cause, QuestCause::MonsterStep(_))
             || oteryn_gameplay_quests::quest::world_callbacks::escort::rules()
                 .map_err(|_| CharacterProgressionError::InvalidInput)?

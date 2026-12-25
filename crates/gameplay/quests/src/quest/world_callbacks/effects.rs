@@ -363,6 +363,10 @@ impl RewardChance {
 pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eject_players: Option<super::EjectPlayers>,
+    /// Every other player this near the committed Use, on its floor, gets the row's
+    /// storage values too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_radius: Option<u8>,
     /// The appearance the selected placement must show now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires_form: Option<u16>,

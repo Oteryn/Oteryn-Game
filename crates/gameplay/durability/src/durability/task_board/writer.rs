@@ -96,6 +96,7 @@ impl DurabilityRoot {
                 QuestCause::SourceThink(_)
                 | QuestCause::SourceStep(_)
                 | QuestCause::MonsterStep(_)
+                | QuestCause::NearbyUse(_)
                 | QuestCause::GroundAdd(_),
             ) => {
                 return Err(Error::AuthorityRejected);

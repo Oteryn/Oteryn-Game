@@ -88,9 +88,7 @@ impl StepPoison {
             && self.maximum <= 2_500
             && (1..=self.maximum.min(128)).contains(&self.initial)
             && (1_000..=60_000).contains(&self.interval_ms)
-            && self
-                .effect
-                .is_none_or(|effect| (1..=255).contains(&effect))
+            && self.effect.is_none_or(|effect| (1..=255).contains(&effect))
     }
 }
 

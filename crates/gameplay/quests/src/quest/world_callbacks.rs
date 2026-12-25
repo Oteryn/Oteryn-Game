@@ -1897,6 +1897,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     && !harm::separate_bands(peer, callback)
                     && !target_range::separate_targets(peer, callback)
                     && !phase::exclusive(peer, callback)
+                    && !puzzle::distinct_forms(peer, callback)
                     && !civic_alternatives(peer, callback)
                     && !phase::disjoint(peer, callback)
                     && !phase::hoard_reentry_pair(peer, callback)

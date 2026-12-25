@@ -64,9 +64,7 @@ impl StepOutcome {
         self.weight != 0
             && self.radius <= MAX_RADIUS
             && (self.radius == 0 || self.harm.is_some())
-            && self
-                .effect
-                .is_none_or(|effect| (1..=255).contains(&effect))
+            && self.effect.is_none_or(|effect| (1..=255).contains(&effect))
             && self.harm.is_none_or(|harm| harm.valid())
             && self.becomes.is_none_or(|becomes| {
                 becomes.appearance != 0

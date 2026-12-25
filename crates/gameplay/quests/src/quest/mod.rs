@@ -788,6 +788,30 @@ impl QuestStateCatalogue {
         Ok(catalogue)
     }
 
+    /// Admit a fixture-only world callback to both the dispatcher and the locked writer.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_fixture_world_callback(
+        &self,
+        track: QuestTrack,
+        callback: world_callbacks::Callback,
+    ) -> Result<Self, String> {
+        world_callbacks::validate_callbacks(std::slice::from_ref(&callback))?;
+        let transition = world_callbacks::primary_transition(&callback)?;
+        let mut catalogue = self
+            .with_quest(vec![track], vec![transition])
+            .map_err(|error| format!("{error:?}"))?;
+        let bindings = catalogue
+            .authored_bindings
+            .as_mut()
+            .ok_or("admitted runtime bindings required for a world fixture")?;
+        let world = &mut std::sync::Arc::make_mut(bindings).world;
+        if world.iter().any(|existing| existing.key == callback.key) {
+            return Err("world fixture collision".into());
+        }
+        world.push(callback);
+        Ok(catalogue)
+    }
+
     /// Test-support fixtures may author an extra transition through the same full
     /// catalogue validation and definition hashing as production content. As with
     /// entities/test-support, this adds no production mutation or fence bypass.

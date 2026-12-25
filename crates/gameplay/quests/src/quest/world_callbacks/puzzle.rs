@@ -10,6 +10,8 @@ pub const MAX_SWAP_TILES: usize = 256;
 pub const MAX_SWAP_ITEMS: usize = 8;
 const MAX_SWAP_DURATION_MS: u32 = 3_600_000;
 const MAX_EJECT_SPAN: u16 = 64;
+/// The farthest a committed Use credits other players.
+const MAX_CREDIT_RADIUS: u8 = 8;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -99,6 +101,50 @@ fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_/".contains(&b))
 }
 
+/// Rows of one source that need different forms of it never match together.
+pub(super) fn distinct_forms(left: &Callback, right: &Callback) -> bool {
+    left.trigger == Trigger::Use
+        && right.trigger == Trigger::Use
+        && left
+            .effects
+            .requires_form
+            .zip(right.effects.requires_form)
+            .is_some_and(|(left, right)| left != right)
+}
+
+/// A credited bystander meets no price, reward or world check, so the row may hold
+/// nothing but raised storage values.
+fn credits_only_storage(callback: &Callback) -> bool {
+    callback.actor_kind == ActorKind::Player
+        && callback.trigger == Trigger::Use
+        && !callback.storage.is_empty()
+        && callback.storage.iter().all(|state| {
+            state.at_least
+                && state.set_if.is_none()
+                && state.add.is_none()
+                && !state.increment
+                && !state.preserve
+                && !state.read_only
+        })
+        && callback.operation_count() == 0
+        && callback.offerings.is_empty()
+        && callback.present.is_empty()
+        && callback.item_on_target.is_none()
+        && callback.item_reward.is_none()
+        && callback.achievements.is_empty()
+        && callback.experience.is_none()
+        && !callback.completes
+        && !callback.effects.completes_quest
+        && callback.effects.quest_completion.is_none()
+        && callback.native_rule.is_none()
+        && callback.world_change.is_none()
+        && callback.minimum_level.is_none()
+        && callback.character_requirements.is_none()
+        && !callback.requires_premium
+        && !callback.premium_required
+        && matches!(super::gated_binding(callback), Ok(None))
+}
+
 pub(super) fn valid(callback: &Callback) -> bool {
     let effects = &callback.effects;
     let puzzle = effects.timed_swap.is_some()
@@ -118,6 +164,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
             .eject_players
             .as_ref()
             .is_none_or(EjectPlayers::valid)
+        && effects.credit_radius.is_none_or(|radius| {
+            (1..=MAX_CREDIT_RADIUS).contains(&radius) && credits_only_storage(callback)
+        })
         && effects
             .reset_to
             .is_none_or(|appearance| appearance != 0 && effects.reset_after_ms.is_some())
