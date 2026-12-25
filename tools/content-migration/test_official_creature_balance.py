@@ -19,12 +19,47 @@ class OfficialCreatureBalanceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.ledger = json.loads(LEDGER.read_bytes())
+        cls.overrides = cls.ledger["overrides"] + cls.ledger["reference_overrides"]
         cls.stage = json.loads(STAGE.read_bytes())
 
-    def test_news_overrides_preserve_every_unrelated_profile_field(self):
-        selected = {
-            "oteryn:creature." + row["creature"] for row in self.ledger["overrides"]
+    def test_encounter_overrides_match_admission_and_cite_fandom_revisions(self):
+        expected = {
+            "damned_soul": "experience",
+            "deep_terror": "experience",
+            "desperate_white_deer": "health",
+            "fetter": "health",
+            "gaffir": "health",
+            "omrafir": "health",
+            "realityquake": "experience",
+            "risen_soldier": "health",
+            "the_false_god": "health",
+            "thorn_steed": "experience",
         }
+        rows = [row for row in self.overrides if row["creature"] in expected]
+        self.assertCountEqual(
+            [(row["creature"], row["field"]) for row in rows], expected.items()
+        )
+        profiles = {
+            row["target"]["key"]: row["data"]["profile"]
+            for row in self.stage["authoring_profiles"]
+            if row["target"]["family"] == "Creature"
+        }
+        for row in rows:
+            with self.subTest(creature=row["creature"]):
+                profile = profiles["oteryn:creature." + row["creature"]]
+                self.assertEqual(profile[row["field"]], row["before"])
+                self.assertNotEqual(row["before"], row["after"])
+                source = (
+                    row["source"]
+                    if row["field"] == "health"
+                    else self.ledger["sources"][row["news_id"]]
+                )
+                self.assertRegex(
+                    source, r"^https://tibia\.fandom\.com/wiki/[^?]+\?oldid=\d+$"
+                )
+
+    def test_news_overrides_preserve_every_unrelated_profile_field(self):
+        selected = {"oteryn:creature." + row["creature"] for row in self.overrides}
         before = {
             "authoring_profiles": [
                 copy.deepcopy(row)
@@ -61,6 +96,11 @@ class OfficialCreatureBalanceTests(unittest.TestCase):
             for row in restored["authoring_profiles"]
             if row["target"]["family"] == "Creature"
         }
+        for row in self.ledger["reference_overrides"]:
+            profile = profiles["oteryn:creature." + row["creature"]]
+            self.assertEqual(row["field"], "health")
+            self.assertEqual(profile["health"], row["after"], row["creature"])
+            profile["health"] = row["before"]
         # Undo in reverse news order, including the striker's two successive changes.
         for row in reversed(self.ledger["overrides"]):
             profile = profiles["oteryn:creature." + row["creature"]]
@@ -82,7 +122,11 @@ class OfficialCreatureBalanceTests(unittest.TestCase):
                     "denominator": 1,
                 }
         # Admission predates the append-only Item key migration; the canonical
-        # writer also omits empty immunity lists. Neither is a balance change.
+        # writer omits empty creature lists (ProjectV2CreatureAuthoring).
+        for profile in baseline.values():
+            for field in ("abilities", "resistances"):
+                if profile.get(field) == []:
+                    del profile[field]
         aliases = {
             row["key"]: row["target"]
             for row in json.loads((ROOT / "content/items/aliases.json").read_bytes())[
@@ -136,12 +180,11 @@ class OfficialCreatureBalanceTests(unittest.TestCase):
             for row in document["records"]
         }
         final = {
-            (row["creature"], row["field"]): row["after"]
-            for row in self.ledger["overrides"]
+            (row["creature"], row["field"]): row["after"] for row in self.overrides
         }
         for (creature, field), expected in final.items():
             profile = profiles["oteryn:creature." + creature]
-            if field == "experience":
+            if field in ("experience", "health"):
                 self.assertEqual(profile[field], expected, creature)
             else:
                 element = field.removesuffix("_sensitivity")
