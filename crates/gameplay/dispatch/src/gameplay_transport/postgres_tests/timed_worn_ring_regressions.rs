@@ -693,10 +693,11 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
             );
             tick_one_second(&mut owner, &deps).await;
             let (_, _, health, mana) = ring_effects(&owner, &deps).await?;
-            assert_eq!(
-                (health, mana),
-                (25, 1),
-                "the replacement must wait for its own pulse"
+            // A pulse pays two health and eight mana. Natural regeneration has its own beat and
+            // may add one mana by now.
+            assert!(
+                health == 25 && mana <= 1,
+                "the replacement must wait for its own pulse: health {health}, mana {mana}"
             );
         }
         Case::DeferredFinalPulse | Case::ReservedFinalPulse => {
