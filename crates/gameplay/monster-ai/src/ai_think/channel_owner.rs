@@ -238,6 +238,12 @@ impl CreatureAiTable {
         self.take_due_bounded_where(now_us, CREATUREAI0_THINKS_PER_WINDOW, |_, _| true)
     }
 
+    /// Whether a think may still start in the window of `now_us` (`CREATUREAI0-RL-05`).
+    pub fn window_has_room(&self, now_us: u64) -> bool {
+        self.window != Some(now_us / CREATUREAI0_THINK_WINDOW_MICROS)
+            || self.window_started < CREATUREAI0_THINKS_PER_WINDOW
+    }
+
     pub(super) fn take_due_bounded_where(
         &mut self,
         now_us: u64,

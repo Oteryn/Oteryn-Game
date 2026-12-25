@@ -222,12 +222,14 @@ impl LegacyRuneUse {
             .zip(self.creature)
             .is_some_and(|(wanted, resolved)| {
                 wanted == resolved
-                    && runtime.visible_entities().creatures.iter().any(|creature| {
-                        u64::from(creature.actor.actor_local_id()) == selected
-                            && creature.actor.placement_identity() == resolved.identity
-                            && creature.generation == resolved.generation
-                            && runtime.is_protected_boss_actor(creature.actor)
-                    })
+                    && runtime
+                        .placed_actor_named(resolved.identity)
+                        .is_some_and(|actor| {
+                            u64::from(actor.actor_local_id()) == selected
+                                && actor.actor_local_generation() == resolved.generation
+                                && runtime.contains_live_creature(actor)
+                                && runtime.is_protected_boss_actor(actor)
+                        })
             })
     }
 
@@ -529,7 +531,7 @@ fn target(
     // Every target below is the caster or stands in its view.
     let entities = runtime.visible_entities_near(caster.position(), RUNE_VIEW_REACH);
     let census = runtime
-        .positioned_actor_census()
+        .positioned_actors_near(caster.position(), RUNE_VIEW_REACH)
         .map_err(|_| UseDisposition::Rejected)?;
     let intense_healing = matches!(
         spell.carrier,
@@ -562,7 +564,6 @@ fn target(
     };
     let creature = if let Some(wanted) = original.use_with {
         let found = census.iter().find(|(a, p, _)| {
-            // The census lists the World: match the cheap identity before the entity lookup.
             a.placement_identity() == wanted.identity
                 && entity(*a) == Some(wanted)
                 && super::attack::sees(caster.position(), p.position())

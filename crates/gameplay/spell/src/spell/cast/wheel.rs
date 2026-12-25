@@ -71,7 +71,7 @@ pub fn wheel_adjacent_monsters_at(
         return None;
     }
     let mut count = 0_u32;
-    for (candidate, position, session) in runtime.positioned_actor_census().ok()? {
+    for &(candidate, position, session) in runtime.positioned_actors_near(at, 1).ok()?.iter() {
         let position = position.position();
         if candidate != actor
             && session.is_none()

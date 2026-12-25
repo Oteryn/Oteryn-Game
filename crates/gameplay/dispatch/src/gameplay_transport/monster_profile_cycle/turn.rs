@@ -209,14 +209,14 @@ pub(super) async fn run(
     let wave_enabled = source_instance && states.rotten_waves.observe_source_attempt(runtime);
     let wave_taints = if wave_enabled && wave_boss_present {
         let sessions = runtime
-            .positioned_actor_census()
+            .positioned_player_census()
             .inspect_err(|_| {
                 #[cfg(test)]
                 native_owner_turn(room, "profile_transaction", "census_refused");
             })
             .map_err(|_| crate::durability::DurabilityError::Unavailable)?
             .into_iter()
-            .filter_map(|(_, _, session)| session)
+            .map(|(_, _, session)| session)
             .collect::<Vec<_>>();
         let (tx, authority) = reads.database()?;
         crate::durability::quest_state::rotten_blood::room_taints::read_in_transaction(

@@ -29,6 +29,9 @@ use sha2::{Digest, Sha256};
 mod player_areas;
 use player_areas::PlayerAreas;
 
+/// How many slots a pass reads the placement identities of ahead of the questions for them.
+const ACTOR_NAMES_PER_PASS: usize = 1_024;
+
 #[cfg(test)]
 struct NativeAiLastPhase<'a> {
     room: Option<&'a QualifiedNativeEntryRoom>,
@@ -511,6 +514,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         trace.set("ai_periodic_due");
         let periodic_pass = !retained_work && now.get() >= states.next_monster_ai_pass_us;
         if periodic_pass {
+            runtime.learn_actor_names(ACTOR_NAMES_PER_PASS);
             for (session, message) in
                 super::encounter_phases::tick(&mut runtime, &states, now.get())
             {
@@ -1025,6 +1029,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 states.next_monster_ai_pass_us
             };
+        // One pass takes a bounded set of thinks. While it made progress from memory and the
+        // window still has room, the rest follows at once and does not wait for a window each.
+        let backlog = profile_busy.is_none()
+            && !thought_actors.is_empty()
+            && states.native_profile_pass.plans.is_live()
+            && super::monster_profile_cycle::memory_turn::reads_memory(&states, room)
+            && backlog_runs_on(
+                now.get(),
+                states.monster_melee.creature_ai.earliest_due(),
+                states.monster_melee.creature_ai.window_has_room(now.get()),
+            );
+        let next_pass = if backlog { now.get() } else { next_pass };
         let mut melee_owner = std::mem::take(&mut states.monster_melee);
         let mut trained = super::attack::skill_training::TrainingDue::new();
         // The accepted Drome role clock is independent of melee chance/cooldown.
@@ -1471,6 +1487,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(());
         }
         states.next_monster_ai_pass_us = next_pass;
+        if backlog {
+            states.owner_wake.notify_one();
+        }
         if !swinging.is_empty() {
             states.monster_ai_cursor = (cursor + count) % swinging.len();
         }
@@ -1551,6 +1570,12 @@ fn next_monster_ai_pass_us(now_us: u64, swing_due_us: u64, earliest_think_us: Op
     } else {
         earliest.min(swing_due_us)
     }
+}
+
+/// Whether thinks a bounded pass left due may run in another pass of the same window. Without
+/// room in the window they wait for the next one, as [`next_monster_ai_pass_us`] says.
+fn backlog_runs_on(now_us: u64, earliest_think_us: Option<u64>, window_has_room: bool) -> bool {
+    window_has_room && earliest_think_us.is_some_and(|due| due <= now_us)
 }
 
 /// SPAWN-CEILINGS-1 (Codex 4242381774): the swings of one pass over the `len` monsters whose
@@ -1930,6 +1955,11 @@ mod tests {
             next_monster_ai_pass_us(1_250_000, 2_234_567, Some(1_250_000)),
             1_300_000
         );
+        // A bounded pass that left thinks due goes on in the same window while it has room.
+        assert!(backlog_runs_on(1_234_567, Some(1_234_567), true));
+        assert!(!backlog_runs_on(1_234_567, Some(1_234_567), false));
+        assert!(!backlog_runs_on(1_234_567, Some(1_234_568), true));
+        assert!(!backlog_runs_on(1_234_567, None, true));
         // A think due before the next swing pass: its own time.
         assert_eq!(
             next_monster_ai_pass_us(1_234_567, 2_234_567, Some(1_600_000)),

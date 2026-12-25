@@ -44,7 +44,7 @@ fn item_index(generation: Option<&ActiveGeneration>) -> Option<&ItemDefinitionIn
 }
 
 /// MAP-ITEM-REF-1 Part B: set atomically with the composed corpse observation
-/// ([`visible_corpses`]), [`observe_item_target`] and [`take_corpse_entry`] (CP ruling on Codex
+/// ([`visible_corpses_near`]), [`observe_item_target`] and [`take_corpse_entry`] (CP ruling on Codex
 /// 4201178872).
 const ITEM_VIEW_OFFERED: bool = true;
 
@@ -154,6 +154,7 @@ pub(super) fn native_item_appearance(
 /// read under the caller's runtime lock. Positions are in the runtime movement frame.
 /// A corpse whose definition the pinned index does not name
 /// is left out; with capability 4 not offered, or no pinned index, there are none.
+#[cfg(test)]
 pub(super) fn visible_corpses(
     runtime: &ChannelRuntimeV1,
     generation: Option<&ActiveGeneration>,

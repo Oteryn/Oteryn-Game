@@ -310,6 +310,34 @@ impl ChannelRuntimeV1 {
             .map(|seal| seal.actor())
     }
 
+    /// [`Self::knows_creature_death`] of an actor already resolved: reads its own slot.
+    pub fn knows_death_of(&self, actor: ExactActorRef) -> bool {
+        self.carrier
+            .corpse_projections
+            .iter()
+            .any(|corpse| corpse.occurrence.actor == actor)
+            || usize::try_from(actor.actor_local_id())
+                .ok()
+                .and_then(|id| self.carrier.slots.get(id.checked_sub(1)?))
+                .is_some_and(|slot| {
+                    matches!(
+                        slot,
+                        Slot::CreatureOccupied {
+                            health,
+                            position: Some(position),
+                            ..
+                        } if *health <= 0
+                            && actor
+                                == ExactActorRef(ActorRef::from_scoped_owner_parts(
+                                    self.carrier.runtime_scope,
+                                    self.carrier.scope_generation,
+                                    position.actor_local_id,
+                                    position.actor_local_generation,
+                                ))
+                    )
+                })
+    }
+
     /// Death evidence for an opaque placement reference, including lethal slots whose
     /// corpses have not been bound to a durable item yet.
     pub fn knows_creature_death(&self, identity: [u8; 16], generation: u64) -> bool {

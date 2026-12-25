@@ -175,6 +175,7 @@ mod forced_player_step;
 pub use forced_player_step::ForcedPlayerStepGuard;
 
 mod positions;
+pub use positions::PositionedActorsNear;
 mod presentation;
 mod source_tile_occupancy;
 mod tile_stack;

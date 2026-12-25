@@ -15,6 +15,9 @@
 //! candidates: the caller checks each named slot as it checked every slot before.
 
 mod cell_index;
+mod identity_index;
+
+pub(super) use identity_index::IdentityIndex;
 
 use super::{LocalPosition, PreProductionPositionContext, Slot, VersionedPosition};
 use oteryn_gameplay_content::content::native_monster_callbacks::requires_native_health_event;
@@ -70,6 +73,8 @@ pub struct SlotStore {
     cells: Vec<AtomicU64>,
     /// Asked under the owner's lock, so nobody waits for it.
     index: Mutex<cell_index::CellIndex>,
+    /// Shared by every copy: an identity never changes its meaning.
+    identities: Arc<Mutex<identity_index::IdentityIndex>>,
     len: usize,
 }
 
@@ -85,6 +90,7 @@ impl SlotStore {
             answers: chunks.iter().map(|_| ChunkAnswer::default()).collect(),
             cells: (0..len).map(|_| AtomicU64::new(NO_CELL)).collect(),
             index: Mutex::new(cell_index::CellIndex::new(len, chunks.len())),
+            identities: Arc::default(),
             chunks,
             len,
         }
@@ -171,6 +177,13 @@ impl SlotStore {
                 x.abs_diff(centre.x) <= reach && y.abs_diff(centre.y) <= reach
             })
         })
+    }
+
+    /// The memory of which slot each placement identity names.
+    pub(super) fn identities(&self) -> MutexGuard<'_, identity_index::IdentityIndex> {
+        self.identities
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn cell_index(&self) -> MutexGuard<'_, cell_index::CellIndex> {
@@ -436,6 +449,7 @@ impl Clone for SlotStore {
                 .map(|cell| AtomicU64::new(cell.load(Ordering::Relaxed)))
                 .collect(),
             index: Mutex::new(self.cell_index().clone()),
+            identities: Arc::clone(&self.identities),
             len: self.len,
         }
     }

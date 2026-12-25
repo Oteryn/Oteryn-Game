@@ -229,8 +229,104 @@ fn slot_census_agrees(
         assert_eq!(runtime.positioned_player_session(*actor), *session);
     }
     assert_eq!(
+        runtime.positioned_melee_player_rows().expect("player rows"),
+        all.iter()
+            .copied()
+            .filter(|row| row.2.is_some())
+            .collect::<Vec<_>>()
+    );
+    let actors = runtime.positioned_actor_census().expect("actor census");
+    let here = runtime
+        .positioned_actors_near(centre, reach)
+        .expect("near actors");
+    assert_eq!(
+        here.to_vec(),
+        actors
+            .iter()
+            .copied()
+            .filter(|row| near(row.1.position()))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(runtime.validate_positioned_actors_near(&here), Ok(()));
+    // Two corners of a rectangle that is wider than high.
+    let wide = i32::from(reach);
+    let corners = [
+        (centre.x + wide, centre.y, centre.floor),
+        (centre.x - 2 * wide, centre.y - 3, centre.floor),
+    ];
+    for (rows, include_control_lost) in [(&all, true), (&actors, false)] {
+        assert_eq!(
+            runtime
+                .positioned_actors_around(corners, include_control_lost)
+                .expect("actors around"),
+            rows.iter()
+                .copied()
+                .filter(|row| {
+                    let at = row.1.position();
+                    (centre.x - 2 * wide..=centre.x + wide).contains(&at.x)
+                        && (centre.y - 3..=centre.y).contains(&at.y)
+                })
+                .collect::<Vec<_>>()
+        );
+    }
+    let view = runtime.visible_entities();
+    runtime.learn_actor_names(5);
+    for (entries, pick) in [
+        (&view.players, 0),
+        (&view.creatures, 1),
+        (&view.settling_creatures, 2),
+        (&view.npcs, 3),
+    ] {
+        for entry in entries {
+            let identity = entry.actor.placement_identity();
+            assert_eq!(runtime.placed_actor_named(identity), Some(entry.actor));
+            let viewer = also.unwrap_or(entry.actor);
+            let named = runtime.visible_entities_naming(viewer, identity);
+            let shown = [
+                &named.players,
+                &named.creatures,
+                &named.settling_creatures,
+                &named.npcs,
+            ];
+            for (kind, shown) in shown.into_iter().enumerate() {
+                assert_eq!(
+                    shown
+                        .iter()
+                        .filter(|other| other.actor == entry.actor)
+                        .count(),
+                    usize::from(kind == pick)
+                );
+            }
+        }
+    }
+    assert_eq!(runtime.placed_actor_named([0; 16]), None);
+    assert_eq!(
         runtime.any_positioned_live_creature(),
         all.iter().any(|row| row.2.is_none())
+    );
+}
+
+/// What a cast read around it stands while others move far away, and falls when somebody near
+/// moves or comes. An identity names nobody once its actor is gone.
+#[test]
+fn what_was_read_near_a_place_rests_on_that_place_alone() {
+    let mut runtime = runtime(8);
+    let at = |x| MovementLocalPosition { x, y: 0, floor: 7 };
+    let near = runtime.admit_pinned_test_creature(at(1)).expect("near");
+    let far = runtime.admit_pinned_test_creature(at(500)).expect("far");
+    let read = runtime.positioned_actors_near(at(0), 3).expect("read");
+    assert_eq!(read.iter().map(|row| row.0).collect::<Vec<_>>(), [near]);
+    let identity = far.placement_identity();
+    assert_eq!(runtime.placed_actor_named(identity), Some(far));
+    runtime.remove_test_actor(far).expect("far leaves");
+    assert_eq!(runtime.placed_actor_named(identity), None);
+    assert_eq!(runtime.validate_positioned_actors_near(&read), Ok(()));
+    runtime
+        .admit_pinned_test_creature(at(2))
+        .expect("comes near");
+    assert_eq!(
+        runtime.validate_positioned_actors_near(&read),
+        Err(CarrierError::PlayerReservationMismatch)
     );
 }
 

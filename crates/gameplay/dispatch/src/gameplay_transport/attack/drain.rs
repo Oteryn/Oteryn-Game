@@ -2441,7 +2441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         };
                         let origin = snapshot.position;
                         let neighbours: Vec<_> = runtime
-                            .visible_entities()
+                            .visible_entities_near(origin, 1)
                             .creatures
                             .into_iter()
                             .filter_map(|creature| {

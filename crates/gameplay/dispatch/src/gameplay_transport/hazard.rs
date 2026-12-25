@@ -22,16 +22,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             retain_entry_refusal("hazard", cause);
             Rejected
         };
-        let actor = admitted.runtime_actor.ok_or_else(|| reject("actor_missing"))?;
-        let fence = super::character_gameplay_fence::current_once(
-            self, admitted.game_session_id, false,
-        )
-        .await
-        .map_err(|error| {
-            retain_entry_refusal("hazard_fence", format_args!("{error:?}"));
-            super::post_entry_checkout_refusal(error)
-        })?
-        .ok_or_else(|| reject("character_fence_missing"))?;
+        let actor = admitted
+            .runtime_actor
+            .ok_or_else(|| reject("actor_missing"))?;
+        let fence =
+            super::character_gameplay_fence::current_once(self, admitted.game_session_id, false)
+                .await
+                .map_err(|error| {
+                    retain_entry_refusal("hazard_fence", format_args!("{error:?}"));
+                    super::post_entry_checkout_refusal(error)
+                })?
+                .ok_or_else(|| reject("character_fence_missing"))?;
         let (_, selected, _) = self
             .root
             .character_hazard(self.character, self.holder, fence, None)
@@ -43,9 +44,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok_or_else(|| reject("hazard_state_missing"))?;
         let mut runtime = self.runtime.lock().await;
         let frame = qualified_source_frame(&runtime, self.movement_cells()).unwrap_or("");
-        runtime.install_hazard_world_frame(actor, admitted.game_session_id, frame)
+        runtime
+            .install_hazard_world_frame(actor, admitted.game_session_id, frame)
             .map_err(|_| reject("hazard_frame_rejected"))?;
-        runtime.install_hazard_level(actor, admitted.game_session_id, selected)
+        runtime
+            .install_hazard_level(actor, admitted.game_session_id, selected)
             .map_err(|_| reject("hazard_level_rejected"))?;
         Ok(())
     }
@@ -77,7 +80,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let runtime = self.runtime.lock().await;
             let binding = runtime.binding();
             if admitted.world_id != binding.world_id()
-                || binding.channel_id().is_some_and(|channel| channel != admitted.channel_id)
+                || binding
+                    .channel_id()
+                    .is_some_and(|channel| channel != admitted.channel_id)
                 || fence.runtime_scope != binding.runtime_scope()
                 || fence.scope_ownership_generation != binding.scope_generation()
                 || runtime.owner_fence().is_err()
@@ -119,8 +124,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some((_, selected, response))) => {
                 let mut runtime = self.runtime.lock().await;
                 let frame = qualified_source_frame(&runtime, self.movement_cells()).unwrap_or("");
-                if runtime.install_hazard_world_frame(actor, admitted.game_session_id, frame).is_err()
-                    || runtime.install_hazard_level(actor, admitted.game_session_id, selected).is_err()
+                if runtime
+                    .install_hazard_world_frame(actor, admitted.game_session_id, frame)
+                    .is_err()
+                    || runtime
+                        .install_hazard_level(actor, admitted.game_session_id, selected)
+                        .is_err()
                 {
                     return GuildReply::Unavailable;
                 }
@@ -237,8 +246,7 @@ pub(super) fn death_drop(
     // hazard.lua:30-48: the lowest level among the players of the damage map.
     let mut framed = false;
     let mut lowest = None;
-    for (actor, _, session) in runtime.positioned_actor_census().ok()? {
-        let Some(session) = session else { continue };
+    for (actor, _, session) in runtime.positioned_player_census().ok()? {
         if !runtime
             .bound_attacker_lease(actor, session)
             .is_ok_and(|lease| damagers.contains(lease.character_id().as_bytes()))
@@ -288,7 +296,10 @@ pub(super) fn qualified_source_frame<'a>(
     cells: &'a super::NativeEntryMovementCells,
 ) -> Option<&'a str> {
     use sha2::{Digest, Sha256};
-    if !matches!(cells.index(), crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(_)) {
+    if !matches!(
+        cells.index(),
+        crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(_)
+    ) {
         return None;
     }
     let scope = cells.scope();
@@ -297,7 +308,8 @@ pub(super) fn qualified_source_frame<'a>(
     if frame != "oteryn:frame/world-bundle-v3"
         || scope.world_id.as_bytes() != pin.world_id().as_bytes()
         || scope.generation_digest != pin.server_artifact_digest()
-        || <[u8; 32]>::from(Sha256::digest(scope.map_revision.as_str().as_bytes())) != pin.map_revision_digest()
+        || <[u8; 32]>::from(Sha256::digest(scope.map_revision.as_str().as_bytes()))
+            != pin.map_revision_digest()
     {
         return None;
     }

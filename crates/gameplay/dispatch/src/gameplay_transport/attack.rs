@@ -722,10 +722,7 @@ fn target_facts(
         .map_err(|_| Reason::ObservationUnavailable)?;
 
     let creature = runtime.contains_live_creature(target);
-    if !creature
-        && runtime
-            .knows_creature_death(target.placement_identity(), target.actor_local_generation())
-    {
+    if !creature && runtime.knows_death_of(target) {
         return Err(Reason::Dead);
     }
     let snapshot = runtime
@@ -979,7 +976,7 @@ impl ChannelAttackStates {
         {
             return AttackIntentDisposition::Rejected;
         }
-        let visible = runtime.visible_entities();
+        let visible = runtime.visible_entities_naming(actor, target_ref.identity);
         let named = |actor: ExactActorRef, generation: u64| {
             actor.placement_identity() == target_ref.identity && generation == target_ref.generation
         };
@@ -2045,7 +2042,7 @@ mod sees_tests {
             .ok_or("target resolution")?
             .1;
         let before_players = facts
-            .split_once(".visible_entities()")
+            .split_once(".visible_players_and_npcs()")
             .ok_or("player census")?
             .0;
         assert!(before_players.contains("contains_live_creature(target)"));

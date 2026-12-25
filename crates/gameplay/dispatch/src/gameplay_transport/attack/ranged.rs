@@ -158,7 +158,7 @@ fn area_candidates(
     radius: u32,
     now: SemanticTimeMicros,
 ) -> Vec<(ExactActorRef, MovementLocalPosition)> {
-    let visible = runtime.visible_entities();
+    let visible = runtime.visible_entities_near(center, u16::try_from(radius).unwrap_or(u16::MAX));
     visible
         .creatures
         .iter()

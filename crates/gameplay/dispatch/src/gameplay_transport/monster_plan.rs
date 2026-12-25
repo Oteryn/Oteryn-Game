@@ -114,6 +114,11 @@ impl MonsterPlans {
         self.live = true;
     }
 
+    /// Whether the owner loop runs this Channel.
+    pub(super) const fn is_live(&self) -> bool {
+        self.live
+    }
+
     /// The shared map facts of a turn from memory; `None` keeps the turn's own work.
     pub(super) fn world(
         &mut self,

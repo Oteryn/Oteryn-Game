@@ -283,13 +283,8 @@ pub struct PreparedMagnitudeOwner {
     /// Position snapshots are captured only for an active adjacency consumer and revalidated.
     wheel_positions: Vec<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
     wheel_link_echo: i64,
-    wheel_census: Option<
-        Vec<(
-            ExactActorRef,
-            crate::foundation::MovementPositionSnapshot,
-            Option<GameSessionId>,
-        )>,
-    >,
+    /// The actors straight around the caster: the adjacent monster count rests on them alone.
+    wheel_near: Option<oteryn_gameplay_entities::runtime_actor_carrier::PositionedActorsNear>,
     wheel_masterless: Vec<(ExactActorRef, bool)>,
     // Private numerical observations, never caller-authored bypass flags. Each result
     // is minted only after finish_inner applied the real target's source block stage.
@@ -1090,17 +1085,22 @@ impl PreparedMagnitudeOwner {
                 }
             }
         }
-        let wheel_census = if a.wheel_effects.as_ref().is_some_and(|effects| {
+        let wheel_near = if a.wheel_effects.as_ref().is_some_and(|effects| {
             effects.active_unique_perks.contains("battle_instinct")
                 || effects.active_unique_perks.contains("positional_tactics")
         }) {
-            Some(runtime.positioned_actor_census().map_err(Error::Owner)?)
+            let at = runtime.read_actor_position(actor).map_err(Error::Owner)?;
+            Some(
+                runtime
+                    .positioned_actors_near(at.position(), 1)
+                    .map_err(Error::Owner)?,
+            )
         } else {
             None
         };
         let mut wheel_masterless = Vec::new();
-        if let Some(census) = &wheel_census {
-            for (actor, _, session) in census {
+        if let Some(near) = &wheel_near {
+            for (actor, _, session) in near.iter() {
                 if session.is_none() {
                     wheel_masterless.push((
                         *actor,
@@ -1132,7 +1132,7 @@ impl PreparedMagnitudeOwner {
             delayed_damage_percent: None,
             wheel_positions,
             wheel_link_echo: 0,
-            wheel_census,
+            wheel_near,
             wheel_masterless,
             player_block_shielding,
             finished_player_damage: Vec::new(),
@@ -1222,9 +1222,9 @@ impl PreparedMagnitudeOwner {
         runtime
             .player_control_facts(attributes.binding.actor, attributes.binding.session)
             .map_err(Error::Owner)?;
-        if let Some(census) = &self.wheel_census {
+        if let Some(near) = &self.wheel_near {
             runtime
-                .validate_positioned_actor_census(census)
+                .validate_positioned_actors_near(near)
                 .map_err(|_| Error::SnapshotChanged)?;
             for (actor, masterless) in &self.wheel_masterless {
                 if runtime
@@ -2490,7 +2490,7 @@ mod tests {
                     delayed_damage_percent: None,
                     wheel_positions: vec![],
                     wheel_link_echo: 0,
-                    wheel_census: None,
+                    wheel_near: None,
                     wheel_masterless: vec![],
                     player_block_shielding: vec![(actor, 0)],
                     finished_player_damage: vec![],

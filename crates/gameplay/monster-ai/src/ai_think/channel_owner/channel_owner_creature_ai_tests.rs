@@ -656,11 +656,22 @@ fn thinks_past_the_window_budget_stay_due_and_run_in_the_next_window() {
         channel.admit(at(x, y), 0);
     }
     assert_eq!(channel.table.earliest_due(), Some(0));
+    assert!(channel.table.window_has_room(0));
     assert_eq!(
         channel.thinks(0, false).len(),
         CREATUREAI0_THINKS_PER_WINDOW
     );
     assert_eq!(channel.table.earliest_due(), Some(0));
+    assert!(
+        !channel
+            .table
+            .window_has_room(CREATUREAI0_THINK_WINDOW_MICROS - 1)
+    );
+    assert!(
+        channel
+            .table
+            .window_has_room(CREATUREAI0_THINK_WINDOW_MICROS)
+    );
     assert!(
         channel
             .thinks(CREATUREAI0_THINK_WINDOW_MICROS - 1, false)
