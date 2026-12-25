@@ -683,6 +683,7 @@ async fn watch(
     client.take_events();
     let mut log = Watch::default();
     let began = tokio::time::Instant::now();
+    verdict::Harness::global().bounded_wait(began + limit + SAME_SWING, "combat-watch");
     let mut last = *client.actor_vitals().ok_or("vitals-absent")?;
     let mut settled = None;
     loop {

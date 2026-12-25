@@ -619,8 +619,22 @@ async fn illusion(
     if binding.look != expected || binding.condition_revision == 0 {
         return Err("C17c fresh admission lost active rat illusion".into());
     }
-    if client.actor_vitals().copied() != Some(before_negative) {
-        return Err("C17c refusal resource change survived fresh admission".into());
+    // Regeneration may raise health and mana meanwhile; a refused cast must not take anything.
+    let after = client
+        .actor_vitals()
+        .copied()
+        .ok_or("C17c fresh-admission vitals absent")?;
+    let mut regenerated = before_negative;
+    regenerated.health = after.health;
+    regenerated.mana = after.mana;
+    if after != regenerated
+        || after.health < before_negative.health
+        || after.mana < before_negative.mana
+    {
+        return Err(format!(
+            "C17c refusal resource change survived fresh admission: before={before_negative:?} after={after:?}"
+        )
+        .into());
     }
     let sequence = served_sequence(client).await?;
     row.pass("refusal-no-cost", sequence);
@@ -947,17 +961,12 @@ async fn expire_speed(
     client: &mut DevClientSession,
     cells: &[TilePos],
     baseline: Duration,
-    started: tokio::time::Instant,
+    online: Duration,
     duration: Duration,
 ) -> TestResult {
-    // A condition restored through admission can pause while offline. Allow one
-    // complete authored lifetime since the last active-speed observation, while
-    // keeping the total expiry bound tied to the actual cast.
-    let until = tokio::time::Instant::now() + duration;
-    let deadline = started + duration + Duration::from_secs(15);
-    if until > deadline {
-        return Err("C17a fresh-admission work exhausted expiry observation bound".into());
-    }
+    // A condition restored through admission can pause while offline. What was left of the
+    // authored lifetime at logout is the most that can remain now, however long the login took.
+    let until = tokio::time::Instant::now() + duration.saturating_sub(online);
     while tokio::time::Instant::now() < until {
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
@@ -1012,8 +1021,8 @@ async fn haste(
                 .into(),
         );
     }
-    let started = tokio::time::Instant::now();
     let sequence = cast_support(client, book, "utani hur").await?;
+    let started = tokio::time::Instant::now();
     row.pass("haste-cast", sequence);
     let before_retry = client.actor_vitals().copied();
     // Indexed retry distinguishes spell cooldown from speech flood control.
@@ -1045,12 +1054,13 @@ async fn haste(
         return Err("C17a haste did not shorten observed server movement cadence".into());
     }
     row.pass("haste-speed", client.last_server_sequence());
+    let online = started.elapsed();
     fresh(client, clients, 0xa5).await?;
     if !same_cadence(cadence(client, &cells).await?, hasted) {
         return Err("C17a fresh admission lost haste speed".into());
     }
     row.pass("haste-fresh-admission", served_sequence(client).await?);
-    expire_speed(client, &cells, baseline, started, haste_duration).await?;
+    expire_speed(client, &cells, baseline, online, haste_duration).await?;
     row.pass("haste-expiry", client.last_server_sequence());
     prepare_spell_access(client, strong)
         .await
@@ -1077,8 +1087,8 @@ async fn haste(
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
     }
-    let started = tokio::time::Instant::now();
     let sequence = cast_support(client, book, "utani gran hur").await?;
+    let started = tokio::time::Instant::now();
     row.pass("strong-cast", sequence);
     let stronger = cadence(client, &cells).await?;
     if !faster(stronger, hasted)
@@ -1090,12 +1100,13 @@ async fn haste(
         return Err("C17a strong haste did not replace haste with a faster condition".into());
     }
     row.pass("strong-speed-replacement", client.last_server_sequence());
+    let online = started.elapsed();
     fresh(client, clients, 0xa6).await?;
     if !same_cadence(cadence(client, &cells).await?, stronger) {
         return Err("C17a fresh admission lost strong haste speed".into());
     }
     row.pass("strong-fresh-admission", served_sequence(client).await?);
-    expire_speed(client, &cells, baseline, started, strong_duration).await?;
+    expire_speed(client, &cells, baseline, online, strong_duration).await?;
     row.pass("strong-expiry", client.last_server_sequence());
     fresh(client, clients, 0xa7).await?;
     if !same_cadence(cadence(client, &cells).await?, baseline) {
@@ -1683,13 +1694,36 @@ pub(super) async fn acquire_rune(
                     }
                 }
             }
-            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity=2 unit_price={} observed_balances={balances:?} carried_quantity={before}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
+            let room = carried_room(client).await?;
+            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity=2 unit_price={} observed_balances={balances:?} carried_quantity={before} {room}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
         }
         let expected = before
             .checked_add(u64::from(offer.count) * 2)
             .ok_or("rune quantity overflow")?;
         let sequence = inventory_quantity(client, reference, expected).await?;
         return Ok((reference, sequence));
+    }
+}
+
+/// What a refused purchase needs to be judged: the direct entries of the main backpack and the
+/// free capacity, which the server sends every few seconds.
+async fn carried_room(client: &mut DevClientSession) -> TestResult<String> {
+    let entries = client
+        .inventory()
+        .ok_or("inventory absent after a refused purchase")?
+        .entries
+        .len();
+    let until = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        for event in client.take_events() {
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                return Ok(format!("backpack_entries={entries} {:?}", delta.value));
+            }
+        }
+        if tokio::time::Instant::now() >= until {
+            return Ok(format!("backpack_entries={entries} capacity=not-sent"));
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
 }
 
@@ -1932,12 +1966,26 @@ pub(super) async fn cast_rune(
     Ok((sequence, remaining))
 }
 
-/// Whether `cost` was taken from `before`. Natural regeneration may have returned some points
-/// before the vitals were read, but a cast with a cost must still show a loss.
+/// The most points natural regeneration returns in the few seconds between a cast and its
+/// vitals: the observed gain was 4.
+const PAYMENT_REGENERATION: u32 = 20;
+
+/// Whether exactly `cost` was taken from `before`, apart from natural regeneration that came
+/// before the vitals were read.
 fn debited(before: u32, after: u32, cost: u32) -> bool {
     before
         .checked_sub(cost)
-        .is_some_and(|floor| after >= floor && (cost == 0 || after < before))
+        .and_then(|floor| after.checked_sub(floor))
+        .is_some_and(|regained| regained <= PAYMENT_REGENERATION && (cost == 0 || regained < cost))
+}
+
+#[test]
+fn a_rune_payment_allows_only_regeneration() {
+    assert!(debited(1492, 1496, 0));
+    assert!(debited(1000, 604, 400));
+    assert!(!debited(1000, 599, 400));
+    assert!(!debited(1000, 800, 400));
+    assert!(!debited(5, 5, 3));
 }
 
 async fn paid_rune(
@@ -2205,8 +2253,18 @@ async fn barrier_frame(
     deadline: tokio::time::Instant,
 ) -> TestResult<(u64, Option<std::num::NonZeroU32>)> {
     use oteryn_protocol_oteryn::world_map::MapDefinition;
+    let mut seen = Vec::new();
     loop {
         for event in client.take_events() {
+            if let SessionEvent::WorldMap(delta) = &event {
+                for tile in &delta.value.tiles {
+                    if tile.items.iter().any(|item| {
+                        matches!(item.definition, MapDefinition::Item(reference) if references.contains(&reference))
+                    }) {
+                        seen.push((delta.server_sequence, tile.position));
+                    }
+                }
+            }
             if let SessionEvent::WorldMap(delta) = event
                 && delta.server_sequence > after
                 && let Some(tile) = delta.value.tiles.iter().find(|tile| tile.position == at)
@@ -2224,7 +2282,7 @@ async fn barrier_frame(
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "C16a missing exact barrier map frame: tile={at:?} present={present}"
+                "C16a missing exact barrier map frame: tile={at:?} present={present} after={after} barriers_seen={seen:?}"
             )
             .into());
         }
@@ -2305,15 +2363,22 @@ async fn barriers(
         client
             .service_liveness(Duration::from_micros(crate::spell::STAIRHOP_MICROS))
             .await?;
+        // The target was free a moment ago, so a barrier frame after this point is this cast's
+        // own, also when it arrives before the USE result.
+        let before = client.last_server_sequence();
         let started = tokio::time::Instant::now();
         let (sequence, remaining) = cast_rune(client, spell, reference, None, Some(target)).await?;
+        evidence(&format!(
+            "C16a rune cast: definition={id} from={from:?} target={target:?} before={before} result={sequence} took_ms={}",
+            started.elapsed().as_millis()
+        ));
         let (placed, definition) = barrier_frame(
             client,
             target,
             &references,
             true,
-            sequence,
-            started + Duration::from_secs(5),
+            before,
+            tokio::time::Instant::now() + Duration::from_secs(5),
         )
         .await?;
         row.pass(map, placed);
@@ -2614,9 +2679,36 @@ async fn rat(
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
-    travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+    for _ in 0..8 {
+        travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+        let adjacent = adjacent_creatures(client)?;
+        let target = *adjacent
+            .first()
+            .ok_or("rat spawn has no adjacent live monster")?;
+        let Some(extra) = adjacent.get(1) else {
+            hp(&target)?;
+            return Ok(target);
+        };
+        // The journey compares hits on one isolated monster, so the others are killed first.
+        if let Err(error) = select_monster(client, Some(extra.entity)).await
+            && !dead_or_gone(client, extra.entity)
+        {
+            return Err(error);
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while !dead_or_gone(client, extra.entity) && tokio::time::Instant::now() < deadline {
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+        select_monster(client, None).await?;
+    }
+    Err("combat journey requires one isolated adjacent monster, multiple stayed in range".into())
+}
+
+fn adjacent_creatures(
+    client: &DevClientSession,
+) -> TestResult<Vec<oteryn_dev_client::WorldSpatialEntity>> {
     let here = client.world_spatial().actor_position;
-    let mut candidates = client
+    Ok(client
         .world_entities()
         .ok_or("spawn entities absent")?
         .iter()
@@ -2629,19 +2721,9 @@ async fn rat(
                     .abs_diff(here.x)
                     .max(entry.position.y.abs_diff(here.y))
                     <= 1
-        });
-    let target = candidates
-        .next()
+        })
         .copied()
-        .ok_or("rat spawn has no adjacent live monster")?;
-    if candidates.next().is_some() {
-        return Err(
-            "combat journey requires one isolated adjacent monster, multiple visible in range"
-                .into(),
-        );
-    }
-    hp(&target)?;
-    Ok(target)
+        .collect())
 }
 
 fn attributed_damage(
@@ -2882,16 +2964,25 @@ async fn aim_observation(
             }
         } else if expect_hit && damage > after_sequence {
             return Ok(damage); // Lethal hit: exact generation left after attributed damage.
+        } else if damage > after_sequence {
+            return Err("facing-away cast hit the monster".into());
         } else if fist {
             return Err("monster died of a bare-hand blow before the comparison ended".into());
-        } else {
-            return Err("monster left visibility without the required attributed spell hit".into());
+        } else if tokio::time::Instant::now() >= until {
+            // No spell hit arrived in the whole window: the target walked away, nothing compared.
+            return Err("monster moved out of view before the comparison ended".into());
         }
         if tokio::time::Instant::now() >= until {
             if !expect_hit && damage == 0 {
                 return Ok(client.last_server_sequence());
             }
-            return Err("directional cast has no attributed damage and HP/removal frames".into());
+            return Err(format!(
+                "directional cast has no attributed damage and HP/removal frames: fire={} fist={fist} health={health}->{:?} own={:?} target={expected_position:?}",
+                damage > after_sequence,
+                creature(client, target).and_then(|entry| hp(&entry)).ok(),
+                client.world_spatial().actor_position,
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
@@ -3127,11 +3218,15 @@ async fn combat_rejoin(
     tag: u8,
 ) -> TestResult {
     select_monster(client, None).await?;
-    let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("combat row cannot return to TOWN for fresh admission")?;
-    walk(client, world, &back).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    if let Some(back) = route(world, from, |at| at == TOWN) {
+        walk(client, world, &back).await?;
+    } else {
+        // Only a ladder leaves the rat sewer.
+        let back = rat_followup_route(world, from, |at| at == TOWN)
+            .ok_or("combat row cannot return to TOWN for fresh admission")?;
+        walk_town_actions(client, world, &back).await?;
+    }
     let before = client
         .actor_vitals()
         .copied()
@@ -3200,15 +3295,24 @@ async fn monster_hit(
     let until = tokio::time::Instant::now() + Duration::from_secs(seconds);
     let mut hit = 0;
     let mut effects = std::collections::BTreeMap::<u32, usize>::new();
+    let started = tokio::time::Instant::now();
+    let mut shown = Vec::new();
+    let mut vitals = Vec::new();
     loop {
         victim.service_liveness(Duration::from_millis(20)).await?;
         observer.service_liveness(Duration::from_millis(20)).await?;
         let here = victim.world_spatial().actor_position;
         for event in victim.take_events() {
+            if let SessionEvent::ActorVitals(delta) = &event {
+                vitals.push((started.elapsed().as_millis(), delta.value.health));
+            }
             let SessionEvent::Presentation(delta) = event else {
                 continue;
             };
             for event in &delta.value {
+                if shown.len() < 12 {
+                    shown.push((started.elapsed().as_millis(), event.kind));
+                }
                 if attributed_damage(&event.kind, monster, own) {
                     hit = hit.max(delta.server_sequence);
                 }
@@ -3225,7 +3329,7 @@ async fn monster_hit(
         if tokio::time::Instant::now() >= until {
             // Effects on the victim's tile tell a blocked swing from a monster that never swung.
             return Err(format!(
-                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit} victim_effects={effects:?} victim_at={:?} monster={:?} health={health}->{:?}",
+                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit} victim_effects={effects:?} victim_at={:?} monster={:?} health={health}->{:?} vitals_ms={vitals:?} shown_ms={shown:?}",
                 victim.world_spatial().actor_position,
                 creature(victim, monster).map(|entry| entry.position).ok(),
                 victim.actor_vitals().map(|vitals| vitals.health),
@@ -3276,38 +3380,47 @@ async fn challenge(
         // A shield, a weapon or armor blocks most swings of a rat; the row needs hits that land.
         with_idle_observer(&mut peer, unequip(client, &BLOCKING)).await?;
         with_idle_observer(client, unequip(&mut peer, &BLOCKING)).await?;
-        let monster = with_idle_observer(client, rat(&mut peer, world))
+        let mut monster = with_idle_observer(client, rat(&mut peer, world))
             .await?
             .entity;
         row.pass(
             "competing-player-attacked",
             monster_hit(&mut peer, client, monster, 15).await?,
         );
-        let target_at = creature(&peer, monster)?.position;
-        let victim_at = peer.world_spatial().actor_position;
-        // The peer followed the rat below the town, so the caster can need the same ladder.
-        let from = tile(client.world_spatial().actor_position)?;
-        let path = town_action_route_avoiding(world, from, |at| {
-            let at = actor_position(at, basis);
-            at.floor == target_at.floor
-                && at.x.abs_diff(target_at.x).max(at.y.abs_diff(target_at.y)) == 1
-                && world
-                    .base()
-                    .tile(
-                        u16::try_from(at.x).unwrap_or(0),
-                        u16::try_from(at.y).unwrap_or(0),
-                        -i8::try_from(at.floor).unwrap_or(0),
-                    )
-                    .is_some_and(|tile| !tile.protection_zone())
-        }, true, |at| {
-            let at = actor_position(at, basis);
-            at != victim_at && at != target_at
-        })
-        .ok_or_else(|| format!(
-            "C17d no player route to Challenge range from={from:?} rat={target_at:?} victim={victim_at:?}"
-        ))?;
-        with_idle_observer(&mut peer, walk_town_actions(client, world, &path)).await?;
-        with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
+        let mut attempts = 0;
+        loop {
+            let target_at = creature(&peer, monster)?.position;
+            let victim_at = peer.world_spatial().actor_position;
+            // The peer followed the rat below the town, so the caster can need the same ladder.
+            let from = tile(client.world_spatial().actor_position)?;
+            let path = town_action_route_avoiding(world, from, |at| {
+                let at = actor_position(at, basis);
+                at.floor == target_at.floor
+                    && at.x.abs_diff(target_at.x).max(at.y.abs_diff(target_at.y)) == 1
+                    && world
+                        .base()
+                        .tile(
+                            u16::try_from(at.x).unwrap_or(0),
+                            u16::try_from(at.y).unwrap_or(0),
+                            -i8::try_from(at.floor).unwrap_or(0),
+                        )
+                        .is_some_and(|tile| !tile.protection_zone())
+            }, true, |at| {
+                let at = actor_position(at, basis);
+                at != victim_at && at != target_at
+            })
+            .ok_or_else(|| format!(
+                "C17d no player route to Challenge range from={from:?} rat={target_at:?} victim={victim_at:?}"
+            ))?;
+            with_idle_observer(&mut peer, walk_town_actions(client, world, &path)).await?;
+            with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
+            // Clearing the caster's way can kill the chosen rat; another one takes its place.
+            if !dead_or_gone(&peer, monster) || attempts == 3 {
+                break;
+            }
+            attempts += 1;
+            monster = with_idle_observer(client, rat(&mut peer, world)).await?.entity;
+        }
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
         monster_hit(&mut peer, client, monster, 10).await?;
@@ -3353,31 +3466,69 @@ async fn challenge(
             );
         }
         row.pass("cooldown-no-cost", retry.result_server_sequence);
-        let hit = monster_hit(client, &mut peer, monster, 4).await?;
-        if tokio::time::Instant::now() >= started + duration {
-            return Err("C17d caster hit occurred after Challenge expiry".into());
-        }
-        row.pass("forced-caster-attacked", hit);
         let peer_identity = own_entity(&peer)?;
         let own = own_entity(client)?;
-        let mut held = hit;
-        // Repeated, attributed attacks while both players remain present prove
-        // the forced interval; a successful cast alone proves none of this.
-        while tokio::time::Instant::now() < started + duration {
-            client.service_liveness(Duration::from_millis(20)).await?;
-            peer.service_liveness(Duration::from_millis(20)).await?;
-            if damage_frames(&mut peer, monster, peer_identity) != 0 {
-                return Err(
-                    "C17d challenged monster hit the competing player during its forced interval"
-                        .into(),
-                );
+        let mut until = started + duration;
+        let mut casts = 1;
+        let mut forced = false;
+        // Repeated, attributed attacks while both players remain present prove the forced
+        // interval; a successful cast alone proves none of this. A swing that deals nothing shows
+        // no damage, so a caster without two hits in one interval casts again. The two hits always
+        // belong to one cast, and a hit on the competing player in any interval still fails.
+        loop {
+            let mut hits = std::collections::BTreeSet::new();
+            let mut hurt = false;
+            let health = client.actor_vitals().ok_or("challenger vitals absent")?.health;
+            while tokio::time::Instant::now() < until {
+                client.service_liveness(Duration::from_millis(20)).await?;
+                peer.service_liveness(Duration::from_millis(20)).await?;
+                if damage_frames(&mut peer, monster, peer_identity) != 0 {
+                    return Err(
+                        "C17d challenged monster hit the competing player during its forced interval"
+                            .into(),
+                    );
+                }
+                let hit = damage_frames(client, monster, own);
+                if hit != 0 {
+                    hits.insert(hit);
+                }
+                hurt |= client.actor_vitals().is_some_and(|v| v.health < health);
             }
-            held = held.max(damage_frames(client, monster, own));
+            if let Some(first) = hits.first()
+                && hurt
+                && !forced
+            {
+                forced = true;
+                row.pass("forced-caster-attacked", *first);
+            }
+            if hits.len() > 1
+                && hurt
+                && let Some(last) = hits.last()
+            {
+                row.pass("challenge-holds", *last);
+                break;
+            }
+            evidence(&format!(
+                "C17d forced interval cast={casts} hits={hits:?} hurt={hurt} caster={:?} monster={:?} peer={:?}",
+                client.world_spatial().actor_position,
+                creature(client, monster).map(|entry| entry.position).ok(),
+                peer.world_spatial().actor_position,
+            ));
+            if casts == 3 {
+                return Err("C17d no second attributed attack during the forced interval".into());
+            }
+            casts += 1;
+            with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
+            until = tokio::time::Instant::now() + duration;
+            with_observer_liveness(
+                &mut peer,
+                player_spell(client, book, words, SpellTarget::None, false),
+            )
+            .await?;
+            // A free monster may have hit either player until this cast was accepted.
+            client.take_events();
+            peer.take_events();
         }
-        if held <= hit {
-            return Err("C17d no second attributed attack during the forced interval".into());
-        }
-        row.pass("challenge-holds", held);
         // After real-clock expiry the same monster must be free to select B
         // while A is STILL an eligible visible target. Walking out of sight
         // would only prove target invalidation, not expiry of Challenge.

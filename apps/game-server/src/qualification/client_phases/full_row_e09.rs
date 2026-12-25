@@ -219,6 +219,14 @@ pub(super) async fn depot_search(
                 &payload,
             )
             .await?;
+        if reply.status == CommandStatus::Rejected
+            && (reply.payload.is_empty()
+                || reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL)
+            && tokio::time::Instant::now() < until
+        {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
         if reply.status != CommandStatus::Accepted {
             return Err(
                 format!("step=inbox-search observed={reply:?} need=accepted-depot-search").into(),

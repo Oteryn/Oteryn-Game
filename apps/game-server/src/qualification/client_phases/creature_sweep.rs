@@ -579,6 +579,18 @@ pub(super) async fn restore_fixture_health(client: &mut DevClientSession) -> Tes
                 }
             };
             let cast = client.cast_spell(index, SpellTarget::None, false).await?;
+            // A busy server refuses the cast without a detail or a cost: cast it again.
+            if cast.disposition == SpellCastDisposition::Rejected
+                && client
+                    .actor_vitals()
+                    .is_some_and(|vitals| vitals.health > 0)
+            {
+                evidence(&format!(
+                    "sweep recovery cast repeated: {words} reply={cast:?}"
+                ));
+                client.service_liveness(Duration::from_millis(250)).await?;
+                continue;
+            }
             if !(cast.status == CommandStatus::Accepted
                 && cast.disposition == SpellCastDisposition::Cast)
                 && cast.disposition != SpellCastDisposition::CoolingDown

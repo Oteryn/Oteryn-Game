@@ -84,7 +84,13 @@ async fn quest_line(
 ) -> TestResult<journal::QuestLine> {
     let command = journal::encode_quest_log_query(&journal::QuestLogQuery::Quest { quest_index })
         .map_err(|error| format!("quest line command: {error:?}"))?;
-    let result = journal::send(client.session_mut(), &command).await?;
+    let result = character_prep::command_unless_busy(
+        client,
+        journal::CAPABILITY_QUEST_LOG_V1,
+        journal::COMMAND_TYPE_QUEST_LOG_QUERY,
+        &command,
+    )
+    .await?;
     if result.status != CommandStatus::Accepted {
         return Err(format!("quest line reply status={:?}", result.status).into());
     }

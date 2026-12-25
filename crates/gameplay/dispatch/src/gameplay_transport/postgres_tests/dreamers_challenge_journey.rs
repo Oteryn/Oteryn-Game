@@ -9,7 +9,9 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::{CollisionClass, LogicalCell};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, LogoutReply, SessionContinuity};
+use crate::gameplay_transport::connection::{
+    ControllerBinding, FirstEntryOutcome, LogoutReply, SessionContinuity,
+};
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
@@ -950,6 +952,13 @@ impl Journey<'_, '_, '_> {
         );
         let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
+        let transport = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+            self.h.root.clone(),
+        )
+        .current_session(next)
+        .await?
+        .current_transport()
+        .ok_or("successor transport")?;
         let fence = self
             .owner
             .current_quest_fence(next)
@@ -995,6 +1004,11 @@ impl Journey<'_, '_, '_> {
         self.admitted = AdmittedSession {
             game_session_id: next,
             runtime_actor: Some(actor),
+            // The next logout ends the session of this transport, not of the first one.
+            controller: self
+                .admitted
+                .controller
+                .map(|first| ControllerBinding { transport, ..first }),
             item_fence: Some(fence.item_fence()),
             continuity: SessionContinuity {
                 selected_capabilities: capabilities,

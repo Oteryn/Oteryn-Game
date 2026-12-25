@@ -901,15 +901,26 @@ async fn remove_victim_equipment(bots: &mut [Bot<'_, '_>]) -> TestResult {
         .equipment
         .clone();
     for entry in equipment {
-        let moved = bots[1]
-            .client()?
-            .session_mut()
-            .move_item_counted(MoveRequest {
-                source: entry.item.handle,
-                destination: ItemMoveDestination::MainBackpack,
-                count: None,
-            })
-            .await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let moved = loop {
+            let client = bots[1].client()?;
+            let moved = client
+                .session_mut()
+                .move_item_counted(MoveRequest {
+                    source: entry.item.handle,
+                    destination: ItemMoveDestination::MainBackpack,
+                    count: None,
+                })
+                .await?;
+            // A refusal without a reason is the server's busy answer; a steady one still fails.
+            if moved.outcome != ItemMoveOutcome::Rejected
+                || moved.detail.is_some()
+                || tokio::time::Instant::now() >= deadline
+            {
+                break moved;
+            }
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         if moved.outcome != ItemMoveOutcome::Moved {
             return Err(format!("MP01 victim could not stow {:?}: {moved:?}", entry.slot).into());
         }

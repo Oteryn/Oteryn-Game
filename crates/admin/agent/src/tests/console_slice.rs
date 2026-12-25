@@ -144,7 +144,11 @@ pub(super) async fn exchange<S: NonceStore + IdempotencyStore + Clone>(
         let _: Response = serde_json::from_value(wire.clone())?;
         assert_eq!(wire["agent_id"], agent.config.agent_id);
         assert_eq!(wire["agent_build"], agent.config.build_revision);
-        results.push(wire.clone());
+        // Delivery is at least once: the reconciler may post the retained result again before
+        // the delivery is closed. Only an identical copy counts as that.
+        if !results.contains(wire) {
+            results.push(wire.clone());
+        }
     }
     assert_eq!(results.len(), requests.len());
     for (wire, request) in results.iter().zip(requests) {

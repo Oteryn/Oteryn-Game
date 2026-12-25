@@ -130,8 +130,9 @@ async fn wait_count(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
         for event in client.take_events() {
+            // Two shots can arrive in one batch, so the count comes from the frame itself.
             if let SessionEvent::Inventory(delta) = event
-                && count(client, key)? == wanted
+                && inventory_count(&delta.value, key) == wanted
             {
                 return Ok(delta.server_sequence);
             }
@@ -407,9 +408,25 @@ async fn attack_damage(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     let mut damage_sequence = None;
+    let mut shown = Vec::new();
     loop {
         client.service_liveness(Duration::from_millis(40)).await?;
         for event in client.take_events() {
+            if let SessionEvent::Presentation(delta) = &event {
+                shown.extend(
+                    delta
+                        .value
+                        .iter()
+                        .filter(|event| {
+                            matches!(event.kind,
+                                PresentationEventKind::ValueText { attacker: by, target: at, .. }
+                                    if by == Some(attacker) || at == victim)
+                        })
+                        .map(|event| format!("{:?}", event.kind)),
+                );
+                let excess = shown.len().saturating_sub(4);
+                shown.drain(..excess);
+            }
             if let SessionEvent::Presentation(delta) = event
                 && delta.value.iter().any(|event| matches!(event.kind,
                     PresentationEventKind::ValueText { attacker: Some(a), target: t, primary, secondary, .. }
@@ -429,7 +446,12 @@ async fn attack_damage(
             return Ok((sequence, before_mana, after));
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("damage-or-hp-delta-timeout:attacker={attacker:?}:target={victim:?}:color={color:?}:reply={reply:?}").into());
+            return Err(format!("damage-or-hp-delta-timeout:attacker={attacker:?}:target={victim:?}:color={color:?}:reply={reply:?}:from={:?}:target-at={:?}:health={before_health}->{:?}:mana={before_mana}->{:?}:shown={shown:?}",
+                client.world_spatial().actor_position,
+                client.world_entities().and_then(|view| view.get(&victim)).map(|entry| entry.position),
+                target_health(client, victim),
+                client.actor_vitals().map(|vitals| vitals.mana),
+            ).into());
         }
     }
 }

@@ -207,10 +207,11 @@
       "fields": [
         "characters",
         "entries",
+        "kinds",
         "reason"
       ],
       "codes": [],
-      "note": "Unsaved play that PostgreSQL refused for good was taken back: counts only, and reason malformed, session_ended, context_changed, values_changed, respawn_pending, item_changed or database. The sessions that depend on it are closed. No player identity."
+      "note": "Unsaved play that PostgreSQL refused for good was taken back: counts only, kinds as kind:count, and reason malformed, session_ended, context_changed, values_changed, respawn_pending, item_changed or database. The sessions that depend on it are closed. No player identity."
     },
     {
       "event": "channel_save_blocked",
@@ -275,6 +276,14 @@
       "fields": [],
       "codes": [],
       "note": "Another owner has the Channel's scope: this process may not write its list any more, and its sessions are closed."
+    },
+    {
+      "event": "channel_save_training_late",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Collecting tries, mana and hunting stamina for a save took too long; the save goes on without the rest and the next one collects them."
     },
     {
       "event": "channel_saves",

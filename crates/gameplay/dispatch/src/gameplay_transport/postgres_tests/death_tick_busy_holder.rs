@@ -172,10 +172,13 @@ async fn scenario(admin: String) -> TestResult {
         TestResult::Ok(())
     };
     let settled = async {
+        // The Channel serves before the first cadence turn; a turn hands nothing to a Channel
+        // that does not serve yet.
         tokio::select! {
+            biased;
+            () = owner.run_handed_deaths() => Err("the Channel's settlements ended".into()),
             respawned = tokio::time::timeout(ROOT_RECOVERY_WINDOW, respawn) => respawned
                 .map_err(|_| "the Channel neither settled nor respawned the player")?,
-            () = owner.run_handed_deaths() => Err("the Channel's settlements ended".into()),
         }
     };
     let (respawned, others) = join_two(
