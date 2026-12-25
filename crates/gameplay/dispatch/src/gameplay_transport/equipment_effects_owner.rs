@@ -682,11 +682,12 @@ fn equipped_offence_inner(
             EquipmentSlot::Feet if in_own_slot(semantics, semantic_slot) => boots_tier = item.tier,
             _ => {}
         }
-        if item.slot == 6
+        // The weapon hand is slot 5; a quiver or shield in the other hand has no onslaught.
+        if matches!(item.slot, 5 | 6)
             && matches!(&semantics.weapon, ReferenceItemField::Known(weapon)
             if matches!(weapon.weapon_type, ReferenceItemField::Known(kind) if !matches!(kind, crate::content::ReferenceWeaponType::Shield)))
         {
-            weapon_tier = item.tier;
+            weapon_tier = weapon_tier.max(item.tier);
         }
         if item_ability_profile(semantics).ok()?.timed
             || slot == EquipmentSlot::Ammo
