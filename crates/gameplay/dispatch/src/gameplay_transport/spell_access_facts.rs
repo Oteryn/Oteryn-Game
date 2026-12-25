@@ -493,7 +493,8 @@ fn qualify_current_cast_facts(
         ));
     }
     let equipment = raw.equipment.clone();
-    let build = raw.build.clone();
+    // Training that waits in the list of the Channel is not stored yet.
+    let build = state.played_build(&raw.build).clone();
     let level = raw.level;
     let binding = CastFactsBinding {
         actor,

@@ -515,3 +515,86 @@ fn checkpoint_preflight_distinguishes_empty_early_due_and_retained_training()
     assert!(state.training_checkpoint_due_at(&f, 2, false));
     Ok(())
 }
+
+#[test]
+fn a_cast_in_the_list_banks_its_mana_and_never_writes_a_build() -> Result<(), TrainingError> {
+    use crate::domain::{CharacterId, CharacterRevision};
+    use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
+
+    let f = formula();
+    let build = DurableBuildState::new("druid", (0, 1_590), [(10, 0); 7])
+        .map_err(|_| TrainingError::InvalidBuild)?;
+    let mut before = PlayerSpellState::new(
+        CharacterCastFacts {
+            vocation: crate::spell::Vocation::Druid,
+            level: 10,
+            magic_level: 0,
+            max_health: 185,
+            max_mana: 90,
+            max_soul: 100,
+        },
+        0,
+        0,
+    )
+    .ok_or(TrainingError::InvalidBuild)?;
+    before
+        .load_owned_build(&build)
+        .map_err(|_| TrainingError::InvalidBuild)?;
+    before.enable_owned_training(&build, &f)?;
+    let cast = |before: &PlayerSpellState, now| -> Result<_, TrainingError> {
+        let mut paid = before.clone();
+        paid.mana -= 20;
+        paid.revision += 1;
+        let anchor = paid
+            .payment_anchor_from(before)
+            .ok_or(TrainingError::InvalidBuild)?;
+        let training = before.prepare_paid_training(&paid, &anchor, &f, occurrence(), now)?;
+        let after = training.qualified_preview(&paid)?;
+        Ok((training, after))
+    };
+    // The cast reaches magic level 1. Without the list it writes the build itself.
+    let (direct, _) = cast(&before, 5)?;
+    assert!(direct.request().is_some());
+    // With the list it writes nothing, also when the window of a checkpoint is over.
+    before.train_through_the_list();
+    let (_, first) = cast(&before, 5)?;
+    let (listed, after) = cast(&first, 5 + CHECKPOINT_CADENCE_MICROS)?;
+    assert!(listed.request().is_none());
+    assert_eq!(after.character_facts().magic_level, 0);
+    assert!(after.training_checkpoint_due_at(&f, 6, false));
+    assert!(cast(&first, 4).is_err(), "time never runs back");
+
+    // The next record of the list takes the level, and the actor plays with it before the save.
+    let prepared = after
+        .prepare_training_checkpoint(6 + CHECKPOINT_CADENCE_MICROS, &f, occurrence(), true)?
+        .ok_or(TrainingError::StaleReceipt)?;
+    let request = prepared.request.clone();
+    assert_eq!(request.before, build);
+    assert_eq!(request.after.magic(), (1, 30));
+    let revision = CharacterRevision::new(1).map_err(|_| TrainingError::StaleReceipt)?;
+    let receipt = CommittedBuildChange {
+        occurrence: request.occurrence,
+        character_id: CharacterId::from_bytes(*request.occurrence.as_bytes())
+            .map_err(|_| TrainingError::StaleReceipt)?,
+        original_character_revision: revision,
+        committed_character_revision: revision,
+        cause: request.cause,
+        before: request.before,
+        after: request.after.clone(),
+        pruned_stance: None,
+    };
+    let mut trained = after;
+    trained.commit_training_checkpoint(prepared, &receipt)?;
+    assert_eq!(trained.played_build(&build), &request.after);
+    assert!(
+        trained
+            .owned_effective_skills(trained.played_build(&build), 7)
+            .is_ok()
+    );
+    assert!(trained.owned_effective_skills(&build, 7).is_err());
+    // The stored build of another vocation is never overlaid.
+    let sorcerer = DurableBuildState::new("sorcerer", (0, 0), [(10, 0); 7])
+        .map_err(|_| TrainingError::InvalidBuild)?;
+    assert_eq!(trained.played_build(&sorcerer), &sorcerer);
+    Ok(())
+}
