@@ -2773,6 +2773,12 @@ const TWIST: (&str, &str, &str) = (
     "Twist of Fate",
     "oteryn:blessing.twist_of_fate",
 );
+/// Pydar sells this blessing, and only to a player whom Kawill has prepared.
+const PHOENIX: (&str, &str, &str) = (
+    "oteryn:npc.pydar",
+    "The Spark of the Phoenix",
+    "oteryn:blessing.the_spark_of_the_phoenix",
+);
 const PILGRIMAGE: &[(&str, &str, &str)] = &[
     (
         "oteryn:npc.norf",
@@ -2789,11 +2795,7 @@ const PILGRIMAGE: &[(&str, &str, &str)] = &[
         "The Fire of the Suns",
         "oteryn:blessing.the_fire_of_the_suns",
     ),
-    (
-        "oteryn:npc.kawill",
-        "The Spark of the Phoenix",
-        "oteryn:blessing.the_spark_of_the_phoenix",
-    ),
+    PHOENIX,
     WISDOM,
     (
         "oteryn:npc.kais",
@@ -2848,6 +2850,32 @@ fn held_with(held: &[String], keys: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// Kawill's part of the Phoenix blessing. It is free and gives no blessing yet.
+async fn prepare_phoenix(
+    client: &mut DevClientSession,
+    slot: Slot<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult {
+    let npc = approach_service(client, slot, world, npcs, "oteryn:npc.kawill").await?;
+    let held = blessings(client).await?;
+    let owned = holdings(client).await?;
+    purchase_service(
+        client,
+        npc,
+        "hi",
+        PHOENIX.1,
+        "Do you want me to prepare you to receive the Spark of the Phoenix from Pydar?",
+        "You are prepared. Ask Pydar for the Spark of the Phoenix.",
+    )
+    .await?;
+    let after = blessings(client).await?;
+    if after != held {
+        return Err(format!("Phoenix preparation changed blessings: {held:?}->{after:?}").into());
+    }
+    unchanged_holdings(client, &owned, "Phoenix preparation is free but changed holdings").await
+}
+
 async fn buy_blessing(
     client: &mut DevClientSession,
     slot: Slot<'_>,
@@ -2880,6 +2908,9 @@ async fn buy_blessing(
         if progress(client).await?.1 == level {
             break;
         }
+    }
+    if service == PHOENIX {
+        prepare_phoenix(client, slot, world, npcs).await?;
     }
     let npc = approach_service(client, slot, world, npcs, service.0).await?;
     greet_service(client, npc, "hi").await?;

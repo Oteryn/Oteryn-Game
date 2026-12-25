@@ -2898,8 +2898,16 @@ async fn party(
             // first. The other member walks home at the same time: a member who stands in the
             // cave meanwhile is hit again, and his own lock starts anew.
             let started = tokio::time::Instant::now();
-            let (home, peer_home) =
-                tokio::join!(return_to_pz(client, world), return_to_pz(&mut peer, world));
+            let leader = own(client)?.identity;
+            evidence(&format!(
+                "E2EF4_OBSERVATION S01 walk-home-start leader={:?} peer={:?}",
+                client.actor_vitals(),
+                peer.actor_vitals()
+            ));
+            let (home, peer_home) = tokio::join!(
+                return_to_pz(client, world),
+                follow_to_pz(&mut peer, leader, world)
+            );
             let walked = started.elapsed();
             evidence(&format!("E2EF4_OBSERVATION S01 walk-home={walked:?}"));
             home?;
@@ -2934,8 +2942,44 @@ async fn party(
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
-    returned?;
-    result
+    // The journey's own error comes first: a failed way back is mostly its consequence.
+    result?;
+    returned
+}
+
+/// Walks home behind the other member. The cave has one-tile corridors, and the first in one
+/// fights the monster that bars it for longer than a walk waits for an occupied tile. The second
+/// then walks on once the way is free; giving up would leave him in the cave until he dies.
+/// Every other failure of the walk is returned at once.
+async fn follow_to_pz(
+    peer: &mut DevClientSession,
+    leader: [u8; 16],
+    world: &BundleWorld,
+) -> TestResult {
+    // As long as `fight_blocking_creature` lets one fight last.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let Err(error) = return_to_pz(peer, world).await else {
+            return Ok(());
+        };
+        let at = tile(peer.world_spatial().actor_position)?;
+        let behind_leader = peer.world_entities().is_some_and(|view| {
+            view.others().any(|entry| {
+                entry.entity.identity == leader
+                    && tile(entry.position)
+                        .is_ok_and(|ahead| ahead.floor == at.floor && apart_from(ahead, at) <= 2)
+            })
+        });
+        let alive = peer.actor_vitals().is_none_or(|vitals| vitals.health > 0);
+        if !behind_leader || !alive || tokio::time::Instant::now() >= deadline {
+            return Err(error);
+        }
+        evidence(&format!(
+            "E2EF4_OBSERVATION S01 peer waits behind the leader at={at:?} vitals={:?} after={error}",
+            peer.actor_vitals()
+        ));
+        peer.service_liveness(Duration::from_millis(500)).await?;
+    }
 }
 
 /// The name of the guild the S03 row founds.
