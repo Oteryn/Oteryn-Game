@@ -1721,6 +1721,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn settle_paid_quest_callbacks(&self, session: GameSessionId) -> bool {
+        if !self.settle_kill_charges(session).await {
+            return false;
+        }
         if self.has_pending_paid_quest_callback(session) {
             Box::pin(self.reconcile_quest_callbacks(session)).await
                 && !self.has_pending_paid_quest_callback(session)
@@ -2872,6 +2875,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             callback
         };
+        let today = self.boss_of_the_day(callback);
+        let callback = today.as_ref().unwrap_or(callback);
         if !self.calendar_admits(callback) {
             self.states.chat.push_quest_feedback(
                 command.game_session_id,
