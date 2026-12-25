@@ -44,6 +44,16 @@ fn id(definition: &TypedDefinitionRef) -> Option<u32> {
         .ok()
 }
 
+/// Every product a pair can roll.
+fn products(tool: u32, target: u32) -> Vec<(u32, u32)> {
+    match (tool, target) {
+        (MUCK_REMOVER, 16_102) => MUCK.map(|(_, id, count)| (id, count)).to_vec(),
+        (STRING_OF_MENDING, 12_737) => vec![(20_182, 1)],
+        (MOONLIGHT_CRYSTALS, 22_060) => vec![(22_061, 1)],
+        _ => Vec::new(),
+    }
+}
+
 pub fn is_repair_tool(key: &str) -> bool {
     matches!(
         key,
@@ -101,7 +111,8 @@ fn repair(tool: u32, target: u32, mut draw: impl FnMut(u8, u64) -> Option<u64>) 
 }
 
 /// The use of a tool on one carried item. None for any other pair, and for a product without a
-/// native definition: nothing is spent then.
+/// native definition: nothing is spent then. All products are checked before the roll; otherwise
+/// a refused good roll would be repeated until the item breaks.
 pub fn plan_repair(
     native: &NativeGameplayState,
     tool: &TypedDefinitionRef,
@@ -109,7 +120,14 @@ pub fn plan_repair(
     draw: impl FnMut(u8, u64) -> Option<u64>,
 ) -> Option<NoveltyPlan> {
     let tool_id = id(tool)?;
-    let Repair { product, effects } = repair(tool_id, id(target)?, draw)?;
+    let target_id = id(target)?;
+    if products(tool_id, target_id)
+        .into_iter()
+        .any(|product| output(native, product).is_none())
+    {
+        return None;
+    }
+    let Repair { product, effects } = repair(tool_id, target_id, draw)?;
     Some(NoveltyPlan {
         recipe: format!("oteryn:novelty-item.i{tool_id}.v1"),
         outputs: product
@@ -168,6 +186,23 @@ mod tests {
             broken.and_then(|effects| effects.speech).as_deref(),
             Some("50% chance, the item was broken.")
         );
+    }
+
+    #[test]
+    fn every_product_is_checked_before_the_roll() {
+        for (tool, target) in [
+            (MUCK_REMOVER, 16_102),
+            (STRING_OF_MENDING, 12_737),
+            (MOONLIGHT_CRYSTALS, 22_060),
+        ] {
+            let checked = products(tool, target);
+            assert!(!checked.is_empty());
+            for roll in 0..9999 {
+                if let Some(Some(product)) = rolled(tool, target, roll) {
+                    assert!(checked.contains(&product), "{tool} makes {product:?}");
+                }
+            }
+        }
     }
 
     #[test]
