@@ -2240,10 +2240,13 @@ async fn paralyze(
         let slowed = with_observer_liveness(client, cadence_leg(&mut peer, &cells)).await?;
         let expected = oteryn_gameplay_characters::speed::StepSpeedTable::embedded()
             .and_then(|table| table.step_duration(40, ground)).ok_or("C16b speed-40 table duration absent")?;
-        if tokio::time::Instant::now() >= started + Duration::from_secs(6)
+        // The paralysis lasts 6 s from the commit of the cast, which is no later than the reply.
+        // Counting from the send would charge the server's answer time to the effect.
+        let walked = paralyzed_by.elapsed();
+        if walked >= Duration::from_secs(6)
             || !same_cadence(slowed, expected) || !faster(baseline, slowed)
         {
-            return Err(format!("C16b no active speed-40 paralysis frames: baseline={baseline:?} observed={slowed:?} expected={expected:?}").into());
+            return Err(format!("C16b no active speed-40 paralysis frames: baseline={baseline:?} observed={slowed:?} expected={expected:?} cast_reply={:?} leg_after_reply={walked:?} limit=6s", paralyzed_by - started).into());
         }
         row.pass("target-paralyzed-speed", peer.last_server_sequence());
         row.pass("paralyze-cast-and-debit", paid_rune(client, reference, remaining, vitals, spell).await?);
@@ -3116,7 +3119,13 @@ async fn unequip(
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while held_items(client, slots)?.len() >= held.len() {
             if tokio::time::Instant::now() >= deadline {
-                return Err(format!("moved item is still worn: {source:?}").into());
+                // The server answered Moved, so only its inventory frame is missing.
+                return Err(format!(
+                    "moved item is still worn: {source:?}; result={moved:?} held-before={held:?} held-now={:?} last_sequence={}",
+                    held_items(client, slots)?,
+                    client.last_server_sequence()
+                )
+                .into());
             }
             client.service_liveness(Duration::from_millis(20)).await?;
         }
@@ -3365,12 +3374,34 @@ async fn combat_rejoin(
     Ok(())
 }
 
+/// Whose hit `monster_hit_by` waits for.
+#[derive(Clone, Copy, Debug)]
+enum Attacker {
+    Exact(oteryn_dev_client::EntityRef),
+    /// Any monster on a tile beside the observing player, in reach of his Challenge.
+    BesideObserver,
+}
+
 async fn monster_hit(
     victim: &mut DevClientSession,
     observer: &mut DevClientSession,
     monster: oteryn_dev_client::EntityRef,
     seconds: u64,
 ) -> TestResult<u64> {
+    Ok(
+        monster_hit_by(victim, observer, Attacker::Exact(monster), seconds)
+            .await?
+            .1,
+    )
+}
+
+/// Waits for one attributed hit on `victim` with its health frame: the monster and the sequence.
+async fn monster_hit_by(
+    victim: &mut DevClientSession,
+    observer: &mut DevClientSession,
+    wanted: Attacker,
+    seconds: u64,
+) -> TestResult<(oteryn_dev_client::EntityRef, u64)> {
     use oteryn_protocol_oteryn::presentation::PresentationEventKind;
     let own = own_entity(victim)?;
     let health = victim
@@ -3379,7 +3410,7 @@ async fn monster_hit(
         .health;
     victim.take_events();
     let until = tokio::time::Instant::now() + Duration::from_secs(seconds);
-    let mut hit = 0;
+    let mut hit = None;
     let mut effects = std::collections::BTreeMap::<u32, usize>::new();
     let started = tokio::time::Instant::now();
     let mut shown = Vec::new();
@@ -3399,8 +3430,24 @@ async fn monster_hit(
                 if shown.len() < 12 {
                     shown.push((started.elapsed().as_millis(), event.kind));
                 }
-                if attributed_damage(&event.kind, monster, own) {
-                    hit = hit.max(delta.server_sequence);
+                let attacker = match (wanted, event.kind) {
+                    (Attacker::Exact(monster), _) => Some(monster),
+                    (
+                        Attacker::BesideObserver,
+                        PresentationEventKind::ValueText {
+                            attacker: Some(attacker),
+                            ..
+                        },
+                    ) => adjacent_creatures(observer)?
+                        .iter()
+                        .map(|entry| entry.entity)
+                        .find(|entity| *entity == attacker),
+                    _ => None,
+                };
+                if let Some(attacker) = attacker
+                    && attributed_damage(&event.kind, attacker, own)
+                {
+                    hit = Some((attacker, delta.server_sequence));
                 }
                 if let PresentationEventKind::MagicEffect { position, effect_id, .. } = event.kind
                     && position == here
@@ -3409,15 +3456,22 @@ async fn monster_hit(
                 }
             }
         }
-        if hit > 0 && victim.actor_vitals().is_some_and(|v| v.health < health) {
+        if let Some(hit) = hit
+            && victim.actor_vitals().is_some_and(|v| v.health < health)
+        {
             return Ok(hit);
         }
         if tokio::time::Instant::now() >= until {
             // Effects on the victim's tile tell a blocked swing from a monster that never swung.
             return Err(format!(
-                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit} victim_effects={effects:?} victim_at={:?} monster={:?} health={health}->{:?} vitals_ms={vitals:?} shown_ms={shown:?}",
+                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit:?} wanted={wanted:?} victim_effects={effects:?} victim_at={:?} monster={:?} health={health}->{:?} vitals_ms={vitals:?} shown_ms={shown:?}",
                 victim.world_spatial().actor_position,
-                creature(victim, monster).map(|entry| entry.position).ok(),
+                match wanted {
+                    Attacker::Exact(monster) => {
+                        creature(victim, monster).map(|entry| entry.position).ok()
+                    }
+                    Attacker::BesideObserver => None,
+                },
                 victim.actor_vitals().map(|vitals| vitals.health),
             )
             .into());
@@ -3509,7 +3563,9 @@ async fn challenge(
         }
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
-        monster_hit(&mut peer, client, monster, 10).await?;
+        // Another monster can have joined while the caster walked up, and the first one need not
+        // be the one that hits: the one that does, beside the caster, is the one to challenge.
+        monster = monster_hit_by(&mut peer, client, Attacker::BesideObserver, 10).await?.0;
         if creature(client, monster)?
             .position
             .x
