@@ -22,6 +22,33 @@ impl ChannelRuntimeV1 {
         )
     }
 
+    /// A masterless creature on the tile where `other` stands or died, as Crystal's
+    /// `Game.createMonster` with `force` puts it there: `other` is no obstacle.
+    pub fn admit_native_creature_in_place_of(
+        &mut self,
+        other: ExactActorRef,
+        creature: &str,
+    ) -> Result<ExactActorRef, EncounterSpawnError> {
+        self.owner_fence().map_err(EncounterSpawnError::Native)?;
+        let at = self
+            .read_actor_position(other)
+            .map_err(|_| EncounterSpawnError::MissingMap)?;
+        if at.context() != self.pinned_movement_context() {
+            return Err(EncounterSpawnError::MissingMap);
+        }
+        let policy = self
+            .companion_policy(creature)
+            .map_err(EncounterSpawnError::Native)?;
+        self.admit_native_masterless_with_placement(
+            creature,
+            &policy.definition_revision,
+            self.content_pin().server_artifact_digest(),
+            at.position(),
+            true,
+            |_, _| Some(true),
+        )
+    }
+
     pub fn admit_current_native_encounter_masterless(
         &mut self,
         stamp: oteryn_gameplay_foundation::foundation::RuntimeWorkStamp,

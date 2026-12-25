@@ -20,6 +20,7 @@ use oteryn_gameplay_progression::hit_training::HitBlock;
 use std::collections::BTreeMap;
 
 mod casts;
+pub(in crate::gameplay_transport) mod welter;
 mod wild;
 
 /// How long a standing companion may miss that its master moved or chose a target.
@@ -469,9 +470,19 @@ impl CompanionTurn<'_> {
         at: ExactActorRef,
         effect: u16,
     ) -> Option<CreatureVisualCue> {
-        let tile = crate::gameplay_transport::soul_war_scene::wire_position(
-            runtime.read_actor_position(at).ok()?.position(),
-        )?;
+        let at = runtime.read_actor_position(at).ok()?.position();
+        self.effect_at(runtime, actor, at, effect)
+    }
+
+    /// The effect `actor` causes on the tile `at`.
+    fn effect_at(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        at: MovementLocalPosition,
+        effect: u16,
+    ) -> Option<CreatureVisualCue> {
+        let tile = crate::gameplay_transport::soul_war_scene::wire_position(at)?;
         let stamp = runtime.issue_owner_work().ok()?;
         CreatureVisualCue::effect(runtime, stamp, actor, tile, effect)
     }

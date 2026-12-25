@@ -567,6 +567,8 @@ struct KillQueueState {
     qualification_echo_portal: QualificationEchoPortal,
     /// Hazard drops drawn at a death and not yet realized; bounded by `HAZARD_DROP_LIMIT`.
     hazard_drops: Vec<super::hazard::HazardDeathDrop>,
+    /// What followed a death and is not shown yet; the monster turn takes them.
+    death_followups: Vec<super::death_followups::DeathFollowup>,
     /// The next deaths' (pod, Patriarch) draws, replacing the decision root's.
     #[cfg(test)]
     forced_hazard_draws: Option<(u32, u32)>,
@@ -809,6 +811,10 @@ impl KillSettlementQueue {
 
     pub(super) fn take_hazard_drops(&self) -> Vec<super::hazard::HazardDeathDrop> {
         std::mem::take(&mut self.state().hazard_drops)
+    }
+
+    pub(super) fn take_death_followups(&self) -> Vec<super::death_followups::DeathFollowup> {
+        std::mem::take(&mut self.state().death_followups)
     }
 
     pub(super) fn bind_kill_notices(&self, hub: &Arc<super::raid_notices::ServerMessageHub>) {
@@ -2448,6 +2454,12 @@ fn record_quest_encounter_kill(
             &creature,
             now_ms.saturating_mul(1000),
         );
+    }
+    if wild
+        && first_projection
+        && let Some(followup) = super::death_followups::after_death(runtime, target, &creature)
+    {
+        sink.queue.state().death_followups.push(followup);
     }
     if wild
         && first_projection
