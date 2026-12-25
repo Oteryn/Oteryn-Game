@@ -3,8 +3,9 @@
 //! Every step stays its own logical transaction with its own reservation, audit event and
 //! receipt; they only share one COMMIT. A step proves the same things as
 //! [`DurabilityRoot::commit_decay_retire`]: the live fence, the deadline by the clock of the
-//! database and the item in its place under its row lock. Each corpse has a savepoint and its
-//! deferred proofs run before the next one, so a corpse that cannot be retired costs only itself.
+//! database and the item in its place under its row lock. The deferred proofs of a step run
+//! before the next step. Each corpse has a savepoint, so a corpse that cannot be retired costs only
+//! itself.
 use super::retirement_workflow::{frozen_step, open_retirement, reserve};
 use super::*;
 use std::time::Duration;
@@ -131,17 +132,7 @@ async fn retire_tree(
         }
     }
     let step = DecayRetireStep::corpse(corpse);
-    if let Err(error) = retire_step(tx, permit, root, node, fence, step).await? {
-        return Ok(Err(error));
-    }
-    // Every proof of the steps runs here, where the savepoint can still take the corpse back.
-    sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
-        .execute(&mut ***tx)
-        .await?;
-    sqlx::query("SET CONSTRAINTS ALL DEFERRED")
-        .execute(&mut ***tx)
-        .await?;
-    Ok(Ok(()))
+    retire_step(tx, permit, root, node, fence, step).await
 }
 
 async fn retire_step(
@@ -183,5 +174,10 @@ async fn retire_step(
         },
     };
     apply_retire(tx, permit, step, &admitted, &reservation, tuple).await?;
+    // The proofs of a step run before the next step, as at its own COMMIT: what lies in a
+    // corpse proves that the corpse still stands. The savepoint can still take the corpse back.
+    sqlx::raw_sql("SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED")
+        .execute(&mut ***tx)
+        .await?;
     Ok(Ok(()))
 }

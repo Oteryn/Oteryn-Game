@@ -284,12 +284,13 @@ impl DurabilityRoot {
     /// The lane and then a free connection. An unresolved commit of a spell keeps the lane until
     /// the next command or clock of the Channel has resolved it. Nothing was started then.
     ///
-    /// The first refusal takes a place in the queue for the connection, and the save keeps it to
-    /// the end, so the place gets older while others come. It also keeps it while it waits for the
-    /// lane: whoever has the lane returns his connection before he lets the lane go, and that
-    /// connection is then still reserved for this save. Without it the connection would be given
-    /// to the next owner in the queue each time, and the save would have the lane or the
-    /// connection but never both.
+    /// The save takes a place in the queue for the connection before it asks for the lane and
+    /// keeps it to the end, so the place gets older while others come. While it waits for the
+    /// lane, the place leaves gaps. Whoever has the lane may have no place of his own: without a
+    /// gap he would never get the connection from owners who always wait, nor let the lane go.
+    /// He returns his connection before he lets the lane go, and that connection is then still
+    /// reserved for this save. Without it the connection would be given to the next owner in the
+    /// queue each time, and the save would have the lane or the connection but never both.
     ///
     /// The price: while this waits for the lane, a returned connection stays idle for up to two
     /// `IDLE_RESERVATION` (20 ms) before others get it, also he who has the lane. So there is no
@@ -300,7 +301,7 @@ impl DurabilityRoot {
         deadline: Instant,
     ) -> Result<(IssuedSemanticPass, SpellLanePermit), DurabilityError> {
         let _foreground = self.foreground_demand()?;
-        let mut place = None;
+        let _place = self.holder_waiter_by(deadline);
         loop {
             let Ok(Ok(permit)) = tokio::time::timeout_at(deadline, lane.acquire()).await else {
                 return Err(DurabilityError::HolderBusy(HolderBusy(())));
@@ -311,9 +312,6 @@ impl DurabilityRoot {
                 Err(error) => return Err(error),
             }
             drop(permit);
-            if place.is_none() {
-                place = self.holder_waiter_by(deadline);
-            }
             let now = Instant::now();
             let poll = (now + RETURN_POLL).min(deadline);
             if !self.wait_holder_turn(now, poll).await {

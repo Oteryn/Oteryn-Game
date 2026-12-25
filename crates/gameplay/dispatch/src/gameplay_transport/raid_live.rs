@@ -29,8 +29,14 @@ impl RaidRetry {
     /// A raid with timers finer than one second comes back sooner.
     const LONGEST_CLOCKED: std::time::Duration = std::time::Duration::from_millis(400);
 
-    /// Each refusal of one firing doubles the pause before its next passes.
-    fn refused(&mut self) {
+    /// Each refusal of one firing doubles the pause before its next passes. A connection that
+    /// players keep is no reason to stay away longer: background work gets one short turn in
+    /// some seconds, and a firing that sleeps then misses it every time.
+    fn refused(&mut self, holder_ready: bool) {
+        if !holder_ready {
+            self.not_before = tokio::time::Instant::now() + Self::FIRST;
+            return;
+        }
         let longest = if follows_source_clock(&self.key) {
             Self::LONGEST_CLOCKED
         } else {
@@ -695,7 +701,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if result.is_ok() {
                     progress.retries.remove(&firing);
                 } else if let Some(retry) = progress.retries.get_mut(&firing) {
-                    retry.refused();
+                    retry.refused(self.root.background_holder_ready());
                 }
                 result
             })

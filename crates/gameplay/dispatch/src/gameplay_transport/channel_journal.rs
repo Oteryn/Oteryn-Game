@@ -746,8 +746,26 @@ impl ChannelJournal {
         items: &[[u8; 16]],
         deadline: Instant,
     ) -> bool {
+        self.saved_until(|list| list.last_touching(parties, items), parties, deadline)
+            .await
+    }
+
+    /// Wait until every unsaved item action of `party` is saved, for a read of what it carries.
+    /// Its place and its training change no item, so such a read does not wait for them.
+    /// `false` when they are not saved by `deadline` or were dropped.
+    pub async fn carried_saved(&self, party: SaveSession, deadline: Instant) -> bool {
+        self.saved_until(|list| list.last_item_of(party), &[party], deadline)
+            .await
+    }
+
+    async fn saved_until(
+        &self,
+        last: impl FnOnce(&List) -> u64,
+        parties: &[SaveSession],
+        deadline: Instant,
+    ) -> bool {
         let Some(until) = self.lock().map(|mut list| {
-            let until = list.last_touching(parties, items);
+            let until = last(&list);
             if until > 0 {
                 list.save_early();
             }

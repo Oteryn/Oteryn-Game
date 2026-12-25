@@ -731,6 +731,21 @@ impl List {
             .unwrap_or(0)
     }
 
+    /// The last unsaved item action of `party`'s Character, or 0.
+    pub(super) fn last_item_of(&self, party: SaveSession) -> u64 {
+        self.entries()
+            .filter(|entry| matches!(entry.change, Change::Item(_)))
+            .filter(|entry| {
+                entry
+                    .sessions
+                    .iter()
+                    .any(|session| session.character == party.character)
+            })
+            .map(|entry| entry.number)
+            .max()
+            .unwrap_or(0)
+    }
+
     /// The action has ended. It may have changed what its parties carry, so that is read again.
     pub(super) fn thaw(&mut self, parties: &[SaveSession]) {
         for party in parties {

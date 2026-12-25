@@ -347,7 +347,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let facts = states
             .native_profile_pass
             .turn_facts()
-            .filter(|facts| facts.matches(runtime) && !facts.database_required());
+            .filter(|facts| facts.matches(runtime) && !facts.database_required())
+            .filter(|_| !runtime.activity_herald_is_alive());
         let memory_turn = facts.is_some();
         // Read before the turn takes the guards; a refused checkout asks for these.
         let retry_reserved = has_due_source

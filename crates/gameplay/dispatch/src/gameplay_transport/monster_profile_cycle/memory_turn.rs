@@ -4,7 +4,8 @@
 //! On, which is the default, a turn reads [`MonsterTurnFacts`] and needs no
 //! connection. Off, every turn reads through one semantic pass, as before. A
 //! pinned quest room keeps the database turn: its callbacks fix durable quest
-//! phases inside the turn's own transaction.
+//! phases inside the turn's own transaction. So does a Channel while its Herald
+//! lives: the turn reads the parties of his attackers in that transaction.
 use super::source_items::SOURCE_CASTS;
 use super::*;
 use crate::durability::creature_source_items::CapturedCreatureCast;
