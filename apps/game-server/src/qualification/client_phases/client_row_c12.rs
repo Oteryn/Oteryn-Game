@@ -885,7 +885,13 @@ pub(super) async fn cast_at_authored_spawn<S: SessionStream>(
         );
     }
     let marker = damage_marker(session, target, outcome.command_id);
-    let damage = full_row_c12::committed_authored_damage(&path, offset, &marker, bps)?;
+    let damage = full_row_c12::committed_authored_damage(
+        &path,
+        offset,
+        &marker,
+        bps,
+        full_row_c12::held_element(session.inventory())?,
+    )?;
     let id = full_row_c12::hex_bytes(session.join_snapshot().game_session_id.as_bytes());
     full_row_c12::verify_harmony_evidence(
         &path,
@@ -1278,7 +1284,13 @@ fn committed_damage<S: SessionStream>(
     offset: u64,
     bps: u64,
 ) -> TestResult<full_row_c12::CommittedDamage> {
-    full_row_c12::committed_base_damage(path, offset, &damage_marker(session, target, command), bps)
+    full_row_c12::committed_base_damage(
+        path,
+        offset,
+        &damage_marker(session, target, command),
+        bps,
+        full_row_c12::held_element(session.inventory())?,
+    )
 }
 
 fn damage_marker<S: SessionStream>(
