@@ -16,6 +16,7 @@
 //! - The held swing weapon outlives a dropped copy. [`OwnerCopies::gear_state`] says whether the
 //!   worn equipment and the quiver it was taken from have moved.
 use super::ComposedFreshAdmission;
+use super::spell_access_facts::OwnedCastRead;
 use crate::durability::DurabilityError;
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
 use crate::durability::character_equipment::{
@@ -40,6 +41,8 @@ const HOLD_AFTER: Duration = Duration::from_secs(10);
 /// Consecutive proof reads that must miss a session before its connection is closed. An
 /// ordinary logout or transfer settles its own connection within this time.
 const ENDED_READS: u8 = 3;
+/// How long a cast is decided from one read of its caster.
+const CAST_FOR: Duration = Duration::from_secs(60);
 /// An ended session is forgotten after this many proof reads.
 const FORGOTTEN_READS: u8 = 60;
 
@@ -81,6 +84,23 @@ pub(super) struct DiscoveryCopy {
 pub(super) struct AccessCopy {
     pub(super) facts: RawLifecycleDurableFacts,
     pub(super) promoted: bool,
+}
+
+/// What the last stored cast of a session read about its caster.
+pub(super) struct CastCopy {
+    pub(super) read: OwnedCastRead,
+    pub(super) promoted: bool,
+    pub(super) talisman: BountyTalismanSnapshot,
+    read_at: Instant,
+}
+
+/// The copies a cast is decided from.
+pub(super) struct KeptCaster {
+    pub(super) copy: Arc<CastCopy>,
+    /// A stored cast found no black skull, and no PvP state was written since.
+    pub(super) unskulled: bool,
+    /// The entries of the worn quivers after the shots since. Absent when none was read.
+    pub(super) quiver: Option<Arc<Vec<EquippedItem>>>,
 }
 
 /// The PvP deadlines on the owner clock, with the fence they were read under.
@@ -225,6 +245,8 @@ struct Entry {
     discovery: Option<Arc<DiscoveryCopy>>,
     pvp: Option<PvpCopy>,
     access: Option<Arc<AccessCopy>>,
+    cast: Option<Arc<CastCopy>>,
+    unskulled: bool,
 }
 
 impl Entry {
@@ -245,6 +267,8 @@ impl Entry {
             discovery: None,
             pvp: None,
             access: None,
+            cast: None,
+            unskulled: false,
         }
     }
 
@@ -254,6 +278,11 @@ impl Entry {
     }
 
     fn clear(&mut self, part: Part) {
+        // A cast reads the worn equipment, the quiver, the talisman, the account and the
+        // promotion in one. Its other values are played in memory.
+        if !matches!(part, Part::Proficiency | Part::Discovery | Part::Pvp) {
+            self.cast = None;
+        }
         match part {
             Part::All => {
                 self.clear(Part::Commanded);
@@ -263,7 +292,7 @@ impl Entry {
                 self.clear(Part::Worn);
                 self.proficiency = None;
                 self.discovery = None;
-                self.pvp = None;
+                self.clear(Part::Pvp);
             }
             Part::Worn => {
                 self.worn = None;
@@ -274,7 +303,10 @@ impl Entry {
             Part::Proficiency => self.proficiency = None,
             Part::Talisman => self.talisman = None,
             Part::Discovery => self.discovery = None,
-            Part::Pvp => self.pvp = None,
+            Part::Pvp => {
+                self.pvp = None;
+                self.unskulled = false;
+            }
             Part::Access => self.access = None,
         }
     }
@@ -668,6 +700,52 @@ impl OwnerCopies {
         self.proven()?.sessions.get(&session)?.access.clone()
     }
 
+    /// Keeps what a stored cast read about its caster. `note` was taken before its first read;
+    /// `unskulled` is absent when the cast did not ask for a black skull.
+    pub(super) fn install_cast(
+        &self,
+        note: Note,
+        read: OwnedCastRead,
+        (promoted, talisman): (bool, BountyTalismanSnapshot),
+        unskulled: Option<bool>,
+    ) {
+        let fence = *read.fence();
+        self.install(note, fence.game_session_id, (&fence).into(), |entry, _| {
+            entry.cast = Some(Arc::new(CastCopy {
+                read,
+                promoted,
+                talisman,
+                read_at: Instant::now(),
+            }));
+            entry.unskulled = unskulled.unwrap_or(entry.unskulled);
+        });
+    }
+
+    /// The caster of the last stored cast. `None` once the worn equipment differs, and after
+    /// [`CAST_FOR`]: the learned spells and the Wheel are read again then.
+    pub(super) fn caster(&self, session: GameSessionId) -> Option<KeptCaster> {
+        let copies = self.proven()?;
+        let entry = copies.sessions.get(&session)?;
+        let copy = entry
+            .cast
+            .as_ref()
+            .filter(|cast| cast.read_at.elapsed() < CAST_FOR)
+            .filter(|cast| {
+                entry
+                    .worn
+                    .as_ref()
+                    .is_none_or(|worn| cast.read.wears(worn.read.equipment()))
+            })?;
+        Some(KeptCaster {
+            copy: Arc::clone(copy),
+            unskulled: entry.unskulled,
+            quiver: entry
+                .quiver
+                .as_ref()
+                .map(|quiver| Arc::clone(&quiver.entries)),
+        })
+    }
+
     pub(super) fn worn(&self, session: GameSessionId) -> Option<Arc<MovementEquipmentSnapshot>> {
         let copies = self.proven()?;
         let worn = copies.sessions.get(&session)?.worn.as_ref()?;
@@ -925,10 +1003,13 @@ fn compare(
             Part::Pvp,
         ),
         (
-            entry
-                .access
-                .as_ref()
-                .is_some_and(|copy| found.promoted != copy.promoted),
+            [
+                entry.access.as_ref().map(|copy| copy.promoted),
+                entry.cast.as_ref().map(|copy| copy.promoted),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|promoted| found.promoted != promoted),
             Part::Access,
         ),
     ];

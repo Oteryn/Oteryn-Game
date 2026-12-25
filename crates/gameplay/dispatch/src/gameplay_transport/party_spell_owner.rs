@@ -1,6 +1,7 @@
 //! The source spell party view joins a same-transaction strong World read with current
 //! colocated physical actors/player states. It never authorizes membership from Slot cache.
 use super::actor_spell::ChannelSpellStates;
+use super::actor_spell::native_combat_cast::CastReads;
 use crate::durability::{
     admission_journal::party_target_binding,
     spell_item_transaction::{SpellItemAuthority, SpellItemError},
@@ -170,6 +171,68 @@ pub async fn read_source_party_world_in_transaction(
             "party member current journal unavailable",
         ))?;
         characters.push((actor, character));
+    }
+    compose_source_party_world(source, &characters, runtime, states, caster, session)
+}
+
+/// [`read_source_party_world_in_transaction`] for a cast that may read the copies of the
+/// Channel instead. They name the members the runtime binds to a Character; a member they do
+/// not know refuses the view, and the cast then reads the stored rows.
+pub(super) async fn cast_party_world(
+    reads: &mut CastReads<'_, '_>,
+    root: &crate::durability::DurabilityRoot,
+    authority: &SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    caster: ExactActorRef,
+    session: GameSessionId,
+) -> Result<SourcePartyWorld, SpellItemError> {
+    let Some(facts) = reads.facts() else {
+        let tx = reads
+            .stored()
+            .ok_or(SpellItemError::Rejected("party source"))?;
+        return read_source_party_world_in_transaction(
+            tx, root, authority, runtime, states, caster, session,
+        )
+        .await;
+    };
+    let world = kept_party_world(facts, authority, runtime, states, caster, session);
+    if world.is_err() {
+        // Noted: the stored rows decide.
+        reads.stored();
+    }
+    world
+}
+
+fn kept_party_world(
+    facts: &crate::durability::monster_turn_facts::MonsterTurnFacts,
+    authority: &SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    caster: ExactActorRef,
+    session: GameSessionId,
+) -> Result<SourcePartyWorld, SpellItemError> {
+    let present = |actor, of| {
+        runtime
+            .player_control_facts(actor, of)
+            .is_ok_and(|f| f.control_loss.is_none())
+    };
+    if !present(caster, session) || authority.game_session_id() != session {
+        return Err(SpellItemError::Rejected("party caster owner"));
+    }
+    let source = facts
+        .party_views(runtime, &[(caster, session)])
+        .and_then(|views| views.into_iter().next())
+        .map(|(_, view)| view)
+        .ok_or(SpellItemError::Rejected("party is not in memory"))?;
+    let mut characters = Vec::new();
+    for (actor, member_session) in possible_members(&source, runtime, caster)? {
+        let lease = runtime
+            .bound_attacker_lease(actor, member_session)
+            .ok()
+            .filter(|_| present(actor, member_session))
+            .ok_or(SpellItemError::Rejected("party member is not in memory"))?;
+        characters.push((actor, *lease.character_id().as_bytes()));
     }
     compose_source_party_world(source, &characters, runtime, states, caster, session)
 }

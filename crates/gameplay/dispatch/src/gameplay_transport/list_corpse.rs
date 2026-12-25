@@ -146,6 +146,7 @@ mod tests {
             NodeId::decode(&uuid(0x62)).unwrap(),
             1,
             1,
+            1,
             "runtime-scope-assignment:1",
             4,
             pin,

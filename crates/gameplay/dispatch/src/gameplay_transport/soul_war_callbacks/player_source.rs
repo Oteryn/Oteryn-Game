@@ -5,6 +5,7 @@ use crate::durability::admission_journal::party_target_binding::{
 };
 use crate::durability::spell_item_transaction::SpellItemAuthority;
 use crate::foundation::{CommandRef, GameSessionId};
+use crate::gameplay_transport::actor_spell::native_combat_cast::CastReads;
 use oteryn_gameplay_entities::carrier::soul_war_player_source::{
     CurrentSoulWarPlayerSourceProof, SoulWarPlayerSourceFacts, SoulWarPlayerSourceOrigin,
     SoulWarRealmMonster as Realm, source_proof_seal,
@@ -186,7 +187,7 @@ pub(in crate::gameplay_transport) fn plan_command_source(
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::gameplay_transport) async fn publish_command_source(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     authority: &SpellItemAuthority,
     active: &crate::content::ActiveGeneration,
     room: &QualifiedNativeEntryRoom,
@@ -207,11 +208,21 @@ pub(in crate::gameplay_transport) async fn publish_command_source(
         .map_err(|_| refuse())?
         .position();
     let realm = current_realm(active, room, runtime, position)?;
-    let taints = if realm.is_some() {
+    let taints = if realm.is_none() {
+        0
+    } else if let Some(facts) = reads.facts() {
+        let taints = facts
+            .soul_war_taints(&[(actor, session)])
+            .ok_or_else(refuse)?;
+        taints
+            .iter()
+            .find(|taint| (taint.actor, taint.session) == (actor, session))
+            .ok_or_else(refuse)?
+            .count_at_use()
+    } else {
+        let tx = reads.stored().ok_or_else(refuse)?;
         crate::durability::spell_item_transaction::read_current_soul_war_caster_taints_in_transaction(
             tx,authority,runtime,actor).await.map_err(|_|refuse())?.count
-    } else {
-        0
     };
     let state = states.get(runtime, actor, session).ok_or_else(refuse)?;
     let lease = runtime

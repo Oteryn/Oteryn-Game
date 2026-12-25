@@ -627,6 +627,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
         }
         gate.settle(command.command_id, UseDisposition::Committed, &[]);
+        if !planned.worn {
+            // Something carried is not what the next step, swing or cast reads.
+            self.states.owner_copies.keep_after_command(session);
+        }
         let utterance = matches!(
             planned.outcome,
             Outcome::Use {
