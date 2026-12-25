@@ -37,6 +37,7 @@ pub(super) struct TimedRuntime {
     pub(super) sessions: tokio::sync::Mutex<HashMap<GameSessionId, SessionClock>>,
     pub(super) next_tick_ms: std::sync::atomic::AtomicU64,
     refusal_rows: std::sync::Mutex<Option<TimedRowEligibility>>,
+    pub(super) weapon_charges: super::weapon_charge::WeaponCharges,
 }
 
 // Cache on the Channel owner and replace the set if its active generation changes.
@@ -143,6 +144,8 @@ impl TimedRuntime {
         if let Some(clock) = equipment.remove(&source) {
             equipment.insert(destination, clock);
         }
+        self.weapon_charges
+            .follow(source, &self.weapon_charges, destination);
         let mut imbuements = self.imbuement_clocks();
         if let Some(clock) = imbuements.remove(&source) {
             imbuements.insert(destination, clock);

@@ -1762,6 +1762,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 if selected.weapon.ranged.is_none() && !split_melee && physical_immune {
                     due.settled();
+                    self.spend_weapon_charge(entry.session);
                     continue;
                 }
                 if let Some(ranged) = &selected.weapon.ranged
@@ -1825,6 +1826,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
                 if physical_immune && secondary_immune {
                     due.settled();
+                    self.spend_weapon_charge(entry.session);
                     if train {
                         train_swing(
                             &mut states,
@@ -1997,6 +1999,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let landed = final_parts[0].saturating_add(final_parts[1]);
                 if landed <= 0 {
                     due.settled();
+                    if selected.weapon.ranged.is_none() {
+                        self.spend_weapon_charge(entry.session);
+                    }
                     if train {
                         train_swing(
                             &mut states,
@@ -2104,6 +2109,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 due.settled();
+                if selected.weapon.ranged.is_none() {
+                    self.spend_weapon_charge(entry.session);
+                }
                 if result.committed_health_loss().is_some() {
                     states.apply_received_damage_reflection(
                         &runtime,
@@ -2894,6 +2902,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 (hit.target, block, now),
                                 trained,
                             );
+                            self.spend_pvp_charge(&hit);
                             finish_pvp_swing(
                                 &mut states,
                                 &runtime,
@@ -2963,6 +2972,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (hit.target, block, now),
                 trained,
             );
+            self.spend_pvp_charge(hit);
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return PvpLanding::Done(true);
         }
@@ -3049,6 +3059,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                 })
         {
+            self.spend_pvp_charge(hit);
             finish_pvp_swing(states, runtime, content, hit, 0, now, trained);
             return PvpLanding::Done(true);
         }
@@ -3240,6 +3251,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (hit.target, block, now),
                 trained,
             );
+            self.spend_pvp_charge(hit);
             finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
             return PvpLanding::Done(true);
         }
@@ -3314,6 +3326,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A committed PvP swing shows the HP it took to the attacker and the struck player,
     /// and its critical or fatal hit effect to every observer of the target tile.
+    /// The weapon of the player pays for its own hit, not for one of its creature.
+    fn spend_pvp_charge(&self, hit: &PvpSwing) {
+        if hit.companion.is_none() && hit.weapon.ranged.is_none() {
+            self.spend_weapon_charge(hit.session);
+        }
+    }
+
     fn emit_pvp_swing_visuals(
         &self,
         runtime: &mut ChannelRuntimeV1,
