@@ -12,6 +12,7 @@ use super::channel_batch::SaveSession;
 use super::item_loop_move::LoopGroundItem;
 use super::item_mint_audit::Type2Transaction;
 use super::item_transfer::CurrentCharacterItemFence;
+use super::item_transfer::queued::CorpseCopy;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::{SpellLane, SpellLanePermit};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
@@ -69,6 +70,15 @@ pub trait QueuedItemWrite: fmt::Debug + Send + Sync {
     ) -> QueuedFuture<'t>;
 }
 
+/// A corpse that everybody sees before it is saved.
+#[derive(Debug)]
+pub struct NewCorpse {
+    /// What it holds until somebody takes from it.
+    pub copy: Arc<CorpseCopy>,
+    /// The Ground cell under it.
+    pub cell: Vec<u8>,
+}
+
 /// One entry of the list.
 #[derive(Clone)]
 pub struct QueuedItem {
@@ -88,6 +98,8 @@ pub struct QueuedItem {
     pub ground: Option<Arc<LoopGroundItem>>,
     /// The unsaved drop that the action takes from the Ground, as it was shown until now.
     pub lifted: Option<Arc<LoopGroundItem>>,
+    /// The corpse that the action makes. All loot out of it names it and is saved behind it.
+    pub corpse: Option<Arc<NewCorpse>>,
     /// The action changes nothing that the copy of the carried items names, see
     /// [`QueuedItem::beside_the_carried`].
     pub beside: bool,
@@ -127,6 +139,7 @@ impl QueuedItem {
             lane: None,
             ground: None,
             lifted: None,
+            corpse: None,
             beside: false,
             write,
         }
@@ -180,6 +193,13 @@ impl QueuedItem {
     #[must_use]
     pub fn dropping(mut self, item: LoopGroundItem) -> Self {
         self.ground = Some(Arc::new(item));
+        self
+    }
+
+    /// The action makes `corpse`.
+    #[must_use]
+    pub fn with_corpse(mut self, corpse: NewCorpse) -> Self {
+        self.corpse = Some(Arc::new(corpse));
         self
     }
 

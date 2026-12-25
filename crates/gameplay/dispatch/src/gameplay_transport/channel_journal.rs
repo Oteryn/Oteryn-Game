@@ -36,7 +36,7 @@ use crate::durability::channel_batch::{
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::item_loop_move::LoopGroundItem;
-use crate::durability::item_queue::QueuedItem;
+use crate::durability::item_queue::{NewCorpse, QueuedItem};
 use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
@@ -407,6 +407,22 @@ impl ChannelJournal {
             .push_quick_loot(item, carried, corpses, Instant::now())
     }
 
+    /// The corpse of a kill with its loot. Everybody sees it from now on, and its killer may loot
+    /// it at once. [`NotRecorded::Differs`] while a writer outside this list works on a corpse.
+    pub fn record_kill_corpse(&self, corpse: QueuedItem) -> Result<(), NotRecorded> {
+        self.lock()
+            .ok_or(NotRecorded::Off)?
+            .push_kill_corpse(corpse, Instant::now())
+    }
+
+    /// The corpses that are not saved. The stored rows do not have them, so whoever compares the
+    /// runtime with the stored Ground, or counts what lies there, adds them.
+    #[must_use]
+    pub fn unsaved_corpses(&self) -> Vec<Arc<NewCorpse>> {
+        self.lock()
+            .map_or_else(Vec::new, |list| list.unsaved_corpses())
+    }
+
     /// What the corpse holds now, unsaved loot included. `None` when memory does not know it.
     #[must_use]
     pub fn corpse(&self, corpse: [u8; 16]) -> Option<Arc<CorpseCopy>> {
@@ -497,14 +513,15 @@ impl ChannelJournal {
             .map_or_else(Default::default, |list| list.lifted())
     }
 
-    /// Grows when a drop or a pickup that was shown went back. A picture of the Ground with an
-    /// older number may show an item that is not there, or miss one.
+    /// Grows when a drop or a pickup that was shown went back, and when the corpse of a kill is
+    /// saved. A picture of the Ground with an older number may show an item that is not there, or
+    /// miss one.
     #[must_use]
     pub fn drops_lost(&self) -> u64 {
         self.lock().map_or(0, |list| list.drops_lost())
     }
 
-    /// Wait until every drop and pickup on a cell that `near` accepts is saved.
+    /// Wait until every drop, pickup and corpse on a cell that `near` accepts is saved.
     /// `false` when it is not by `deadline`. The caller holds no lane: the save of a drop needs
     /// it.
     pub async fn drops_saved(&self, near: impl Fn(&[u8]) -> bool, deadline: Instant) -> bool {

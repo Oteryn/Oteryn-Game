@@ -208,6 +208,15 @@ async fn stored(harness: &Harness) -> TestResult<Vec<(Vec<u8>, i64, bool)>> {
     .await?)
 }
 
+/// The stored moves.
+async fn receipts(harness: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+            .fetch_one(&harness.pool)
+            .await?,
+    )
+}
+
 /// Whether the Ground shows `item`.
 async fn lies(owner: &ComposedFreshAdmission<'_, '_, '_>, item: [u8; 16]) -> TestResult<bool> {
     let base = owner
@@ -220,7 +229,9 @@ async fn lies(owner: &ComposedFreshAdmission<'_, '_, '_>, item: [u8; 16]) -> Tes
         .active_generation
         .and_then(|active| active.native_gameplay())
         .and_then(|native| native.item_index());
-    let ground = loop_ground(owner, &base, index).await.ok_or("the Ground")?;
+    let ground = loop_ground(owner, &base, index.map(|index| &**index))
+        .await
+        .ok_or("the Ground")?;
     Ok(ground.ground_entry(&item).is_some())
 }
 
@@ -291,7 +302,7 @@ async fn exercise(
     assert!(entries.iter().all(
         |entry| entry.item.item_instance_id == item && entry.item.quantity == u32::from(STACK)
     ));
-    assert_eq!(harness.count("game_item_loop_move_receipts").await?, 0);
+    assert_eq!(receipts(harness).await?, 0);
     assert_eq!(
         stored(harness).await?,
         before,
@@ -308,9 +319,12 @@ async fn exercise(
     });
     assert!(released, "both moves are saved");
     assert_eq!(end, RunEnd::Saved);
-    assert_eq!(harness.count("game_item_loop_move_receipts").await?, 2);
+    assert_eq!(receipts(harness).await?, 2);
     assert_eq!(stored(harness).await?, before, "the same stack, once");
-    assert_eq!(harness.count("game_item_ground_locations").await?, 0);
+    let ground: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_ground_locations")
+        .fetch_one(&harness.pool)
+        .await?;
+    assert_eq!(ground, 0);
     assert!(!lies(owner, item).await?);
     Ok(())
 }

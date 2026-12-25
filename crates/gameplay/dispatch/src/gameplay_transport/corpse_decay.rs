@@ -164,6 +164,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .map(|corpse| corpse.corpse_item_instance_id)
             .collect();
+        // Players see these corpses already. Their save and their record both need the lane that is
+        // held here, so nothing is between the schedule and this list.
+        if let Some(journal) = self.states.journal.get() {
+            let unsaved = journal.unsaved_corpses();
+            live.extend(unsaved.iter().map(|corpse| corpse.copy.corpse));
+        }
         let mut due: Vec<_> = schedule
             .corpses
             .iter()

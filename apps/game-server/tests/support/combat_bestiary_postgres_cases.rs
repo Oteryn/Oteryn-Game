@@ -70,6 +70,7 @@ fn input(xp_amount: i64) -> TestResult<CreatureDeathRewardInput<2>> {
 fn input_at(xp_amount: i64, revision: u64) -> TestResult<CreatureDeathRewardInput<2>> {
     let context = context();
     Ok(CreatureDeathRewardInput {
+        recorded: None,
         boss_achievement: None,
         tutorial_corruptor: None,
         atomic_source_loot: false,
