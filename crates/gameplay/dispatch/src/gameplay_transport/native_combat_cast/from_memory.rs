@@ -1,5 +1,5 @@
-//! A spell without items, answered from the memory of the Channel (channel memory save design
-//! 8.3).
+//! A spell without items, or the charge of a carried rune, cast from the memory of the Channel
+//! (channel memory save design 8.3).
 //!
 //! The caster is what its last stored cast read ([`OwnerCopies::caster`]), brought to this
 //! command; the Ground, the parties and the taints are the copy that monster turns decide from.
@@ -7,7 +7,10 @@
 //! the Character already plays from, so the cast makes no holder pass, takes no lane and writes
 //! no receipt. A repeated command finds the receipt of the runtime.
 //!
-//! Only a cast whose whole result is known here is answered. A cast that needs an item, harms a
+//! The rune is the one item a cast may take here. Its charge is one entry of the list, recorded
+//! under the same guards as the last step before the cast is installed ([`CarriedRune`]).
+//!
+//! Only a cast whose whole result is known here is answered. A cast that needs another item, harms a
 //! player, starts a delayed strike or a field, summons, stores training, or asks for a fact that
 //! no copy holds changes nothing here and is cast by its transaction, as every cast is while the
 //! list of the Channel is off.
@@ -17,6 +20,7 @@ use super::super::super::ComposedFreshAdmission;
 use super::super::{SpellCastOutcome, observe_vitals};
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::spell_items_abi::{InventoryCustody, SpellItemOperation};
 use crate::gameplay_transport::attack::ChannelAttackStates;
 use crate::gameplay_transport::composed_admission::current_item_actor;
 use crate::gameplay_transport::monster_profile_cycle::memory_turn::reads_memory;
@@ -32,11 +36,32 @@ use crate::gameplay_transport::task_board::bounty_talisman;
 const GROUND_FOR: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The guards of a cast, in lock order.
-type CastGuards<'a> = (
+pub(in crate::gameplay_transport) type CastGuards<'a> = (
     &'a mut ChannelRuntimeV1,
     &'a mut ChannelSpellStates,
     &'a mut ChannelAttackStates,
 );
+
+/// The rune that pays for a cast from memory, and the USE it answers.
+pub(in crate::gameplay_transport) struct CarriedRune<'a> {
+    pub intent: ItemSpellCastIntent,
+    pub legacy: LegacyRuneUse,
+    /// Puts the used charge into the list. Called once at most, when nothing else can refuse the
+    /// cast; `false` undoes the cast.
+    pub pay: &'a mut (dyn FnMut() -> bool + Send),
+}
+
+/// A new cast in memory: installed, refused for a live reason, or absent when the stored route
+/// decides.
+pub(in crate::gameplay_transport) type MemoryCast = Option<
+    Result<
+        (),
+        (
+            SpellCastDisposition,
+            Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
+        ),
+    >,
+>;
 
 fn native_key(spell: &SpellDefinition) -> Option<&str> {
     match &spell.execution {
@@ -69,8 +94,23 @@ pub(super) fn is_combat_cast(spell: &SpellDefinition) -> bool {
 /// Whether a cast of this spell can be decided without items. The spells that another owner
 /// claims first stay with it.
 fn needs_no_item(spell: &SpellDefinition) -> bool {
-    matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
-        && !matches!(spell.execution, Execution::Conjure { .. })
+    matches!(spell.carrier, crate::spell::Carrier::Instant { .. }) && changes_no_item(spell)
+}
+
+/// Whether a cast of this rune can be decided from the carried copy: its charge is the only item
+/// it changes. A rune that makes a field, takes a corpse or a creature, or works on an object
+/// belongs to its transaction.
+pub(in crate::gameplay_transport) fn casts_from_the_bag(spell: &SpellDefinition) -> bool {
+    matches!(spell.carrier, crate::spell::Carrier::Rune { .. })
+        && changes_no_item(spell)
+        && !matches!(&spell.execution, Execution::Effects(effects)
+            if effects.iter().any(|effect| matches!(effect,
+                crate::spell::SpellEffect::ResolvedOther { profile, .. }
+                    if profile.operation == "create_item")))
+}
+
+fn changes_no_item(spell: &SpellDefinition) -> bool {
+    !matches!(spell.execution, Execution::Conjure { .. })
         && !matches!(
             native_key(spell),
             Some(
@@ -112,13 +152,60 @@ impl PreparedNativeCombatCast {
 }
 
 impl PendingNativeCast {
-    /// Whether what the cast read about its caster is still stored after its COMMIT.
+    /// Whether what the cast read about its caster is still stored after its COMMIT. A rune out of
+    /// a bag is nothing that a cast reads.
     pub(super) fn writes_only_its_receipt(&self) -> bool {
-        self.request.operations.is_empty()
+        let from_a_bag = |operation: &SpellItemOperation| {
+            matches!(operation, SpellItemOperation::ConsumeInventory(source)
+                if matches!(source.custody, InventoryCustody::Container { .. }))
+        };
+        (self.request.operations.is_empty()
+            || (self.legacy.is_some() && self.request.operations.iter().all(from_a_bag)))
             && self.prepared.training_request().is_none()
             && self.prepared.corpse_companion.is_none()
             && self.prepared.direct_companion.is_none()
     }
+}
+
+/// Whether the hit of a rune advances a quest of its caster. Such a hit is captured with the
+/// commit of a stored cast. Absent when that cannot be told.
+fn counts_for_a_quest(
+    (runtime, attack): (&ChannelRuntimeV1, &ChannelAttackStates),
+    content: &NativeGameplayState,
+    spell: &SpellDefinition,
+    prepared: &PreparedNativeCombatCast,
+) -> Option<bool> {
+    use crate::gameplay_transport::quest_hits::queue::{DamageTarget, direct_damage_target};
+    let crate::spell::Carrier::Rune { item, .. } = spell.carrier else {
+        return Some(false);
+    };
+    let batch = prepared.batch();
+    let Some((target, ordinal)) = direct_damage_target(&batch.effects) else {
+        return Some(false);
+    };
+    let Ok(snapshot) = runtime.companion_snapshot(target) else {
+        return Some(false);
+    };
+    let rune = content.item_policy_for_source_id(item)?;
+    let mut cache = attack.kills().1.lock().ok()?;
+    let hits = cache
+        .hits
+        .prepare(
+            runtime,
+            batch.caster,
+            batch.command,
+            &[DamageTarget {
+                actor: target,
+                ordinal,
+                creature: &snapshot.state.policy.definition_key,
+                item: rune.record().production_definition.production_key.as_str(),
+                spell: Some(spell.key.as_str()),
+            }],
+        )
+        .ok()?;
+    let counts = hits.is_armed();
+    drop(hits);
+    Some(counts)
 }
 
 /// Undo a staged cast. Nothing of it was shown or stored.
@@ -160,10 +247,68 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .spells
                 .source_indexed(intent.spell)
                 .is_some_and(|(spell, active)| active && needs_no_item(spell))
-            && self.states.owner_copies.caster(session).is_some()
+            && self.knows_caster(session)
+    }
+
+    /// Whether memory holds what a cast asks about its caster.
+    fn knows_caster(&self, session: GameSessionId) -> bool {
+        self.states.owner_copies.caster(session).is_some()
             // Without this copy the access of the caster is read.
             && (self.premium_coordinator.is_none()
                 || self.states.owner_copies.access(session).is_some())
+    }
+
+    /// Whether a rune of this caster may be cast without its transaction. As
+    /// [`Self::may_cast_from_memory`].
+    pub(in crate::gameplay_transport) fn may_use_rune_from_memory(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        self.casts_from_memory() && self.knows_caster(session)
+    }
+
+    /// Cast a rune of the carried copy under the guards of its USE.
+    pub(in crate::gameplay_transport) async fn cast_carried_rune<
+        A: CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        (actor, command, spell): (ExactActorRef, CommandRef, &SpellDefinition),
+        access: &A,
+        guards: CastGuards<'_>,
+        objects: &LocalObjectRuntime,
+        rune: CarriedRune<'_>,
+    ) -> MemoryCast {
+        let session = command.game_session_id();
+        let (runtime, states, attack) = guards;
+        let content = self.active_generation?.native_gameplay()?;
+        let room = self.rooms().gate_native_combat_cast()?;
+        let kept = self.states.owner_copies.caster(session)?;
+        let fence = *kept.copy.read.fence();
+        if fence != rune.legacy.fence
+            || runtime.content_pin().server_artifact_digest() != content.source_digest()
+            || rune_item_cast::source_context(session, runtime, room, content, spell).is_err()
+        {
+            return None;
+        }
+        // The stored route answers a command that is cast already.
+        let attacker = CharacterId::decode(fence.character_id.as_bytes()).ok()?;
+        if runtime
+            .retained_spell_batch(actor, attacker, fence.character_lease_generation, command)
+            .ok()?
+            .is_some()
+        {
+            return None;
+        }
+        let intent = rune.intent.intent;
+        self.cast_new_from_memory(
+            (actor, command, spell, &intent),
+            (kept, fence),
+            access,
+            (runtime, states, attack),
+            objects,
+            Some(rune),
+        )
+        .await
     }
 
     /// Cast without a holder pass. `None` when the stored route decides: nothing has happened
@@ -218,6 +363,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     access,
                     (&mut *runtime, &mut *states, &mut *attack),
                     &objects,
+                    None,
                 )
                 .await?;
             if let Err((disposition, refusal_detail)) = answer {
@@ -250,15 +396,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         access: &A,
         (runtime, states, attack): CastGuards<'_>,
         objects: &LocalObjectRuntime,
-    ) -> Option<
-        Result<
-            (),
-            (
-                SpellCastDisposition,
-                Option<oteryn_protocol_oteryn::actor_spell::SpellCastRefusalDetail>,
-            ),
-        >,
-    > {
+        rune: Option<CarriedRune<'_>>,
+    ) -> MemoryCast {
         let session = command.game_session_id();
         let active = self.active_generation?;
         let content = active.native_gameplay()?;
@@ -295,7 +434,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         attack.prepare_shared_experience_record(runtime, actor, session);
         attack.settle_pacified_target(runtime, states, actor, session);
         attack.settle_invisible_target(runtime, states, actor, session, self.owner_now());
-        let held = attack.combat_state(actor, session, self.owner_now()).target;
+        let held = rune
+            .as_ref()
+            .and_then(|rune| rune.legacy.creature)
+            .or(attack.combat_state(actor, session, self.owner_now()).target);
         let modes = attack.expert_modes(actor, session);
         if !kept.unskulled && !pvp_live::skull_permits_spell(spell, held.is_some()) {
             return None;
@@ -403,6 +545,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
         .ok()?;
         let mut refusal_detail = None;
+        let charge = rune.as_ref().map(|rune| &rune.intent);
         let prepared = if is_source_self(spell) && !item_spell_augments::alters_base(&owned, spell)
         {
             prepare_source_self_from_owners(
@@ -422,7 +565,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 occurrence,
                 training,
                 now,
-                None,
+                charge,
                 &mut draw,
             )
             .await
@@ -445,8 +588,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 occurrence,
                 training,
                 now,
-                None,
-                None,
+                charge,
+                rune.as_ref().map(|rune| &rune.legacy),
                 held,
                 pvp_live::SpellPvp {
                     modes,
@@ -476,7 +619,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 occurrence,
                 training,
                 now,
-                None,
+                charge,
                 held,
                 &mut refusal_detail,
                 &mut draw,
@@ -572,6 +715,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             release(runtime, states, &prepared);
             return None;
         };
+        // From here to the installation nothing waits and nothing can refuse the cast.
+        if let Some(mut rune) = rune
+            && (counts_for_a_quest((runtime, attack), content, spell, &prepared) != Some(false)
+                || !(rune.pay)())
+        {
+            release(runtime, states, &prepared);
+            return None;
+        }
         let batch = prepared.install_commit(runtime, states, checked, None, None);
         self.record_installed_cast((runtime, states, attack), spell, &prepared, &batch);
         Some(Ok(()))

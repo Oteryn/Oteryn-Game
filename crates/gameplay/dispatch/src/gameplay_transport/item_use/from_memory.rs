@@ -119,6 +119,19 @@ impl ItemUseGates {
             .and_then(|(_, _, gate)| gate.last_move)
     }
 
+    /// The command of a rune that memory cast, so that its repeat gets the same answer.
+    pub(in crate::gameplay_transport) fn rune_used(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: u64,
+    ) {
+        if let Some(gate) = self.gate(runtime, actor, session) {
+            gate.last = Some((command, UseDisposition::Committed));
+            gate.last_utterance = None;
+        }
+    }
+
     /// Whether memory may answer a move of `items` now. An item of a use whose commit is unknown
     /// stays with the owners, and so does a move above the rate.
     pub(in crate::gameplay_transport) fn admit_move(
@@ -204,7 +217,11 @@ enum Class<'a> {
     Fluid(u8),
 }
 
-fn entry_of(carried: &ItemUseInventory, id: [u8; 16]) -> Option<&InventoryItem> {
+/// An item in a carried bag, at any depth. A worn item is not found.
+pub(in crate::gameplay_transport) fn entry_of(
+    carried: &ItemUseInventory,
+    id: [u8; 16],
+) -> Option<&InventoryItem> {
     carried
         .backpack
         .iter()
@@ -905,10 +922,35 @@ fn plan_use(
     let Outcome::Use { kind, .. } = &outcome else {
         return Err(UseDisposition::Rejected);
     };
+    let queued = plan_burn(
+        command,
+        carried,
+        (item, equipped),
+        in_tibiadrome,
+        (*kind, flask),
+    )?;
+    Ok(Planned {
+        id: queued.transaction_id(),
+        touches: queued.touches(),
+        worn: equipped,
+        after: queued.after(carried).ok_or(UseDisposition::StaleState)?,
+        write: Arc::new(queued),
+        outcome,
+    })
+}
+
+/// The transaction of one used unit, with every id and value fixed now.
+fn plan_burn(
+    command: UseCommand,
+    carried: &ItemUseInventory,
+    (item, equipped): (&InventoryItem, bool),
+    in_tibiadrome: bool,
+    (kind, flask): (ItemUseKind, ItemUseFlaskPlan),
+) -> Result<QueuedUse, UseDisposition> {
     let rejected = |_| UseDisposition::Rejected;
     let id = crate::operator_files::uuid_v7().map_err(rejected)?;
     let request = ItemUseRequest {
-        kind: *kind,
+        kind,
         command_id: command.command_id,
         content_revision: carried.content_revision.clone(),
         ruleset_revision: carried.ruleset_revision.clone(),
@@ -922,16 +964,31 @@ fn plan_use(
         source_quantity_before: item.quantity,
         flask,
     };
-    let queued =
-        QueuedUse::new(request, equipped, in_tibiadrome).ok_or(UseDisposition::Rejected)?;
-    Ok(Planned {
-        id,
-        touches: queued.touches(),
-        worn: equipped,
-        after: queued.after(carried).ok_or(UseDisposition::StaleState)?,
-        write: Arc::new(queued),
-        outcome,
-    })
+    QueuedUse::new(request, equipped, in_tibiadrome).ok_or(UseDisposition::Rejected)
+}
+
+/// One charge of a rune in a carried bag, with what is carried after it.
+pub(in crate::gameplay_transport) fn rune_charge(
+    command: UseCommand,
+    fence: &CurrentCharacterItemFence,
+    carried: &ItemUseInventory,
+    item: &InventoryItem,
+) -> Result<(QueuedItem, ItemUseInventory), UseDisposition> {
+    let planned = plan_burn(
+        command,
+        carried,
+        (item, false),
+        false,
+        (ItemUseKind::RuneCharge, ItemUseFlaskPlan::None),
+    )?;
+    let after = planned.after(carried).ok_or(UseDisposition::StaleState)?;
+    let entry = QueuedItem::new(
+        planned.transaction_id(),
+        fence,
+        planned.touches(),
+        Arc::new(planned),
+    );
+    Ok((entry, after))
 }
 
 /// A drink, or a pour into `target`. As `drink` and `pour_fluid_between`.

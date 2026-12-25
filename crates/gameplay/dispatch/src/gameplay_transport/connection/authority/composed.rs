@@ -2127,6 +2127,23 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.use_carried_from_memory(actor, command, source).await
     }
 
+    async fn use_rune_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        source: rune_use_bridge::CarriedRuneSource,
+        visible: bool,
+        field_runes: bool,
+    ) -> Option<UseOutcome> {
+        // As above.
+        if self.item_use_pending(actor, command.game_session_id).await {
+            return None;
+        }
+        self.use_carried_rune(actor, command, intent, source, visible, field_runes)
+            .await
+    }
+
     async fn move_from_memory(
         &self,
         actor: ExactActorRef,

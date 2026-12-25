@@ -168,6 +168,9 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             ("gameplay_transport/activity_runtime.rs", 1),
             ("gameplay_transport/native_combat_cast.rs", 2),
+            // The casts from the memory of the Channel, with and without a rune, read the room
+            // of the stored cast.
+            ("gameplay_transport/native_combat_cast/from_memory.rs", 2),
             ("gameplay_transport/rune_use_bridge/revision.rs", 1),
             // SRX-3: install the same source-qualified combat room and read Soulpit terrain.
             ("gameplay_transport/serving.rs", 1),

@@ -83,7 +83,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         admitted,
         command,
         decoded.as_ref().ok(),
-        item_view.as_ref(),
+        (
+            item_view.as_ref(),
+            container_views.as_ref(),
+            visibility.as_ref(),
+        ),
     ))
     .await?
     {

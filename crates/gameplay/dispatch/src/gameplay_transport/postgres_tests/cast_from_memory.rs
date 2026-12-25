@@ -12,7 +12,7 @@ use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use std::num::NonZeroU32;
 
-type Owner<'a, 'f, 's> = ComposedFreshAdmission<'a, 'f, 's>;
+pub(super) type Owner<'a, 'f, 's> = ComposedFreshAdmission<'a, 'f, 's>;
 
 #[test]
 fn a_spell_without_items_makes_no_pass_postgres() -> TestResult {
@@ -59,7 +59,7 @@ fn scenario(list: bool) -> TestResult {
          fence,
          admitted| {
             let _ = (world_id, &world, &room, &pin, &admitted);
-            store_druid(&h).await?;
+            store_druid(&h, 0).await?;
             {
                 let stored = h
                     .root
@@ -104,7 +104,7 @@ fn scenario(list: bool) -> TestResult {
 }
 
 /// The stored Character is the druid of level 25 that is played.
-async fn store_druid(h: &Harness) -> TestResult {
+pub(super) async fn store_druid(h: &Harness, magic_level: i16) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -114,13 +114,14 @@ async fn store_druid(h: &Harness) -> TestResult {
          fist_level,fist_tries,club_level,club_tries,sword_level,sword_tries,axe_level,axe_tries,\
          distance_level,distance_tries,shielding_level,shielding_tries,fishing_level,\
          fishing_tries,committed_character_revision,last_build_occurrence_id) \
-         SELECT character_id,'druid',0,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,character_revision,\
+         SELECT character_id,'druid',$3,0,10,0,10,0,10,0,10,0,10,0,10,0,10,0,character_revision,\
          encode($2,'hex')::uuid FROM game_character_roots \
          WHERE character_id=encode($1,'hex')::uuid \
-         ON CONFLICT(character_id) DO UPDATE SET vocation='druid'",
+         ON CONFLICT(character_id) DO UPDATE SET vocation='druid',magic_level=$3",
     )
     .bind(id(41).as_slice())
     .bind(id(30).as_slice())
+    .bind(magic_level)
     .execute(&mut *tx)
     .await?;
     assert_eq!(build.rows_affected(), 1);
@@ -137,7 +138,7 @@ async fn store_druid(h: &Harness) -> TestResult {
 }
 
 /// The proof that the copies are used under, as `run_owner_watch` makes it once per second.
-async fn prove(owner: &Owner<'_, '_, '_>) -> TestResult {
+pub(super) async fn prove(owner: &Owner<'_, '_, '_>) -> TestResult {
     let (scope, generation) = {
         let runtime = owner.runtime.lock().await;
         let binding = runtime.binding();
@@ -150,7 +151,7 @@ async fn prove(owner: &Owner<'_, '_, '_>) -> TestResult {
 }
 
 /// The copy of the Ground, as the refresh beside the monster turns reads it.
-async fn read_ground(
+pub(super) async fn read_ground(
     owner: &Owner<'_, '_, '_>,
     player: (ExactActorRef, GameSessionId),
 ) -> TestResult {
@@ -175,7 +176,7 @@ async fn read_ground(
     Ok(())
 }
 
-async fn receipts(h: &Harness) -> Result<i64, sqlx::Error> {
+pub(super) async fn receipts(h: &Harness) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar("SELECT count(*) FROM game_spell_item_receipts")
         .fetch_one(&h.pool)
         .await

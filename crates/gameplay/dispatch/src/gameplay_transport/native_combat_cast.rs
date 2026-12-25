@@ -86,6 +86,7 @@ pub(in crate::gameplay_transport) use cast_reads::CastReads;
 use cast_reads::{cast_tile, projectile_tile};
 #[path = "native_combat_cast/from_memory.rs"]
 mod from_memory;
+pub(in crate::gameplay_transport) use from_memory::{CarriedRune, casts_from_the_bag};
 use oteryn_gameplay_spell_rules::dispatch_plans::geometry as cast_plans;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
@@ -3321,7 +3322,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // What this cast reads about its caster serves the next one, if it writes no more than
         // its receipt.
         let note = self.states.owner_copies.note(session);
-        let keeps = self.casts_from_memory() && !animate && rune.is_none() && parameter.is_none();
+        let keeps = self.casts_from_memory()
+            && !animate
+            && (rune.is_none() || legacy.is_some())
+            && parameter.is_none();
         // A refused checkout has issued nothing, and no lane or Channel guard is held yet. The
         // client does not send a refused cast again, so a fresh cast waits here for its holder
         // turn within one command window. The other callers hold the lane or keep their original

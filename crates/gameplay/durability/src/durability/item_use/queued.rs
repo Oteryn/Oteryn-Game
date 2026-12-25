@@ -11,6 +11,10 @@ use crate::durability::item_queue::{
 };
 use crate::durability::item_transfer::InventoryItem;
 
+/// `ItemUseCause` 5265 `RuneCharge` (migration 5265). Only the list of the Channel writes it: a
+/// cast by transaction pays its rune in the receipt of the cast.
+pub const RUNE_CHARGE_CAUSE: u32 = 5265;
+
 fn refused(error: ItemUseError) -> QueuedItemError {
     match error {
         ItemUseError::Unavailable(error) => QueuedItemError::Unavailable(error),
@@ -22,7 +26,7 @@ fn refused(error: ItemUseError) -> QueuedItemError {
     }
 }
 
-/// One plain food or potion.
+/// One plain food or potion, or one charge of a rune that a cast from memory used.
 #[derive(Debug)]
 pub struct QueuedUse {
     request: ItemUseRequest,
@@ -34,17 +38,25 @@ impl QueuedUse {
     /// request is malformed. Such a use is committed before the player is answered.
     ///
     /// `in_tibiadrome` says where the user stands. A potion there may be spared, which its
-    /// transaction decides from the stored run of the arena.
+    /// transaction decides from the stored run of the arena. A rune there is never used up, and
+    /// a worn one belongs to the transaction of its cast.
     #[must_use]
     pub fn new(request: ItemUseRequest, equipped: bool, in_tibiadrome: bool) -> Option<Self> {
         let known = (request.kind == ItemUseKind::Food
-            || (request.kind == ItemUseKind::Potion && !in_tibiadrome))
+            || (request.kind == ItemUseKind::Potion && !in_tibiadrome)
+            || (request.kind == ItemUseKind::RuneCharge && !in_tibiadrome && !equipped))
             && oteryn_gameplay_progression::condition_potions::ConditionPotion::from_key(
                 &request.source_definition.production_key,
             )
             .is_none()
             && request.validate().is_ok();
         known.then_some(Self { request, equipped })
+    }
+
+    /// The id that its entry has in the list, too.
+    #[must_use]
+    pub const fn transaction_id(&self) -> [u8; 16] {
+        self.request.transaction_id
     }
 
     /// The items that a later action may depend on.
@@ -336,6 +348,24 @@ mod tests {
         let mut malformed = request(ItemUseKind::Food, ItemUseFlaskPlan::None);
         malformed.source_quantity_before = 0;
         assert!(QueuedUse::new(malformed, false, false).is_none());
+    }
+
+    #[test]
+    fn a_rune_charge_is_queued_from_a_bag_outside_the_arena_only() {
+        assert_eq!(ItemUseKind::RuneCharge.code(), RUNE_CHARGE_CAUSE);
+        let charge = |equipped, arena| {
+            let request = request(ItemUseKind::RuneCharge, ItemUseFlaskPlan::None);
+            QueuedUse::new(request, equipped, arena)
+        };
+        assert!(charge(true, false).is_none());
+        assert!(charge(false, true).is_none());
+        let queued = charge(false, false);
+        assert_eq!(queued.as_ref().map(QueuedUse::touches), Some(vec![id(3)]));
+        let after = queued.as_ref().and_then(|use_| use_.after(&carried(10)));
+        assert_eq!(after.as_ref().and_then(|after| quantity(after, 3)), Some(9));
+        // The same charge cannot be taken twice from what it was planned from.
+        let again = after.and_then(|after| queued.and_then(|use_| use_.after(&after)));
+        assert_eq!(again, None);
     }
 
     fn carried(quantity: u32) -> ItemUseInventory {
