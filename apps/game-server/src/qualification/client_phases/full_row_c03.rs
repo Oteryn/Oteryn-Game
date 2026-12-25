@@ -67,6 +67,10 @@ const BRAWLER: &str = "oteryn:creature.fleshslicer";
 /// A million health and no speed: it stays on the tile the geometry steps need.
 const STATIONARY: &str = "oteryn:creature.training_machine";
 
+/// Speed 0, no armor, defence, mitigation or resistance: the 3 % cleave part of a hit stays above
+/// zero here, while the armor of the training machine can absorb all of it.
+const FLANK: &str = "oteryn:creature.magma_crystal";
+
 const SOULBITER: u32 = 34_084;
 const ELDRITCH_GREATAXE: u32 = 36_661;
 const ELDRITCH_WAND: u32 = 36_668;
@@ -293,16 +297,27 @@ impl Stats {
     }
 
     fn same(&self, other: &Self) -> bool {
+        self.changes(other).is_empty()
+    }
+
+    /// Every stat of both tabs that differs, with its value here and in `other`.
+    fn changes(&self, other: &Self) -> Vec<(Stat, Option<i64>, Option<i64>)> {
         let tabs = [
             (&self.offence, &other.offence, CharacterTab::Offence),
             (&self.defence, &other.defence, CharacterTab::Defence),
         ];
         tabs.iter()
-            .all(|(a, b, tab)| Stat::for_tab(*tab).iter().all(|k| a.get(*k) == b.get(*k)))
+            .flat_map(|(a, b, tab)| {
+                Stat::for_tab(*tab)
+                    .iter()
+                    .map(|k| (*k, a.get(*k), b.get(*k)))
+            })
+            .filter(|(_, a, b)| a != b)
+            .collect()
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 struct Custody {
     main_backpack: (u32, u32, u32),
     items: BTreeMap<(Option<items::EquipmentSlot>, u32, u32), u64>,
@@ -451,7 +466,7 @@ async fn spawn_north(client: &mut DevClientSession, key: &str) -> TestResult<Ent
     })
     .await?;
     // A creature with speed may already have stepped; the machines stay where they were put.
-    if key == STATIONARY && tile(seen)? != at {
+    if [STATIONARY, FLANK].contains(&key) && tile(seen)? != at {
         return Err(format!("{key} stands at {seen:?}; needed={at:?}").into());
     }
     Ok(entity)
@@ -957,17 +972,30 @@ async fn knight(row: &mut Row, clients: &SeamClients<'_>, town: &Town) -> TestRe
     drop(client);
     let mut fresh = connect_world(&clients, 0xc4).await?;
     let after = Stats::read(&mut fresh).await?;
-    let durable = fresh.join_snapshot().game_session_id != first_session
-        && custody(&fresh)? == inventory
+    let new_session = fresh.join_snapshot().game_session_id != first_session;
+    let carried = custody(&fresh)?;
+    let revisions = |stats: &Stats| {
+        (
+            stats.offence.equipment_revision,
+            stats.defence.equipment_revision,
+        )
+    };
+    let durable = new_session
+        && carried == inventory
         && after.same(&worn)
-        && after.offence.equipment_revision == worn.offence.equipment_revision
-        && after.defence.equipment_revision == worn.defence.equipment_revision;
+        && revisions(&after) == revisions(&worn);
     if refusal.disposition != AttackIntentDisposition::Ok && self_damage.is_empty() && durable {
         row.pass("refusal-relog", (refusal, before_vitals.health));
     } else {
         row.fail(
             "refusal-relog",
-            format!("self-target-reply={refusal:?};self-damage={self_damage:?};durable={durable}"),
+            format!(
+                "self-target-reply={refusal:?};self-damage={self_damage:?};durable={durable};new-session={new_session};changed-stats(worn,relogged)={:?};equipment-revisions={:?}->{:?};custody-kept={};custody={inventory:?}->{carried:?}",
+                worn.changes(&after),
+                revisions(&worn),
+                revisions(&after),
+                carried == inventory,
+            ),
         );
     }
     logout(&mut fresh).await?;
@@ -1115,10 +1143,14 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
     }
     // Side by side: the flank north of the arena centre, the target north of the tile east of it.
     go(client, town.world, town.arena).await?;
-    let flank = spawn_north(client, STATIONARY).await?;
+    let flank = spawn_north(client, FLANK).await?;
     let east = shifted(town.arena, 1, 0).ok_or("arena east")?;
     go(client, town.world, east).await?;
     let target = spawn_north(client, STATIONARY).await?;
+    let beside = client
+        .world_entities()
+        .and_then(|view| view.get(&flank))
+        .map(|entry| entry.position);
     let sweep = fight(client, target, Duration::from_secs(100), |log| {
         !log.on(flank).is_empty() && !(fatal_hits.is_empty() && log.marked(FATAL_EFFECT).is_empty())
     })
@@ -1129,9 +1161,15 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
         row.fail(
             "cleave",
             format!(
-                "projection={cleave};target-hits={:?};flank-hits={:?}",
+                "projection={cleave};target-hits={:?};flank-hits={:?};flank={FLANK}@{beside:?};flank-effects={:?}",
                 sweep.on(target),
-                sweep.on(flank)
+                sweep.on(flank),
+                sweep
+                    .effects
+                    .iter()
+                    .filter(|(_, position, _)| Some(*position) == beside)
+                    .map(|(_, _, effect)| *effect)
+                    .collect::<Vec<_>>()
             ),
         );
     } else {
@@ -1150,12 +1188,13 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
         row.pass("fatal", (fatal, swings, &fatal_hits));
     }
 
-    // critical: the player's innate chance exists without gear, so the equipment part must show.
-    // The greataxe worn for the cleave carries the Critical Hit imbuement.
-    let worn = projected(client, |stats| stats.off(Stat::CriticalChanceEquipment) > 0).await?;
+    // critical: the player's innate chance exists without gear, so the gear part must show.
+    // The greataxe worn for the cleave carries the Critical Hit imbuement, which the server
+    // projects apart from the item's own bonus (attack/cyclopedia.rs, CriticalChanceImbuement).
+    let worn = projected(client, |stats| stats.off(Stat::CriticalChanceImbuement) > 0).await?;
     let (chance, damage) = (
-        worn.off(Stat::CriticalChanceEquipment),
-        worn.off(Stat::CriticalDamageEquipment),
+        worn.off(Stat::CriticalChanceImbuement),
+        worn.off(Stat::CriticalDamageImbuement),
     );
     let sharp = fight(client, target, Duration::from_secs(80), |log| {
         !log.marked(CRITICAL_EFFECT).is_empty()
