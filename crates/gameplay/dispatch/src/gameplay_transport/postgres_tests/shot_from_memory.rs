@@ -1,9 +1,9 @@
 //! A shot out of a worn quiver hits without a holder pass, and its arrow is saved once, with the
 //! list of the Channel.
-use super::cast_from_memory::{Owner, prove, read_ground, receipts};
 use super::full_world_support::*;
 use super::kill_reward_e2e_fixtures::scenario_thread;
-use super::owner_copy_swings::{
+use super::memory_cast_fixtures::{Owner, prove, read_ground, receipts};
+use super::owner_swing_fixtures::{
     Case, Fight, cold, copied_arrows, health, second_stack, seed_items, stored_arrows, swing,
 };
 use crate::durability::{observe_passes, with_single_stalled_commit_response};

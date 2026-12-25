@@ -1,9 +1,9 @@
 //! A rune out of a carried bag is cast from the memory of the Channel: no holder pass, and its
 //! charge is saved once, with the list.
-use super::cast_from_memory::{Owner, prove, read_ground, receipts, store_druid};
 use super::death_ml_loss_composed_fixtures::current_fence;
 use super::full_world_support::*;
 use super::kill_reward_e2e_fixtures::scenario_thread;
+use super::memory_cast_fixtures::{Owner, prove, read_ground, receipts, store_druid};
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::observe_passes;
