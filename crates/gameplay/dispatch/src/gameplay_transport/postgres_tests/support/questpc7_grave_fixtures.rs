@@ -2,7 +2,7 @@ use super::fixture::{Harness, debug};
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
-use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use oteryn_gameplay_quests::quest::world_callbacks::{EncounterPhase, Position};
 
 use super::questpc7_ferumbras_fixtures::{guardian, step, use_at, value, walk};
 
@@ -85,6 +85,14 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
     let mut cells = std::collections::BTreeMap::new();
     for c in callbacks()? {
         if let Some(encounter) = &c.effects.encounter {
+            // The sealed lever rooms are walked from the arrival tile to the exit passage.
+            if matches!(encounter.phase, Some(EncounterPhase::GraveDanger(_))) {
+                for x in encounter.room_min.x..=encounter.room_max.x {
+                    for y in encounter.room_min.y..=encounter.room_max.y {
+                        cells.entry((x, y, encounter.room_min.floor)).or_insert(100);
+                    }
+                }
+            }
             for member in &encounter.players {
                 for p in [member.from, member.to] {
                     cells.entry((p.x, p.y, p.floor)).or_insert(100);
@@ -236,6 +244,45 @@ async fn drive_ritual(
     Ok(Some(king))
 }
 
+/// Krule, Osam, Azaram and Scarlett spawn from their source lever; the journey
+/// leaves the player on its first staging tile.
+async fn pull_boss_lever(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    rows: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
+    boss: &str,
+) -> TestResult<crate::foundation::ExactActorRef> {
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    let short = boss.rsplit('_').next().ok_or("boss name")?;
+    let name = match boss {
+        "scarlett_etzel" => "scarlett-lever".to_owned(),
+        _ => format!("{short}-lever"),
+    };
+    let lever = callback(rows, &name)?;
+    let at = lever.selector.position.ok_or("lever")?;
+    let appearance = lever.selector.appearance.ok_or("lever appearance")?;
+    assert_eq!(
+        use_at(owner, a, at, appearance).await?,
+        UseDisposition::Committed
+    );
+    let actor = ritual_actor(owner, boss).await?;
+    if boss == "scarlett_etzel" {
+        // The mirror puzzle that opens her is covered by grave_danger_tests.
+        owner
+            .runtime
+            .lock()
+            .await
+            .set_encounter_damage_rule(
+                actor,
+                oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule::Reduction {
+                    percent: 0,
+                },
+            )
+            .map_err(debug)?;
+    }
+    Ok(actor)
+}
+
 async fn ritual_actor(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     creature: &str,
@@ -347,7 +394,10 @@ pub(super) async fn exercise(
                 .any(|part| row.key.contains(part))
         })
         .count();
-    assert_eq!((rows.len() - ritual, ritual), (22, 21));
+    // Entry, twelve surveys, five knight passages, four source boss levers, the Zelos
+    // passage, Cobra, the Scarlett wall and passage, the reward, and thirteen ways
+    // back on the city graves and the Zelos door (seven returns, six onward).
+    assert_eq!((rows.len() - ritual, ritual), (40, 21));
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())
@@ -534,9 +584,14 @@ pub(super) async fn exercise(
             } else {
                 return Ok(());
             }
-        } else {
-            let at = objective.guardian.as_ref().ok_or("guardian")?.position;
+        } else if let Some(at) = objective
+            .guardian
+            .as_ref()
+            .map(|guardian| guardian.position)
+        {
             guardian(owner, at).await?.ok_or("earned native boss")?
+        } else {
+            pull_boss_lever(owner, a, &rows, name).await?
         };
         if past_scarlett_objective && *name == "scarlett_etzel" {
             let mut tx = h.pool.begin().await?;
