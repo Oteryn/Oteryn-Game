@@ -671,6 +671,7 @@ fn read_damage_evidence(
 ) -> TestResult<CommittedDamage> {
     let mut observed = None;
     let mut armor_blocked = None;
+    let mut energy = false;
     for line in reader.lines() {
         let line = line?;
         let fields = line.strip_prefix(marker).or_else(|| {
@@ -692,9 +693,13 @@ fn read_damage_evidence(
         let (after, modifiers) = after
             .split_once(" critical=")
             .ok_or("C12 critical observation missing")?;
-        let (critical, committed) = modifiers
-            .split_once(" element=physical committed=")
-            .ok_or("C12 physical committed HP loss missing")?;
+        // Greater Tiger Clash takes the elemental bond of the held fist weapon: energy with item
+        // 50271, physical with a weapon that has none (dispatch `monk_weapon_element`).
+        let physical = modifiers.split_once(" element=physical committed=");
+        energy = physical.is_none();
+        let (critical, committed) = physical
+            .or_else(|| modifiers.split_once(" element=energy committed="))
+            .ok_or_else(|| format!("C12 physical or energy committed HP loss missing: {line}"))?;
         let (committed, hits) = committed
             .split_once(" committed_hits=")
             .ok_or("C12 committed hit count missing")?;
@@ -767,15 +772,22 @@ fn read_damage_evidence(
         expected
     } else {
         let blocked = armor_blocked.ok_or("C12 authored armor draw absent")?;
-        if !(10..=19).contains(&blocked) {
-            return Err(format!("C12 Tarantula armor 20 cannot block {blocked}").into());
+        // A Monk spender with an elemental bond skips the armor of its target (dispatch
+        // `ordinary_combat`, `block_armor`), so the Tarantula's armor 20 takes nothing away.
+        if blocked != 0 {
+            return Err(format!("C12 bond spell lost {blocked} damage to Tarantula armor").into());
         }
-        // The authored Tarantula has 4/5 percent mitigation and zero physical resistance.
-        expected
-            .saturating_sub(blocked)
+        // The authored Tarantula has 4/5 percent mitigation, zero physical resistance and 10
+        // percent energy resistance, which the server applies last and rounds.
+        let mitigated = expected
             .checked_mul(124)
             .ok_or("C12 mitigation overflow")?
-            / 125
+            / 125;
+        if energy {
+            (mitigated * 9 + 5) / 10
+        } else {
+            mitigated
+        }
     };
     if committed != expected {
         return Err(format!("C12 committed HP loss {committed} differs from downstream damage {expected} for {damage:?}").into());
@@ -788,12 +800,12 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
     let marker = "SEAM_EVIDENCE c12_base_damage ";
     let sample = |after| {
         format!(
-            "{marker}before=50 after={after} critical=false element=physical committed=40 committed_hits=1 augment_bps=800 armor_blocked=13"
+            "{marker}before=50 after={after} critical=false element=physical committed=53 committed_hits=1 augment_bps=800 armor_blocked=0"
         )
     };
     assert_eq!(
         read_damage_evidence(sample(54).as_bytes(), marker, 800, false)?.committed,
-        40
+        53
     );
     let structured = sample(54).replacen(
         marker,
@@ -802,10 +814,16 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
     );
     assert_eq!(
         read_damage_evidence(structured.as_bytes(), marker, 800, false)?.committed,
-        40
+        53
     );
     assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false).is_err());
-    let wrong_hp = sample(54).replace("committed=40 ", "committed=39 ");
+    // 53 after mitigation, 47.7 after the energy resistance.
+    let energy = sample(54).replace("physical committed=53", "energy committed=48");
+    assert_eq!(
+        read_damage_evidence(energy.as_bytes(), marker, 800, false)?.committed,
+        48
+    );
+    let wrong_hp = sample(54).replace("committed=53 ", "committed=52 ");
     assert!(read_damage_evidence(wrong_hp.as_bytes(), marker, 800, false).is_err());
     Ok(())
 }
