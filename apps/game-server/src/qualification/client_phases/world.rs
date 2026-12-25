@@ -3732,11 +3732,17 @@ pub(super) async fn journeys(
         }
     }
     // The core/profile pair has not inherited packet movement, loot or death.
-    if !groups.runs("core") {
+    if !groups.runs("corerows") {
         evidence("e2e_groups core=skipped");
         return packets_released.and(sweeps);
     }
-    let profile_result = profile_journey(clients, world, &bytes, &metadata.spawns).await;
+    // `corerows` alone leaves out the long map walk; `core` always runs both.
+    let profile_result = if groups.runs("core") {
+        profile_journey(clients, world, &bytes, &metadata.spawns).await
+    } else {
+        evidence("e2e_groups core-profile=skipped");
+        Ok(())
+    };
     if let Err(error) = &profile_result {
         evidence(&format!("world_profile state=failed error={error}"));
         // The profile peer can still occupy the cell used by core's saved-position check.
