@@ -2873,7 +2873,7 @@ async fn prepare_phoenix(
     if after != held {
         return Err(format!("Phoenix preparation changed blessings: {held:?}->{after:?}").into());
     }
-    unchanged_holdings(client, &owned, "Phoenix preparation is free but changed holdings").await
+    unchanged_holdings(client, &owned, "the free Phoenix preparation cost something").await
 }
 
 async fn buy_blessing(
