@@ -466,39 +466,68 @@ impl DurabilityRoot {
                     )
                     .fetch_one(&mut **tx)
                     .await?;
-                    let bound = COMBAT01_CORPSES_PER_SCOPE
-                        + usize::try_from(super::super::item_mint::KOSHEI_REMAINS_HEADROOM)
-                            .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let mut rows = sqlx::query(
-                            "SELECT g.item_instance_id::text, r.materialized_at, game_corpse_retirement_deadline(g.item_instance_id) AS deadline, i.definition_family, i.definition_production_key, i.definition_revision_ref, \
-                                    game_item_loop_native_corpse_source(g.item_instance_id) AS native_corpse_custody, \
-                                    CASE WHEN game_item_loop_drop_ref(g.corpse_ref) THEN g.spatial_position END AS loop_ground_spatial_position \
-                               FROM game_item_ground_locations g \
-                               JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
-                               JOIN game_item_instances i ON i.item_instance_id = g.item_instance_id \
-                              WHERE g.world_id = encode($1,'hex')::uuid \
-                                AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid \
-                                AND g.scope_kind = $5 AND g.instance_id IS NOT DISTINCT FROM encode($6,'hex')::uuid \
-                                AND r.loot_purpose_key = $3 AND r.draw_ordinal = 0 \
-                                AND i.lifecycle = 1 AND r.transaction_id=i.minted_transaction_id \
+                    // Every kind of corpse has room on the page, so it is complete.
+                    let bound = super::super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX
+                        + super::super::item_mint::PERMANENT_REMAINS_MAX
+                        + super::super::item_mint::KOSHEI_REMAINS_HEADROOM
+                        + PLAYER_CORPSES_ON_PAGE;
+                    // Corpses of one kind last equally long, so the deadline is asked once for
+                    // each kind and not for thousands of bodies: the kind is everything that
+                    // `game_corpse_retirement_deadline` looks at but the time of the MINT. Only
+                    // the body of a player has a deadline by its own content.
+                    let rows = sqlx::query(
+                        "WITH live AS MATERIALIZED ( \
+                           SELECT g.item_instance_id AS item, g.corpse_ref, g.spatial_position, \
+                                  r.materialized_at, r.loot_table_family AS family, \
+                                  r.loot_table_production_key AS source, r.ordinary_corpse_policy AS policy, \
+                                  r.loot_table_family IS NOT DISTINCT FROM 'PlayerDeath' AS player, \
+                                  i.definition_family, i.definition_production_key, i.definition_revision_ref, \
+                                  EXISTS (SELECT 1 FROM game_spell_field_temporal_schedules s \
+                                           WHERE s.item_instance_id=r.item_instance_id \
+                                             AND s.source_transaction_id=r.transaction_id \
+                                             AND s.source_ordinal=0 AND s.source_stage=1) AS staged \
+                             FROM game_item_ground_locations g \
+                             JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
+                             JOIN game_item_instances i ON i.item_instance_id = g.item_instance_id \
+                            WHERE g.world_id = encode($1,'hex')::uuid \
+                              AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid \
+                              AND g.scope_kind = $5 AND g.instance_id IS NOT DISTINCT FROM encode($6,'hex')::uuid \
+                              AND r.loot_purpose_key = $3 AND r.draw_ordinal = 0 \
+                              AND i.lifecycle = 1 AND r.transaction_id=i.minted_transaction_id \
                               AND ($7::bytea IS NULL OR g.item_instance_id=encode($7,'hex')::uuid) \
-                              ORDER BY deadline NULLS LAST, r.materialized_at, g.item_instance_id \
-                              LIMIT $4",
-                        )
-                        .bind(scope.world_id().as_bytes().as_slice())
-                        .bind(scope.channel_id().map(|id| id.as_bytes().to_vec()))
-                        .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
-                        .bind(i64::try_from(bound + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
-                        .bind(scope_kind(scope))
-                        .bind(scope.instance_id().map(|id| id.to_vec()))
-                        .bind(item.map(|id| id.to_vec()))
-                        .fetch_all(&mut **tx)
-                        .await?;
-                    let complete = rows.len() <= bound;
-                    rows.truncate(bound);
-                    let mut corpses = Vec::with_capacity(rows.len());
-                    for row in &rows {
-                        corpses.push(CorpseDecayDeadline {
+                         ), kinds AS MATERIALIZED ( \
+                           SELECT live.*, dense_rank() OVER (ORDER BY family, source, policy, staged) AS kind, \
+                                  row_number() OVER (PARTITION BY family, source, policy, staged) AS nth \
+                             FROM live \
+                         ), lifetimes AS MATERIALIZED ( \
+                           SELECT kind, game_corpse_retirement_deadline(item)-materialized_at AS lasts \
+                             FROM kinds WHERE nth = 1 AND NOT player \
+                         ) \
+                         SELECT item::text AS item_instance_id, materialized_at, \
+                                CASE WHEN player THEN game_corpse_retirement_deadline(item) \
+                                     ELSE materialized_at+lasts END AS deadline, \
+                                definition_family, definition_production_key, definition_revision_ref, \
+                                NOT player AND definition_production_key<>'oteryn:item.tibia.i4378' \
+                                  AND NOT (source='oteryn:item.tibia.i7535' \
+                                           AND definition_production_key='oteryn:item.tibia.i7540') AS counted, \
+                                CASE WHEN game_item_loop_drop_ref(corpse_ref) \
+                                     THEN game_item_loop_native_corpse_source(item) ELSE false END AS native_corpse_custody, \
+                                CASE WHEN game_item_loop_drop_ref(corpse_ref) THEN spatial_position END AS loop_ground_spatial_position \
+                           FROM kinds LEFT JOIN lifetimes USING (kind) \
+                          ORDER BY deadline NULLS LAST, materialized_at, item \
+                          LIMIT $4",
+                    )
+                    .bind(scope.world_id().as_bytes().as_slice())
+                    .bind(scope.channel_id().map(|id| id.as_bytes().to_vec()))
+                    .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
+                    .bind(bound + 1)
+                    .bind(scope_kind(scope))
+                    .bind(scope.instance_id().map(|id| id.to_vec()))
+                    .bind(item.map(|id| id.to_vec()))
+                    // Decoded before they are collected: a raw row keeps its share of the root's
+                    // wire budget.
+                    .map(|row| -> std::result::Result<_, DurabilityError> {
+                        let corpse = CorpseDecayDeadline {
                             corpse_item_instance_id: uuid_text(row.try_get("item_instance_id")?)?,
                             definition: super::super::item_mint::TypedDefinitionRef {
                                 family: row.try_get("definition_family")?,
@@ -509,12 +538,25 @@ impl DurabilityRoot {
                             decay_at_unix_ms: row.try_get("deadline")?,
                             loop_ground_spatial_position: row.try_get("loop_ground_spatial_position")?,
                             native_corpse_custody: row.try_get("native_corpse_custody")?,
-                        });
+                        };
+                        Ok((corpse, row.try_get::<bool, _>("counted")?))
+                    })
+                    .fetch_all(&mut **tx)
+                    .await?;
+                    let bound =
+                        usize::try_from(bound).map_err(|_| DurabilityError::InvalidStoredState)?;
+                    let complete = rows.len() <= bound;
+                    let (mut corpses, mut counted) = (Vec::with_capacity(rows.len()), 0);
+                    for row in rows.into_iter().take(bound) {
+                        let (corpse, has_a_place) = row?;
+                        counted += usize::from(has_a_place);
+                        corpses.push(corpse);
                     }
                     corpses.sort_by_key(|row| (row.materialized_at_unix_ms, row.corpse_item_instance_id));
                     Ok(Ok(CorpseDecaySchedule {
                         database_now_unix_ms,
                         complete,
+                        counted,
                         corpses,
                     }))
                 })

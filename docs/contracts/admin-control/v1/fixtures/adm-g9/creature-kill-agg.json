@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "event_id": "01900000-005c-7000-8000-00000000005c",
+  "occurred_at_ms": 1796625000000,
+  "kind": "CREATURE_KILL_AGG",
+  "actor": null,
+  "session": null,
+  "payload": { "creature_key": "oteryn:creature.rat", "count": 12 }
+}

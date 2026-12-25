@@ -3474,8 +3474,8 @@ impl DurabilityRoot {
                     // A committed corpse retains its MINT provenance when
                     // an exact subsequent drop supplies its Ground custody.
                     // The combined cap covers ordinary drops, fields, and all live corpses.
-                    // Migration 3332 also reserves up to 20,000 permanent butterfly remains.
-                    let bound = 20_000 + ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + super::item_mint::KOSHEI_REMAINS_HEADROOM;
+                    // Migration 3332 also reserves room for permanent butterfly remains.
+                    let bound = super::item_mint::PERMANENT_REMAINS_MAX + ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + super::item_mint::KOSHEI_REMAINS_HEADROOM;
                     let rows = sqlx::query(
                             "SELECT i.item_instance_id::text, i.world_id::text, g.channel_id::text, g.scope_kind, g.instance_id::text, \
                                     i.definition_family, i.definition_production_key, \

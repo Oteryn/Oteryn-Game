@@ -800,7 +800,7 @@ impl LoopGroundCache {
     pub(super) fn reconcile_ground_corpses(
         &self,
         scope: crate::foundation::RuntimeScopeRefV1,
-        live: &[[u8; 16]],
+        live: &std::collections::BTreeSet<[u8; 16]>,
     ) {
         if let Ok(mut state) = self.state.lock()
             && state.current.as_ref().is_some_and(|current| {
@@ -810,6 +810,20 @@ impl LoopGroundCache {
                         .iter()
                         .chain(&current.player_corpses)
                         .any(|item| !live.contains(item))
+            })
+        {
+            state.epoch = state.epoch.wrapping_add(1);
+            state.current = None;
+        }
+    }
+
+    /// The Ground is read again if the last read has one of `gone`.
+    pub(super) fn forget_corpses(&self, gone: &std::collections::BTreeSet<[u8; 16]>) {
+        if let Ok(mut state) = self.state.lock()
+            && state.current.as_ref().is_some_and(|current| {
+                gone.iter().any(|item| {
+                    current.ground_corpses.contains(item) || current.player_corpses.contains(item)
+                })
             })
         {
             state.epoch = state.epoch.wrapping_add(1);

@@ -2327,6 +2327,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => None,
         };
+        // The tool proves its corpse by the stored rows.
+        if let Some(corpse) = corpse
+            && !self.states.corpse_is_stored(corpse).await
+        {
+            return Ok(Some(UseOutcome::rejected()));
+        }
         if corpse.is_some() || matches!(source, Some(item_view::ItemKey::Instance(_))) {
             return self
                 .use_carried_quest_item(actor, command, &intent, source, corpse, views, false)

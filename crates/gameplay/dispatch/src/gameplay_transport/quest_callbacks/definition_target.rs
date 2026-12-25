@@ -621,10 +621,7 @@ fn bound_corpse(
 ) -> Option<crate::foundation::VisibleRuntimeCorpse> {
     use super::super::item_view::ItemKey;
     match key {
-        ItemKey::Instance(item) => runtime
-            .visible_corpses()
-            .into_iter()
-            .find(|corpse| corpse.item.item_instance_id == item),
+        ItemKey::Instance(item) => runtime.visible_corpse_item(item),
         ItemKey::Entity(identity) => runtime.bound_corpse(identity),
         _ => None,
     }

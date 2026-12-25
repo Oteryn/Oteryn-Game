@@ -60,6 +60,7 @@ mod channel_actor_position_tests;
 
 mod continuity;
 
+mod corpse_store;
 mod corpse_views;
 
 mod creature_heal;
@@ -249,7 +250,7 @@ pub use runtime_actor_conditions::{
 use runtime_actor_conditions::{CreatureCommitState, PlayerRuntimeState};
 
 pub use actor_memos::ActorMemoTable;
-use corpse_views::CorpseItemBinding;
+pub use corpse_store::CorpseProjections;
 pub use corpse_views::RuntimeCorpseItem;
 pub use corpse_views::VisibleRuntimeCorpse;
 pub use creature_heal::CreatureSelfHealLedger;
@@ -1020,20 +1021,17 @@ pub struct ChannelActorCarrier {
     operator_spawn: Option<operator_spawn::PendingOperatorSpawn>,
     /// Canonical physical tile insertion ordinal; boxed actor state retains membership order.
     tile_entry_counter: u64,
-    /// AI-2 (GAME-AI-01 §4.1: "the carrier's current one-creature limit ...
-    /// is lifted to this envelope in AI-2"): one committed death per creature
-    /// generation, keyed by that creature's own `ExactActorRef`. Bounded by
-    /// `slots.len()` itself -- no more than one dead-but-not-yet-removed
-    /// creature can exist per slot, so this can never exceed total capacity.
-    /// `remove` prunes an actor's entry so it never outlives its slot.
-    pub corpse_projections: Vec<RuntimeCorpseProjection>,
-    /// D2b: the memoized XP reward occurrence of each committed death, minted
-    /// once per (dead actor, Character), up to 50 principals per death (D109).
-    /// Entries share the bound and pruning of `corpse_projections`. A
+    /// One committed death per creature generation, keyed by that creature's own
+    /// `ExactActorRef`, with the corpse Item bound to it
+    /// ([`ChannelRuntimeV1::bind_corpse_item`]). It outlives the slot of the creature and is
+    /// bounded by `MAX_RETAINED_CORPSE_PROJECTIONS`.
+    ///
+    /// D2b: with it go the memoized XP reward occurrences of the death, minted
+    /// once per (dead actor, Character), up to 50 principals per death (D109). A
     /// fresh carrier is bootstrapped per ownership generation, so this is
     /// never initialized from a prior generation: a scope move drops whatever
     /// was pending here rather than reusing or duplicating it (D52).
-    death_reward_occurrences: Vec<DeathRewardOccurrence>,
+    pub corpse_projections: CorpseProjections,
     /// AI-2 (§4.3, D116): realized spawn sources and their per-cell live/
     /// pending/retry state for this carrier's ownership generation. Kept in strictly
     /// ascending source order, so a source is found by binary search (`spawn_index`) and
@@ -1059,9 +1057,6 @@ pub struct ChannelActorCarrier {
     /// reserved at bootstrap for every slot, so taking a slot never reallocates it; `remove`, the
     /// companion rollback and the spawn rollbacks keep it equal to those slots (Codex 4178855592).
     occupied: Vec<u32>,
-    /// MAP-ITEM-REF-1 Part B: the corpse Item bound to each retained corpse projection, at most
-    /// one per projection; [`ChannelRuntimeV1::bind_corpse_item`] drops the evicted ones.
-    corpse_item_bindings: Vec<CorpseItemBinding>,
     /// Codex 4248192466 (LOOT-LIVE-1): the killed actors whose retained corpse projection an
     /// accepted, not yet final kill settlement still binds to. A pinned projection is never
     /// evicted ([`ChannelRuntimeV1::pin_corpse_projection`]); at most
@@ -1194,20 +1189,17 @@ pub const AI01_SPAWN_POPULATION_MAX: usize = 4;
 /// AI01-SPAWN-OCCUPANCY-RETRIES (AI-RL-13): retries per creature per respawn window.
 pub const AI01_SPAWN_OCCUPANCY_RETRIES_MAX: u8 = 3;
 
-/// Bounded FIFO retention for `corpse_projections`/`death_reward_occurrences`, which
-/// deliberately outlive their actor's removed slot (lost-response replay): the fixed D57
-/// envelope of 64 (16 × 4, both factors constant), not the spawn ceilings, so it does not grow
-/// with them. Eviction is a defensive bound against unbounded growth over a long-lived
-/// Channel's respawn cycles.
-const MAX_RETAINED_CORPSE_PROJECTIONS: usize =
-    AI01_SPAWN_SOURCES_PER_SCOPE_MAX * AI01_SPAWN_POPULATION_MAX;
+/// The most retained deaths of `corpse_projections` that nobody pinned. A death outlives the slot
+/// of its creature: its body is shown, and a lost response is answered again. So there is a place
+/// for every body of a Channel, the 32,768 that lie in memory alone and the 8,192 that the store
+/// may have. The oldest death without a body on the Ground goes first.
+const MAX_RETAINED_CORPSE_PROJECTIONS: usize = 32_768 + 8_192;
 
 /// Codex 4248192466 (LOOT-LIVE-1): the most corpse projections pinned against eviction at once,
-/// one per unsettled kill of KILLRW-RL-01 (64, `gameplay_transport::kill_reward`). The bound of
-/// `MAX_RETAINED_CORPSE_PROJECTIONS` applies to the unpinned projections only, so
-/// `corpse_projections` holds at most 128 ordinary projections, plus the canonical FIFO's
-/// one independently pinned uncredited source corpse.
-const MAX_PINNED_CORPSE_PROJECTIONS: usize = MAX_RETAINED_CORPSE_PROJECTIONS;
+/// one per unsettled kill of KILLRW-RL-01 (64, `gameplay_transport::kill_reward`). They come on
+/// top of `MAX_RETAINED_CORPSE_PROJECTIONS`, and so does the canonical FIFO's one independently
+/// pinned uncredited source corpse.
+const MAX_PINNED_CORPSE_PROJECTIONS: usize = 64;
 
 /// Outcome of a first-entry position initialization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1907,8 +1899,7 @@ impl ChannelActorCarrier {
             encounter_spawn_claims: Vec::new(),
             operator_spawn: None,
             tile_entry_counter: 0,
-            corpse_projections: Vec::new(),
-            death_reward_occurrences: Vec::new(),
+            corpse_projections: CorpseProjections::new(MAX_RETAINED_CORPSE_PROJECTIONS),
             spawns: Vec::new().into(),
             spawn_kill_gates: Vec::new(),
             native_summons: NativeSummonLinks::default(),
@@ -1920,7 +1911,6 @@ impl ChannelActorCarrier {
             fence_transitions: 0,
             attackers: Vec::new(),
             occupied,
-            corpse_item_bindings: Vec::new(),
             corpse_projection_pins: Vec::new(),
             source_corpse_projection_pin: None,
             soulpit: None,

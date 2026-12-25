@@ -5593,7 +5593,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     }
                     // A busy holder fails fast here: this settle holds the Channel
                     // spell lane, so the kill is requeued and retried by the next drain.
-                    let active = match corpse_facts {
+                    let active = match &corpse_facts {
                         Some(facts) => facts.wealth_duplex,
                         None => admission
                             .root
@@ -5771,6 +5771,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     matches!(outcome.rewards.loot, Ok(Some(_))),
                     &outcome.rewards.committed_loot,
                 )
+                .await;
+            admission
+                .count_settled_kill(&entry, &outcome.rewards.committed_loot)
                 .await;
             if !party_was_settled && let Ok(xp) = &outcome.rewards.xp {
                 let award = match xp {
