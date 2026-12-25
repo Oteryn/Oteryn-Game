@@ -477,7 +477,7 @@ async fn furniture_action(
             return Err(format!(
                 "step-3 furniture {action:?} refused Stale, but the list still gives revision={} acl_revision={} \
                  handle={handle:?}: nothing was stale. The server also answers Stale for a failed or busy \
-                 durable write; see event=house_wrap_failed in the node log",
+                 durable write; see house_wrap_failed in the node log",
                 request.expected_revision, request.acl_revision
             )
             .into());
