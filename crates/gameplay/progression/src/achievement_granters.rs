@@ -84,6 +84,16 @@ pub const NOTHING_CAN_STOP_ME: Counted = Counted {
     key: "oteryn:achievement/nothing_can_stop_me",
     total: 100,
 };
+/// Crystal data-global/scripts/lib/register_actions.lua:432.
+pub const GOLD_DIGGER: Counted = Counted {
+    key: "oteryn:achievement/gold_digger",
+    total: 100,
+};
+/// Crystal data-global/scripts/lib/register_actions.lua:420.
+pub const THE_UNDERTAKER: Counted = Counted {
+    key: "oteryn:achievement/the_undertaker",
+    total: 500,
+};
 pub const SANTAS_LIL_HELPER: Counted = Counted {
     key: "oteryn:achievement/santa_s_li_l_helper",
     total: 25,
@@ -115,6 +125,21 @@ pub fn christmas_bundle(key: &str) -> Option<Counted> {
     .then_some(SANTAS_LIL_HELPER)
 }
 
+/// A shovel, or a Secret Agent tool used as one, opened a pile of the donor's `holes` list
+/// (Crystal data-global/scripts/lib/register_actions.lua:6,411-420). A pick does not count.
+pub fn stone_pile(tool_key: &str, before: u32, after: u32) -> Option<Counted> {
+    (matches!(
+        tool_key,
+        "oteryn:item.tibia.i3457"
+            | "oteryn:item.tibia.i5710"
+            | "oteryn:item.tibia.i9594"
+            | "oteryn:item.tibia.i9596"
+            | "oteryn:item.tibia.i9598"
+    ) && matches!(before, 593 | 606 | 608 | 867 | 21341)
+        && before.checked_add(1) == Some(after))
+    .then_some(THE_UNDERTAKER)
+}
+
 /// Classify a successful, owner-validated gathering outcome. The existing gathering
 /// rules own the permitted tool/target pairs and their yield; this is not a second
 /// admission table. An unsuccessful corpse attempt and an unfinished ice sculpture
@@ -135,6 +160,17 @@ pub fn gathering(tool_key: &str, yield_item: Option<u16>) -> Option<Counted> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_shovel_on_a_stone_pile_counts_for_the_undertaker() {
+        let shovel = "oteryn:item.tibia.i3457";
+        for pile in [593, 606, 608, 867, 21341] {
+            assert_eq!(stone_pile(shovel, pile, pile + 1), Some(THE_UNDERTAKER));
+            assert_eq!(stone_pile("oteryn:item.tibia.i3456", pile, pile + 1), None);
+        }
+        assert_eq!(stone_pile(shovel, 231, 615), None);
+        assert_eq!(stone_pile(shovel, 7749, 594), None);
+    }
 
     #[test]
     fn p11_both_rods_distinguish_common_and_all_three_rare_fish() {
@@ -201,6 +237,8 @@ mod tests {
             (POLISHER, "Polisher", 1000),
             (COLD_AS_ICE, "Cold as Ice", 10),
             (COOKIE_MONSTER, "Cookie Monster", 20),
+            (GOLD_DIGGER, "Gold Digger", 100),
+            (THE_UNDERTAKER, "The Undertaker", 500),
             (HAPPY_FARMER, "Happy Farmer", 200),
             (HIGH_FLYER, "High-Flyer", 1000),
             (JINX, "Jinx", 500),
