@@ -31,6 +31,7 @@ pub(in crate::gameplay_transport) enum SavedHouseJoinPause {
     BeforeIssue,
     AfterCommit,
     AfterPlacement,
+    BeforeViews,
 }
 
 #[cfg(test)]
