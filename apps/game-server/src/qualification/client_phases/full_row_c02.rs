@@ -832,7 +832,7 @@ async fn keep_in_range(
     let goal = tile(at)?;
     let path = route(world, tile(here)?, |tile| {
         tile.floor == goal.floor
-            && i32::from(tile.x.abs_diff(goal.x).max(tile.y.abs_diff(goal.y))) <= WEAPON_RANGE - 1
+            && i32::from(tile.x.abs_diff(goal.x).max(tile.y.abs_diff(goal.y))) < WEAPON_RANGE
     });
     if let Some(direction) = path.as_deref().and_then(<[_]>::first) {
         walk(client, world, &[*direction]).await?;
