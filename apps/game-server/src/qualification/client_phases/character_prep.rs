@@ -169,6 +169,64 @@ pub(super) async fn command_unless_busy(
     }
 }
 
+/// One item move with its raw reply payload and the time the answer took. The typed outcome
+/// folds a busy refusal into Rejected (session_commands.rs, `exchange_move`), so the raw reply
+/// tells them apart. Busy moved nothing: the same move is sent again.
+pub(super) async fn move_item_unless_busy(
+    client: &mut DevClientSession,
+    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let sent = tokio::time::Instant::now();
+        client.session_mut().capture_command_result();
+        let moved = client.move_item(intent).await?;
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("item move result frame was not retained")?;
+        let (_, reply) =
+            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+        if is_busy_refusal(reply.status, &reply.payload) && tokio::time::Instant::now() < until {
+            evidence(&format!(
+                "ITEM_MOVE busy source={:?}, sent again",
+                intent.source
+            ));
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        return Ok((moved, reply.payload, sent.elapsed().as_millis()));
+    }
+}
+
+/// The equipment toggle, repeated on a busy reply in the same way.
+pub(super) async fn equip_unless_busy(
+    client: &mut DevClientSession,
+    definition: std::num::NonZeroU32,
+) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let sent = tokio::time::Instant::now();
+        client.session_mut().capture_command_result();
+        let moved = client
+            .session_mut()
+            .equip_item_definition(definition)
+            .await?;
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("equip result frame was not retained")?;
+        let (_, reply) =
+            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+        if is_busy_refusal(reply.status, &reply.payload) && tokio::time::Instant::now() < until {
+            evidence(&format!("EQUIP busy definition={definition}, sent again"));
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        return Ok((moved, reply.payload, sent.elapsed().as_millis()));
+    }
+}
+
 /// USE one carried item. A busy refusal changed nothing, so the same USE is sent again within
 /// `limit`. Any other answer, a typed `Rejected` included, is returned as it came, with the
 /// moment its own USE was sent.

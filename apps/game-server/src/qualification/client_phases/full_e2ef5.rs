@@ -3271,7 +3271,7 @@ async fn hold_bow(client: &mut DevClientSession) -> TestResult {
         })
         .map(|entry| entry.handle)
         .ok_or("seeded bow absent from the backpack")?;
-    let (moved, payload, answered_ms) = move_item_unless_busy(
+    let (moved, payload, answered_ms) = character_prep::move_item_unless_busy(
         client,
         &ItemMoveIntent {
             source,
@@ -3299,38 +3299,6 @@ async fn hold_bow(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-/// One item move with its raw reply payload and the time the answer took. The typed outcome
-/// folds a busy refusal into Rejected (session_commands.rs, `exchange_move`), so the raw reply
-/// tells them apart. Busy moved nothing: the same move is sent again.
-async fn move_item_unless_busy(
-    client: &mut DevClientSession,
-    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
-) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
-    let until = tokio::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        let sent = tokio::time::Instant::now();
-        client.session_mut().capture_command_result();
-        let moved = client.move_item(intent).await?;
-        let frame = client
-            .session_mut()
-            .take_command_result_capture()
-            .ok_or("item move result frame was not retained")?;
-        let (_, reply) =
-            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
-        if character_prep::is_busy_refusal(reply.status, &reply.payload)
-            && tokio::time::Instant::now() < until
-        {
-            evidence(&format!(
-                "ITEM_MOVE busy source={:?}, sent again",
-                intent.source
-            ));
-            client.service_liveness(Duration::from_millis(250)).await?;
-            continue;
-        }
-        return Ok((moved, reply.payload, sent.elapsed().as_millis()));
-    }
-}
-
 /// Moves the worn items of the starter kit into the main backpack. The move result can arrive
 /// before the inventory delta, and a move can give the other hand item a new handle. So each
 /// move waits until fewer items are held and then reads the handles again.
@@ -3352,7 +3320,7 @@ pub(super) async fn unequip(
         // A refusal fails with its payload and the time it took; the server logs neither a save
         // that is behind (routing/item_move.rs:258, after 600 ms) nor a refusal of the equipment
         // owner (equipment_move.rs:751).
-        let (moved, payload, answered_ms) = move_item_unless_busy(
+        let (moved, payload, answered_ms) = character_prep::move_item_unless_busy(
             client,
             &ItemMoveIntent {
                 source,

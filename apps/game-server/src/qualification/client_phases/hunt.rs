@@ -300,14 +300,16 @@ pub(super) async fn hunt_with_loot(
             .filter(|entry| entry.item_definition_ref == item.item_definition_ref)
             .map(|entry| u64::from(entry.count.get()))
             .sum::<u64>();
-        let moved = client
-            .move_item(&oteryn_dev_client::ItemMoveIntent {
+        let (moved, payload, _) = character_prep::move_item_unless_busy(
+            client,
+            &oteryn_dev_client::ItemMoveIntent {
                 source: item.handle,
                 destination: oteryn_dev_client::ItemMoveDestination::MainBackpack,
-            })
-            .await?;
+            },
+        )
+        .await?;
         if moved.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved {
-            return Err(format!("hunt loot move: {moved:?}").into());
+            return Err(format!("hunt loot move: {moved:?} payload={payload:?}").into());
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {

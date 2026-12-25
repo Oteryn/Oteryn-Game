@@ -5461,12 +5461,9 @@ async fn equipment_move(
     if already == equip {
         return Err("equipment toggle precondition mismatch".into());
     }
-    let result = client
-        .session_mut()
-        .equip_item_definition(definition)
-        .await?;
+    let (result, payload, _) = character_prep::equip_unless_busy(client, definition).await?;
     if result.outcome != native::item_view::ItemMoveOutcome::Moved {
-        return Err(format!("ordinary equipment toggle refused:{result:?}").into());
+        return Err(format!("ordinary equipment toggle refused:{result:?} payload={payload:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
