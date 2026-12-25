@@ -240,8 +240,9 @@ fn f_p11_sleeping_dragon_refuses_ineligible_dreams_and_rolls_back_failed_wayfare
         }
         complete_and_read_notice(&mut owner, admitted, dragon, finale, &last["messages"]).await?;
         // Dropping the transport can cancel a liveness read. The isolated
-        // harness needs its normal readiness pass before issuing more commands.
-        super::super::maintain_ready(&h.root).await?;
+        // harness needs its normal readiness pass before issuing more commands. The holder of
+        // that read is still on its way back here, so wait for it instead of asking once.
+        h.root.maintain_ready_once().await.map_err(debug)?;
         assert_eq!(counts(&h).await?, (1, 1, 1));
         assert_eq!(
             progress(&owner, &admitted, &authority, quest::QUESTLINE).await?,

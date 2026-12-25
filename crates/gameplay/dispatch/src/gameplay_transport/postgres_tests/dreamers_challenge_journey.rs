@@ -574,15 +574,11 @@ impl Journey<'_, '_, '_> {
         self.check("terminal command replay").await?;
         self.terminal_receipts().await?;
         self.reconnect(npc, id(111)).await?;
-        self.talk(
-            npc,
-            &[
-                ("hi", accepted),
-                ("advancement", NpcIntentDisposition::Rejected),
-            ],
-        )
-        .await?;
-        self.check("fresh command refused after reconnect").await?;
+        // Crystal the_dream_master.lua:70-80 says nothing to "advancement" without a rank, and
+        // the report is done: the word is heard and changes nothing.
+        self.talk(npc, &hand_in).await?;
+        self.check("fresh hand-in unanswered after reconnect")
+            .await?;
         self.terminal_receipts().await?;
         self.hidden_log().await?;
         self.talk(
