@@ -27,6 +27,8 @@ const PREPARATION: character_prep::Seeded = character_prep::Seeded {
     reason: "C12 requires a roll large enough that the authored eight percent changes integer damage.",
 };
 const ITEM_ID: u32 = 50_271;
+/// The Monk starter weapon; content gives it the same energy bond as [`ITEM_ID`].
+const STARTER_WEAPON_ID: u32 = 50_166;
 const ADVENTURERS_STONE: u32 = 16_277;
 pub(super) const GREATER_PROFICIENCY_CATALYST: u32 = 51_589;
 const THAIS: u32 = 8;
@@ -245,7 +247,7 @@ fn content_augment() -> TestResult<u64> {
 struct CreatureProfile {
     health: u64,
     display_name: String,
-    neutral_physical_target: bool,
+    neutral_target: bool,
 }
 
 fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, CreatureProfile>> {
@@ -272,13 +274,15 @@ fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, Creature
                     CreatureProfile {
                         health,
                         display_name: name.to_owned(),
-                        neutral_physical_target: profile["armor"].as_u64() == Some(0)
+                        neutral_target: profile["armor"].as_u64() == Some(0)
                             && profile["mitigation"]["numerator"].as_i64() == Some(0)
                             && profile["speed"].as_u64() == Some(0)
                             && profile["resistances"].as_array().is_none_or(|resistances| {
                                 !resistances.iter().any(|resistance| {
-                                    resistance["damage_type"].as_str() == Some("physical")
-                                        && resistance["percent"]["numerator"].as_i64() != Some(0)
+                                    matches!(
+                                        resistance["damage_type"].as_str(),
+                                        Some("physical" | "energy")
+                                    ) && resistance["percent"]["numerator"].as_i64() != Some(0)
                                 })
                             }),
                     },
@@ -291,6 +295,29 @@ fn creature_profiles() -> TestResult<std::collections::BTreeMap<String, Creature
 
 fn item_ref() -> TestResult<NonZeroU32> {
     provisioning::item_reference(&provisioning::item_index()?, ITEM_ID)
+}
+
+/// The element of a Monk builder or spender. The server reads the elemental bond of the held fist
+/// weapon (dispatch `monk_weapon_element`), whether or not an augment applies: energy with the
+/// starter weapon and with item 50271, physical only without a weapon.
+pub(super) fn held_element(
+    inventory: Option<&items::CharacterInventory>,
+) -> TestResult<&'static str> {
+    let held = inventory
+        .ok_or("C12 inventory absent for the weapon element")?
+        .equipment
+        .iter()
+        .find(|entry| entry.slot == items::EquipmentSlot::RightHand);
+    let Some(held) = held else {
+        return Ok("physical");
+    };
+    let index = provisioning::item_index()?;
+    for id in [STARTER_WEAPON_ID, ITEM_ID] {
+        if provisioning::item_reference(&index, id)? == held.item.item_definition_ref {
+            return Ok("energy");
+        }
+    }
+    Err("C12 held weapon has no known elemental bond".into())
 }
 
 fn equipped_right(client: &DevClientSession, definition: NonZeroU32) -> bool {
@@ -494,7 +521,13 @@ impl Hunt {
         }
         let session = client.join_snapshot().game_session_id;
         let marker = base_damage_marker(session.as_bytes(), outcome.command_id, victim);
-        let paired = committed_base_damage(&self.cast_evidence_log, evidence_start, &marker, bps)?;
+        let paired = committed_base_damage(
+            &self.cast_evidence_log,
+            evidence_start,
+            &marker,
+            bps,
+            held_element(client.inventory())?,
+        )?;
         verify_harmony_evidence(
             &self.cast_evidence_log,
             evidence_start,
@@ -624,6 +657,7 @@ pub(super) fn committed_base_damage(
     start: u64,
     marker: &str,
     bps: u64,
+    element: &str,
 ) -> TestResult<CommittedDamage> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -633,6 +667,7 @@ pub(super) fn committed_base_damage(
         marker,
         bps,
         true,
+        element,
     )
 }
 
@@ -641,6 +676,7 @@ pub(super) fn committed_authored_damage(
     offset: u64,
     marker: &str,
     bps: u64,
+    element: &str,
 ) -> TestResult<CommittedDamage> {
     use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path)?;
@@ -651,6 +687,7 @@ pub(super) fn committed_authored_damage(
         marker,
         bps,
         false,
+        element,
     )
 }
 
@@ -660,7 +697,7 @@ fn read_base_damage(
     marker: &str,
     bps: u64,
 ) -> TestResult<CommittedDamage> {
-    read_damage_evidence(reader, marker, bps, true)
+    read_damage_evidence(reader, marker, bps, true, "physical")
 }
 
 fn read_damage_evidence(
@@ -668,10 +705,11 @@ fn read_damage_evidence(
     marker: &str,
     bps: u64,
     neutral: bool,
+    element: &str,
 ) -> TestResult<CommittedDamage> {
     let mut observed = None;
     let mut armor_blocked = None;
-    let mut energy = false;
+    let expected_loss = format!(" element={element} committed=");
     for line in reader.lines() {
         let line = line?;
         let fields = line.strip_prefix(marker).or_else(|| {
@@ -693,13 +731,9 @@ fn read_damage_evidence(
         let (after, modifiers) = after
             .split_once(" critical=")
             .ok_or("C12 critical observation missing")?;
-        // Greater Tiger Clash takes the elemental bond of the held fist weapon: energy with item
-        // 50271, physical with a weapon that has none (dispatch `monk_weapon_element`).
-        let physical = modifiers.split_once(" element=physical committed=");
-        energy = physical.is_none();
-        let (critical, committed) = physical
-            .or_else(|| modifiers.split_once(" element=energy committed="))
-            .ok_or_else(|| format!("C12 physical or energy committed HP loss missing: {line}"))?;
+        let (critical, committed) = modifiers
+            .split_once(&expected_loss)
+            .ok_or_else(|| format!("C12 {element} committed HP loss missing: {line}"))?;
         let (committed, hits) = committed
             .split_once(" committed_hits=")
             .ok_or("C12 committed hit count missing")?;
@@ -783,7 +817,7 @@ fn read_damage_evidence(
             .checked_mul(124)
             .ok_or("C12 mitigation overflow")?
             / 125;
-        if energy {
+        if element == "energy" {
             (mitigated * 9 + 5) / 10
         } else {
             mitigated
@@ -804,7 +838,7 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
         )
     };
     assert_eq!(
-        read_damage_evidence(sample(54).as_bytes(), marker, 800, false)?.committed,
+        read_damage_evidence(sample(54).as_bytes(), marker, 800, false, "physical")?.committed,
         53
     );
     let structured = sample(54).replacen(
@@ -813,18 +847,21 @@ fn c12_authored_damage_rejects_missing_augment_before_mitigation() -> TestResult
         1,
     );
     assert_eq!(
-        read_damage_evidence(structured.as_bytes(), marker, 800, false)?.committed,
+        read_damage_evidence(structured.as_bytes(), marker, 800, false, "physical")?.committed,
         53
     );
-    assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false).is_err());
+    assert!(read_damage_evidence(sample(50).as_bytes(), marker, 800, false, "physical").is_err());
     // 53 after mitigation, 47.7 after the energy resistance.
     let energy = sample(54).replace("physical committed=53", "energy committed=48");
     assert_eq!(
-        read_damage_evidence(energy.as_bytes(), marker, 800, false)?.committed,
+        read_damage_evidence(energy.as_bytes(), marker, 800, false, "energy")?.committed,
         48
     );
+    // The element of the held weapon is the only one accepted.
+    assert!(read_damage_evidence(energy.as_bytes(), marker, 800, false, "physical").is_err());
+    assert!(read_damage_evidence(sample(54).as_bytes(), marker, 800, false, "energy").is_err());
     let wrong_hp = sample(54).replace("committed=53 ", "committed=52 ");
-    assert!(read_damage_evidence(wrong_hp.as_bytes(), marker, 800, false).is_err());
+    assert!(read_damage_evidence(wrong_hp.as_bytes(), marker, 800, false, "physical").is_err());
     Ok(())
 }
 
@@ -1918,7 +1955,7 @@ fn fixture_target_profile() -> TestResult<CreatureProfile> {
         .ok_or("C12 fixture Magma Crystal absent from authored profiles")?;
     if profile.health != 22_000
         || profile.display_name != "Magma Crystal"
-        || !profile.neutral_physical_target
+        || !profile.neutral_target
     {
         return Err("C12 fixture Magma Crystal authored profile differs".into());
     }
@@ -1926,9 +1963,9 @@ fn fixture_target_profile() -> TestResult<CreatureProfile> {
 }
 
 #[test]
-fn c12_fixture_target_has_no_physical_reduction_or_movement() -> TestResult {
+fn c12_fixture_target_has_no_physical_or_energy_reduction_or_movement() -> TestResult {
     let profile = fixture_target_profile()?;
-    assert!(profile.neutral_physical_target);
+    assert!(profile.neutral_target);
     assert_eq!(profile.health, 22_000);
     Ok(())
 }
@@ -3009,7 +3046,7 @@ mod tests {
 
         let marker = base_damage_marker(&session, 12, victim);
         assert_eq!(
-            committed_base_damage(log.path(), 0, &marker, 800)?,
+            committed_base_damage(log.path(), 0, &marker, 800, "physical")?,
             CommittedDamage {
                 before: 50,
                 augmented: 54,
