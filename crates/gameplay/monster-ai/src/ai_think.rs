@@ -17,6 +17,7 @@ mod movement_attack;
 pub mod movement_goal;
 pub(crate) mod native_profile;
 mod near_players;
+pub mod plans;
 pub mod profile_schedule;
 mod source_target;
 mod source_voice;
@@ -288,6 +289,7 @@ pub struct CreatureAiTable {
     window_started: usize,
     step_timers: Option<creature_steps::StepLane>,
     think_hooks: creature_think_hook::CreatureThinkHooks,
+    plans: plans::ReadyPlans,
 }
 
 impl CreatureAiTable {

@@ -25,7 +25,7 @@ pub struct MonsterPushStep {
 impl MonsterMap {
     pub fn admits_monster_items(&self, at: MovementLocalPosition, push_items: bool) -> bool {
         self.tile(at)
-            .is_some_and(|tile| tile.admits || (push_items && tile.admits_after_item_push))
+            .is_some_and(|tile| tile.admits_monster(push_items))
     }
 
     fn push_effect(&self, runtime: &ChannelRuntimeV1, at: MovementLocalPosition, effect: u16) {
@@ -216,7 +216,7 @@ pub async fn apply_planned_monster_push(
             else {
                 continue;
             };
-            let tile = merge_current_tile(room, content, landing.at, &tile, &items)
+            let tile = merge_current_tile(room, content, landing.at, &tile, &items.items)
                 .ok_or(SpellItemError::Rejected("current tile collision evidence"))?;
             if !tile.ground_clear
                 || tile.source_placement.floor_change

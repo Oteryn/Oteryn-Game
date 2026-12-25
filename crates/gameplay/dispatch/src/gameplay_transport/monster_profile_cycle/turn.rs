@@ -160,6 +160,7 @@ pub(super) async fn run(
     } = turn;
     let binding = runtime.binding();
     let scope = binding.runtime_scope();
+    let turn_facts = facts.clone();
     let mut reads = match (facts, database.as_mut()) {
         (Some(facts), _) => TurnReads::Memory(facts),
         (None, None) => return Err(DurabilityError::Unavailable),
@@ -333,7 +334,23 @@ pub(super) async fn run(
     } else {
         None
     };
+    // What the tasks beside this owner worked out since the last turn, and the facts for the
+    // next questions. Without either the turn works everything out itself.
+    let plans = &mut states.native_profile_pass.plans;
+    let path_world = plans.world(
+        owner.active_generation,
+        runtime,
+        &objects,
+        room,
+        turn_facts.as_ref(),
+    );
     let table = &mut states.monster_melee.creature_ai;
+    table.plan_beside(path_world.is_some());
+    if path_world.is_some()
+        && let Some(answers) = plans.take()
+    {
+        table.take_answers(answers);
+    }
     let empty = std::collections::BTreeSet::new();
     let doors = if matches!(
         room.movement_cells().index(),
@@ -866,6 +883,21 @@ pub(super) async fn run(
     };
     if !reader.map.validate_transaction(runtime).await {
         return Err(crate::durability::DurabilityError::Unavailable);
+    }
+    // Leave the next searches and thinks to the worker pool; this turn does not wait for them.
+    let plans = &mut states.native_profile_pass.plans;
+    if let Some(world) = path_world
+        && plans.idle()
+        && let Some((planner, questions)) = table.questions(
+            runtime,
+            execution_now,
+            &root,
+            &schedule_revisions,
+            candidates,
+            world,
+        )
+    {
+        plans.launch(planner, questions);
     }
     // Keep the Item scope lock until every synchronous consumer ends.
     let mut map = reader.map;

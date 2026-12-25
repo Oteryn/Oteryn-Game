@@ -26,6 +26,23 @@ pub(super) struct PreparedCreatureThink {
     target_disappeared: bool,
 }
 
+impl PreparedCreatureThink {
+    pub(super) const fn sequence(&self) -> u64 {
+        self.report.sequence
+    }
+
+    /// The target of a choice that met no refusal, flight, timed change or lost target.
+    pub(super) fn settled_target(&self) -> Option<ExactActorRef> {
+        let report = &self.report;
+        (!report.over_budget
+            && !report.fleeing
+            && !report.target_changed
+            && !self.target_disappeared)
+            .then_some(report.target)
+            .flatten()
+    }
+}
+
 impl CreatureAiState {
     pub(super) fn current_flee_health(&self, runtime: &ChannelRuntimeV1) -> u64 {
         let base_flee = self.profile.behavior().targeting.flee_health;
@@ -346,9 +363,12 @@ impl CreatureAiState {
         runtime: &ChannelRuntimeV1,
         reader: Option<&mut impl MonsterThinkReader>,
         route_hint: Option<(ExactActorRef, Vec<MovementLocalPosition>)>,
+        planned: Option<PreparedCreatureThink>,
     ) -> Result<ThinkReport, ThinkError> {
-        let flee_health = self.current_flee_health(runtime);
-        let selected = self.select_think(sequence, facts, flee_health)?;
+        let selected = match planned {
+            Some(planned) => planned,
+            None => self.select_think(sequence, facts, self.current_flee_health(runtime))?,
+        };
         let summons = if self.profile.behavior().summons.is_some()
             && !selected.report.over_budget
             && let Some(reader) = reader
@@ -714,23 +734,36 @@ impl CreatureAiTable {
                 );
             }
             let route = self.retained_summon_route(runtime, actor);
-            let near = players
-                .around(position.position())
-                .copied()
-                .collect::<Vec<_>>();
-            let Some(mut players) = targeting::with_current_damage(
+            let planned = self.take_planned_think(
                 runtime,
-                actor,
+                reserved.occurrence,
                 position.position(),
-                &near,
-                self.entry(actor)
-                    .is_some_and(|entry| entry.state.profile.is_native()),
-            ) else {
-                continue;
+                health,
+                now_us,
+                &players,
+            );
+            let (planned, players) = if let Some((planned, target)) = planned {
+                (Some(planned), vec![target])
+            } else {
+                let near = players
+                    .around(position.position())
+                    .copied()
+                    .collect::<Vec<_>>();
+                let Some(mut players) = targeting::with_current_damage(
+                    runtime,
+                    actor,
+                    position.position(),
+                    &near,
+                    self.entry(actor)
+                        .is_some_and(|entry| entry.state.profile.is_native()),
+                ) else {
+                    continue;
+                };
+                for player in &mut players {
+                    player.eligible &= runtime.tibiadrome_combat_compatible(actor, player.actor);
+                }
+                (None, players)
             };
-            for player in &mut players {
-                player.eligible &= runtime.tibiadrome_combat_compatible(actor, player.actor);
-            }
             let Some(entry) = self.entry_mut(actor) else {
                 continue;
             };
@@ -751,7 +784,14 @@ impl CreatureAiTable {
             let sequence = reserved.occurrence.sequence;
             if let Ok(report) = entry
                 .state
-                .think_current(sequence, &facts, runtime, reader.as_deref_mut(), route)
+                .think_current(
+                    sequence,
+                    &facts,
+                    runtime,
+                    reader.as_deref_mut(),
+                    route,
+                    planned,
+                )
                 .await
             {
                 entry.sequence = sequence;

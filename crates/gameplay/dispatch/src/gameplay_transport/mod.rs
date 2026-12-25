@@ -148,6 +148,7 @@ mod mining;
 mod monk_save;
 mod monster_ai_cycle;
 mod monster_combat_states;
+mod monster_plan;
 mod monster_profile_cycle;
 #[allow(
     dead_code,
@@ -2991,6 +2992,7 @@ pub use crate::spell::spell_presentations;
 pub use connection::SERVER_SCHEMA_REVISION;
 #[cfg(any(test, feature = "test-support"))]
 pub use monster_ai_cycle::drive_owner_spawns;
+pub use monster_plan::{MonsterPlanning, set_monster_planning};
 
 #[cfg(test)]
 #[test]

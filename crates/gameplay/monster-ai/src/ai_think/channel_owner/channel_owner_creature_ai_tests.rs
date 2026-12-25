@@ -30,6 +30,7 @@ mod creature_snapshot_tests;
 mod creature_think_hook_tests;
 mod entry_index_tests;
 mod movement_timer_fixture;
+mod planned_think_tests;
 mod reserved_current_think_tests;
 mod step_lane_tests;
 

@@ -275,6 +275,7 @@ pub(in crate::gameplay_transport) struct ProfilePassOwner {
     pending: Option<Arc<PendingProfilePass>>,
     pub(super) memory: super::memory_turn::MemoryTurnState,
     catalogue: Option<Arc<TurnCatalogue>>,
+    pub(in crate::gameplay_transport) plans: crate::gameplay_transport::monster_plan::MonsterPlans,
     #[cfg(test)]
     pause_after_physical: Option<(usize, Arc<tokio::sync::Notify>)>,
     #[cfg(test)]

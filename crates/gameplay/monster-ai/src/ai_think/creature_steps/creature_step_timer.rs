@@ -251,6 +251,13 @@ impl CreatureAiTable {
             if motion.due.is_some() || matches!(motion.goal, MovementGoal::Stand) {
                 continue;
             }
+            let asked = motion
+                .route_asked
+                .take()
+                .map(|asked| {
+                    oteryn_simulation_determinism::SemanticTimeMicros::from_micros(asked.min(now))
+                })
+                .unwrap_or(cadence_now);
             let Ok(snapshot) = runtime.read_actor_position(actor) else {
                 motion.stop();
                 continue;
@@ -354,9 +361,9 @@ impl CreatureAiTable {
                 }
                 _ => duration,
             };
-            let Some(due) = cadence_now
+            let Some(due) = asked
                 .checked_after(duration)
-                .map(|deadline| deadline.get())
+                .map(|deadline| deadline.get().max(now))
             else {
                 motion.stop();
                 continue;

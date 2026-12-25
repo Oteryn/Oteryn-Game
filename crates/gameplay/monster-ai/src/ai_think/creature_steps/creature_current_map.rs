@@ -189,19 +189,15 @@ impl CreatureAiTable {
             now,
             source,
         );
-        let mut order: Vec<_> = self
-            .entries
-            .path_waiting()
-            .filter_map(|entry| {
-                Some((
-                    entry.motion.pending?,
-                    entry.state.actor.actor_local_id(),
-                    entry.state.actor,
-                ))
-            })
-            .collect();
-        order.sort_by_key(|(due, identity, _)| (*due, *identity));
+        let mut order = self.waiting_routes();
         budget.declare_creatures(order.len());
+        if self.plans.on && map.facts().is_some() {
+            let view = map.view();
+            self.take_planned_routes(runtime, &order, now, budget, player_waiting, |at, push| {
+                view.admits_monster_items(at, push)
+            });
+            order.clear();
+        }
         for (_, _, actor) in order {
             if !budget.admits(now, false, player_waiting) {
                 break;
