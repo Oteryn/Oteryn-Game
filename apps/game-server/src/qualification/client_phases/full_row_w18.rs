@@ -399,63 +399,128 @@ async fn furniture_action(
     position: TilePos,
 ) -> TestResult<([u8; 16], u64)> {
     use oteryn_protocol_oteryn::house_wrap as wrap;
-    let handles = client.selected_capabilities().contains(&wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
+    let handles = client
+        .selected_capabilities()
+        .contains(&wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
     let query = wrap::encode_catalogue_query(0).ok_or("step-3 furniture catalogue request")?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    let response = loop {
+    // STALE answers an old revision, ACL revision or item handle, so the list is read again and the
+    // new state is sent. A STALE for a state that did not change is a server fault, not a retry.
+    let mut refused: Option<(
+        wrap::Request,
+        Option<oteryn_protocol_oteryn::item_view::ItemHandle>,
+    )> = None;
+    let command_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let response = loop {
+            let response = super::character_prep::command_unless_busy(
+                client,
+                wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+                wrap::COMMAND_WRAP,
+                &query,
+            )
+            .await?;
+            if response.status == CommandStatus::Accepted {
+                break response;
+            }
+            let refusal = wrap::Reply::decode(&response.payload);
+            // The list only reads. The server answers it Rejected without a payload when the durable
+            // read is unavailable (busy holder), and STALE asks the player to open the list again.
+            // Every other refusal is an answer.
+            let unavailable =
+                response.status == CommandStatus::Rejected && response.payload.is_empty();
+            let stale = refusal == Some(wrap::Reply::Refused(wrap::Refusal::Stale));
+            if !(unavailable || stale) || tokio::time::Instant::now() >= deadline {
+                return Err(format!(
+                    "step-3 furniture catalogue status={:?} refusal={refusal:?} payload={:?}",
+                    response.status, response.payload
+                )
+                .into());
+            }
+            evidence(&format!(
+                "W18_RETRY step=3 furniture-catalogue refusal={refusal:?} unavailable={unavailable}"
+            ));
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
+        let (catalogue, item_handles) = if handles {
+            wrap::Catalogue::decode_with_handles(&response.payload)
+                .ok_or("step-3 furniture catalogue with handles")?
+        } else {
+            (
+                wrap::Catalogue::decode(&response.payload).ok_or("step-3 furniture catalogue")?,
+                Vec::new(),
+            )
+        };
+        let index = catalogue
+            .entries
+            .iter()
+            .position(|entry| {
+                entry.action == action
+                    && entry.name.eq_ignore_ascii_case(expected_name)
+                    && item.is_none_or(|item| entry.item == item)
+            })
+            .ok_or_else(|| {
+                format!("step-3 furniture catalogue did not return {expected_name} for {action:?}")
+            })?;
+        let mut request = catalogue
+            .request(index)
+            .ok_or("step-3 furniture catalogue entry")?;
+        request.position = [
+            i32::from(position.x),
+            i32::from(position.y),
+            -i32::from(position.floor),
+        ];
+        let handle = item_handles.get(index).copied().flatten();
+        if let Some((old, old_handle)) = refused.replace((request, handle))
+            && (old, old_handle) == (request, handle)
+        {
+            return Err(format!(
+                "step-3 furniture {action:?} refused Stale, but the list still gives revision={} acl_revision={} \
+                 handle={handle:?}: nothing was stale. The server also answers Stale for a failed or busy \
+                 durable write; see event=house_wrap_failed in the node log",
+                request.expected_revision, request.acl_revision
+            )
+            .into());
+        }
+        let expected_revision = request
+            .expected_revision
+            .checked_add(1)
+            .ok_or("step-3 furniture revision overflow")?;
+        let id = request.item;
+        let payload = if handles {
+            request.encode_with_handle(handle.ok_or("step-3 furniture handle absent")?)
+        } else {
+            request.encode()
+        };
         let response = super::character_prep::command_unless_busy(
             client,
             wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
             wrap::COMMAND_WRAP,
-            &query,
+            &payload,
         )
         .await?;
-        if response.status == CommandStatus::Accepted {
-            break response;
+        let outcome = wrap::Reply::decode(&response.payload);
+        if response.status == CommandStatus::Rejected
+            && outcome == Some(wrap::Reply::Refused(wrap::Refusal::Stale))
+            && tokio::time::Instant::now() < command_deadline
+        {
+            evidence(&format!(
+                "W18_RETRY step=3 furniture {action:?} refusal=Stale revision={} acl_revision={} handle={handle:?}",
+                request.expected_revision, request.acl_revision
+            ));
+            continue;
         }
-        let refusal = wrap::Reply::decode(&response.payload);
-        // The list only reads. The server answers it Rejected without a payload when the durable
-        // read is unavailable (busy holder), and STALE asks the player to open the list again.
-        // Every other refusal is an answer.
-        let unavailable = response.status == CommandStatus::Rejected && response.payload.is_empty();
-        let stale = refusal == Some(wrap::Reply::Refused(wrap::Refusal::Stale));
-        if !(unavailable || stale) || tokio::time::Instant::now() >= deadline {
+        if response.status != CommandStatus::Accepted
+            || outcome != Some(wrap::Reply::Committed(expected_revision))
+        {
             return Err(format!(
-                "step-3 furniture catalogue status={:?} refusal={refusal:?} payload={:?}",
-                response.status, response.payload
+                "step-3 furniture {action:?} status={:?} reply={outcome:?}",
+                response.status
             )
             .into());
         }
-        evidence(&format!(
-            "W18_RETRY step=3 furniture-catalogue refusal={refusal:?} unavailable={unavailable}"
-        ));
-        client.service_liveness(Duration::from_millis(250)).await?;
-    };
-    let (catalogue, item_handles) = if handles {
-        wrap::Catalogue::decode_with_handles(&response.payload).ok_or("step-3 furniture catalogue with handles")?
-    } else {
-        (wrap::Catalogue::decode(&response.payload).ok_or("step-3 furniture catalogue")?, Vec::new())
-    };
-    let index = catalogue.entries.iter()
-        .position(|entry| entry.action == action && entry.name.eq_ignore_ascii_case(expected_name)
-            && item.is_none_or(|item| entry.item == item))
-        .ok_or_else(|| format!("step-3 furniture catalogue did not return {expected_name} for {action:?}"))?;
-    let mut request = catalogue.request(index).ok_or("step-3 furniture catalogue entry")?;
-    request.position = [i32::from(position.x), i32::from(position.y), -i32::from(position.floor)];
-    let expected_revision = request.expected_revision.checked_add(1).ok_or("step-3 furniture revision overflow")?;
-    let id = request.item;
-    let payload = if handles {
-        request.encode_with_handle(item_handles[index].ok_or("step-3 furniture handle absent")?)
-    } else {
-        request.encode()
-    };
-    let response = super::character_prep::command_unless_busy(client, wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1, wrap::COMMAND_WRAP, &payload)
-        .await?;
-    let outcome = wrap::Reply::decode(&response.payload);
-    if response.status != CommandStatus::Accepted || outcome != Some(wrap::Reply::Committed(expected_revision)) {
-        return Err(format!("step-3 furniture {action:?} status={:?} reply={outcome:?}", response.status).into());
+        return Ok((id, expected_revision));
     }
-    Ok((id, expected_revision))
 }
 
 async fn podium_command(
