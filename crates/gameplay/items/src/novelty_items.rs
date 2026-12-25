@@ -15,7 +15,7 @@ mod repairs;
 mod watering;
 
 pub use personal::{PersonalChange, PersonalCooldown, PersonalUse, WornUse};
-pub use repairs::{is_repair_tool, plan_repair};
+pub use repairs::{is_quest_recipe_target, is_repair_tool, plan_repair};
 pub use watering::{WATERING_CAN, WATERING_RECIPE, WateringPlan, is_flower_pot, plan_watering};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

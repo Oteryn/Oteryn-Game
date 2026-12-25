@@ -4,7 +4,9 @@ use super::item_ref_admission::NativeItemWeights;
 use super::{ComposedFreshAdmission, item_view::ItemKey};
 use crate::durability::consume_transform::ConsumeTransformRequest;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
-use oteryn_gameplay_items::novelty_items::{NoveltyEffects, is_repair_tool};
+use oteryn_gameplay_items::novelty_items::{
+    NoveltyEffects, is_quest_recipe_target, is_repair_tool,
+};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 
 const RUST_REMOVER: &str = "oteryn:item.tibia.i9016";
@@ -121,7 +123,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             request.source = source_id;
             request.target = Some(target_id);
-        } else if direct.is_some() && (key == RUST_REMOVER || is_repair_tool(key)) {
+        } else if direct.is_some()
+            && (key == RUST_REMOVER || is_repair_tool(key))
+            && !backpack
+                .entries
+                .iter()
+                .chain(inventory.nested.iter().map(|(_, entry)| entry))
+                .any(|entry| {
+                    entry.item.item_instance_id == target_id
+                        && is_quest_recipe_target(&entry.item.definition.production_key)
+                })
+        {
             request.source = target_id;
             request.target = Some(source_id);
         } else {

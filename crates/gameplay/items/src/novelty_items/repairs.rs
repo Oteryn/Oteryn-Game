@@ -54,6 +54,12 @@ fn products(tool: u32, target: u32) -> Vec<(u32, u32)> {
     }
 }
 
+/// The wolven helmet takes a moonlight crystal by the enchantment that the player chose from
+/// Maeryn: a carried quest recipe, not a repair.
+pub fn is_quest_recipe_target(key: &str) -> bool {
+    key == "oteryn:item.tibia.i22062"
+}
+
 pub fn is_repair_tool(key: &str) -> bool {
     matches!(
         key,
@@ -100,7 +106,7 @@ fn repair(tool: u32, target: u32, mut draw: impl FnMut(u8, u64) -> Option<u64>) 
             broken.effects.speech = Some("50% chance, the item was broken.".into());
             Some(broken)
         }
-        // The helmet 22062 needs the enchantment that Maeryn's dialogue selects.
+        // The helmet 22062 is a quest recipe: `is_quest_recipe_target`.
         (MOONLIGHT_CRYSTALS, 22_060) => Some(made(
             Some((22_061, 1)),
             "data-global/scripts/actions/object/moonlight_crystals.lua:4-8",
@@ -209,10 +215,12 @@ mod tests {
     fn a_tool_changes_only_its_own_item() {
         assert_eq!(rolled(22_083, 22_060, 0), Some(Some((22_061, 1))));
         assert_eq!(rolled(22_083, 22_062, 0), None);
+        assert!(is_quest_recipe_target("oteryn:item.tibia.i22062"));
         assert_eq!(rolled(16_101, 12_737, 0), None);
         assert_eq!(rolled(20_208, 16_102, 0), None);
         for id in [16_101, 20_208, 22_083] {
             assert!(is_repair_tool(&format!("oteryn:item.tibia.i{id}")));
+            assert!(!is_quest_recipe_target(&format!("oteryn:item.tibia.i{id}")));
         }
     }
 }
