@@ -236,7 +236,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .unwrap_or(TrainingSave::Unknown)
     }
 
-    async fn save_spell_training_checked_with_budget(
+    pub(in crate::gameplay_transport) async fn save_spell_training_checked_with_budget(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,

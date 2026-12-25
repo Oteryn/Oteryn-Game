@@ -478,6 +478,20 @@ impl NpcConversations {
             topic.cancel_unretained(occurrence);
         }
     }
+    /// An unavailable database refused nothing: the quoted vocation waits for the next `yes`.
+    pub fn ask_dawnport_choice_again(
+        &self,
+        session: GameSessionId,
+        occurrence: crate::durability::character_build::BuildOccurrence,
+    ) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(topic) = sessions
+                .get_mut(&session)
+                .and_then(|state| state.vocation.as_mut())
+        {
+            topic.ask_again_unretained(occurrence);
+        }
+    }
     #[allow(
         dead_code,
         reason = "D1220: A2 NPC caller clears the confirmed topic after actual durable completion; D1173 integration is pending."
