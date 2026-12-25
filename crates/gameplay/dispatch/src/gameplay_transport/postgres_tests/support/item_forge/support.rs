@@ -185,6 +185,7 @@ pub(in super::super) enum Case {
     MixedFee(crate::durability::character_forge_dust::ForgeCommitPhase),
     TransferFee { carried: i64, bank: i64 },
     FailureThenSuccess,
+    EventFusion,
     Items(Operation),
 }
 
@@ -267,6 +268,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             | Case::Integrity
             | Case::CoreRefusal
             | Case::MixedFee(_)
+            | Case::EventFusion
             | Case::TransferFee { .. } => (1000, 1000),
             Case::Refusals | Case::BusyHolder => (59, 100),
             Case::DustProgression(limit) => (i64::from(limit), limit),
@@ -439,6 +441,10 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 super::super::item_forge_fusion_fixtures::fee::failure_then_success(
                     &h, &owner, admitted,
                 ).await?
+            }
+            Case::EventFusion => {
+                super::super::item_forge_fusion_fixtures::fee::event_fusion(&h, &owner, &mut admitted)
+                    .await?
             }
             Case::MixedFee(phase) => {
                 super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted, phase)
