@@ -2,7 +2,7 @@
 use super::super::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
-    character_progression::CurrentCharacterGameplayFence,
+    character_progression::{CurrentCharacterGameplayFence, observe_item_only_fence},
     db::{
         begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
         lock_admission_relations,
@@ -202,28 +202,26 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if !assert_store_fence(&mut tx, &fence, &node, None).await? {
-                        return Ok(Err(StoreDurabilityError::AuthorityRejected));
-                    }
-                    let tier = super::super::store_hunting_xp::available_tier(
-                        &mut tx,
-                        fence.character_id.as_bytes(),
-                        fence.runtime_scope.world_id().as_bytes(),
-                    )
-                    .await?
-                    .map(|(_, tier)| tier);
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(tier))
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if !matches!(
+                    fence.runtime_scope,
+                    crate::foundation::RuntimeScopeRefV1::Channel { .. }
+                ) || observe_item_only_fence(tx, &fence.item_fence(), &node).await?.is_err()
+                {
+                    return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                }
+                let tier = super::super::store_hunting_xp::available_tier(
+                    tx,
+                    fence.character_id.as_bytes(),
+                    fence.runtime_scope.world_id().as_bytes(),
+                )
+                .await?
+                .map(|(_, tier)| tier);
+                Ok(Ok(tier))
             })
-            .await?
+        })
+        .await?
     }
 
     pub async fn reserve_store_service(

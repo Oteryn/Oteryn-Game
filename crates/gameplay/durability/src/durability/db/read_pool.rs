@@ -289,7 +289,7 @@ impl DurabilityRoot {
         self.run_look_at(
             std::panic::Location::caller(),
             HolderTurn::Ready,
-            recovery,
+            Some(recovery),
             look,
         )
     }
@@ -314,7 +314,7 @@ impl DurabilityRoot {
         self.run_look_at(
             std::panic::Location::caller(),
             HolderTurn::Once,
-            recovery,
+            Some(recovery),
             look,
         )
     }
@@ -339,7 +339,31 @@ impl DurabilityRoot {
         self.run_look_at(
             std::panic::Location::caller(),
             HolderTurn::Short,
-            recovery,
+            Some(recovery),
+            look,
+        )
+    }
+
+    /// [`Self::run_look_in_turn`] at rows that no Character's fence protects: public World rows, or
+    /// rows of an account that the caller has authenticated.
+    #[track_caller]
+    pub(in crate::durability) fn run_unfenced_look<T, F>(
+        &self,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(
+            std::panic::Location::caller(),
+            HolderTurn::Short,
+            None,
             look,
         )
     }
@@ -348,7 +372,7 @@ impl DurabilityRoot {
         &self,
         caller: Site,
         turn: HolderTurn,
-        recovery: CharacterRecoveryFenceV1,
+        recovery: Option<CharacterRecoveryFenceV1>,
         look: F,
     ) -> Result<T, DurabilityError>
     where
@@ -427,7 +451,7 @@ impl DurabilityRoot {
 async fn answer_look<T, F>(
     connection: &mut PoolConnection<Postgres>,
     deadline: TokioInstant,
-    recovery: CharacterRecoveryFenceV1,
+    recovery: Option<CharacterRecoveryFenceV1>,
     look: F,
 ) -> Result<T, DurabilityError>
 where
@@ -440,7 +464,9 @@ where
         + 'static,
 {
     let mut tx = begin_observation_transaction(connection, deadline).await?;
-    observe_recovery_fence(&mut tx, &recovery).await?;
+    if let Some(recovery) = &recovery {
+        observe_recovery_fence(&mut tx, recovery).await?;
+    }
     let answer = look(&mut tx).await?;
     commit_semantic_read(tx, deadline).await?;
     Ok(answer)

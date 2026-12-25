@@ -755,13 +755,20 @@ fn answers_from_memory(command_type: u32) -> bool {
 }
 
 /// A look at rows that no action in memory changes, so it waits for no save: Market offers and
-/// depots, the balances and the ledger of a Guild bank, and the offers of an NPC shop.
+/// depots, the balances and the ledger of a Guild bank, the offers of an NPC shop, and the Store.
+/// An old Store purchase that opening the Store completes waits for the save itself.
 fn looks_past_memory(command: ClientCommandView<'_>, selected: &SelectedCapabilities) -> bool {
     match command.command_type {
         wire::market_details::COMMAND_TYPE_MARKET_DETAILS => true,
         wire::market::COMMAND_TYPE_MARKET => wire::market::decode_request(command.payload)
             .is_ok_and(|request| matches!(request.action, 1..=4)),
-        wire::guild_bank::COMMAND_TYPE_GUILD_BANK_QUERY => true,
+        wire::guild_bank::COMMAND_TYPE_GUILD_BANK_QUERY
+        | wire::store::COMMAND_TYPE_STORE_CATALOGUE_PAGE
+        | wire::store::COMMAND_TYPE_STORE_HISTORY_PAGE
+        | wire::store::COMMAND_TYPE_STORE_PURCHASE_HISTORY_PAGE
+        | wire::store::browse::COMMAND_TYPE
+        | wire::store::browse::COMMAND_TYPE_RECENT
+        | wire::store::browse::COMMAND_TYPE_BANNERS => true,
         wire::npc_shop::COMMAND_TYPE_NPC_SHOP => looks_at_npc_shop(command, selected),
         _ => false,
     }

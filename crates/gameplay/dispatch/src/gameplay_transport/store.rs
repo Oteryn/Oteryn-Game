@@ -15,6 +15,7 @@ mod coin_history;
 pub(super) mod delivery_status;
 use super::connection::AdmittedSession;
 use super::item_ref_admission::{generation_inbox_item_facts, generation_item_facts};
+use super::item_use::from_memory::StoredItems;
 use super::{ComposedFreshAdmission, FreshAdmissionStore};
 use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::character_inbox::{RewardClaimInboxMintOutput, RewardClaimInboxMintRequest};
@@ -413,7 +414,7 @@ pub(super) async fn execute(
     let encoded = match command_type {
         wire::cosmetic_tokens::BALANCE => {
             if !payload.is_empty() || !admitted.continuity.selected_capabilities.contains(wire::cosmetic_tokens::CAPABILITY) { return REJECTED; }
-            let Some(fence) = gameplay_fence(owner, admitted).await else { return REJECTED; };
+            let Ok(fence) = look_fence(owner, admitted).await else { return REJECTED; };
             let Ok(balance) = owner.root.read_cosmetic_token_balance(owner.character, owner.holder, fence).await.inspect_err(purchase_recovery::flag) else { return REJECTED; };
             Ok(balance.to_le_bytes().to_vec())
         }
@@ -650,7 +651,7 @@ async fn twist_of_fate_available(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> Option<bool> {
-    let fence = gameplay_fence(owner, admitted).await?;
+    let fence = look_fence(owner, admitted).await.ok()?;
     if !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }) {
         return Some(false);
     }
@@ -855,6 +856,10 @@ async fn resume_removed_item(
     ).await.inspect_err(purchase_recovery::flag).ok()?;
     for pending in candidates {
         if let Some((binding, _)) = removed.iter().find(|(_, digest)| pending.binding_digest == *digest) {
+            // Opening the Store waited for no save, but this purchase writes.
+            if owner.save_before_stored_items(&admitted.item_fence?).await == StoredItems::Behind {
+                return None;
+            }
             purchase(owner, admitted, active, command_id, wire::StorePurchaseRequest {
                 purchase_request_id: pending.purchase_id,
                 offer_key: binding.offer_key.clone(),
@@ -1714,6 +1719,29 @@ async fn gameplay_fence(
     admitted: AdmittedSession,
 ) -> Option<CurrentCharacterGameplayFence> {
     browse_fence(owner, admitted).await.ok()
+}
+
+/// The session that looks at the Store, as of one snapshot beside the write holder. It shows
+/// offers and balances and buys nothing: a purchase proves its own fence.
+async fn look_fence(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> Result<CurrentCharacterGameplayFence, RefusalDetail> {
+    let expected = admitted.item_fence.ok_or(RefusalDetail::AuthorityChanged)?;
+    owner
+        .root
+        .observe_current_gameplay_fence(owner.character, admitted.game_session_id, false)
+        .await
+        .map_err(|error| match error {
+            CharacterAuthorityError::Rejected => RefusalDetail::AuthorityChanged,
+            CharacterAuthorityError::Unavailable(error) => {
+                purchase_recovery::flag_durable(&error);
+                RefusalDetail::Unavailable
+            }
+            _ => RefusalDetail::Unavailable,
+        })?
+        .filter(|fence| fence.item_fence() == expected)
+        .ok_or(RefusalDetail::AuthorityChanged)
 }
 
 async fn browse_fence(
