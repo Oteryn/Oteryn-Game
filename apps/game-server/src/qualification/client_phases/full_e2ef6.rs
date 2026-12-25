@@ -1387,6 +1387,16 @@ async fn oressa_talk(
     }
 }
 
+fn corpse_refs(client: &DevClientSession) -> Vec<oteryn_dev_client::EntityRef> {
+    client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.iter())
+        .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Corpse)
+        .map(|entry| entry.entity)
+        .collect()
+}
+
 /// Only ATTACK against an actual adjacent creature can earn the prerequisite.
 /// No fixture, clock override, stored build write or debug level command is used.
 async fn earn_level_eight(
@@ -1427,6 +1437,8 @@ async fn earn_level_eight(
             .copied()
             .ok_or("level-8 prerequisite blocked: no adjacent creature after real rat route")?;
         client.take_events();
+        let old_corpses = corpse_refs(client);
+        let mut last_seen = target.position;
         let attack = client
             .session_mut()
             .attack_target(Some(&target.entity))
@@ -1444,10 +1456,13 @@ async fn earn_level_eight(
                         oteryn_dev_client::EntityDetail::Actor { health_percent, .. } if health_percent < 100));
                 }
             }
-            let removed = client
+            let shown = client
                 .world_entities()
-                .is_some_and(|entities| entities.get(&target.entity).is_none());
-            if removed {
+                .map(|entities| entities.get(&target.entity).map(|entry| entry.position));
+            if let Some(Some(position)) = shown {
+                last_seen = position;
+            }
+            if shown == Some(None) {
                 let settled = tokio::time::Instant::now() + Duration::from_secs(5);
                 let after = loop {
                     let after = progress(client).await?;
@@ -1459,6 +1474,27 @@ async fn earn_level_eight(
                 };
                 // A single lethal hit can remove the target without an intermediate
                 // health-percent frame. Credit requires the server's actual XP increase.
+                let killed = client.world_entities().is_some_and(|entities| {
+                    entities.iter().any(|entry| {
+                        entry.kind == oteryn_dev_client::EntityKind::Corpse
+                            && !old_corpses.contains(&entry.entity)
+                            && entry.position.floor == last_seen.floor
+                            && entry
+                                .position
+                                .x
+                                .abs_diff(last_seen.x)
+                                .max(entry.position.y.abs_diff(last_seen.y))
+                                <= 1
+                    })
+                });
+                if after == before && !killed {
+                    // A hurt rat flees. Without a corpse it only left the view: hunt the next one.
+                    client.session_mut().attack_target(None).await?;
+                    evidence(&format!(
+                        "E2EF6_OBSERVATION S16a target left the view alive last-seen={last_seen:?} XP-level={before:?}"
+                    ));
+                    break;
+                }
                 if after.0 <= before.0 || after.1 < before.1 {
                     return Err(format!("level-8 prerequisite blocked: attacked target removed without earned XP; before={before:?} after={after:?} damaged={damaged}").into());
                 }
