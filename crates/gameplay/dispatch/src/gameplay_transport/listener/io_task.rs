@@ -314,7 +314,8 @@ impl AsyncWrite for IoStream {
             taken += more;
             if let Some(size) = frame_size(&this.partial) {
                 if size == this.partial.len() {
-                    this.queue(std::mem::take(&mut this.partial));
+                    let frame = std::mem::take(&mut this.partial);
+                    this.queue(frame);
                 } else if this.partial.len() == 4 {
                     this.partial.reserve_exact(size.min(OUTBOUND_BYTES));
                 }

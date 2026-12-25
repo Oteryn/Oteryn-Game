@@ -4,8 +4,8 @@
 //!
 //! The lock, listener and socket figures are taken only while the `[metrics]` endpoint is
 //! configured. Otherwise a measured place costs one relaxed load. They are counted in atomics,
-//! without an allocation or a lock, over a window of about ten seconds; the end of a window
-//! writes one `runtime_load` line and publishes its figures to the endpoint.
+//! without a lock, over a window of about ten seconds; the end of a window writes one
+//! `runtime_load` line and publishes its figures to the endpoint.
 
 use oteryn_error_codes::{
     FieldValue, Level, Line,
