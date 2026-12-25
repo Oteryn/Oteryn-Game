@@ -1032,6 +1032,9 @@ const PLAYER_LEVEL_UNTIL_PROGRESSION_OWNER: u32 = 1;
 
 /// The backoff before pending obligations are requested again (QUEST-STATE-0 §5.4).
 const QUEST_OBLIGATION_RETRY: Duration = Duration::from_secs(60);
+/// A quest load that the database did not answer requests nothing, so it is due again at the
+/// next owner cadence instead of after [`QUEST_OBLIGATION_RETRY`].
+const QUEST_UNREAD_RETRY: Duration = Duration::from_secs(1);
 /// How often the owner looks for sessions whose quest backoff has passed.
 const QUEST_RETRY_CADENCE: Duration = Duration::from_secs(10);
 
