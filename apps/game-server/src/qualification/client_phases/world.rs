@@ -346,6 +346,7 @@ mod map_journey;
 include!("native_content.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
+pub(super) use character_prep::move_item_unless_busy;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 #[path = "pvp_fixture.rs"]
