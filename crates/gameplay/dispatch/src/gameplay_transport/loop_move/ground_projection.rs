@@ -507,8 +507,11 @@ async fn loop_ground_with_policy(
         .copied()
         .collect();
     if refresh {
-        // An origin whose write has no known end is shown as the stored rows have it. The
-        // picture then serves live polls only, not a command.
+        // An origin that is being written is shown as the stored rows have it, and the picture
+        // serves live polls only, not a command. A write that lost its end is resolved first.
+        if admission.states.loop_ground.has_uncertain_origins() {
+            return None;
+        }
         append_portals(admission, &mut built, index).await;
         return live_ground::install(admission, index, epoch, pending.is_empty(), built).await;
     }

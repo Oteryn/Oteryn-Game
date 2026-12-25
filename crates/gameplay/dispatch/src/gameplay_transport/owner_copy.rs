@@ -1156,8 +1156,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Proves the Channel's ownership, and beside it keeps the casters read that the proof
-    /// allows, the Market, and the Ground that live map polls show. Ends only when another owner holds the scope; the Channel then
-    /// takes no further step and must stop.
+    /// allows, the Market, and the Ground that live map polls show. Ends only when another owner
+    /// holds the scope; the Channel then takes no further step and must stop.
     pub(super) async fn run_owner_watch(&self) {
         tokio::select! {
             biased;

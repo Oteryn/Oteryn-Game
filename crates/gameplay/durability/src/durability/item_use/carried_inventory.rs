@@ -654,9 +654,8 @@ pub(in crate::durability) async fn reconcile_carried_death_tree(
     Ok(())
 }
 
-/// Whether an item below the main backpack holds direct entries, the layout that
-/// [`reconcile_carried_death_tree`] rewrites. It is asked without the condition that the item was
-/// in a death, so it may be true where nothing is repaired.
+/// Whether an item below the main backpack that was in a death holds direct entries, the layout
+/// that [`reconcile_carried_death_tree`] rewrites. It is the same question, without its locks.
 async fn has_death_layout(
     connection: &mut PgConnection,
     character: crate::domain::CharacterId,
@@ -672,7 +671,9 @@ async fn has_death_layout(
              SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries \
            ) e ON e.parent_item_instance_id = t.item WHERE t.depth <= $2 \
          ) SELECT EXISTS (SELECT 1 FROM tree t JOIN game_item_container_entries e \
-             ON e.parent_item_instance_id = t.item WHERE t.depth > 0)",
+             ON e.parent_item_instance_id = t.item WHERE t.depth > 0 \
+               AND EXISTS (SELECT 1 FROM game_player_death_item_records d \
+                 WHERE d.item_instance_id = t.item AND d.operation = 1))",
     )
     .bind(character.as_bytes().as_slice())
     .bind(ITEM_LOOP_DEPTH_MAX)

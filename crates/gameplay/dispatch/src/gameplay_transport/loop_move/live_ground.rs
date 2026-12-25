@@ -130,7 +130,7 @@ impl LoopGroundCache {
         self.kept.load(Ordering::Acquire)
     }
 
-    fn has_uncertain_origins(&self) -> bool {
+    pub(super) fn has_uncertain_origins(&self) -> bool {
         self.state
             .lock()
             .is_ok_and(|state| !state.uncertain_origins.is_empty())
@@ -223,7 +223,7 @@ pub(in crate::gameplay_transport) async fn live_ground(
     }
     let _one = cache.merging.lock().await;
     // The epoch is taken before the lists: a change that comes between them is only seen twice.
-    let (epoch, from) = {
+    let (epoch, read, from) = {
         let state = cache.state.lock().ok()?;
         let memory = state
             .memory
@@ -241,6 +241,7 @@ pub(in crate::gameplay_transport) async fn live_ground(
             .filter(|last| last.belongs_to(scope, pin, base));
         (
             state.epoch,
+            state.last_epoch,
             Arc::clone(memory.map(|memory| &memory.ground).or(last)?),
         )
     };
@@ -255,11 +256,14 @@ pub(in crate::gameplay_transport) async fn live_ground(
     if let Some(since) = &mut state.since_refresh {
         since.note(&drops, &lifted);
     }
-    state.memory = Some(MemoryGround {
-        epoch,
-        drops_lost,
-        ground: Arc::clone(&ground),
-    });
+    // A command may have read the rows meanwhile: its picture is newer than this one.
+    if state.current.is_none() && state.last_epoch == read {
+        state.memory = Some(MemoryGround {
+            epoch,
+            drops_lost,
+            ground: Arc::clone(&ground),
+        });
+    }
     Some(ground)
 }
 
@@ -342,10 +346,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Reads the stored Ground if the picture is out of date. `None` when it could not be read:
-    /// the picture stays as it is. While a spell commit is unresolved nothing is read.
+    /// the picture stays as it is. While a spell commit or the write of an origin has no known
+    /// end nothing is read: its owner resolves it first.
     pub(in crate::gameplay_transport) async fn refresh_ground(&self) -> Option<()> {
         let base = self.bundle_map()?.overlay.base();
-        if self.spell_lane.has_parked() {
+        if self.spell_lane.has_parked() || self.states.loop_ground.has_uncertain_origins() {
             return None;
         }
         let index = {

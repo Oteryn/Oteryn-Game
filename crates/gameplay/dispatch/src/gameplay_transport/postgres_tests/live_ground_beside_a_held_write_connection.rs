@@ -211,7 +211,7 @@ async fn exercise(
     // The inventory after a committed change: the stack is no longer carried.
     let carried = tokio::time::timeout(
         ONE_POLL,
-        owner.observe_character_inventory(player.game_session_id),
+        owner.observe_character_inventory(actor, player.game_session_id),
     )
     .await?
     .ok_or("the inventory needs the write connection")?;
