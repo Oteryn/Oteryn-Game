@@ -46,13 +46,13 @@ def project(document, admitted):
             if 'forge' in record['authoring']:
                 raise ValueError('FORGE_NATIVE_UNOWNED_PROFILE')
             continue
+        identity = owner['definition']['identity']
+        if record['production_binding']['target'] != identity:
+            raise ValueError('FORGE_NATIVE_BINDING_CONFLICT')
         if 'equipment' not in record['semantics'] and 'forge' not in record['authoring']:
             # A compact record without an equipment fact cannot be worn, so the
             # Forge has nothing to improve on it.
             continue
-        identity = owner['definition']['identity']
-        if record['production_binding']['target'] != identity:
-            raise ValueError('FORGE_NATIVE_BINDING_CONFLICT')
         profile = owner['authoring']['forge']
         existing = record['authoring'].get('forge')
         if existing is not None and existing != profile:

@@ -9195,6 +9195,9 @@
         }
       ],
       "offerings": [],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/statue": 0
+      },
       "return_on_failure": true,
       "success_message": "You have performed the Blood Well Ritual and now are worthy to enter the lower tunnels.",
       "teleport": {

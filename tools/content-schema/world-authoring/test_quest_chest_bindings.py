@@ -14,18 +14,30 @@ import world_region_codec as codec
 HOLDS = "tools/content-schema/world-authoring/quest-chest-holds.json"
 
 
+def granted_items(value):
+    """Every Item key that a reward part of a definition or callback names."""
+    if isinstance(value, list):
+        return set().union(*map(granted_items, value))
+    if isinstance(value, dict):
+        return set().union(*map(granted_items, value.values()))
+    return {value} if str(value).startswith("oteryn:item.") else set()
+
+
 def callback_positions(value):
-    """Exact map positions that a World use callback owns."""
+    """Exact map positions that a World use callback owns, with the Items it gives."""
     if isinstance(value, list):
         for child in value:
             yield from callback_positions(child)
     elif isinstance(value, dict):
         selector = value.get("selector")
         if value.get("trigger") == "use" and isinstance(selector, dict):
+            items = granted_items(
+                {k: v for k, v in value.items() if k in ("item_reward", "effects")}
+            )
             for owner in (selector, selector.get("native") or {}):
                 position = owner.get("position")
                 if position:
-                    yield position["x"], position["y"], -position["floor"]
+                    yield (position["x"], position["y"], -position["floor"]), items
         for child in value.values():
             yield from callback_positions(child)
 
@@ -38,12 +50,13 @@ class RewardPlacementOwners(unittest.TestCase):
         placements = chests.ROOT / "content/world/placements"
         palette = json.loads((placements / "index.json").read_bytes())["palette"]
         quests = chests.ROOT / "content/quests"
-        owned, aliases = set(), {}
+        owned, aliases = {}, {}
         for path in quests.rglob("*.json"):
             if path.is_relative_to(quests / "definitions"):
                 continue
             document = json.loads(path.read_bytes())
-            owned.update(callback_positions(document))
+            for position, items in callback_positions(document):
+                owned.setdefault(position, set()).update(items)
             if path.parent.name == "native-reward-placement-aliases" or (
                 path.name == "native-reward-placement-aliases.json"
             ):
@@ -90,7 +103,11 @@ class RewardPlacementOwners(unittest.TestCase):
                     and items[ordinal : ordinal + 1] == [(appearance, None)]
                     and not any(uid for _, uid in items)
                 )
-                if not aliased and (x, y, z) not in owned:
+                rewards = granted_items(placement["reward"])
+                given = owned.get((x, y, z))
+                # A callback that gives other Items does not open this reward.
+                replaced = bool(rewards and given and not rewards & given)
+                if not aliased and (given is None or replaced):
                     cls.unbound.setdefault(claim, []).append((x, y, z))
         document = json.loads((chests.ROOT / HOLDS).read_bytes())
         cls.holds = {row["claim"]: row["reason"] for row in document["holds"]}

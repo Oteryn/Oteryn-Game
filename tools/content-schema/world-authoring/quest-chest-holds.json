@@ -34,6 +34,10 @@
       "reason": "Dawnport is excluded by the owner."
     },
     {
+      "claim": "oteryn:reward-claim.quest.u11_50.hidden_threats.rewards.key_fragment01",
+      "reason": "The native programme gives the Corym valuables from this chest (questpc7-hidden-valuables), so the source key fragment has no chest of its own."
+    },
+    {
       "claim": "oteryn:reward-claim.quest.u11_80.the_secret_library.asuras.black_skull",
       "reason": "The source portal in front of this chest first starts a boss fight; the native portal is a plain teleport without the boss."
     },
@@ -64,6 +68,10 @@
     {
       "claim": "oteryn:reward-claim.quest.u15_24.targuna.silver_amulet_chest",
       "reason": "The map entry has a provisional donor appearance key."
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u7_6.explorer_society.giant_smith_hammer.hammer",
+      "reason": "The native quest gives the giant smithhammer as Item 3208 from this chest; the source claim names its other form, 12510."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_bp",

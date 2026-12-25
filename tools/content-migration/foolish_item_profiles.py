@@ -75,7 +75,12 @@ def admit(root, items, order):
             # any other difference is a foreign profile.
             admitted, present = published(row), published(existing[key])
             if "trade_restrictions" not in admitted["semantics"]:
-                present["semantics"].pop("trade_restrictions", None)
+                trade = present["semantics"].pop("trade_restrictions", {})
+                if any(
+                    name != "marketable" and value != {"state": "UNKNOWN"}
+                    for name, value in trade.get("value", {}).items()
+                ):
+                    raise ValueError("Conflicting existing item profile " + key)
             if admitted != present:
                 raise ValueError("Conflicting existing item profile " + key)
             continue
