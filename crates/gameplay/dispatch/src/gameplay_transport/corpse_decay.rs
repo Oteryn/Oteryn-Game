@@ -178,11 +178,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let start = self.background_start("corpse", due.len());
         due.rotate_left(start);
         // With the list on a corpse leaves the view at its time and its commit follows. One that
-        // is refused stays out of view and is tried again in the next round.
-        let hidden = self.states.journal.get().is_some();
-        if hidden && !due.is_empty() {
+        // is refused stays out of view and is tried again in the next round. A corpse that was
+        // dragged is an Item of the Ground copy and leaves with its commit.
+        if self.states.journal.get().is_some() {
             let ids: Vec<_> = due
                 .iter()
+                .filter(|corpse| corpse.loop_ground_spatial_position.is_none())
                 .map(|corpse| corpse.corpse_item_instance_id)
                 .collect();
             let mut runtime = self.runtime.lock().await;
@@ -282,11 +283,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 }
-                let over = hidden
-                    && corpse
-                        .decay_at_unix_ms
-                        .is_some_and(|deadline| deadline <= schedule.database_now_unix_ms);
-                if let Some(position) = corpse.relocated_position().filter(|_| !over) {
+                if let Some(position) = corpse.relocated_position() {
                     let _ = runtime.relocate_corpse_item(corpse.corpse_item_instance_id, position);
                 }
                 let _ = runtime.refresh_corpse_item(

@@ -197,11 +197,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // With the list on nobody waits to see a death: the creature leaves at once and its body
         // lies there from memory until the commit binds the corpse Item to it.
         if self.states.journal.get().is_some() {
-            corpses.extend(
-                std::mem::take(&mut pending_deaths)
-                    .values()
-                    .filter_map(|dead| self.body_from_memory(&runtime, dead)),
-            );
+            pending_deaths.retain(|_, dead| match self.left_by(&runtime, dead) {
+                Ok(body) => {
+                    corpses.extend(body);
+                    false
+                }
+                Err(super::super::list_corpse::NotKnown) => true,
+            });
         }
         // Use the wire interest owner's exact floor/rectangle rules before cloning
         // health/policy and reading conditions. A full World has tens of thousands

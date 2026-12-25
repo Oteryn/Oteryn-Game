@@ -9,9 +9,8 @@ use crate::foundation::ChannelRuntimeV1;
 use oteryn_gameplay_entities::carrier::VisibleRuntimeActor;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 
-/// `dead` as its corpse, exactly as it is shown once the corpse Item is bound: the same identity,
-/// position and revision, so that the commit changes nothing on the screen. The Item does not
-/// exist yet, so opening the body is refused like that of every unbound corpse.
+/// `dead` as `corpse`, exactly as it is shown once that Item is bound: the same identity, position
+/// and revision, so that the commit changes nothing on the screen. The Item does not exist yet, so opening the body is refused like that of every unbound corpse.
 fn body(
     runtime: &ChannelRuntimeV1,
     generation: Option<&ActiveGeneration>,
@@ -65,33 +64,43 @@ pub(super) fn hide_due_corpses(runtime: &mut ChannelRuntimeV1, due: &[[u8; 16]])
     shown
 }
 
+/// Memory does not know what a dead creature leaves: its own script still decides, or its slot was
+/// given away while its kill waits. It is shown as without the list until the commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct NotKnown;
+
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// The body that `dead` leaves, from its kind. `None`: it leaves none, or its slot was given
-    /// away while its kill still waits, and then the body comes with the commit.
-    pub(super) fn body_from_memory(
+    /// The body that `dead` leaves, from its kind and the reward table; `None` if it leaves none.
+    pub(super) fn left_by(
         &self,
         runtime: &ChannelRuntimeV1,
         dead: &VisibleRuntimeActor,
-    ) -> Option<ChannelEntity> {
-        if runtime.is_tibiadrome(dead.actor) || runtime.soulpit_variant(dead.actor).is_some() {
-            return None;
+    ) -> Result<Option<ChannelEntity>, NotKnown> {
+        let actor = dead.actor;
+        if runtime.is_tibiadrome(actor) || runtime.soulpit_variant(actor).is_some() {
+            return Ok(None);
         }
-        let creature = runtime.companion_snapshot_including_dead(dead.actor).ok()?;
+        if runtime.pending_source_corpse_actor() == Some(actor)
+            || runtime.source_creature_death_pending(actor).unwrap_or(true)
+        {
+            return Err(NotKnown);
+        }
+        let Ok(creature) = runtime.companion_snapshot_including_dead(actor) else {
+            return Err(NotKnown);
+        };
         let policy = &creature.state.policy;
         if creature.state.master.is_some() || policy.is_familiar {
-            return None;
+            return Ok(None);
         }
         let rewards = self.reward_table();
-        let row = rewards
+        Ok(rewards
             .row(&policy.definition_key)
             .ok()
-            .or_else(|| rewards.reward_boss_corpse(&policy.definition_key))?;
-        body(
-            runtime,
-            self.active_generation,
-            dead,
-            row.corpse_item.as_ref()?,
-        )
+            .or_else(|| rewards.reward_boss_corpse(&policy.definition_key))
+            .and_then(|row| {
+                let corpse = row.corpse_item.as_ref()?;
+                body(runtime, self.active_generation, dead, corpse)
+            }))
     }
 }
 
