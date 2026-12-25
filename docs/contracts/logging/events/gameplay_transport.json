@@ -770,6 +770,14 @@
       "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
+      "event": "ground_refresh_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Ten background reads of the stored Ground of a scope were refused in a row. Live map views keep the last picture and the drops and pickups of memory. Logged once per run of refusals."
+    },
+    {
       "event": "guild_stone_move_unfinished",
       "level": "warn",
       "span": false,
