@@ -481,8 +481,26 @@ impl ChannelRuntimeV1 {
     /// MAP-ITEM-REF-1 Part B: the bound corpse whose [`ExactActorRef::corpse_identity`] is
     /// `identity`, as [`Self::visible_corpses`] shows it. Read-only.
     pub fn bound_corpse(&self, identity: [u8; 16]) -> Option<VisibleRuntimeCorpse> {
-        self.visible_corpses()
-            .into_iter()
-            .find(|corpse| corpse.identity == identity)
+        let context = self.pinned_position_context();
+        self.carrier
+            .corpse_projections
+            .iter()
+            .filter(|projection| projection.position.context == context)
+            .map(|projection| projection.occurrence.actor)
+            .filter(|actor| actor.corpse_identity() == identity)
+            .find_map(|actor| {
+                self.carrier
+                    .corpse_item_bindings
+                    .iter()
+                    .filter(|binding| binding.actor == actor)
+                    .find_map(|binding| {
+                        Some(VisibleRuntimeCorpse {
+                            identity,
+                            position: binding.ground_position?,
+                            revision: binding.revision,
+                            item: binding.item.clone(),
+                        })
+                    })
+            })
     }
 }

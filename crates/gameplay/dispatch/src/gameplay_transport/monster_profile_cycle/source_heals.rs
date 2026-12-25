@@ -45,10 +45,8 @@ pub(in crate::gameplay_transport) fn apply(
         return Err(CarrierError::CreatureTargetMismatch);
     }
     let row = native
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|row| row.profile.target.key == "oteryn:creature.fugue")
+        .creature_records("oteryn:creature.fugue")
+        .next()
         .ok_or(CarrierError::PlanConflict)?;
     let crate::content::ProjectV2AuthoringProfileData::Behavior(behavior) = &row
         .behavior
@@ -156,18 +154,13 @@ pub(in crate::gameplay_transport) async fn execute_tile_ticks(
         else {
             continue;
         };
-        let Some(profile) = native
-            .creature_profiles()
-            .records
-            .iter()
-            .find_map(|record| match &record.profile.data {
-                ProjectV2AuthoringProfileData::Creature(profile)
-                    if record.profile.target.key == rule.creature =>
-                {
-                    Some(profile)
-                }
-                _ => None,
-            })
+        let Some(profile) =
+            native
+                .creature_records(&rule.creature)
+                .find_map(|record| match &record.profile.data {
+                    ProjectV2AuthoringProfileData::Creature(profile) => Some(profile),
+                    _ => None,
+                })
         else {
             continue;
         };

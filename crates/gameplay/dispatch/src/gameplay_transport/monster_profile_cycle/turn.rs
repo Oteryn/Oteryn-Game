@@ -963,13 +963,8 @@ pub(super) async fn run(
         return Err(crate::durability::DurabilityError::Unavailable);
     }
     drop(map);
-    let needs_reference_parties = native.creature_profiles().records.iter().any(|record| {
-                    matches!(&record.profile.data, crate::content::ProjectV2AuthoringProfileData::Creature(creature)
-                        if creature.details.as_ref().is_some_and(|details| details.reference_level_overrides.iter()
-                            .any(|area| area.party_mode == crate::content::ProjectV2ReferenceLevelPartyMode::LowestMember)))
-                });
     let parties = reads
-        .parties(owner.root, runtime, states, needs_reference_parties)
+        .parties(owner.root, runtime, states, catalogue.lowest_member_levels)
         .await;
     let mut map = reads.map(runtime, room, &objects, native);
     map.bind_source_ground_steps(Arc::clone(&states.spite_steps.creatures), owner.reset_epoch)

@@ -173,6 +173,8 @@ pub struct ChannelSpellStates {
     >,
     pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
+    /// Where the last lookup found an actor in `actors`.
+    actor_places: ActorPlaces,
     pub(in crate::gameplay_transport) charm_states: Vec<(
         ExactActorRef,
         GameSessionId,
@@ -408,6 +410,7 @@ impl Default for ChannelSpellStates {
             analyser: Default::default(),
             owner_wake: Default::default(),
             actors: Vec::new(),
+            actor_places: ActorPlaces::default(),
             cooldown_generations: Default::default(),
             recovering_transports: Default::default(),
             cooldown_subscribers: Default::default(),
@@ -1407,9 +1410,63 @@ impl ChannelSpellStates {
     }
 
     fn index(&self, actor: ExactActorRef, game_session_id: GameSessionId) -> Option<usize> {
-        self.actors
-            .iter()
-            .position(|(present, session, _)| *present == actor && *session == game_session_id)
+        let named = |(present, session, _): &(ExactActorRef, GameSessionId, _)| {
+            *present == actor && *session == game_session_id
+        };
+        if let Some(place) = self.actor_places.of(actor)
+            && self.actors.get(place).is_some_and(named)
+        {
+            return Some(place);
+        }
+        let found = self.actors.iter().position(named)?;
+        self.actor_places.keep(actor, found);
+        Some(found)
+    }
+
+    /// The entry of `actor`, whatever session it names. An actor has one: each owner that adds an
+    /// entry first drops those whose session is no longer the actor's.
+    pub(in crate::gameplay_transport) fn entry_of(
+        &self,
+        actor: ExactActorRef,
+    ) -> Option<&(ExactActorRef, GameSessionId, PlayerSpellState)> {
+        self.actor_places
+            .of(actor)
+            .and_then(|place| self.actors.get(place))
+            .filter(|entry| entry.0 == actor)
+            .or_else(|| self.actors.iter().find(|entry| entry.0 == actor))
+    }
+}
+
+/// A place in [`ChannelSpellStates::actors`] for each low part of an actor's local id. It is only a
+/// hint: `actors` may have changed since, so a reader asks the entry there whose it is.
+#[derive(Debug)]
+struct ActorPlaces(Box<[std::sync::atomic::AtomicU32]>);
+
+impl Default for ActorPlaces {
+    fn default() -> Self {
+        Self(
+            (0..4096)
+                .map(|_| std::sync::atomic::AtomicU32::new(0))
+                .collect(),
+        )
+    }
+}
+
+impl ActorPlaces {
+    fn cell(&self, actor: ExactActorRef) -> Option<&std::sync::atomic::AtomicU32> {
+        let id = usize::try_from(actor.actor_local_id()).ok()?;
+        self.0.get(id.checked_rem(self.0.len())?)
+    }
+
+    fn of(&self, actor: ExactActorRef) -> Option<usize> {
+        let place = self.cell(actor)?.load(std::sync::atomic::Ordering::Relaxed);
+        usize::try_from(place).ok()
+    }
+
+    fn keep(&self, actor: ExactActorRef, place: usize) {
+        if let (Some(cell), Ok(place)) = (self.cell(actor), u32::try_from(place)) {
+            cell.store(place, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 }
 
