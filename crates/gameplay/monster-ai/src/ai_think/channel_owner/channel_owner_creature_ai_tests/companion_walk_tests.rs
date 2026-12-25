@@ -88,6 +88,19 @@ fn a_companion_leaves_its_master_for_the_ordered_target_only() {
 }
 
 #[test]
+fn a_companion_attacks_the_player_its_order_names() {
+    let mut channel = Channel::new();
+    let creature = companion(&mut channel, at(113, 100));
+    let player = channel.player;
+    order(&mut channel, creature, Some(player));
+    let attacking =
+        channel
+            .table
+            .think_companions(&channel.runtime, SECOND, &channel.root, &channel.revisions);
+    assert_eq!(attacking, [(creature, player)]);
+}
+
+#[test]
 fn a_companion_has_no_wild_think_and_no_player_wakes_it() {
     let mut channel = Channel::new();
     let creature = companion(&mut channel, at(110, 100));

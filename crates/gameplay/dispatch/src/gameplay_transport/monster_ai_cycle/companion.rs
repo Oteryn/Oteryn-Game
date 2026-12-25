@@ -164,8 +164,8 @@ impl CompanionTurn<'_> {
     }
 
     /// What the companion does now. Crystal monster.cpp:1155-1169 attacks the master's attacked
-    /// creature and follows the master when there is none; it is never the master itself, nor a
-    /// creature of a player.
+    /// creature or player and follows the master when there is none; it is never the master
+    /// itself, nor a creature of a player.
     fn order(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -199,10 +199,11 @@ impl CompanionTurn<'_> {
             .held_target(master.actor, master.session)
             .filter(|target| {
                 !home_protected
-                    && runtime.live_creature_health(*target).is_some()
+                    && (runtime.live_creature_health(*target).is_some()
+                        || runtime.positioned_player_session(*target).is_some())
                     && owned.get(&target.actor_local_id()) != Some(target)
                     && runtime.tibiadrome_combat_compatible(actor, *target)
-                    && !hidden(*target, None)
+                    && !hidden(*target, runtime.positioned_player_session(*target))
                     && place(*target).is_some_and(|(on, safe)| !safe && companion_sees(at, on))
             });
         let follows = familiar
@@ -290,7 +291,8 @@ impl CompanionTurn<'_> {
             .collect()
     }
 
-    /// One hit of a companion. The master dealt it: the damage and the kill are its own.
+    /// One hit of a companion. The master dealt it: the damage and the kill are its own. A hit on
+    /// a player waits in the PvP queue, which reads the master's right to it first.
     fn strike(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -299,6 +301,12 @@ impl CompanionTurn<'_> {
         master: CompanionMaster,
         (blow, target): (&CreatureBlow, ExactActorRef),
     ) {
+        if !runtime.contains_live_creature(target) {
+            // Refused here means the master let go of the player; there is nothing to hit.
+            let _ =
+                attack.queue_companion_hit(runtime, blow, (master.actor, master.session), target);
+            return;
+        }
         let Ok(snapshot) = runtime.companion_snapshot(target) else {
             return;
         };

@@ -173,7 +173,13 @@ impl CreatureAiTable {
             };
             walk.tried = None;
             let target = walk.order.attack.and_then(|target| {
-                let health = runtime.live_creature_health(target)?;
+                // The health of one candidate ranks nothing, so a player needs only to be there.
+                let health = runtime.live_creature_health(target).or_else(|| {
+                    runtime
+                        .positioned_player_session(target)
+                        .is_some()
+                        .then_some(1)
+                })?;
                 let position = runtime.read_actor_position(target).ok()?;
                 (position.context() == at.context()
                     && position.position().floor == at.position().floor)
