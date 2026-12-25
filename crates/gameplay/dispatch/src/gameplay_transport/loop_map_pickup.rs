@@ -164,6 +164,11 @@ pub(super) async fn move_map_item(
         Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
         Err(LaneGroundError::Unavailable) => return LoopMoveResult::Retry,
     };
+    if let (LoopTarget::Ground(to), None, None) = (request.target, source_origin, &committed_mint)
+        && tile_is_full(ground.overlay(), &ground.facts(&at.map.facts), to)
+    {
+        return refused(LoopMoveRefusal::Blocked);
+    }
     if let Some(node) = &nested {
         let mut ancestor = node.parent;
         loop {

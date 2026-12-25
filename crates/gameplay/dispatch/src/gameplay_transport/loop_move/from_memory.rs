@@ -463,6 +463,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter(|corpse| corpse.cell == cell)
                 .count()
             + journal.held_on_cell(&cell);
+        // A tile that may be too full for a player is left to the owner, which counts it.
+        let stored = ground
+            .overlay()
+            .tile(tile)
+            .map_or(0, |tile| tile.added().len());
+        let items = items_on_tile(ground.overlay(), &ground.facts(&map.facts), to)?;
+        if items + lying.saturating_sub(stored) > TILE_ITEMS_MAX {
+            return None;
+        }
         let all = ground.ordinals.len() + unsaved.len();
         if ground.overlay().base().digest() != base.digest()
             || lying >= GROUND_CELL_ROOT_LIMIT / 2

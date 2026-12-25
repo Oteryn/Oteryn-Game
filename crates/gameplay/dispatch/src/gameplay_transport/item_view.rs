@@ -233,6 +233,8 @@ pub struct SessionItemView {
     views_revision: u64,
     view_commands: ViewCommandWindow,
     last_plain_use: Option<(u64, ItemHandle, [u8; 16])>,
+    /// The command that last put on a stone skin amulet, and when.
+    amulet_put_on: Option<(u64, Instant)>,
 
     inventory: InventoryItems,
     /// A post-commit display read is retried on the existing visibility cadence.
@@ -272,6 +274,7 @@ impl SessionItemView {
             views_revision: continuity.views_revision,
             view_commands: continuity.view_commands,
             last_plain_use: continuity.last_plain_use,
+            amulet_put_on: None,
 
             inventory: InventoryItems::default(),
             inventory_refresh_pending: false,
@@ -374,6 +377,31 @@ impl SessionItemView {
     /// Whether `key` is a direct entry of the main backpack shown in domain 9.
     pub fn is_backpack_entry(&self, key: &ItemKey) -> bool {
         self.backpack_definition(key).is_some()
+    }
+
+    /// Whether `command_id` may move `key` to the necklace slot at `now`. Crystal
+    /// `Player:onMoveItem` (data/events/scripts/player.lua:268-280) makes a player wait two
+    /// seconds between two stone skin amulets, also after a move that then fails. A hotkey does
+    /// not come here, as in `Game::playerEquipItem`. A command that is tried again has its turn.
+    pub(super) fn admit_necklace(&mut self, command_id: u64, key: &ItemKey, now: Instant) -> bool {
+        const STONE_SKIN_AMULET: u16 = 3081;
+        const WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+        let amulet = self
+            .inventory
+            .entries
+            .iter()
+            .any(|entry| entry.key == *key && entry.appearance_id == STONE_SKIN_AMULET);
+        if !amulet {
+            return true;
+        }
+        match self.amulet_put_on {
+            Some((command, _)) if command == command_id => true,
+            Some((_, at)) if now.saturating_duration_since(at) < WAIT => false,
+            _ => {
+                self.amulet_put_on = Some((command_id, now));
+                true
+            }
+        }
     }
 
     pub(super) fn backpack_definition(&self, key: &ItemKey) -> Option<NonZeroU32> {

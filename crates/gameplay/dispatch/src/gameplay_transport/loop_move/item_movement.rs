@@ -487,6 +487,15 @@ async fn move_loop_item_attempt(
                 Ok(hops) => hops,
                 Err(result) => return result,
             };
+            if ground
+                .as_deref()
+                .zip(admission.bundle_map())
+                .is_some_and(|(scene, map)| {
+                    tile_is_full(scene.overlay(), &scene.facts(&map.facts), to)
+                })
+            {
+                return refused(LoopMoveRefusal::Blocked);
+            }
             if teleport_hops.is_none()
                 && !floor_only_corpse
                 && !dreamer_throw
