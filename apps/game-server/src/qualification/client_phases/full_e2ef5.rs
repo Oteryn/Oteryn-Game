@@ -354,12 +354,13 @@ async fn fresh(
     tag: u8,
 ) -> TestResult<Binding> {
     let previous = client.join_snapshot().game_session_id;
+    logout(client).await?;
+    // The last frames before the logout answer count too: mana still regenerates until then.
     let position = client.world_spatial().actor_position;
     let vitals = client
         .actor_vitals()
         .copied()
         .ok_or("E2EF5 logout vitals absent")?;
-    logout(client).await?;
     *client = admit_row(clients, tag, 1).await?;
     if previous == client.join_snapshot().game_session_id
         || client.world_spatial().actor_position != position
@@ -367,9 +368,13 @@ async fn fresh(
             .actor_vitals()
             .is_none_or(|after| after.mana != vitals.mana || after.soul != vitals.soul)
     {
-        return Err(
-            "C17c fresh admission did not retain position/mana/soul with a new game session".into(),
-        );
+        return Err(format!(
+            "C17c fresh admission did not retain position/mana/soul with a new game session: \
+             before={position:?}/{vitals:?} after={:?}/{:?}",
+            client.world_spatial().actor_position,
+            client.actor_vitals()
+        )
+        .into());
     }
     own_binding(client)
 }

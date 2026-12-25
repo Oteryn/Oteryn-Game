@@ -181,7 +181,14 @@ pub(super) async fn verify(
     assert!(!owner.moved_from_memory(actor, command(4)).await);
     let carried = journal.carried(session).ok_or("memory knows the items")?;
     let backpack = carried.backpack.as_ref().ok_or("main backpack")?;
-    assert_eq!(backpack.entries.len(), 2, "the bag and the food");
+    let mut held: Vec<_> = backpack
+        .entries
+        .iter()
+        .map(|entry| entry.item.item_instance_id)
+        .collect();
+    held.retain(|item| ![id(80), id(100)].contains(item));
+    assert_eq!(backpack.entries.len(), 3, "the bag, the food and the flask");
+    assert_eq!(held.len(), 1, "the potion left one empty flask");
     assert_eq!(
         owner.move_from_memory(actor, command(3), out).await,
         Some(LoopMoveResult::Committed),
