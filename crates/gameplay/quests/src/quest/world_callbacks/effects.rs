@@ -376,6 +376,9 @@ pub struct CallbackEffects {
     /// The storage credit of a fuse item that blows up in this room.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blast_room: Option<super::BlastRoom>,
+    /// A committed step looks like a death that costs nothing and ends at home.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staged_death: Option<super::StagedDeath>,
     /// The appearance the selected placement must show now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires_form: Option<u16>,

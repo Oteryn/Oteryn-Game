@@ -233,3 +233,22 @@ fn a_fuse_item_burns_for_a_bounded_time_and_its_rooms_credit_storage_only() -> R
     assert!(!accepted(&[inside_out]));
     Ok(())
 }
+
+#[test]
+fn a_staged_death_happens_once_because_its_row_leaves_its_own_stage() {
+    let mut ice = row("oteryn:quest-callback/t16/ice", "step_in");
+    ice["storage"] = json!([{"track": "oteryn:quest-progress/t16/ice",
+        "minimum": 2, "maximum": 2, "set": 3}]);
+    ice["effects"] = json!({"staged_death": {"corpse": 4240, "corpse_ms": 300_000,
+        "lines": ["You were killed by something evil and others."]}});
+    assert!(accepted(std::slice::from_ref(&ice)));
+    let mut again = ice.clone();
+    again["storage"][0]["maximum"] = json!(3);
+    assert!(!accepted(&[again]));
+    let mut silent = ice.clone();
+    silent["effects"]["staged_death"]["lines"] = json!([]);
+    assert!(!accepted(&[silent]));
+    let mut used = ice;
+    used["trigger"] = json!("use");
+    assert!(!accepted(&[used]));
+}

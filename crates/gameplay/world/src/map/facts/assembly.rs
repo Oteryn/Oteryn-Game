@@ -77,6 +77,8 @@ impl BundleFacts {
         .chain(light_period_items.iter().map(|item| item.appearance))
         .chain(oteryn_gameplay_quests::quest::world_callbacks::TARGETS)
         .chain(oteryn_gameplay_quests::quest::world_callbacks::FUSE_ITEMS)
+        // The body of a staged quest death.
+        .chain([4240])
         .chain([234, 2066, 2374, 2904, 2979, 2998, 3485])
         .filter_map(|id| {
             let definition = item(&format!("oteryn:item.tibia.i{id}"))?;

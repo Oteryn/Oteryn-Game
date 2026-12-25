@@ -72,6 +72,7 @@ pub(super) use shared_gate::TIMED_GATE_READ;
 mod shared_latch;
 mod soul_war_reward;
 mod source_transforms;
+mod staged_death;
 pub(super) mod startup_transforms;
 mod survey;
 mod target_range;
@@ -4260,6 +4261,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
             self.apply_spike_transform(callback, result, session).await;
+            if result == UseDisposition::Committed
+                && let Some(home) = self.staged_death(map, callback, actor, session).await
+            {
+                final_position = Some(home);
+            }
             (result, optional_pvp, final_position, gate_failure_message)
         };
         let operation = encounter::STEP_ORIGIN.scope(Some(origin.position()), operation);

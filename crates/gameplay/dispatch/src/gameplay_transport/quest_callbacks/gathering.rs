@@ -174,6 +174,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_ok_and(|inventory| carries(&inventory, item))
     }
 
+    /// All these creatures move or none does.
+    pub(super) fn relocate(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        map: &BundleMap,
+        moves: Vec<SceneEvacuation>,
+    ) -> bool {
+        let Ok(proof) =
+            prepare_source_scene(runtime, &self.movement_cells, moves, map.facts.doors())
+        else {
+            return false;
+        };
+        let observations = proof.observations();
+        let Ok(committed) = runtime.commit_source_scene_relocations(proof, || true) else {
+            return false;
+        };
+        let now = self.owner_now().get();
+        for ((actor, session, before), after) in observations.into_iter().zip(committed) {
+            let Some(session) = session else { continue };
+            states.stage_special_movement_step(
+                runtime,
+                map,
+                actor,
+                session,
+                now,
+                Some(before.position()),
+                after.position(),
+                None,
+            );
+        }
+        true
+    }
+
     /// All players move or none does.
     async fn move_gathering(&self, map: &BundleMap, gathering: &Gathering, members: &[Member]) {
         let (mut runtime, mut states) = self.lock_callback_guards().await;
@@ -192,28 +226,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 occupants: SceneOccupants::Top,
             })
             .collect();
-        let Ok(proof) =
-            prepare_source_scene(&runtime, &self.movement_cells, moves, map.facts.doors())
-        else {
+        if !self.relocate(&mut runtime, &mut states, map, moves) {
             return;
-        };
-        let observations = proof.observations();
-        let Ok(committed) = runtime.commit_source_scene_relocations(proof, || true) else {
-            return;
-        };
-        let now = self.owner_now().get();
-        for ((actor, session, before), after) in observations.into_iter().zip(committed) {
-            let Some(session) = session else { continue };
-            states.stage_special_movement_step(
-                &runtime,
-                map,
-                actor,
-                session,
-                now,
-                Some(before.position()),
-                after.position(),
-                None,
-            );
         }
         for station in &gathering.stations {
             map.facts

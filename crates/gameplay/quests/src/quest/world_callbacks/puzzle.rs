@@ -17,6 +17,8 @@ const MAX_GATHERING: usize = 8;
 pub const FUSE_ITEMS: [u16; 2] = [27491, 27492];
 const MAX_BLAST_RADIUS: u8 = 6;
 const MAX_FUSE_TEXT: usize = 64;
+const MAX_DEATH_LINES: usize = 8;
+const MAX_DEATH_LINE: usize = 255;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -214,6 +216,41 @@ impl BlastRoom {
     }
 }
 
+/// The player leaves a body, reads the lines and wakes at the home temple with full life and
+/// mana. Nothing is lost.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StagedDeath {
+    pub corpse: u16,
+    pub corpse_ms: u32,
+    pub lines: Vec<String>,
+}
+
+impl StagedDeath {
+    fn valid(&self, callback: &Callback) -> bool {
+        self.corpse != 0
+            && (1_000..=600_000).contains(&self.corpse_ms)
+            && (1..=MAX_DEATH_LINES).contains(&self.lines.len())
+            && self
+                .lines
+                .iter()
+                .all(|line| (1..=MAX_DEATH_LINE).contains(&line.len()))
+            && callback.actor_kind == ActorKind::Player
+            && callback.trigger == Trigger::StepIn
+            && callback.selector.native.is_some()
+            && callback.return_on_failure
+            && callback.teleport.is_none()
+            && !callback.effects.return_home
+            // Without a stored change every step would be a new death.
+            && callback.storage.iter().any(|state| {
+                !state.preserve
+                    && !state.read_only
+                    && !state.at_least
+                    && !(state.minimum..=state.maximum).contains(&state.set)
+            })
+    }
+}
+
 fn valid_name(name: &str) -> bool {
     (1..=64).contains(&name.len())
         && name
@@ -303,6 +340,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
             .blast_room
             .as_ref()
             .is_none_or(|room| room.valid(callback))
+        && effects
+            .staged_death
+            .as_ref()
+            .is_none_or(|death| death.valid(callback))
         && effects
             .reset_to
             .is_none_or(|appearance| appearance != 0 && effects.reset_after_ms.is_some())
