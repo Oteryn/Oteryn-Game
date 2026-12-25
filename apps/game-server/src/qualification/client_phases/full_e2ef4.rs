@@ -2911,8 +2911,9 @@ async fn follow_to_pz(
         let behind_leader = peer.world_entities().is_some_and(|view| {
             view.others().any(|entry| {
                 entry.entity.identity == leader
-                    && tile(entry.position)
-                        .is_ok_and(|ahead| ahead.floor == at.floor && apart_from(ahead, at) <= 2)
+                    && tile(entry.position).is_ok_and(|ahead| {
+                        ahead.floor == at.floor && town_actions::apart_from(ahead, at) <= 2
+                    })
             })
         });
         let alive = peer.actor_vitals().is_none_or(|vitals| vitals.health > 0);
