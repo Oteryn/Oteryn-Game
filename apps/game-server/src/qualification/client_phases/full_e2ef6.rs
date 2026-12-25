@@ -2546,16 +2546,40 @@ async fn item_loss(
         client_row_c20b::capture(&mut client)?;
         let destination = tile(encounter)?;
         reach(&mut client, slot, world, Some(destination), "death-ground", |at| at == destination).await?;
+        // Other corpses on this tile can hold a bag of the same kind. Ours holds everything the
+        // death took: the main backpack and each equipped item that is no longer worn.
+        let kind = |item: &items::ItemEntry| (item.item_definition_ref, item.count, item.sub_type);
+        let lost: Vec<_> = std::iter::once(&original)
+            .chain(
+                inventory
+                    .equipment
+                    .iter()
+                    .map(|worn| &worn.item)
+                    .filter(|item| !after.equipment.iter().any(|kept| kept.item.handle == item.handle)),
+            )
+            .map(kind)
+            .collect();
         let ground = ground_entries(&mut client, encounter).await?;
         let mut dropped = None;
+        let mut candidates = Vec::new();
         for entry in &ground {
             // A corpse opens with USE; the container view command reads ordinary containers only.
             let held = used_corpse(&mut client, entry.handle).await?;
             evidence(&format!("E2EF6_GROUND C20b entry={entry:?} opened={held:?}"));
-            dropped = held.unwrap_or_default().into_iter().find(|item| item.item_definition_ref == original.item_definition_ref && item.count == original.count && item.sub_type == original.sub_type);
-            if dropped.is_some() { break; }
+            let mut unmatched: Vec<_> = held.iter().flatten().map(kind).collect();
+            let holds_all = lost.iter().all(|item| {
+                let found = unmatched.iter().position(|held| held == item);
+                found.map(|at| unmatched.swap_remove(at)).is_some()
+            });
+            if holds_all {
+                dropped = held.into_iter().flatten().find(|item| kind(item) == kind(&original));
+                break;
+            }
+            candidates.push(format!("position={encounter:?} entry={entry:?} contents={held:?}"));
         }
-        let bag = dropped.ok_or_else(|| format!("lost original backpack is in no container on the death tile: {ground:?}"))?;
+        let bag = dropped.ok_or_else(|| {
+            format!("no container on the death tile holds all lost items: lost={lost:?} candidates={candidates:?}")
+        })?;
         // A bag inside a corpse opens only after it is taken out.
         let taken = client.move_item(&items::ItemMoveIntent { source: bag.handle, destination: items::ItemMoveDestination::MainBackpack }).await?;
         if taken.outcome != items::ItemMoveOutcome::Moved { return Err(format!("lost bag was not taken from the corpse: {taken:?} bag={bag:?} own_position={:?} corpse_position={encounter:?} carried={:?}", client.world_spatial().actor_position, client.inventory()).into()); }
