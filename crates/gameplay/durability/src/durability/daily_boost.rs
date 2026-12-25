@@ -30,7 +30,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let ownership = crate::foundation::ScopeOwnershipGeneration::new(binding.generation)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::db::bound_periodic_lock_wait(&mut tx).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
@@ -103,7 +103,7 @@ impl DurabilityRoot {
     ) -> Result<WorldLoginInfo, DurabilityError> {
         const MAX_ONLINE: i64 =
             oteryn_gameplay_native_admission_source::public_projections::MAX_ONLINE as i64;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
             let row = sqlx::query(
                 "WITH requested AS (SELECT encode($1,'hex')::uuid AS world_id),

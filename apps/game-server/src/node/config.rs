@@ -64,10 +64,42 @@ pub struct DatabaseConfig {
     /// Connections for reads beside the write holder; zero keeps every read on the holder.
     #[serde(default = "default_read_connections")]
     pub read_connections: u32,
+    /// Connections that write at the same time. One, the default, sends every write through the
+    /// holder. More need `slot_member_lock` and `cores`.
+    #[serde(default = "default_write_connections")]
+    pub write_connections: u32,
+    /// The cores of the database server. Required with more than one write connection, because
+    /// more connections than cores only wait for each other.
+    #[serde(default)]
+    pub cores: Option<u32>,
+    /// Every connection holds a shared lock of the slot, so a new owner of the slot starts only
+    /// after all of them have ended. A binary without this lock must not take the slot while a
+    /// node with several write connections runs.
+    #[serde(default)]
+    pub slot_member_lock: bool,
+    /// Whether a background save waits until its commit is on disk.
+    #[serde(default = "default_background_synchronous_commit")]
+    pub background_synchronous_commit: bool,
+    /// Whether item actions and positions are answered from memory and saved in the background,
+    /// some seconds later at most. `false` writes every action before its answer, as it always was.
+    #[serde(default = "default_background_save")]
+    pub background_save: bool,
+}
+
+const fn default_background_save() -> bool {
+    true
 }
 
 const fn default_read_connections() -> u32 {
     6
+}
+
+const fn default_write_connections() -> u32 {
+    1
+}
+
+const fn default_background_synchronous_commit() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -654,6 +686,16 @@ fn check_database(database: &DatabaseConfig) -> Result<(), ConfigError> {
     }
     if database.read_connections > crate::durability::MAX_READ_CONNECTIONS {
         return reject("database.read_connections");
+    }
+    let writes = database.write_connections;
+    if !(1..=crate::durability::MAX_WRITE_CONNECTIONS).contains(&writes) {
+        return reject("database.write_connections");
+    }
+    if writes > 1 && !database.slot_member_lock {
+        return reject("database.slot_member_lock");
+    }
+    if writes > 1 && database.cores.is_none_or(|cores| cores < writes) {
+        return reject("database.cores");
     }
     Ok(())
 }
@@ -1611,6 +1653,55 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
             })
         );
         assert!(parse("read_connections = -1").is_err());
+    }
+
+    /// No setting means on, and only a boolean turns it off.
+    #[test]
+    fn the_background_save_is_on_unless_it_is_turned_off() {
+        let parse = |line: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{line}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database.background_save)
+        };
+        assert_eq!(parse(""), Ok(true));
+        assert_eq!(parse("background_save = true"), Ok(true));
+        assert_eq!(parse("background_save = false"), Ok(false));
+        for value in ["0", "\"off\"", "\"\""] {
+            assert!(parse(&format!("background_save = {value}")).is_err());
+        }
+    }
+
+    #[test]
+    fn several_write_connections_need_their_guarantees() {
+        let parse = |lines: &str| {
+            let node = NODE.replace("holder_slot = 0", &format!("holder_slot = 0\n{lines}"));
+            NodeConfig::parse(node.as_bytes()).map(|config| config.database)
+        };
+        let refused = |lines: &str| parse(lines).err().map(|error| error.key);
+        let defaults = parse("").expect("defaults");
+        assert_eq!(defaults.write_connections, 1);
+        assert!(!defaults.slot_member_lock);
+        assert!(defaults.background_synchronous_commit);
+
+        let lock = "slot_member_lock = true";
+        assert!(parse(&format!("write_connections = 4\n{lock}\ncores = 4")).is_ok());
+        assert_eq!(
+            refused("write_connections = 2\ncores = 4"),
+            Some("database.slot_member_lock")
+        );
+        assert_eq!(
+            refused(&format!("write_connections = 2\n{lock}")),
+            Some("database.cores")
+        );
+        assert_eq!(
+            refused(&format!("write_connections = 4\n{lock}\ncores = 3")),
+            Some("database.cores")
+        );
+        for count in [0, 9] {
+            assert_eq!(
+                refused(&format!("write_connections = {count}\n{lock}\ncores = 64")),
+                Some("database.write_connections")
+            );
+        }
     }
 
     #[test]

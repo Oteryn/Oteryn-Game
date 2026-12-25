@@ -75,7 +75,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =
@@ -162,7 +163,7 @@ impl DurabilityRoot {
             recipient_unavailable,
             ..
         } = target;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let (permit, content, recipient) = *context;
             let mut tx = crate::durability::db::begin_type2_transaction(holder, deadline).await?;
             let attempt: LoopResult<GroundAddReceipt> = async {

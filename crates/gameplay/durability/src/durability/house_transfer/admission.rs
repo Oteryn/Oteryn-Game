@@ -74,7 +74,8 @@ impl DurabilityRoot {
         let root = self.clone();
         let join_deadline = super::super::db::holder_deadline();
         let pass = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .extended_to_join(join_deadline);
         pass.run_with_context(owner, move |holder, deadline, owner| {
             Box::pin(async move {

@@ -398,7 +398,7 @@ pub(super) async fn apply(
         transition_key: transition.into(),
         cause: QuestCause::Command(CommandRef::new(command.game_session_id, id)),
     };
-    {
+    let previous = {
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
             return unknown();
         };
@@ -406,15 +406,15 @@ pub(super) async fn apply(
         if matches!(state.liquid_black, Some(State::Commit { .. })) {
             return unknown();
         }
-        state.liquid_black = Some(State::Commit {
+        state.liquid_black.replace(State::Commit {
             character: fence.character_id,
             context: step.context,
             request: request.clone(),
             intent: intent.clone(),
             reply: choice.reply,
             next_topic: choice.topic,
-        });
-    }
+        })
+    };
     let outcome = slot
         .commit_quest_transition(
             admission.root,
@@ -438,6 +438,16 @@ pub(super) async fn apply(
                 .await;
             source_reply(&intent, choice.reply)
         }
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "liquid_black_commit",
+            |state| state.liquid_black = previous,
+        ),
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),

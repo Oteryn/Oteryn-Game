@@ -267,7 +267,12 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
             | CharacterProgressionError::CharacterRevisionMismatch
             | CharacterProgressionError::ConflictingOccurrence
             | CharacterProgressionError::Unavailable(
-                DurabilityError::Database(SqlxFailureClass::Database(_) | SqlxFailureClass::RetryableStatement)
+                DurabilityError::Database(
+                    SqlxFailureClass::Database(_)
+                    | SqlxFailureClass::RetryableStatement
+                    | SqlxFailureClass::Deadlock
+                    | SqlxFailureClass::ServerCondition,
+                )
                 | DurabilityError::CommitRejected
                 | DurabilityError::CommitTransactionTimeout,
             ),

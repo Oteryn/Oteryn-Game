@@ -211,6 +211,9 @@ async fn scenario(
         .grant_starter_items(&authority, &h.node, &fence.item_fence(), &weights, &starter)
         .await
         .map_err(debug)?;
+    if hand_in.is_none() && !save && city.key == bank_robbery::cities()?[0].key {
+        purchase_facts_beside_the_holder(h, &authority, &fence).await?;
+    }
     // Exercise loot-only settlement. The second live actor supplies the final
     // hit, but this fixture does not create a second durable progression root.
     deps.initialize(&owner).await;
@@ -228,6 +231,14 @@ async fn scenario(
         }
         owner.runtime = SharedOwner::Borrowed(&deps.runtime);
     }
+    // The proof read of the Channel names the robbed city, and no city before the robbery.
+    let watch = async || {
+        h.root
+            .read_owner_watch(&authority, &h.node, scope, generation, &[])
+            .await
+            .map(|watch| watch.robbed_city)
+    };
+    assert_eq!(watch().await?, None);
     sqlx::query(
         "UPDATE game_bank_robbery_occurrences SET boot_ms=boot_ms-3600000 WHERE reset_epoch=0",
     )
@@ -241,6 +252,7 @@ async fn scenario(
     .await?
     .ok_or("city occurrence")?;
     assert_eq!(selected.city.key, city.key);
+    assert_eq!(watch().await?.as_deref(), Some(city.key.as_str()));
     let target = {
         let mut runtime = deps.runtime.lock().await;
         projection::project(&mut runtime, &cells, selected).map_err(debug)?;
@@ -334,6 +346,47 @@ async fn scenario(
             .await?;
         }
     }
+    Ok(())
+}
+
+/// With read connections a confirmed purchase reads its facts while the shared holder is taken,
+/// and finds the same facts as the holder does.
+async fn purchase_facts_beside_the_holder(
+    h: &Harness,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    fence: &crate::durability::character_progression::CurrentCharacterGameplayFence,
+) -> TestResult {
+    let stored = h
+        .root
+        .read_character_backpack(authority, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("starter backpack")?;
+    let current = h
+        .root
+        .read_current_gameplay_fence(authority, fence.game_session_id)
+        .await
+        .map_err(debug)?;
+    h.root.await_ready().await?;
+    let reads = h.root.clone().with_test_read_connections(1);
+    let busy = super::house_transfer_fixtures::hold_holder(
+        &h.root,
+        std::time::Duration::from_millis(1_500),
+    )?;
+    let observed = reads
+        .observe_character_backpack(authority, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("observed backpack")?;
+    let session = reads
+        .observe_current_gameplay_fence(authority, fence.game_session_id, true)
+        .await
+        .map_err(debug)?;
+    assert!(!busy.is_finished(), "the holder was busy all the time");
+    busy.await??;
+    assert_eq!(observed, stored);
+    assert!(current.is_some());
+    assert_eq!(session, current);
     Ok(())
 }
 

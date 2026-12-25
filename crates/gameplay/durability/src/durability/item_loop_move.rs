@@ -52,6 +52,7 @@ pub use monster_item_push::{
     monster_ground_matching_stack, monster_ground_step_committed,
     push_monster_ground_items_in_transaction,
 };
+pub mod queued;
 mod seed_drop;
 mod source_scene;
 mod subtree;
@@ -1378,6 +1379,7 @@ async fn apply_loop_move<C: ItemLoopContent>(
         &[],
         None,
         None,
+        None,
     )
     .await
 }
@@ -1404,6 +1406,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     hops: &[Vec<u8>],
     equipped_slot: Option<u8>,
     exact_ground: Option<&TypedDefinitionRef>,
+    prepared: Option<&queued::PreparedLoopMove>,
 ) -> LoopResult<LoopMoveReceipt> {
     let character = fence.character_id;
     let scope = fence.runtime_scope;
@@ -1795,12 +1798,24 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     let topup = count - rest;
     let placed = rest > 0 && !shatters;
 
-    let transaction_id = new_uuid(tx).await?;
-    let event_id = new_uuid(tx).await?;
-    let fresh_id = if fresh {
-        Some(new_uuid(tx).await?)
-    } else {
-        None
+    let (transaction_id, event_id, fresh_id) = match prepared {
+        Some(prepared) if fresh != prepared.fresh_id.is_some() => {
+            return refuse(LoopMoveRefusal::Stale);
+        }
+        Some(prepared) => (
+            prepared.transaction_id,
+            prepared.event_id,
+            prepared.fresh_id,
+        ),
+        None => (
+            new_uuid(tx).await?,
+            new_uuid(tx).await?,
+            if fresh {
+                Some(new_uuid(tx).await?)
+            } else {
+                None
+            },
+        ),
     };
     let placed_item = fresh_id.unwrap_or(request.item);
 
@@ -1997,6 +2012,16 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             after: rest,
             revision: None,
         });
+    }
+    // The player saw this move already. The stored rows must give the same one.
+    if let Some(prepared) = prepared
+        && (prepared.parent != to_parent.filter(|_| placed)
+            || !lines
+                .iter()
+                .map(|line| (line.item, line.before, line.after))
+                .eq(prepared.lines.iter().copied()))
+    {
+        return refuse(LoopMoveRefusal::Stale);
     }
     let operation = if source == SourceKind::Ground && matches!(target, Target::Ground(_)) {
         OPERATION_MOVE
@@ -2388,7 +2413,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut context = (permit, content, mint, destination);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (permit, content, mint, destination) = *context;
@@ -2621,6 +2646,7 @@ impl DurabilityRoot {
                             hops,
                             None,
                             None,
+                            None,
                         )
                         .await
                     }
@@ -2832,7 +2858,7 @@ impl DurabilityRoot {
             // documents, so it runs here and not inside the pass deadline.
             let _ = oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks();
         }
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (permit, content, hops, current, reprove) = *context;
@@ -2888,7 +2914,7 @@ impl DurabilityRoot {
                             }
                             let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
-                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot, None,
+                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot, None, None,
                             )
                             .await?;
                             if let Some((slot, access)) = slot.zip(depot) {
@@ -2968,7 +2994,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -3136,7 +3163,8 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -3232,7 +3260,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -3265,7 +3294,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(fence.runtime_scope);
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &record).await?;
@@ -3402,7 +3431,7 @@ impl DurabilityRoot {
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
         let world = scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(scope);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = if synchronize_sculpture {

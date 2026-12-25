@@ -166,7 +166,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         let change = change.map(|(action, key)| (action, key.to_owned()));
-        self.try_issue_semantic_pass()?.run_with_context(&mut is_known, move |holder, deadline, is_known| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut is_known, move |holder, deadline, is_known| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

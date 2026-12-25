@@ -1197,6 +1197,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         drop(prepare_permit);
+        // From the COMMIT until live memory holds the resumed session, no other result of this
+        // player is brought into memory. The place is left when this function returns.
+        let _place = match self
+            .root
+            .player_place(
+                controller.account_id,
+                *fence.character_id.as_bytes(),
+                retry.deadline,
+            )
+            .await
+        {
+            Ok(place) => place,
+            Err(_) => {
+                if !recovery_retained {
+                    let _ = store.abort_complete_reconnect(&identity).await;
+                }
+                return Err(fast_or(
+                    fast_attempt,
+                    Error::ReconnectReconciliationUnavailable,
+                    Unavailable,
+                ));
+            }
+        };
         let committed = async {
             if let Some((proof, (sampled_at, now_ms))) = successor_proof {
                 let deadline = fast_reconnect_exchange::peer_deadline(

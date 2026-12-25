@@ -1,6 +1,10 @@
 //! Shared timed creature state under the existing World/reset authority.
 use super::*;
-use crate::durability::character_progression::assert_runtime_scope_fence;
+use crate::durability::character_authority::observe_recovery_fence;
+use crate::durability::character_progression::{
+    assert_runtime_scope_fence, observe_runtime_scope_fence,
+};
+use crate::durability::db::begin_observation_transaction;
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 pub use oteryn_gameplay_world_change::owner::creature_cycle::{
     Cohort, Cycle, HORSE_STATION, HORSE_STATION_STABLED, Rule,
@@ -14,12 +18,42 @@ pub struct Observation {
     pub qualifying_return: Option<i64>,
 }
 
+/// The longest time between two looks at a World occurrence. Another Channel, another
+/// process and a staff command tell nobody of their write, so this bounds the answer.
+pub const RECHECK: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What a read without a lock found out about a poll of a World occurrence.
+#[derive(Clone, Copy, Debug)]
+pub enum Look<P> {
+    /// The poll would write now. Only the poll decides, under its own locks.
+    Due,
+    /// The poll would write nothing before `next`. This Channel shows `shown` until then.
+    Quiet {
+        shown: Option<P>,
+        next: std::time::Duration,
+    },
+}
+
+impl<P> Look<P> {
+    /// Quiet up to the moment `at_ms`, and never longer than [`RECHECK`].
+    pub(super) fn quiet(shown: Option<P>, now_ms: i64, at_ms: Option<i64>) -> Self {
+        let next = at_ms
+            .and_then(|at| u64::try_from(at.saturating_sub(now_ms)).ok())
+            .map_or(RECHECK, std::time::Duration::from_millis);
+        Self::Quiet {
+            shown,
+            next: next.min(RECHECK),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Projection {
     pub cycle_generation: i64,
     pub wave: Option<u16>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
 struct State {
     epoch: u64,
     cycle: Cycle,
@@ -31,9 +65,21 @@ async fn lock_state(
     world: WorldId,
     rule: Rule,
 ) -> Result<Option<(State, u64, i64, i64)>, DurabilityError> {
-    let id = world.as_bytes().as_slice();
     // A lock even for the absent initial row serializes startup, rental and travel.
     occurrence::lock(tx, world).await?;
+    let Some((stored, epoch, activated, now)) = read_state(tx, world, rule).await? else {
+        return Ok(None);
+    };
+    Ok(Some((stored.unwrap_or_else(|| State::new(epoch)), epoch, activated, now)))
+}
+
+/// The stored cycle, if there is one, with the active epoch, its start and the clock.
+async fn read_state(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    rule: Rule,
+) -> Result<Option<(Option<State>, u64, i64, i64)>, DurabilityError> {
+    let id = world.as_bytes().as_slice();
     let reset: Option<(String, i64)> = sqlx::query_as(
         "SELECT a.reset_epoch::text,floor(extract(epoch FROM e.activated_at)*1000)::bigint \
          FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch) \
@@ -49,17 +95,21 @@ async fn lock_state(
     let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
         .fetch_one(&mut **tx).await?;
     let state = match previous {
-        Some((previous, generation, started_ms, started_this_epoch)) => State {
+        Some((previous, generation, started_ms, started_this_epoch)) => Some(State {
             epoch: previous.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
             cycle: Cycle { generation, started_ms },
             started_this_epoch,
-        },
-        None => State { epoch, cycle: Cycle::default(), started_this_epoch: false },
+        }),
+        None => None,
     };
     Ok(Some((state, epoch, activated, now)))
 }
 
 impl State {
+    fn new(epoch: u64) -> Self {
+        Self { epoch, cycle: Cycle::default(), started_this_epoch: false }
+    }
+
     fn advance(&mut self, rule: Rule, epoch: u64, activated: i64, now: i64) {
         if self.epoch < epoch {
             // Wiki BR rev 404829: insufficient rentals cause escape at the next save.
@@ -142,6 +192,45 @@ impl DurabilityRoot {
     }
 }
 
+impl DurabilityRoot {
+    /// What [`Self::poll_world_creature_cycle`] would do now, read without a lock.
+    pub async fn look_at_world_creature_cycle(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        rule: Rule,
+        observed: Observation,
+    ) -> Result<Look<Projection>, DurabilityError> {
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.run_pooled_read(&mut (), move |connection, deadline, ()| Box::pin(async move {
+            let mut tx = begin_observation_transaction(connection, deadline).await?;
+            observe_recovery_fence(&mut tx, &recovery).await?;
+            if !observe_runtime_scope_fence(&mut tx, observed.scope, observed.generation, &node).await? {
+                return Ok(Look::Due);
+            }
+            let read = read_state(&mut tx, observed.scope.world_id(), rule).await?;
+            commit_semantic_read(tx, deadline).await?;
+            // A retiring World or another epoch shows nothing, as in the poll.
+            let Some((stored, epoch, activated, now)) = read
+                .filter(|(_, epoch, ..)| *epoch == observed.reset_epoch)
+            else { return Ok(Look::quiet(None, 0, None)); };
+            let Some(stored) = stored else { return Ok(Look::Due); };
+            let mut state = stored.clone();
+            state.advance(rule, epoch, activated, now);
+            if observed.qualifying_return == Some(state.cycle.generation) {
+                state.cycle = state.cycle.stable_entry(rule, now, 0);
+            }
+            if state != stored {
+                return Ok(Look::Due);
+            }
+            let shown = Projection { cycle_generation: state.cycle.generation, wave: state.cycle.wave(rule, now) };
+            let next = state.cycle.next_change_ms(rule, now);
+            Ok(Look::quiet(Some(shown), now, next))
+        })).await
+    }
+}
+
 pub(crate) async fn rent_station_horse(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
@@ -177,7 +266,7 @@ impl DurabilityRoot {
         use oteryn_gameplay_quests::quest::authored_bindings::HORSE_RENTAL_TRACK;
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

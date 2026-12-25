@@ -16,8 +16,7 @@ use std::sync::Arc;
 
 pub struct SwingInputsRead {
     pub worn: MovementEquipmentSnapshot,
-    /// As [`DurabilityRoot::read_quiver_ammunition`] orders them.
-    pub quiver: Vec<EquippedItem>,
+    pub quiver: QuiverEntries,
     /// Absent when the stored board cannot be decoded.
     pub talisman: Option<TalismanRead>,
     /// Absent when no definitions were given or the stored history cannot be decoded.
@@ -74,7 +73,8 @@ impl DurabilityRoot {
         let store = FreshAdmissionStore::from_root(self.clone());
         let node = node.clone();
         let mut context = content;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, content| {
                 Box::pin(async move {
                     let content = *content;

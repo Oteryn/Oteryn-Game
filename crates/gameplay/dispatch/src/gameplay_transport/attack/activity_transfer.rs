@@ -41,8 +41,7 @@ impl ActivityAttackCommit<'_> {
                 attack.clear_target();
                 attack.target_set_at = SemanticTimeMicros::from_micros(0);
                 attack.next_ordinal = 0;
-                attack.weapon = None;
-                attack.weapon_epoch = attack.weapon_epoch.wrapping_add(1);
+                attack.forget_weapon();
                 if let Some(activity) = &mut attack.shared_experience_activity
                     && activity.character == *player.source_lease.character_id().as_bytes()
                     && activity.lease_generation == player.source_lease.generation()

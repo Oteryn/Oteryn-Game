@@ -306,8 +306,12 @@ pub(super) async fn spell_batch_notices(
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             }
-            // Let the connection finish a turn that waited for this one before it is parked.
+            // Let the connection finish a turn that waited for this one before it is parked. A
+            // parked turn would keep the holder that the deaths below need.
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            while owner.root.await_ready().await.is_err() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
         }) => ready.map_err(|_| "the join never published the quest copy and the party")?,
     }
     questlog_lines(&mut frames)?; // the baseline refresh itself changes no counter

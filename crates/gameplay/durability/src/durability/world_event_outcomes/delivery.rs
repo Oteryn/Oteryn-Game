@@ -13,7 +13,7 @@ impl DurabilityRoot {
         }
         let recovery = authority.record_for(self).map_err(invalid)?;
         let family = family.to_owned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let Some(c)=control(&mut tx,recovery.recovery_generation).await?else{return Ok(None)};
    let row=sqlx::query("SELECT publication_id::text,projection_epoch::text,projection_revision::text,wire,wire_sha256,audit,audit_event_id::text,transaction_id::text FROM game_t94_publications WHERE family=$1 AND NOT acknowledged AND projection_epoch=$2::text::numeric AND NOT EXISTS(SELECT 1 FROM game_t94_subjects s WHERE (s.family,s.world_id,s.subject_id)=(game_t94_publications.family,game_t94_publications.world_id,game_t94_publications.subject_id) AND s.final_at<floor(extract(epoch FROM statement_timestamp()))::bigint-7776000) ORDER BY delivery_order LIMIT 1")
@@ -33,7 +33,7 @@ impl DurabilityRoot {
     ) -> Result<bool> {
         let recovery = authority.record_for(self).map_err(invalid)?;
         let p = publication.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let Some(c)=control(&mut tx,recovery.recovery_generation).await?else{return Ok(false)};
    if c.epoch!=p.epoch{return Ok(false)}
@@ -52,7 +52,7 @@ impl DurabilityRoot {
         }
         let recovery = authority.record_for(self).map_err(invalid)?;
         let family = family.to_owned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let Some(c)=control(&mut tx,recovery.recovery_generation).await?else{return Ok(None)};
    if !c.resync||c.cut==0{return Ok(None)}
@@ -91,7 +91,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<Option<Publication>> {
         let recovery = authority.record_for(self).map_err(invalid)?;
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let Some(_c)=control(&mut tx,recovery.recovery_generation).await?else{return Ok(None)};
    let row=sqlx::query("SELECT publication_id::text,family,projection_epoch::text,projection_revision::text,wire,wire_sha256,audit,audit_event_id::text,transaction_id::text FROM game_t94_publications WHERE NOT audit_acknowledged AND octet_length(audit)>0 AND occurred_at_ms>=floor(extract(epoch FROM statement_timestamp())*1000)::bigint-7776000000 ORDER BY delivery_order LIMIT 1").fetch_optional(&mut *tx).await?;
@@ -235,7 +235,7 @@ impl DurabilityRoot {
         let family = family.to_owned();
         let id = p.id.clone();
         let epoch = p.epoch.to_string();
-        let token=self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        let token=self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let Some(c)=control(&mut tx,recovery.recovery_generation).await?else{return Ok(None)};
    if c.epoch.to_string()!=epoch{return Ok(None)}
@@ -254,7 +254,7 @@ impl DurabilityRoot {
     ) -> Result<()> {
         let recovery = authority.record_for(self).map_err(invalid)?;
         let p = publication.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    control(&mut tx,recovery.recovery_generation).await?.ok_or(DurabilityError::Unavailable)?;
    sqlx::query("UPDATE game_t94_delivery_lanes SET lease_until=NULL,token=NULL WHERE family=$1 AND token=$2::uuid").bind(p.family).bind(p.delivery_token).execute(&mut *tx).await?;
@@ -275,7 +275,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(invalid)?;
         let family = family.to_owned();
         let epoch = watermark.projection_epoch.clone();
-        let token=self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        let token=self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let Some(c)=control(&mut tx,recovery.recovery_generation).await?else{return Ok(None)};
    if c.epoch.to_string()!=epoch{return Ok(None)}
@@ -292,7 +292,7 @@ impl DurabilityRoot {
     ) -> Result<()> {
         let recovery = authority.record_for(self).map_err(invalid)?;
         let p = p.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    control(&mut tx,recovery.recovery_generation).await?.ok_or(DurabilityError::Unavailable)?;
    if conflict{
@@ -316,7 +316,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(invalid)?;
         let family = family.to_owned();
         let token = token.to_owned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
  let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
  let Some(c)=control(&mut tx,recovery.recovery_generation).await?else{return Ok(false)};
  if c.epoch!=epoch{return Ok(false)}

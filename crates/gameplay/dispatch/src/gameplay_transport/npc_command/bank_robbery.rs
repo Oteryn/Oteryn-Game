@@ -116,7 +116,7 @@ pub(super) async fn talk(
                     command: reference,
                     conversation,
                     text: intent.text.clone(),
-                    bag,
+                    bag: bag.clone(),
                 },
                 permit,
                 &weights,
@@ -144,12 +144,30 @@ pub(super) async fn talk(
                 Some(completion(intent))
             }
             Ok(None) => reply("Sorry, not possible."),
+            // The bag was not handed in, so the banker still recognises it.
+            Err(CharacterProgressionError::Unavailable(error)) if error.is_holder_unavailable() => {
+                Some(super::busy(
+                    admission,
+                    command,
+                    intent,
+                    error,
+                    "bank_robbery_return",
+                    |state| state.robbery = Some(bag),
+                ))
+            }
             Err(CharacterProgressionError::Unavailable(_)) => Some(held_bank_outcome()),
             Err(_) => Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
         };
     }
 
     let key = conversation.key.clone();
+    // Almost every word at a banker falls while no robbery concerns this city. The Channel's
+    // proof read knows that; a robbed city, or no current proof, is read below.
+    if let Some(city) = banker_city(&key)
+        && admission.states.owner_copies.robbery_in(city) == Some(false)
+    {
+        return None;
+    }
     let state = match admission
         .root
         .bank_robbery_dialogue(
@@ -162,7 +180,14 @@ pub(super) async fn talk(
         .await
     {
         Ok(state) => state?,
-        Err(CharacterProgressionError::Unavailable(_)) => return Some(held_bank_outcome()),
+        // A read: whatever failed, this talk stored nothing.
+        Err(CharacterProgressionError::Unavailable(error)) => {
+            return Some(super::NpcReadRefusal::Durability(error).reply(
+                intent,
+                command,
+                "bank_robbery_dialogue",
+            ));
+        }
         Err(_) => return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
     };
     if state.phase.suspended() {

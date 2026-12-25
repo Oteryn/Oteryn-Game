@@ -72,11 +72,10 @@ const VESSEL_REFUSALS: [WheelRefusal; 12] = [
     WheelRefusal::NoChange,
 ];
 
-
 #[path = "character_wheel/presentation.rs"]
 mod presentation;
-pub use presentation::{WheelPointBudget, WheelPresentationRead};
 pub(super) use presentation::read_in_transaction as read_presentation_in_transaction;
+pub use presentation::{WheelPointBudget, WheelPresentationRead};
 #[path = "character_wheel/capacity.rs"]
 mod capacity;
 #[path = "character_wheel/gift.rs"]
@@ -113,6 +112,20 @@ impl CurrentWheelCastRead {
     }
     pub fn ruleset_revision(&self) -> &str {
         &self.ruleset_revision
+    }
+    /// The same allocation beside `raw`, for a later command of the same session that the
+    /// Channel answers from memory. `None` when `raw` names another owner or equipment.
+    pub fn beside(&self, raw: &super::character_equipment::RawCastDurableFacts) -> Option<Self> {
+        (raw.fence == self.raw.fence
+            && raw.account == self.raw.account
+            && raw.equipment == self.raw.equipment)
+            .then(|| Self {
+                raw: raw.clone(),
+                allocation: self.allocation.clone(),
+                atelier: self.atelier.clone(),
+                ruleset_revision: self.ruleset_revision.clone(),
+                promoted: self.promoted,
+            })
     }
 }
 
@@ -286,8 +299,7 @@ pub enum WheelCommitOutcome {
     },
 }
 
-pub type EncodeVesselRefusal<'a> =
-    dyn Fn(WheelPresentationRead) -> Option<Vec<u8>> + Sync + 'a;
+pub type EncodeVesselRefusal<'a> = dyn Fn(WheelPresentationRead) -> Option<Vec<u8>> + Sync + 'a;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WheelResetOutcome {
@@ -365,7 +377,8 @@ impl DurabilityRoot {
         let node = node.clone();
 
         let mut context = (gate, admit, encode_refusal);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 let (gate, admit, encode_refusal) = *context;
                 Box::pin(async move {
@@ -680,7 +693,8 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -759,7 +773,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -794,7 +809,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -808,7 +824,8 @@ impl DurabilityRoot {
                     .await?;
                     let stored = read_wheel_state(&mut tx, character, false).await?;
                     let allocation = allocation_from_stored(&mut tx, stored, &ruleset).await?;
-                    let atelier = super::character_atelier::load_in_transaction(&mut tx, character).await?;
+                    let atelier =
+                        super::character_atelier::load_in_transaction(&mut tx, character).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok((allocation, atelier)))
                 })
@@ -825,7 +842,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -858,7 +876,18 @@ pub async fn admit_character_wheel(
         .await;
     drop(slot);
     if let Err(error) = &reset {
-        oteryn_error_codes::emit("oteryn-game-server", &oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "durability", "wheel_reset_refused").field("reason", oteryn_error_codes::FieldValue::Owned(error.to_string())));
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &oteryn_error_codes::Line::new(
+                oteryn_error_codes::Level::Warn,
+                "durability",
+                "wheel_reset_refused",
+            )
+            .field(
+                "reason",
+                oteryn_error_codes::FieldValue::Owned(error.to_string()),
+            ),
+        );
         return None;
     }
     root.read_character_wheel(
@@ -1610,9 +1639,15 @@ mod tests {
             }
         }
         empty.extend_from_slice(&[0; 4]);
-        let legacy_cells = request(WheelSlots::ZERO, Some(WheelVesselIntent::LegacyCells(cells)));
+        let legacy_cells = request(
+            WheelSlots::ZERO,
+            Some(WheelVesselIntent::LegacyCells(cells)),
+        );
         assert_eq!(request_binding(character, &legacy_cells), bound(&legacy));
-        let no_cells = request(WheelSlots::ZERO, Some(WheelVesselIntent::LegacyCells([None; 4])));
+        let no_cells = request(
+            WheelSlots::ZERO,
+            Some(WheelVesselIntent::LegacyCells([None; 4])),
+        );
         assert_eq!(request_binding(character, &no_cells), bound(&empty));
         // Twelve empty slots are another intent than four empty cells.
         let no_slots = request(

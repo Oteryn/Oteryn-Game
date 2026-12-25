@@ -14,7 +14,7 @@ impl DurabilityRoot {
         let floor = fence.read().map_err(invalid)?;
         let recovery = authority.record_for(self).map_err(invalid)?;
         let request = request.to_owned();
-        let epoch=self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        let epoch=self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let (stored,previous,generation,reconciled):(String,Option<String>,String,bool)=sqlx::query_as("SELECT projection_epoch::text,last_resync_request_id::text,recovery_generation::text,reconciled FROM game_t94_control WHERE singleton FOR UPDATE").fetch_one(&mut *tx).await?;
    if wire::decimal(&generation,false).map_err(invalid)?!=recovery.recovery_generation||!reconciled{return Err(DurabilityError::Unavailable)}
@@ -35,7 +35,7 @@ impl DurabilityRoot {
     }
     pub async fn t94_expire(&self, authority: &ReconciledCharacterAuthority<'_, '_>) -> Result<()> {
         let recovery = authority.record_for(self).map_err(invalid)?;
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    sqlx::query("UPDATE game_t94_publications SET audit='\\x'::bytea,audit_acknowledged=true WHERE publication_id IN(SELECT publication_id FROM game_t94_publications WHERE occurred_at_ms<floor(extract(epoch FROM statement_timestamp())*1000)::bigint-7776000000 AND octet_length(audit)>0 ORDER BY delivery_order LIMIT 64 FOR UPDATE SKIP LOCKED)").execute(&mut *tx).await?;
    sqlx::query("DELETE FROM game_t94_publications WHERE publication_id IN(SELECT p.publication_id FROM game_t94_publications p JOIN game_t94_subjects s USING(family,world_id,subject_id) WHERE s.final_at<floor(extract(epoch FROM statement_timestamp()))::bigint-7776000 ORDER BY p.delivery_order LIMIT 64 FOR UPDATE OF p SKIP LOCKED)").execute(&mut *tx).await?;
@@ -96,7 +96,7 @@ impl DurabilityRoot {
         let floor = fence.read().map_err(invalid)?;
         let recovery = authority.record_for(self).map_err(invalid)?;
         let source = source.to_owned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let row=sqlx::query("SELECT enabled,reconciled,quarantined,recovery_generation::text,source_authority FROM game_t94_control WHERE singleton FOR UPDATE").fetch_one(&mut *tx).await?;
    if row.try_get::<bool,_>("quarantined")?{return Err(DurabilityError::Unavailable)}

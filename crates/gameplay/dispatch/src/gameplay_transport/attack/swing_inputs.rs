@@ -115,19 +115,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok((note, read))
         };
         let (note, read) = if patient {
-            crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
-                .retry_unavailable(read)
-                .await
+            // The combat tick is background work, which waits without a place in the queue.
+            // A swing has nothing to work with before this read, so the read waits in turn.
+            crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async {
+                crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
+                    .retry_unavailable(read)
+                    .await
+            }))
+            .await
         } else {
             read().await
         }
         .ok()?;
-        let worn = Arc::new(read.worn);
+        let worn = Arc::new(copies.worn_read(read.worn));
         if worn.equipment().content_digest != digest {
             return None;
         }
         let quiver = QuiverCopy {
-            entries: Arc::new(read.quiver),
+            entries: Arc::new(copies.after_shots(session, read.quiver.entries)),
             slots: worn
                 .equipment()
                 .items
@@ -135,6 +140,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter(|item| matches!(item.slot, 6 | 10) && weights.is_quiver(&item.definition))
                 .map(|item| item.slot)
                 .collect(),
+            places: Arc::new(read.quiver.places),
         };
         let talisman = read.talisman.map(|read| TalismanCopy {
             snapshot: Arc::new(read.snapshot),

@@ -93,6 +93,14 @@ fn direct_use_of_key_opened_door_closes_to_unlocked_appearance() -> TestResult {
 }
 
 #[test]
+fn carried_key_from_memory_waits_for_no_connection() -> TestResult {
+    door_case(
+        DoorCase::Memory,
+        "carried_key_from_memory_waits_for_no_connection",
+    )
+}
+
+#[test]
 fn replacement_generation_owns_both_keyed_door_transitions() -> TestResult {
     door_case(
         DoorCase::StaleKey,
@@ -145,6 +153,7 @@ enum DoorCase {
     DisplaceBlocked,
     KeyOpenPose,
     StaleKey,
+    Memory,
     ResumeClose,
     LevelAppearance,
     ClientKey,
@@ -286,7 +295,7 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
         .movement_cells(pin.qualified_room().movement_cells())
         .map_err(debug)?;
     let frame = map.frame_binding_digest(deps.admitted.world_id);
-    if quest_door || level_door || matches!(case, DoorCase::ClientKey) {
+    if quest_door || level_door || matches!(case, DoorCase::ClientKey | DoorCase::Memory) {
         deps.room = pin.qualified_room().clone();
         deps.combat_room = Some(
             deps.room
@@ -365,7 +374,7 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
             .bind(id(41).as_slice()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&harness.pool).await?;
-    if quest_door || level_door || matches!(case, DoorCase::ClientKey) {
+    if quest_door || level_door || matches!(case, DoorCase::ClientKey | DoorCase::Memory) {
         use crate::foundation::{CharacterId, CharacterLease};
         owner
             .runtime
@@ -472,6 +481,12 @@ async fn scenario(admin: String, case: DoorCase, name: &str) -> TestResult {
             assert_eq!(appearance()?, 1629);
             assert!(!map.enterable(station_pos));
             assert_eq!(map.facts().doors().revision(placement_key), 2);
+        }
+        DoorCase::Memory => {
+            key_from_memory(&owner, deps.actor, command, &intent(station), || {
+                map.facts().doors().revision(placement_key)
+            })
+            .await?;
         }
         DoorCase::StaleKey => {
             let replaced = fence.connection_generation.get();
@@ -1074,5 +1089,73 @@ async fn wait_for_pose(
             .await?;
     }
     assert_eq!(client.world_spatial().actor_position.y, 0);
+    Ok(())
+}
+
+/// The first use reads the bag. Each later one finds the write connection taken.
+async fn key_from_memory(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    open: &UseIntent,
+    revision: impl Fn() -> u64,
+) -> TestResult {
+    use crate::durability::observe_passes;
+    use crate::gameplay_transport::channel_journal::{ChannelJournal, Timing, tests::rules};
+    let fence = command.item_fence.ok_or("key fence")?;
+    let key = Some(ItemKey::Instance(id(71)));
+    let journal = std::sync::Arc::new(ChannelJournal::new(
+        true,
+        fence.runtime_scope,
+        fence.scope_ownership_generation,
+        rules(),
+        Timing::default(),
+    ));
+    owner
+        .states
+        .journal
+        .set(std::sync::Arc::clone(&journal))
+        .map_err(|_| "one list for one Channel")?;
+    let saved = crate::durability::channel_batch::SaveSession::of(&fence);
+    let (bag, passes) = observe_passes(owner.carried_copy(&journal, saved, fence)).await;
+    assert!(bag.is_some() && passes > 0, "the cold control");
+
+    owner.root.await_ready().await.map_err(debug)?;
+    let held =
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
+    let ((opened, again, foreign), passes) = observe_passes(async {
+        let opened = owner
+            .use_map_object_from_memory(actor, command, open, key, None)
+            .await;
+        // The lost answer: the same command does not close the door.
+        let again = owner
+            .use_map_object_from_memory(actor, command, open, key, None)
+            .await;
+        // A key that the Character does not carry is no key for memory.
+        let foreign = owner
+            .use_map_object_from_memory(
+                actor,
+                UseCommand {
+                    command_id: command.command_id + 1,
+                    ..command
+                },
+                open,
+                Some(ItemKey::Instance(id(72))),
+                None,
+            )
+            .await;
+        (opened, again, foreign)
+    })
+    .await;
+    drop(held);
+    assert_eq!(passes, 0);
+    let disposition = |outcome: Option<_>| {
+        outcome
+            .map(|outcome: crate::gameplay_transport::connection::UseOutcome| outcome.disposition)
+    };
+    assert_eq!(disposition(opened), Some(UseDisposition::Committed));
+    assert_eq!(disposition(again), Some(UseDisposition::Committed));
+    assert_eq!(disposition(foreign), None);
+    assert_eq!(revision(), 1);
     Ok(())
 }

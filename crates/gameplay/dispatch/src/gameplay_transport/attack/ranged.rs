@@ -11,6 +11,10 @@ use oteryn_gameplay_combat_rules::attack::ranged::{
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_progression::hit_training::HitBlock;
 
+mod from_memory;
+pub(super) use from_memory::install_queued_shot;
+use from_memory::{DecidedShot, ShotReads};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScriptedArrow {
     Poison,
@@ -697,6 +701,14 @@ impl RangedLoadout {
     pub(super) fn elemental_primary(&self) -> bool {
         matches!(self.damage, RangedDamage::Magic { .. }) || self.storm_element().is_some()
     }
+
+    /// The element of the shot's primary damage, which colours its damage text.
+    pub(super) fn primary_element(&self) -> oteryn_protocol_oteryn::damage_element::DamageElement {
+        analyser_element(match self.damage {
+            RangedDamage::Magic { element, .. } => element,
+            RangedDamage::Distance { .. } => self.storm_element().unwrap_or(Element::Physical),
+        })
+    }
 }
 
 impl RangedDamage {
@@ -993,6 +1005,8 @@ pub(super) struct StagedShot {
     area: Option<(ScriptedArrow, bool)>,
     candidates: Vec<(ExactActorRef, MovementLocalPosition)>,
     projectile: Option<EquippedItem>,
+    /// The Ground in memory when the shot was staged.
+    facts: Option<Arc<crate::durability::monster_turn_facts::MonsterTurnFacts>>,
 }
 
 impl StagedShot {
@@ -1038,7 +1052,7 @@ impl StagedShot {
             })
     }
 
-    async fn tile(
+    async fn stored_tile(
         &self,
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         authority: &items::SpellItemAuthority,
@@ -1060,16 +1074,7 @@ impl StagedShot {
             cells.spell_tiles().lookup(cells.scope(), cell),
             Err(SpellTileLookupError::Absent)
         ) {
-            return Ok(Some((
-                TileFlags {
-                    projectile: false,
-                    solid: false,
-                    floor_change: false,
-                    protection: false,
-                    present: false,
-                },
-                false,
-            )));
+            return Ok(Some((native_combat_cast::OUTSIDE_MAP, false)));
         }
         match self.map.read_tile(tx, authority, room, position).await {
             Ok(Some((tile, actual))) => Ok(Some((

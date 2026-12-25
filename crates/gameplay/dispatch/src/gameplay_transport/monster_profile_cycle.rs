@@ -1,5 +1,8 @@
 //! Channel composition: current Item/Map reads, one native think and synchronous summons.
-use super::{ComposedFreshAdmission, actor_spell::ChannelSpellStates, attack::ChannelAttackStates};
+use super::{
+    CheckoutOutcome, ComposedFreshAdmission, actor_spell::ChannelSpellStates,
+    attack::ChannelAttackStates,
+};
 use crate::ai_think::summon_plan::summon_path::NativeMonsterThinkRead;
 use crate::content::{QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState};
 use crate::foundation::ChannelRuntimeV1;
@@ -8,13 +11,15 @@ use oteryn_simulation_determinism::GameplayDecisionRoot;
 use std::sync::Arc;
 
 mod bloodjaw_targeting;
+pub(super) mod memory_turn;
 pub(super) mod native_callbacks;
 pub(super) mod physical_spell;
 pub(in crate::gameplay_transport) mod retained;
 pub(in crate::gameplay_transport) mod rotten_area;
 pub(super) mod rotten_waves;
 pub(super) mod source_heals;
-mod source_items;
+pub(super) mod source_items;
+mod turn;
 
 pub(super) fn publish_native_facing(
     runtime: &mut ChannelRuntimeV1,
@@ -149,6 +154,8 @@ type ProfileSqlResult = (
 pub(super) enum ProfileProgress {
     Deferred,
     MonsterPushCommitted,
+    /// A memory turn asks for this push to be written after its guards are released.
+    MonsterPushPlanned(Box<crate::movement::monster_map::PlannedMonsterPush>),
     Complete,
 }
 
@@ -171,6 +178,7 @@ pub(super) fn native_think_root(native: &NativeGameplayState) -> GameplayDecisio
 
 pub(super) enum ProfileTurnStop {
     MonsterPushCommitted,
+    MonsterPushPlanned(Box<crate::movement::monster_map::PlannedMonsterPush>),
     Unavailable,
     Retry(super::HolderBusy),
     FreshCheckoutBusy(super::HolderBusy),
@@ -181,6 +189,7 @@ impl std::fmt::Debug for ProfileTurnStop {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::MonsterPushCommitted => "MonsterPushCommitted",
+            Self::MonsterPushPlanned(_) => "MonsterPushPlanned",
             Self::Unavailable => "Unavailable",
             Self::Retry(_) => "Retry",
             Self::FreshCheckoutBusy(_) => "FreshCheckoutBusy",
@@ -210,9 +219,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         now: u64,
         native_health_names: &super::source_names::NativeHealthNamesData,
     ) -> Result<(Option<u64>, Vec<crate::foundation::ExactActorRef>, bool), ProfileTurnStop> {
-        use crate::durability::spell_item_transaction::{
-            assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
-        };
         #[cfg(test)]
         native_owner_turn(room, "profile_start", "entered");
         let execution_now = now;
@@ -337,646 +343,88 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(ProfileTurnStop::GhuloshBeam(None));
         }
-        // The coalesced monster scheduler must not retake the returned holder
-        // ahead of a waiting foreground owner (notably logout during world boot).
-        // Leave part of the command window for the foreground owner to recover
-        // a holder retired while the background profile transaction was blocked.
-        let deadline = tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW / 2;
-        use super::CheckoutOutcome;
-        let pass = match self
-            .root
-            .checkout_background_semantic_pass_by(deadline)
-            .checkout_outcome()
-        {
-            CheckoutOutcome::Acquired(pass) => pass,
-            CheckoutOutcome::Busy(busy) => {
-                #[cfg(test)]
-                native_owner_turn(room, "profile_checkout", "refused");
-                if !has_due_source
-                    && !states.primal_callbacks.has_native_due(execution_now)
-                    && !states.soul_war_callbacks.has_native_due(execution_now)
-                    && !states.native_callbacks.has_native_due(execution_now)
-                    && !states.rotten_blood_callbacks.has_native_due(execution_now)
-                    && native_pending.is_none()
-                    && primal_pending.is_none()
-                    && !runtime.has_pending_source_creature_deaths()
-                    && !runtime.rotten_movement_pending()
-                    && !states.spite_steps.creatures.is_pending()
-                    && !states.rotten_area.pending()
-                    && states.source_death_action.is_none()
-                {
-                    return Err(ProfileTurnStop::FreshCheckoutBusy(busy));
-                }
-                return Err(ProfileTurnStop::Retry(busy));
-            }
-            CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                #[cfg(test)]
-                native_owner_turn(room, "profile_checkout", "refused");
-                return Err(ProfileTurnStop::Unavailable);
-            }
+        // Checked against this exact owner: a copy read for another one is no fact here.
+        let facts = states
+            .native_profile_pass
+            .turn_facts()
+            .filter(|facts| facts.matches(runtime) && !facts.database_required());
+        let memory_turn = facts.is_some();
+        // Read before the turn takes the guards; a refused checkout asks for these.
+        let retry_reserved = has_due_source
+            || states.primal_callbacks.has_native_due(execution_now)
+            || states.soul_war_callbacks.has_native_due(execution_now)
+            || states.native_callbacks.has_native_due(execution_now)
+            || states.rotten_blood_callbacks.has_native_due(execution_now)
+            || native_pending.is_some()
+            || primal_pending.is_some()
+            || runtime.has_pending_source_creature_deaths()
+            || runtime.rotten_movement_pending()
+            || states.spite_steps.creatures.is_pending()
+            || states.rotten_area.pending()
+            || states.source_death_action.is_some();
+        let mut turn = turn::ProfileTurn {
+            owner: self,
+            runtime: &mut *runtime,
+            states: &mut *states,
+            attack,
+            room,
+            native,
+            permit,
+            revisions,
+            candidates,
+            primal_pending: primal_pending.as_ref(),
+            native_pending: native_pending.as_ref(),
+            native_health_names,
+            now,
+            execution_now,
+            has_due_source,
+            resume_profile,
         };
-        #[cfg(test)]
-        native_owner_turn(room, "profile_checkout", "acquired");
-        #[cfg(test)]
-        if let Ok(barrier) = PROFILE_CHECKOUT_BARRIER.try_with(Arc::clone) {
-            barrier.0.notify_one();
-            barrier.1.notified().await;
-        }
-        let (next_due, proposals, native_actors, progress) = {
-            let mut context = (
-                self,
-                &mut *runtime,
-                &mut *states,
-                attack,
-                room,
-                native,
-                permit,
-                revisions,
-                candidates,
-                primal_pending.as_ref(),
-                native_pending.as_ref(),
-                native_health_names,
-            );
-            let returning = pass.run_before_pool_return(&mut context, move |holder, deadline, context| {
-            Box::pin(async move {
-                let (owner, runtime, states, attack, room, native, permit, revisions, candidates, primal_pending, native_pending, native_health_names) =
-                    context;
-                let mut tx = begin_spell_owner_transaction(holder, deadline).await.inspect_err(|_| {
+        let outcome = if facts.is_some() {
+            match Box::pin(turn::run(&mut turn, None, facts)).await {
+                Ok(Some(outcome)) => outcome,
+                Ok(None) => return Err(ProfileTurnStop::GhuloshBeam(None)),
+                Err(_) => return Err(ProfileTurnStop::Unavailable),
+            }
+        } else {
+            // The coalesced monster scheduler must not retake the returned holder
+            // ahead of a waiting foreground owner (notably logout during world boot).
+            // Leave part of the command window for the foreground owner to recover
+            // a holder retired while the background profile transaction was blocked.
+            let deadline = tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW / 2;
+            let pass = match self
+                .root
+                .checkout_background_semantic_pass_by(deadline)
+                .checkout_outcome()
+            {
+                CheckoutOutcome::Acquired(pass) => pass,
+                CheckoutOutcome::Busy(busy) => {
                     #[cfg(test)]
-                    native_owner_turn(room, "profile_transaction", "begin_refused");
-                })?;
-                let binding = runtime.binding();
-                let scope = binding.runtime_scope();
-                let authority = assert_spell_item_scope_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    scope,
-                    binding.scope_generation().get(),
-                )
-                .await
-                .inspect_err(|_| {
+                    native_owner_turn(room, "profile_checkout", "refused");
+                    if !retry_reserved {
+                        return Err(ProfileTurnStop::FreshCheckoutBusy(busy));
+                    }
+                    return Err(ProfileTurnStop::Retry(busy));
+                }
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
                     #[cfg(test)]
-                    native_owner_turn(room, "profile_transaction", "scope_refused");
+                    native_owner_turn(room, "profile_checkout", "refused");
+                    return Err(ProfileTurnStop::Unavailable);
+                }
+            };
+            #[cfg(test)]
+            native_owner_turn(room, "profile_checkout", "acquired");
+            #[cfg(test)]
+            if let Ok(barrier) = PROFILE_CHECKOUT_BARRIER.try_with(Arc::clone) {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
+            let returning = pass
+                .run_before_pool_return(&mut turn, |holder, deadline, turn| {
+                    Box::pin(turn::run(turn, Some((holder, deadline)), None))
                 })
-                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                // Deferred source tasks precede fresh movement/thinks. Read the
-                // same current party basis only when their retained older casts
-                // can need it, then release this read transaction after one task.
-                let source_parties = if has_due_source || runtime.has_pending_source_creature_deaths()
-                    || native_pending.is_some() || states.spite_steps.creatures.is_pending() {
-                    let required = native.creature_profiles().records.iter().any(|record| {
-                        matches!(&record.profile.data, crate::content::ProjectV2AuthoringProfileData::Creature(creature)
-                            if creature.details.as_ref().is_some_and(|details| details.reference_level_overrides.iter()
-                                .any(|area| area.party_mode == crate::content::ProjectV2ReferenceLevelPartyMode::LowestMember)))
-                    });
-                    physical_spell::read_reference_parties(&mut tx, &authority, owner.root, runtime, states, required).await
-                } else { Default::default() };
-                let source_instance = matches!(scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
-                    && room.source_world().is_some();
-                let wave_boss_present = source_instance && rotten_waves::has_boss(runtime);
-                let wave_enabled = source_instance
-                    && states.rotten_waves.observe_source_attempt(runtime);
-                let wave_taints = if wave_enabled && wave_boss_present {
-                    let sessions = runtime.positioned_actor_census()
-                        .inspect_err(|_| {
-                            #[cfg(test)]
-                            native_owner_turn(room, "profile_transaction", "census_refused");
-                        })
-                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?
-                        .into_iter().filter_map(|(_, _, session)| session).collect::<Vec<_>>();
-                    crate::durability::quest_state::rotten_blood::room_taints::read_in_transaction(
-                        &mut tx, &authority, owner.holder, &sessions, native.source_digest(),
-                    ).await.inspect_err(|_| {
-                        #[cfg(test)]
-                        native_owner_turn(room, "profile_transaction", "taints_refused");
-                    }).map_err(|_| crate::durability::DurabilityError::Unavailable)?
-                } else { Vec::new() };
-                let objects = owner.door.try_lock()
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                let mut map =
-                    CurrentMonsterMap::new(&mut tx, &authority, runtime, room, &objects, native);
-                map.bind_monster_push_holder(owner.holder);
-                map.bind_source_ground_steps(Arc::clone(&states.spite_steps.creatures), owner.reset_epoch)
-                    .inspect_err(|_| {
-                        #[cfg(test)]
-                        native_owner_turn(room, "profile_transaction", "ground_bind_refused");
-                    })
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                // An older real timer also precedes the first movement of a
-                // fresh turn. No invented Think reservation is needed to drain it.
-                if !resume_profile && (has_due_source || runtime.has_pending_source_creature_deaths()
-                    || native_pending.is_some() || states.spite_steps.creatures.is_pending()) {
-                    let complete = owner.drive_one_source_creature_death(runtime, states, attack,
-                        room, native, &mut map, &source_parties, execution_now, native_health_names).await
-                        .inspect_err(|_| {
-                            #[cfg(test)]
-                            native_owner_turn(room, "profile_source", "work_drive_refused");
-                        })
-                        .map_err(super::source_death::KillDrainError::into_durability)?;
-                    if !complete || !map.validate_transaction(runtime).await {
-                        #[cfg(test)]
-                        native_owner_turn(room, "profile_source", if complete { "work_map_refused" } else { "work_unfinished" });
-                        return Err(crate::durability::DurabilityError::Unavailable);
-                    }
-                    drop(map);
-                    tx.rollback().await.inspect_err(|_| {
-                        #[cfg(test)]
-                        native_owner_turn(room, "profile_transaction", "work_rollback_refused");
-                    }).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                    // Immediate continuation names actual remaining source/AI
-                    // work; it does not replace a source timer deadline.
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_source", "work_completed");
-                    return Ok(Some((Some(now), Vec::new(), Vec::new(), ProfileProgress::Deferred)));
-                }
-                if states.spite_steps.creatures.is_pending() {
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_guard", "spite_pending");
-                    return Err(crate::durability::DurabilityError::Unavailable);
-                }
-                // A raw STEP must not hide an older selected timer. Check it
-                // only after the due-only branch, immediately before Think.
-                // Later movement still waits behind this retained original pass.
-                if runtime.pending_rotten_movement(1)
-                    .inspect_err(|_| {
-                        #[cfg(test)]
-                        native_owner_turn(room, "profile_guard", "movement_read_refused");
-                    })
-                    .map_err(|_|crate::durability::DurabilityError::Unavailable)?
-                    .first().is_some_and(|event| native_pending.is_none() || event.observed_us() <= now) {
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_guard", "movement_before_think");
-                    return Err(crate::durability::DurabilityError::Unavailable);
-                }
-                let root = native_think_root(native);
-                let bloodjaw_players = if wave_enabled {
-                    bloodjaw_targeting::current_players(runtime, states)
-                } else { None };
-                let table = &mut states.monster_melee.creature_ai;
-                let empty = std::collections::BTreeSet::new();
-                let doors = if matches!(
-                    room.movement_cells().index(),
-                    crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(_)
-                ) {
-                    &empty
-                } else {
-                    objects.collision_cells()
-                };
-                let player_waiting = attack.players_waiting(now);
-                if native_pending.is_none() && primal_pending.is_none() {
-                // Carried creature requests precede player chase and fresh thinks.
-                table
-                    .drive_current_movement_through(
-                        runtime,
-                        room.movement_cells(),
-                        doors,
-                        *native,
-                        &root,
-                        candidates,
-                        now,
-                        execution_now,
-                        &mut attack.path_budget,
-                        player_waiting,
-                        &mut map,
-                    )
-                    .await.map_err(super::spell_item_durability_error)?;
-                if map.ground_push_written() {
-                    drop(map);
-                    commit_prepared_monster_push(tx, &owner.states.loop_ground).await?;
-                    return Ok(Some((None, Vec::new(), Vec::new(), ProfileProgress::MonsterPushCommitted)));
-                }
-                if states.spite_steps.creatures.is_pending() {
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_guard", "spite_after_movement");
-                    return Err(crate::durability::DurabilityError::Unavailable);
-                }
-                attack.drain_chase_searches(
-                    runtime,
-                    room,
-                    oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
-                    &|at| super::attack::chase_path_tile(room.movement_cells(), doors, at),
-                );
-                let player_waiting_now = attack.players_waiting(now);
-                if runtime.rotten_movement_pending() {
-                    #[cfg(test)]
-                    native_owner_turn(room, "profile_guard", "movement_pending");
-                    return Err(crate::durability::DurabilityError::Unavailable);
-                }
-                if player_waiting && !player_waiting_now {
-                    table
-                        .drive_current_movement_through(
-                            runtime,
-                            room.movement_cells(),
-                            doors,
-                            *native,
-                            &root,
-                            candidates,
-                            now,
-                            execution_now,
-                            &mut attack.path_budget,
-                            false,
-                            &mut map,
-                        )
-                        .await.map_err(super::spell_item_durability_error)?;
-                    if map.ground_push_written() {
-                        drop(map);
-                        commit_prepared_monster_push(tx, &owner.states.loop_ground).await?;
-                        return Ok(Some((None, Vec::new(), Vec::new(), ProfileProgress::MonsterPushCommitted)));
-                    }
-                    if states.spite_steps.creatures.is_pending() {
-                        #[cfg(test)]
-                        native_owner_turn(room, "profile_guard", "spite_after_chase");
-                        return Err(crate::durability::DurabilityError::Unavailable);
-                    }
-                }
-                }
-                let player_waiting_now = attack.players_waiting(now);
-                // Crystal game.cpp:7051-7053 runs source onThink before onAttacking.
-                // Reserve the existing bounded occurrences, release the table borrow,
-                // then re-read physical type/HP before their native schedules run.
-                let pending = match native_pending.as_ref() {
-                    Some(pending) => {
-                        #[cfg(test)]
-                        native_owner_turn(room, "native_reservation", "retained");
-                        Arc::clone(pending)
-                    },
-                    None => {
-                        let batch = match primal_pending.as_ref() {
-                            Some(pending) => {
-                                #[cfg(test)]
-                                native_owner_turn(room, "native_reservation", "retained");
-                                pending.shared_batch()
-                            },
-                            None => {
-                                #[cfg(test)]
-                                native_owner_turn(room, "native_reservation", "begin");
-                                Arc::new(table.reserve_current_thinks_up_to(runtime, now, PROFILES_PER_PASS)
-                                    .inspect(|_batch| {
-                                        #[cfg(test)]
-                                        native_owner_turn(room, "native_reservation", if _batch.occurrences().is_empty() { "empty" } else { "nonempty" });
-                                    })
-                                    .ok_or(crate::durability::DurabilityError::Unavailable)
-                                    .inspect_err(|_| {
-                                        #[cfg(test)]
-                                        native_owner_turn(room, "native_reservation", "refused");
-                                    })?)
-                            },
-                        };
-                        // Retain the SAME bounded reservation before the first
-                        // source/Map await; AI reports will append synchronously.
-                        states.native_profile_pass.prepare(batch)
-                            .inspect_err(|_| {
-                                #[cfg(test)]
-                                native_owner_turn(room, "native_reservation", "retain_refused");
-                            })
-                            .map_err(|_|crate::durability::DurabilityError::Unavailable)?
-                    }
-                };
-                map.link_source_ground_steps_to_pass(&pending)
-                    .inspect_err(|_| {
-                        #[cfg(test)]
-                        native_owner_turn(room, "native_reservation", "link_refused");
-                    })
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                let batch = pending.batch();
-                if !pending.source_known() {
-                if let Some(claim) = super::rotten_blood_callbacks::prepare_bak_first_think(
-                    runtime, states, room, native, batch.occurrences(), now,
-                ).inspect(|_claim| {
-                    #[cfg(test)]
-                    native_owner_turn(room, "bak_prepare", if _claim.is_some() { "claim" } else { "none" });
-                }).inspect_err(|_| {
-                    #[cfg(test)]
-                    native_owner_turn(room, "bak_prepare", "refused");
-                }).map_err(|()|crate::durability::DurabilityError::Unavailable)? {
-                    // Decide the source GLOBAL phase in this exact first-think
-                    // transaction. Commit it BEFORE any HP/AI source consumer;
-                    // the retained original occurrence resumes after publication.
-                    if !map.validate_transaction(runtime).await {
-                        return Err(crate::durability::DurabilityError::Unavailable);
-                    }
-                    drop(map);
-                    crate::durability::quest_state::rotten_flame::capture_bak_first_think_in_transaction(
-                        &mut tx, owner.holder, &claim,
-                    ).await?;
-                    tx.commit().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                    return Ok(Some((Some(0), Vec::new(), Vec::new(), ProfileProgress::Deferred)));
-                }
-                let published_soul_war_world = owner.active_generation
-                    .and_then(|active|active.qualify_published_world_context(room,runtime.content_pin()));
-                if rotten_area::drive(owner, runtime, states, room, native, batch,
-                    published_soul_war_world.as_ref(), now)
-                    .map_err(|()|crate::durability::DurabilityError::Unavailable)? {
-                    // The native occurrence remains reserved until the original
-                    // cohort finishes. Close the Item transaction before the
-                    // detached scoped read outside runtime/state guards.
-                    drop(map);
-                    drop(tx);
-                    return Ok(Some((Some(0),Vec::new(),Vec::new(), ProfileProgress::Deferred)));
-                }
-                super::soul_war_callbacks::refresh_taints(owner.root,runtime,states,room,native,&mut map,execution_now,published_soul_war_world.as_ref())
-                    .await.map_err(|()|crate::durability::DurabilityError::Unavailable)?;
-                super::soul_war_callbacks::drive(
-                    runtime, states, attack, room, native, &mut map, batch.occurrences(), now, execution_now, &owner.states.server_messages,
-                ).await.map_err(|()| crate::durability::DurabilityError::Unavailable)?;
-                if let Some(cleanup) = states.soul_war_callbacks.pending_megalomania_flood() {
-                    // This pass keeps its existing read-only contract. Flood owns
-                    // a separate commit and resumes the same reserved Think after ACK.
-                    drop(map);
-                    tx.rollback().await?;
-                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    let authority = assert_spell_item_scope_in_transaction(
-                        &mut tx, permit, owner.root, owner.character, owner.holder,
-                        scope, binding.scope_generation().get(),
-                    ).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    cleanup.execute_in_transaction(&mut tx, &authority, runtime).await
-                        .inspect_err(|_error| {
-                            #[cfg(test)]
-                            eprintln!("SRX3_MEGALOMANIA_FLOOD_PREPARE_REFUSED: {_error:?}");
-                        })
-                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    crate::durability::spell_item_transaction::commit_creature_item_owner_transaction(tx, deadline).await
-                        .inspect_err(|_error| {
-                            #[cfg(test)]
-                            eprintln!("SRX3_MEGALOMANIA_FLOOD_COMMIT_REFUSED: {_error:?}");
-                        })?;
-                    owner.states.loop_ground.invalidate();
-                    #[cfg(test)]
-                    if std::mem::take(&mut states.soul_war_callbacks.interrupt_flood_ack) {
-                        return Err(crate::durability::DurabilityError::Unavailable);
-                    }
-                    states.soul_war_callbacks.acknowledge_megalomania_flood()
-                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    return Ok(Some((Some(now), Vec::new(), Vec::new(), ProfileProgress::Deferred)));
-                }
-                let primal_due = if room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
-                    && matches!(runtime.binding().runtime_scope(),crate::foundation::RuntimeScopeRefV1::Instance{..}) {
-                    if primal_pending.is_none() {
-                        states.primal_callbacks.prepare_normal_shared(pending.shared_batch())
-                            .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                        drop(map); drop(tx);
-                        return Ok(Some((Some(0),Vec::new(),Vec::new(), ProfileProgress::Deferred)));
-                    }
-                    states.primal_callbacks.next_retained_due_us()
-                } else { None };
-                let rotten_due = if matches!(room.pinned_activity_source_room(),
-                    Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Murcion
-                        | crate::content::bosses::activity_template::PinnedActivitySourceRoom::Ichgahal
-                        | crate::content::bosses::activity_template::PinnedActivitySourceRoom::Vemiath
-                        | crate::content::bosses::activity_template::PinnedActivitySourceRoom::Chagorz
-                        | crate::content::bosses::activity_template::PinnedActivitySourceRoom::Bakragore)) {
-                    super::rotten_blood_callbacks::refresh_taints(owner.root, runtime, states, &mut map)
-                        .await.map_err(|()| crate::durability::DurabilityError::Unavailable)?;
-                    super::rotten_blood_callbacks::drive(runtime, states, attack, &owner.states.server_messages, room, native, &mut map,
-                        batch.occurrences(), now).await
-                        .map_err(|()| crate::durability::DurabilityError::Unavailable)?
-                } else {
-                    states.rotten_blood_callbacks = Default::default();
-                    None
-                };
-
-                if let Some(active)=owner.active_generation {
-                    let callbacks=states.native_callbacks.clone();
-                    callbacks.think(active,runtime,room,native,&mut map,
-                        &mut states.monster_melee.creature_ai,batch.occurrences(),now).await
-                        .map_err(|()|crate::durability::DurabilityError::Unavailable)?;
-                }
-                pending.finish_source(primal_due, rotten_due);
-                }
-                let table = &mut states.monster_melee.creature_ai;
-                if !pending.ai_known() { for occurrence in batch.occurrences() {
-                    if runtime.contains_live_creature(occurrence.actor) {
-                        table.refresh_current_native_creature(runtime, native, occurrence.actor)
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                    }
-                } }
-                if wave_enabled { rotten_waves::warm(runtime, &mut map).await; }
-                let mut reader = NativeMonsterThinkRead::new(
-                    map,
-                    native,
-                    &mut attack.path_budget,
-                    now,
-                    player_waiting_now,
-                );
-                // Native spell proposals carry the source closure's actual formula revision.
-                let formula_revisions = native
-                    .creature_profiles()
-                    .records
-                    .iter()
-                    .filter_map(|record| record.attack_definitions.as_ref())
-                    .flat_map(|definitions| &definitions.profiles)
-                    .filter(|profile| {
-                        matches!(
-                            profile.data,
-                            crate::content::ProjectV2AuthoringProfileData::Formula(_)
-                        )
-                    })
-                    .map(|profile| profile.target.revision.as_str())
-                    .collect::<std::collections::BTreeSet<_>>();
-                let formula_revision = if formula_revisions.len() == 1 {
-                    formula_revisions
-                        .iter()
-                        .next()
-                        .copied()
-                        .unwrap_or(revisions.formula())
-                } else {
-                    revisions.formula()
-                };
-                let schedule_revisions = crate::ability::RevisionSet::new(
-                    revisions.ruleset(),
-                    revisions.content(),
-                    revisions.world_policy(),
-                    formula_revision,
-                    revisions.simulation(),
-                )
-                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                let source_attack_abilities = native
-                    .creature_profiles()
-                    .records
-                    .iter()
-                    .filter_map(|record| record.attack_definitions.as_ref())
-                    .flat_map(|definitions| &definitions.profiles)
-                    .filter(|profile| {
-                        matches!(
-                            profile.data,
-                            crate::content::ProjectV2AuthoringProfileData::Ability(_)
-                        )
-                    })
-                    .map(|profile| &profile.target)
-                    .collect::<std::collections::BTreeSet<_>>();
-                let summons = &mut states.monster_summons;
-                let waves = &mut states.rotten_waves;
-                if !pending.ai_known() { table
-                    .run_reserved_current_thinks_borrowed(
-                        runtime,
-                        batch,
-                        &root,
-                        &schedule_revisions,
-                        candidates,
-                        &mut reader,
-                        |runtime, table, actor, report, reader| {
-                            publish_native_facing(runtime, table, actor);
-                            if let Some(voice) = report.voice_index.and_then(|index| {
-                                table.state(actor)?.profile().behavior().voices.as_ref()?.entries.get(index)
-                            }) {
-                                owner.states.chat.publish_monster_speech(runtime, actor, voice);
-                            }
-                            let selected = report.proposals.iter().filter(|proposal| {
-                                source_attack_abilities.contains(&proposal.ability)
-                                    || accepts_source_overlay(runtime,native,actor,&proposal.ability)
-                            }).cloned().collect::<Vec<_>>();
-                            if let Some(primal) = primal_pending.as_ref() {
-                                primal.record_report(actor,selected.iter().cloned());
-                            }
-                            pending.record_report(runtime,room,native,actor,selected);
-                            summons
-                                .consume_report(runtime, table, native, actor, report, reader, now);
-                            if wave_enabled && !report.over_budget && bloodjaw_targeting::retarget(runtime, table,
-                                actor, bloodjaw_players.as_deref(), now).is_err() {
-                                oteryn_error_codes::emit("oteryn-game-server", &oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "gameplay_transport", "bloodjaw_target_refused").field("current_owner", oteryn_error_codes::FieldValue::Token("true")));
-                            }
-                            if wave_enabled && waves.consume(runtime, table, native, actor, report,
-                                reader.map.view(), room, &wave_taints, now).is_err() {
-                                oteryn_error_codes::emit("oteryn-game-server", &oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "gameplay_transport", "rotten_wave_refused").field("current_owner", oteryn_error_codes::FieldValue::Token("true")));
-                            }
-                        },
-                    )
-                    .await; }
-                if !batch.current_for(runtime) {
-                    return Err(crate::durability::DurabilityError::Unavailable);
-                }
-                pending.finish_ai().map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                let (proposals,native_actors)=if let Some(primal)=primal_pending.as_ref() {
-                    primal.finish_ai();
-                    primal.results().map_err(|_|crate::durability::DurabilityError::Unavailable)?
-                } else {
-                    pending.results().map_err(|_|crate::durability::DurabilityError::Unavailable)?
-                };
-                let next_step = match pending.movement() {
-                    Some(due) => due,
-                    None => { let due = table
-                    .drive_current_movement_through(
-                        runtime,
-                        room.movement_cells(),
-                        doors,
-                        *native,
-                        &root,
-                        candidates,
-                        now,
-                        execution_now,
-                        reader.budget,
-                        player_waiting_now,
-                        &mut reader.map,
-                    )
-                    .await.map_err(super::spell_item_durability_error)?;
-                    if reader.map.ground_push_written() {
-                        drop(reader);
-                        commit_prepared_monster_push(tx, &owner.states.loop_ground).await?;
-                        return Ok(Some((None, Vec::new(), Vec::new(), ProfileProgress::MonsterPushCommitted)));
-                    }
-                    if states.spite_steps.creatures.is_pending() {
-                        return Err(crate::durability::DurabilityError::Unavailable);
-                    }
-                    pending.finish_movement(due);
-                    due }
-                };
-                if !reader.map.validate_transaction(runtime).await {
-                    return Err(crate::durability::DurabilityError::Unavailable);
-                }
-                // Keep the Item scope lock until every synchronous consumer ends.
-                let mut map = reader.map;
-                let next_due = table.earliest_due().into_iter().chain(next_step).min();
-                if !pending.heals_known() {
-                    source_heals::execute(runtime, &mut states.native_self_heals, &mut states.native_self_heal_content, native, &proposals);
-                    pending.finish_heals();
-                }
-                let tile_heal_due = source_heals::execute_tile_ticks(
-                    runtime, &mut states.native_self_heals, native, room, &mut map, now,
-                ).await;
-                if !pending.fields_known() {
-                let herald_parties = if runtime.activity_herald_is_alive() {
-                    let (tx, authority) = map.scope_transaction();
-                    Some(crate::durability::world_party::read_world_party_views_for_death_in_transaction(
-                        tx, owner.root, authority, runtime,
-                    ).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?)
-                } else { None };
-                let tick = owner.tick_creature_fields(
-                    &mut map, runtime, states, attack, native, now, native_health_names,
-                ).await;
-                if let Some(views) = herald_parties {
-                    runtime.freeze_herald_periodic_parties(views);
-                }
-                tick?;
-                owner.queue_herald_periodic_kill(runtime, states, attack)
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                pending.finish_fields();
-                }
-                if !map.validate_transaction(runtime).await {
-                    return Err(crate::durability::DurabilityError::Unavailable);
-                }
-                drop(map);
-                let needs_reference_parties = native.creature_profiles().records.iter().any(|record| {
-                    matches!(&record.profile.data, crate::content::ProjectV2AuthoringProfileData::Creature(creature)
-                        if creature.details.as_ref().is_some_and(|details| details.reference_level_overrides.iter()
-                            .any(|area| area.party_mode == crate::content::ProjectV2ReferenceLevelPartyMode::LowestMember)))
-                });
-                let parties = physical_spell::read_reference_parties(
-                    &mut tx, &authority, owner.root, runtime, states, needs_reference_parties,
-                )
                 .await;
-                let mut map =
-                    CurrentMonsterMap::new(&mut tx, &authority, runtime, room, &objects, native);
-                map.bind_source_ground_steps(Arc::clone(&states.spite_steps.creatures), owner.reset_epoch)
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                map.link_source_ground_steps_to_pass(&pending)
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                // Current combat facts are scoped to this physical execution,
-                // including a retry after the source callback was already ACKed.
-                let published_soul_war_world = owner.active_generation
-                    .and_then(|active| active.qualify_published_world_context(room, runtime.content_pin()));
-                super::soul_war_callbacks::refresh_taints(owner.root, runtime, states, room, native,
-                    &mut map, execution_now, published_soul_war_world.as_ref()).await
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                // Preserve the native scheduler's proposal order across ordinary
-                // attacks and source callbacks. Delayed work also runs on idle turns.
-                while !pending.items_ready() {
-                    if physical_spell::is_detached_ghulosh_beam(runtime, states, native, &pending)
-                        .map_err(|()| crate::durability::DurabilityError::Unavailable)?
-                    {
-                        // Drop queues the rollback. The outer owner releases its
-                        // runtime guards and lane before SQLx flushes it and pings.
-                        drop(map);
-                        drop(tx);
-                        return Ok(None);
-                    }
-                    if !retained::resume_one_due(owner,runtime,states,attack,room,native,
-                        &mut map,&parties,now,execution_now,native_health_names)
-                        .await.map_err(|()| crate::durability::DurabilityError::Unavailable)? {
-                        return Err(crate::durability::DurabilityError::Unavailable);
-                    }
-                }
-
-                drop(map);
-                let next_due = next_due.into_iter()
-                    .chain(tile_heal_due)
-                    .chain(pending.source_due())
-                    .chain(states.rotten_blood_callbacks.next_due_time())
-                    .chain(states.native_callbacks.next_due_time())
-                    .chain(states.soul_war_callbacks.next_native_due())
-                    .chain(states.soul_war_callbacks.next_splinter_due(runtime, native)
-                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?)
-                    .chain(states.monster_spells.next_windup_due_time().map(|due| due.get()))
-                    .chain(states.monster_chains.as_ref().and_then(|owner| owner.next_due_time()).map(|due| due.get()))
-                    .min();
-                tx.rollback().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                Ok(Some((next_due, proposals, native_actors, ProfileProgress::Complete)))
-            })
-        })
-        .await;
             if matches!(returning.result(), Ok(None)) {
                 return Err(ProfileTurnStop::GhuloshBeam(Some(Box::new(returning))));
             }
@@ -994,11 +442,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
+        let (next_due, proposals, native_actors, progress) = outcome;
         // A due-only turn can finish while an older cancelled pass already owns
         // its Item suffix. Do not acknowledge that suffix with empty results.
         match progress {
             ProfileProgress::MonsterPushCommitted => {
                 return Err(ProfileTurnStop::MonsterPushCommitted);
+            }
+            ProfileProgress::MonsterPushPlanned(plan) => {
+                return Err(ProfileTurnStop::MonsterPushPlanned(plan));
             }
             ProfileProgress::Deferred => return Ok((next_due, native_actors, false)),
             ProfileProgress::Complete => {}
@@ -1013,25 +465,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok((next_due, native_actors, false));
         };
-        // End the movement transaction and semantic pass before the existing durable Item
-        // owner opens its own fenced write transaction for the same source occurrence.
-        let results = source_items::execute(self, runtime, room, native, permit, &proposals)
-            .await
-            .map_err(super::spell_item_durability_error);
-        let results = match super::CheckoutResult::classify(results).checkout_outcome() {
-            CheckoutOutcome::Acquired(results) => results,
-            CheckoutOutcome::Busy(busy) => return Err(ProfileTurnStop::Retry(busy)),
-            CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                return Err(ProfileTurnStop::Unavailable);
-            }
-        };
-        for (_, result) in results {
-            if let Err(error) = result
-                && let Some(busy) =
-                    super::checkout_outcome(&super::spell_item_durability_error(error))
-            {
-                return Err(ProfileTurnStop::Retry(busy));
+        if memory_turn {
+            // The fields these casts create or remove are written after the turn,
+            // when no guard is held.
+            let casts = source_items::capture(runtime, room, native, &proposals);
+            states.native_profile_pass.queue_source_casts(casts);
+        } else {
+            // End the movement transaction and semantic pass before the existing durable Item
+            // owner opens its own fenced write transaction for the same source occurrence.
+            let results = source_items::execute(self, runtime, room, native, permit, &proposals)
+                .await
+                .map_err(super::spell_item_durability_error);
+            let results = match super::CheckoutResult::classify(results).checkout_outcome() {
+                CheckoutOutcome::Acquired(results) => results,
+                CheckoutOutcome::Busy(busy) => return Err(ProfileTurnStop::Retry(busy)),
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return Err(ProfileTurnStop::Unavailable);
+                }
+            };
+            for (_, result) in results {
+                if let Err(error) = result
+                    && let Some(busy) =
+                        super::checkout_outcome(&super::spell_item_durability_error(error))
+                {
+                    return Err(ProfileTurnStop::Retry(busy));
+                }
             }
         }
         if !pending.batch().current_for(runtime) {

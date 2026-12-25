@@ -746,7 +746,11 @@ impl State {
                 .await;
             let (_, revision) = match projection {
                 Ok(published) => published,
-                Err(ObservationError::HolderBusy | ObservationError::Changed { .. }) => {
+                Err(
+                    ObservationError::HolderBusy
+                    | ObservationError::SlowReads
+                    | ObservationError::Changed { .. },
+                ) => {
                     return Ok(());
                 }
                 Err(ObservationError::RespawnPending) if periodic => {

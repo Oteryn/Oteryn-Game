@@ -8,11 +8,14 @@ pub(in crate::gameplay_transport) use feroxa_spectators::FeroxaSpectators;
 pub(super) use pale_count::{PaleCountAccess, PaleCountBlocker};
 
 use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome, ComposedFreshAdmission};
+use crate::content::QualifiedNativeEntryRoom;
+use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::DurabilityError;
+use crate::durability::monster_turn_facts::{FactArea, MonsterTurnFacts};
 use crate::durability::raid_runner::{
     CommittedRaidAction, CommittedRaidStep, RaidCreaturePlan, RaidPlacementOutcome,
 };
-use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::view::MapFacts;
 use crate::movement::monster_map::CurrentMonsterMap;
@@ -56,6 +59,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Err(());
             }
+        }
+        let room = self.rooms().gate_monster_ai().ok_or(())?;
+        let native = self
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+            .ok_or(())?;
+        let areas = creatures
+            .iter()
+            .map(|creature| &creature.area_anchor)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|anchor| selected.areas.get(anchor))
+            .map(|area| FactArea::new(local(area.from), local(area.to)))
+            .collect::<Vec<_>>();
+        if let Some(facts) = self.area_facts(room, native, &areas).await {
+            return self
+                .apply_raid_wave_from_memory(step, (selected, seed), (room, native), &facts)
+                .await;
         }
         // Preserve the existing physical owner's lock order: lane, runtime,
         // Item transaction, then LocalObjectRuntime.
@@ -101,11 +122,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(());
         }
-        let room = self.rooms().gate_monster_ai().ok_or(())?;
-        let native = self
-            .active_generation
-            .and_then(|generation| generation.native_gameplay())
-            .ok_or(())?;
         let mut context = (self, &mut *runtime, &permit, room, native, step, selected);
         let result = pass.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
@@ -141,87 +157,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let objects = owner.door.lock().await;
                 let mut map = CurrentMonsterMap::new(&mut tx, &authority, runtime, room, &objects, native);
-                let random = RaidRandom::new(seed, step.identity.firing_id);
-                let stamp = runtime.issue_owner_work().map_err(|_| DurabilityError::Unavailable)?;
-                let mut placement = PlacementContext {
-                    random: &random, selected, bundle: index.map(),
-                    remaining_reads: usize::from(MAX_CREATURES) * usize::from(RAID_PLACEMENT_ATTEMPTS),
-                    stamp, firing: step.identity.firing_id,
-                };
-                let retained: BTreeSet<_> = runtime.raid_creatures(step.identity.firing_id)
-                    .map_err(|_| DurabilityError::Unavailable)?.into_iter().map(|row| row.identity).collect();
-
-                let CommittedRaidAction::Wave { creatures, .. } = &step.action else {
-                    return Err(DurabilityError::InvalidStoredState);
-                };
-                let mut outcomes = Vec::with_capacity(creatures.len());
-                for creature in creatures {
-                    let identity = RaidSpawnIdentity {
-                        firing_id: step.identity.firing_id, wave: creature.identity.wave,
-                        entry: creature.identity.entry, index: creature.identity.index,
-                    };
-                    let policy = runtime.companion_policy(creature.creature.as_str())
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                    let spec = NativeRaidSpawnSpec::qualified(
-                        creature.creature.as_str(), &policy.definition_revision,
-                        runtime.content_pin().server_artifact_digest(),
-                        selected.boss_entries.contains(&(identity.wave, identity.entry)),
-                    ).and_then(|spec| {
-                        if raid_key.starts_with("oteryn:raid.") {
-                            spec.with_raid_key(&raid_key)
-                        } else {
-                            Ok(spec)
-                        }
-                    }).map_err(|_| DurabilityError::Unavailable)?;
-                    // A retry returns the original success/failure before map
-                    // lookup. A dead actor never becomes a second spawn.
-                    let at = if retained.contains(&identity) { None }
-                        else { placement.select(&mut map, runtime, creature).await? };
-                    if !map.validate_transaction(runtime).await {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let receipt = runtime.realize_raid_spawn(stamp, identity, &spec, at.map(local), |owner, at| {
-                        Some(map.view().matches(owner) && map.view().admits(at) && non_house(index.map(), at))
-                    }).map_err(|_| DurabilityError::Unavailable)?;
-                    outcomes.push(RaidPlacementOutcome {
-                        identity: creature.identity,
-                        placed: matches!(receipt.outcome, RaidSpawnOutcome::Placed(_)),
-                    });
-                }
+                let placed = owner.place_raid_wave(
+                    runtime, &mut map, index.map(), step, (&**selected, seed), &raid_key,
+                ).await?;
                 // Every live consumer finished while the physical Item lock
                 // was held. This transaction only read current world facts.
                 drop(map);
-                let mut moves = Vec::new();
-                if grimvale && is_final_wave(selected, match &step.action { CommittedRaidAction::Wave { wave, .. } => *wave, _ => return Err(DurabilityError::InvalidStoredState) })
-                    && !grimvale_portal_is_open(index.map())
-                {
-                    // Crystal grimvale.lua final(): current players within the
-                    // same-floor 18-tile spectator square leave before entry opens.
-                    let players: Vec<_> = runtime.positioned_melee_census()
-                        .map_err(|_| DurabilityError::Unavailable)?.into_iter()
-                        .filter_map(|(actor, position, session)| {
-                            let at = position.position();
-                            session.filter(|_| at.floor == 11
-                                && (33412..=33448).contains(&at.x)
-                                && (31519..=31555).contains(&at.y))
-                                .map(|session| (actor, position, session))
-                        }).collect();
-                    let closed = crate::map::floor::BundleDoors(index.map().facts.doors());
-                    let destination = MovementLocalPosition { x: 33419, y: 31539, floor: 10 };
-                    let proofs = players.iter().map(|(actor, position, session)|
-                        crate::map::floor::prepare_quest_encounter_ejection(
-                            runtime, owner.movement_cells(), *actor, *session, *position,
-                            destination, &closed,
-                        ).map_err(|_| DurabilityError::Unavailable)
-                    ).collect::<Result<Vec<_>, _>>()?;
-                    let snapshots = runtime.commit_quest_relocation(proofs, ||
-                        project_grimvale_portal(index.map(), true)
-                    ).map_err(|_| DurabilityError::Unavailable)?;
-                    moves.extend(players.into_iter().zip(snapshots).map(|((actor, position, session), to)|
-                        (actor, session, position.position(), to.position())));
-                }
                 tx.rollback().await.map_err(|_| DurabilityError::Unavailable)?;
-                Ok((outcomes, moves))
+                Ok(placed)
             })
         }).await;
         let (outcomes, moves) =
@@ -233,12 +176,232 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(());
                 }
             };
+        self.stage_raid_ejections(&runtime, moves).await?;
+        Ok(Some(outcomes))
+    }
+
+    /// The same wave over the Channel's Item facts in memory. The effect was proven
+    /// pending just before, with no guard held; its acknowledgement proves it again.
+    async fn apply_raid_wave_from_memory(
+        &self,
+        step: &CommittedRaidStep,
+        selection: (&SelectedRaid, [u8; 32]),
+        (room, native): (&QualifiedNativeEntryRoom, &NativeGameplayState),
+        facts: &MonsterTurnFacts,
+    ) -> Result<Option<Vec<RaidPlacementOutcome>>, ()> {
+        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            room.movement_cells().index()
+        else {
+            return Err(());
+        };
+        let proof = self
+            .root
+            .prove_raid_effect(
+                self.holder,
+                step,
+                self.world_id,
+                self.reset_epoch,
+                index.map().overlay.base().digest(),
+            )
+            .await
+            .and_then(|proof| proof.ok_or(DurabilityError::Unavailable));
+        let proof = match crate::durability::CheckoutResult::classify(proof).checkout_outcome() {
+            CheckoutOutcome::Acquired(proof) => proof,
+            CheckoutOutcome::Busy(_) => return Ok(None),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Err(());
+            }
+        };
+        if !proof.portal_permitted {
+            // Refusal is denial-only: revoke a retained local entry too.
+            let _ = project_grimvale_portal(index.map(), false);
+            return Err(());
+        }
+        let _permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let mut runtime = self.runtime.lock().await;
+        let binding = runtime.binding();
+        if binding.channel_id() != Some(step.identity.channel)
+            || binding.scope_generation() != step.identity.generation
+            || binding.world_id() != self.world_id
+        {
+            return Err(());
+        }
+        let objects = self.door.lock().await;
+        let mut map = CurrentMonsterMap::from_facts(facts, &runtime, room, &objects, native);
+        let (outcomes, moves) = self
+            .place_raid_wave(
+                &mut runtime,
+                &mut map,
+                index.map(),
+                step,
+                selection,
+                &proof.raid_key,
+            )
+            .await
+            .map_err(|_| ())?;
+        // The object guard ends before the spell states are taken.
+        drop(map);
+        drop(objects);
+        self.stage_raid_ejections(&runtime, moves).await?;
+        Ok(Some(outcomes))
+    }
+
+    /// Place every creature of one proven wave. The map decides from its own
+    /// source: the caller's transaction, or the facts in memory.
+    async fn place_raid_wave(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &mut CurrentMonsterMap<'_, '_>,
+        bundle: &crate::map::boot::BundleMap,
+        step: &CommittedRaidStep,
+        (selected, seed): (&SelectedRaid, [u8; 32]),
+        raid_key: &str,
+    ) -> Result<(Vec<RaidPlacementOutcome>, Vec<RaidEjection>), DurabilityError> {
+        let grimvale = raid_key == "raid:edron.feroxa";
+        let random = RaidRandom::new(seed, step.identity.firing_id);
+        let stamp = runtime
+            .issue_owner_work()
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let mut placement = PlacementContext {
+            random: &random,
+            selected,
+            bundle,
+            remaining_reads: usize::from(MAX_CREATURES) * usize::from(RAID_PLACEMENT_ATTEMPTS),
+            stamp,
+            firing: step.identity.firing_id,
+        };
+        let retained: BTreeSet<_> = runtime
+            .raid_creatures(step.identity.firing_id)
+            .map_err(|_| DurabilityError::Unavailable)?
+            .into_iter()
+            .map(|row| row.identity)
+            .collect();
+
+        let CommittedRaidAction::Wave { creatures, .. } = &step.action else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
+        let mut outcomes = Vec::with_capacity(creatures.len());
+        for creature in creatures {
+            let identity = RaidSpawnIdentity {
+                firing_id: step.identity.firing_id,
+                wave: creature.identity.wave,
+                entry: creature.identity.entry,
+                index: creature.identity.index,
+            };
+            let policy = runtime
+                .companion_policy(creature.creature.as_str())
+                .map_err(|_| DurabilityError::Unavailable)?;
+            let spec = NativeRaidSpawnSpec::qualified(
+                creature.creature.as_str(),
+                &policy.definition_revision,
+                runtime.content_pin().server_artifact_digest(),
+                selected
+                    .boss_entries
+                    .contains(&(identity.wave, identity.entry)),
+            )
+            .and_then(|spec| {
+                if raid_key.starts_with("oteryn:raid.") {
+                    spec.with_raid_key(raid_key)
+                } else {
+                    Ok(spec)
+                }
+            })
+            .map_err(|_| DurabilityError::Unavailable)?;
+            // A retry returns the original success/failure before map
+            // lookup. A dead actor never becomes a second spawn.
+            let at = if retained.contains(&identity) {
+                None
+            } else {
+                placement.select(map, runtime, creature).await?
+            };
+            if !map.validate_transaction(runtime).await {
+                return Err(DurabilityError::Unavailable);
+            }
+            let receipt = runtime
+                .realize_raid_spawn(stamp, identity, &spec, at.map(local), |owner, at| {
+                    Some(
+                        map.view().matches(owner) && map.view().admits(at) && non_house(bundle, at),
+                    )
+                })
+                .map_err(|_| DurabilityError::Unavailable)?;
+            outcomes.push(RaidPlacementOutcome {
+                identity: creature.identity,
+                placed: matches!(receipt.outcome, RaidSpawnOutcome::Placed(_)),
+            });
+        }
+        let mut moves = Vec::new();
+        if grimvale
+            && is_final_wave(
+                selected,
+                match &step.action {
+                    CommittedRaidAction::Wave { wave, .. } => *wave,
+                    _ => return Err(DurabilityError::InvalidStoredState),
+                },
+            )
+            && !grimvale_portal_is_open(bundle)
+        {
+            // Crystal grimvale.lua final(): current players within the
+            // same-floor 18-tile spectator square leave before entry opens.
+            let players: Vec<_> = runtime
+                .positioned_melee_census()
+                .map_err(|_| DurabilityError::Unavailable)?
+                .into_iter()
+                .filter_map(|(actor, position, session)| {
+                    let at = position.position();
+                    session
+                        .filter(|_| {
+                            at.floor == 11
+                                && (33412..=33448).contains(&at.x)
+                                && (31519..=31555).contains(&at.y)
+                        })
+                        .map(|session| (actor, position, session))
+                })
+                .collect();
+            let closed = crate::map::floor::BundleDoors(bundle.facts.doors());
+            let destination = MovementLocalPosition {
+                x: 33419,
+                y: 31539,
+                floor: 10,
+            };
+            let proofs = players
+                .iter()
+                .map(|(actor, position, session)| {
+                    crate::map::floor::prepare_quest_encounter_ejection(
+                        runtime,
+                        self.movement_cells(),
+                        *actor,
+                        *session,
+                        *position,
+                        destination,
+                        &closed,
+                    )
+                    .map_err(|_| DurabilityError::Unavailable)
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let snapshots = runtime
+                .commit_quest_relocation(proofs, || project_grimvale_portal(bundle, true))
+                .map_err(|_| DurabilityError::Unavailable)?;
+            moves.extend(players.into_iter().zip(snapshots).map(
+                |((actor, position, session), to)| {
+                    (actor, session, position.position(), to.position())
+                },
+            ));
+        }
+        Ok((outcomes, moves))
+    }
+
+    async fn stage_raid_ejections(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        moves: Vec<RaidEjection>,
+    ) -> Result<(), ()> {
         if !moves.is_empty() {
             let map = self.bundle_map().ok_or(())?;
             let mut states = self.states.spell_states.lock().await;
             for (actor, session, from, to) in moves {
                 states.stage_special_movement_step(
-                    &runtime,
+                    runtime,
                     map,
                     actor,
                     session,
@@ -248,7 +411,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None,
                 );
                 states.stage_underwater_step(
-                    &runtime,
+                    runtime,
                     actor,
                     session,
                     self.owner_now().get(),
@@ -257,9 +420,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
         }
-        Ok(Some(outcomes))
+        Ok(())
     }
 }
+
+/// One player moved out before the portal opened, with both positions.
+type RaidEjection = (
+    ExactActorRef,
+    GameSessionId,
+    MovementLocalPosition,
+    MovementLocalPosition,
+);
 
 /// Crystal grimvale.lua final() ejects players and opens entry even if
 /// Game.createMonster subsequently fails. A failed spawn remains a failed receipt.

@@ -452,6 +452,11 @@ async fn relocate_source_item_attempt(
     let ItemKey::Instance(item) = item else {
         return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
     };
+    // The item may be a corpse. The lane is held, so the move is retried after its loot is saved.
+    let moved = [item];
+    let Some(_corpse_write) = admission.states.corpse_write(Corpses::These(&moved)) else {
+        return LoopMoveResult::HolderBusy(super::HolderBusy::deadline());
+    };
     let Some(fence) = command.item_fence else {
         return LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
     };

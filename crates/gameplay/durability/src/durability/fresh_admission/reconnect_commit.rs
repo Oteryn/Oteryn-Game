@@ -14,6 +14,12 @@ impl FreshAdmissionStore {
             #[cfg(any(test, feature = "test-support"))]
             JournalBackend::Legacy(_) => None,
         };
+        let session = &request.operation().recovery.original.session;
+        let keys = player_pass::player_keys(
+            request.operation().recovery.identity.account_id(),
+            session.commit().character_id(),
+            session.current_runtime_scope(),
+        );
         if request.kind() == CompleteReconnectRequestKindV1::Commit
             && matches!(
                 &request.operation().recovery.credential,
@@ -25,9 +31,14 @@ impl FreshAdmissionStore {
             // Task-local join state does not cross `spawn_task`; capture and fold it
             // into the SQL leaf deadline before spawning.
             let deadline = super::db::join_leaf_deadline_from(super::db::holder_deadline(), now);
-            let pass = root
-                .try_issue_semantic_pass_by(deadline)?
-                .extended_to_join(Some(deadline));
+            let pass = match keys {
+                Some(keys) if root.has_write_lanes() => {
+                    root.issue_owned_pass_by(keys, super::db::LaneUse::CommitFirst, deadline)
+                        .await?
+                }
+                _ => root.try_issue_semantic_pass_by(deadline)?,
+            }
+            .extended_to_join(Some(deadline));
             let task = root.spawn_task(async move {
                 match pass
                     .run(|holder, deadline| {
@@ -48,11 +59,12 @@ impl FreshAdmissionStore {
                     result => result,
                 }
             });
-            return await_fenced_reconnect(task, deadline).await;
+            let outcome = await_fenced_reconnect(task, deadline).await;
+            return player_pass::repeat_deadlock(&backend, outcome);
         }
 
-        let issued = backend.try_issue_root()?;
-        match backend
+        let issued = player_pass::issue_player_pass(&backend, keys).await?;
+        let outcome = backend
             .run_pass(issued, |holder, deadline| {
                 Box::pin(store.apply_reconnect_pass(
                     holder,
@@ -63,10 +75,10 @@ impl FreshAdmissionStore {
                     capabilities,
                 ))
             })
-            .await
-        {
+            .await;
+        match outcome {
             Err(DurabilityError::CommitOutcomeUnknown) => Ok(CompleteReconnectOutcomeV1::Ambiguous),
-            result => result,
+            result => player_pass::repeat_deadlock(&backend, result),
         }
     }
 

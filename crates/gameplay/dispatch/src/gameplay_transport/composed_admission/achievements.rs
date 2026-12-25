@@ -79,10 +79,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
-        self.runtime
-            .lock()
-            .await
+        // A player in a House is held there and not on the Channel map.
+        let runtime = self.runtime.lock().await;
+        runtime
             .player_control_facts(actor, admitted.game_session_id)
+            .or_else(|_| runtime.house_player_control_facts(actor, admitted.game_session_id))
             .is_ok_and(|facts| facts.control_loss.is_none())
     }
 

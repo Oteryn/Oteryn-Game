@@ -166,7 +166,7 @@ impl super::super::DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut permit = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut permit, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;

@@ -11,6 +11,8 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::quick_loot::*;
 
+#[path = "quick_loot/from_memory.rs"]
+mod from_memory;
 #[path = "quick_loot/session_fence.rs"]
 mod session_fence;
 
@@ -160,8 +162,19 @@ fn corpse_use_recovers_initial_durable_read_failure_postgres() -> TestResult {
     })
 }
 
+#[test]
+fn quick_loot_postgres_loot_all_from_memory_is_saved_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-memory", || {
+        scenario_with_loot(LootScenario::FromMemory)
+    })
+}
+
 #[derive(Clone, Copy)]
 enum LootScenario {
+    FromMemory,
     Ordinary,
     BundleFrame,
     Pouch,
@@ -624,6 +637,16 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 corpse_id,
                 &items,
                 cutoff,
+            )
+            .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+        if matches!(scenario, LootScenario::FromMemory) {
+            from_memory::loot_all(
+                &owner, admitted, &harness, (corpse_id, corpse_key), &items, (assign, all),
             )
             .await?;
             drop(owner);

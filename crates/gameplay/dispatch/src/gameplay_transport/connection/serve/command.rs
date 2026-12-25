@@ -5,6 +5,7 @@ use super::*;
 use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
+    item_use::from_memory::StoredItems,
 };
 use oteryn_protocol_oteryn as wire;
 use oteryn_protocol_oteryn::{
@@ -41,6 +42,18 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
         });
     }
     ServeEnd::Disconnected
+}
+
+/// [`disconnected`] for the House loop, which runs its commands outside the command future: it
+/// names the source there as well.
+pub(super) fn house_disconnected(source: &'static str, error: impl Display) -> ServeEnd {
+    let end = disconnected(source, error);
+    if matches!(end, ServeEnd::Disconnected) {
+        operator_event(&format!(
+            "event=serve_disconnect source={source} command_id=none elapsed_ms=none error=none"
+        ));
+    }
+    end
 }
 
 pub(super) struct CommandOutcome {
@@ -534,10 +547,19 @@ where
     let command = decode_wire_envelope(&input.frame)
         .and_then(|envelope| envelope.client_command(session.generation))
         .ok();
-    // Any command but a plain step may write what a step reads. This one place covers every
-    // write a command makes for its own Character; other writers drop the copy themselves.
+    // Any command may write what a step reads, but for a plain step and the three that change
+    // runtime state only. This one place covers every write a command makes for its own
+    // Character; other writers drop the copy themselves.
     let _copies = command
-        .is_some_and(|command| command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT)
+        .is_some_and(|command| {
+            !matches!(
+                command.command_type,
+                COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                    | wire::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+                    | wire::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+                    | wire::player_typing::COMMAND_TYPE_PLAYER_TYPING
+            )
+        })
         .then(|| DropOwnerCopies {
             authority,
             session: session_id,
@@ -646,9 +668,22 @@ where
             }
             session.commands.track_reply_receipt(command);
             let selected = session.selected_capabilities;
+            if !answers_from_memory(command.command_type)
+                && authority.before_stored_items(session.admitted).await == StoredItems::Behind
+            {
+                return Ok(integrity::refusal(&selected, command.command_type));
+            }
             let route = crate::durability::track_holder_use(async {
+                let entered = crate::gameplay_transport::current_write();
                 let dispatch = route::execute(stream, authority, session, command, outcome).await;
-                let dispatch = park_refused_route(command, &selected, dispatch);
+                // An owner that settled this command itself keeps its answer.
+                let settled = matches!(&dispatch, Ok(Dispatch::Use(use_outcome))
+                    if session.commands.has_proven_item_use(command, use_outcome.disposition));
+                let dispatch = if settled {
+                    dispatch
+                } else {
+                    park_refused_route(command, &selected, entered, dispatch)
+                };
                 log_unresolved_attempt(command, &dispatch);
                 dispatch
             });
@@ -678,17 +713,66 @@ where
     ))
 }
 
+/// Commands that no stored item decides, or that save the actions before them themselves: USE,
+/// the item move, Quick Loot, a look and an open container. The last two only read. They show what
+/// memory knows, wait for the save when they need more, and leave the copy in memory as it is.
+/// Before every other command the actions of the session are saved, so an owner that reads and
+/// writes the database never meets rows that are behind what the player was shown. Without a list
+/// of the Channel that costs nothing.
+///
+/// A step and a cast stay here although some of them write items (a step trigger, a rune):
+/// waiting would stop movement and healing. Such a write cannot take what an unsaved action used:
+/// the action's own transaction then finds other rows, is refused, and the session loads again.
+fn answers_from_memory(command_type: u32) -> bool {
+    matches!(
+        command_type,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            | wire::world_object::COMMAND_TYPE_USE_INTENT
+            | COMMAND_TYPE_ITEM_MOVE_INTENT
+            | wire::quick_loot::COMMAND_TYPE_QUICK_LOOT
+            | wire::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2
+            | wire::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT
+            | wire::container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT
+            | wire::container_tree::COMMAND_TYPE_CONTAINER_VIEW_SEEK
+            | wire::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            | wire::actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2
+            | wire::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING
+            | wire::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+            | wire::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+            | wire::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
+            | wire::target_move::COMMAND_TYPE_TARGET_MOVE_INTENT
+            | wire::target_move::COMMAND_TYPE_FOLLOW_STATE
+            | wire::player_typing::COMMAND_TYPE_PLAYER_TYPING
+            | wire::action_bar_cooldowns::COMMAND_TYPE_ACTION_BAR_COOLDOWNS_QUERY
+            | wire::battle_metadata::COMMAND_TYPE_BATTLE_METADATA_QUERY
+            | wire::condition_status::COMMAND_TYPE_CONDITION_STATUS_QUERY
+            | wire::potion_durations::COMMAND_TYPE_POTION_DURATIONS_QUERY
+            | wire::skill_progress::COMMAND_TYPE_SKILL_PROGRESS_QUERY
+    )
+}
+
 /// An owner that found the holder busy has no result to report, which used to end the connection
 /// although nothing was wrong with the command. Such an attempt is parked and repeated like every
 /// other busy command, within the command's unchanged deadline. The same holds for an owner that
 /// turned the busy holder into a rejection without a reason. A read may repeat whatever it read
 /// before. Any other command repeats only if each earlier pass of the attempt ended as a read, so
 /// it issued nothing.
+///
+/// `entered` is the state the attempt began with. A failed read that this attempt recorded itself
+/// is void once the attempt is known to have issued nothing; one from before stays.
 fn park_refused_route(
     command: ClientCommandView<'_>,
     selected: &SelectedCapabilities,
+    entered: WriteState,
     dispatch: Result<Dispatch, ServeEnd>,
 ) -> Result<Dispatch, ServeEnd> {
+    let item_use =
+        command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+    let read_failed_here = entered.is_not_issued()
+        && matches!(
+            crate::gameplay_transport::current_write(),
+            WriteState::ReceiptReadFailed(_)
+        );
     let unexplained = match &dispatch {
         Err(ServeEnd::Disconnected)
         | Ok(Dispatch::Appearance(None) | Dispatch::House(None) | Dispatch::Vip(None)) => true,
@@ -710,31 +794,58 @@ fn park_refused_route(
                 crate::gameplay_transport::ReceiptReadFailure::Unavailable,
             )
             | WriteState::IssuedUnknown(_),
-        )) => command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        )) => item_use,
+        Ok(dispatch) if rejected_without_reason(dispatch) => true,
+        // The serve loop would replace this answer of an owner that could not read.
+        Ok(Dispatch::Use(_)) => item_use && read_failed_here,
         // A STEP parks its own busy holder and carries a typed result for every other refusal.
         Ok(Dispatch::Unregistered) => command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         _ => false,
     };
     if !unexplained
         || !repeats_after_refused_checkout(command.command_type)
-        || !crate::gameplay_transport::current_write().is_not_issued()
+        || !(crate::gameplay_transport::current_write().is_not_issued() || read_failed_here)
     {
         return dispatch;
     }
     match crate::durability::checkout_refusal_ended_attempt(is_read_request(command, selected)) {
-        Some(busy) => Ok(Dispatch::Retry(busy)),
+        Some(busy) => {
+            if read_failed_here {
+                crate::gameplay_transport::command_write::forget_failed_read();
+            }
+            Ok(Dispatch::Retry(busy))
+        }
         None => dispatch,
     }
 }
 
-/// An attempt without a result ends its session. Name the passes it made, so the owner that
-/// lost the result can be found.
+/// The plain refusal of a USE or an item move: it names no rule the player broke, so a read that
+/// gave up on the busy holder looks the same.
+fn rejected_without_reason(dispatch: &Dispatch) -> bool {
+    match dispatch {
+        Dispatch::ItemMove(outcome, deltas, None) => {
+            *outcome == wire::item_view::ItemMoveOutcome::Rejected && deltas.is_empty()
+        }
+        Dispatch::Use(outcome) => {
+            outcome.disposition == wire::world_object::UseDisposition::Rejected
+                && outcome.refusal_detail.is_none()
+                && outcome.committed.is_none()
+                && outcome.reward_granted.is_none()
+                && outcome.earned == EarnedNotice::NoneEarned
+        }
+        _ => false,
+    }
+}
+
+/// An attempt without a result ends its session, and a plain refusal tells the player nothing.
+/// Name the passes it made, so the owner that lost the result can be found.
 fn log_unresolved_attempt(command: ClientCommandView<'_>, dispatch: &Result<Dispatch, ServeEnd>) {
     let state = match dispatch {
         Err(ServeEnd::Disconnected) => "disconnected",
         Err(ServeEnd::CommandRecovery(_)) => "recovery",
         Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_))) => "issued_unknown",
         Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(_))) => "receipt_read_failed",
+        Ok(dispatch) if rejected_without_reason(dispatch) => "rejected",
         _ => return,
     };
     let Some(passes) = crate::durability::holder_use_fields() else {
@@ -2563,7 +2674,12 @@ mod refused_route_tests {
         crate::durability::track_holder_use(async {
             crate::durability::note_refused_checkout_for_test();
             matches!(
-                park_refused_route(command, &SelectedCapabilities::NONE, dispatch()),
+                park_refused_route(
+                    command,
+                    &SelectedCapabilities::NONE,
+                    crate::gameplay_transport::current_write(),
+                    dispatch()
+                ),
                 Ok(Dispatch::Retry(_))
             )
         })
@@ -2601,6 +2717,10 @@ mod refused_route_tests {
 
     fn unregistered() -> Result<Dispatch, ServeEnd> {
         Ok(Dispatch::Unregistered)
+    }
+
+    fn moved(outcome: wire::item_view::ItemMoveOutcome) -> Dispatch {
+        Dispatch::ItemMove(outcome, Vec::new(), None)
     }
 
     #[tokio::test]
@@ -2641,6 +2761,13 @@ mod refused_route_tests {
                 .0
         );
         assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
+        // A USE or a move refused without a rule may only have met the busy holder.
+        let refused = || Ok(Dispatch::Use(UseOutcome::rejected()));
+        assert!(parks(item_use, refused).await);
+        let refused = || Ok(moved(wire::item_view::ItemMoveOutcome::Rejected));
+        assert!(parks(COMMAND_TYPE_ITEM_MOVE_INTENT, refused).await);
+        let too_far = || Ok(moved(wire::item_view::ItemMoveOutcome::TooFar));
+        assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, too_far).await);
         // These owners park a busy holder themselves.
         assert!(!parks(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, unregistered).await);
         assert!(!parks(COMMAND_TYPE_CHAT_INTENT, unexplained).await);
@@ -2652,10 +2779,81 @@ mod refused_route_tests {
         };
         assert!(matches!(
             crate::durability::track_holder_use(async {
-                park_refused_route(command, &SelectedCapabilities::NONE, unexplained())
+                park_refused_route(
+                    command,
+                    &SelectedCapabilities::NONE,
+                    WriteState::not_issued(),
+                    unexplained(),
+                )
             })
             .await,
             Ok(Dispatch::Reply(CommandStatus::Rejected, _))
         ));
+    }
+
+    /// An owner that could not take the spell lane records a failed read and answers with a
+    /// rejection. The attempt issued nothing, so it parks and the record is void. A failure
+    /// from before the attempt is not its own to drop.
+    #[tokio::test]
+    async fn a_failed_read_of_a_proven_attempt_parks_and_is_forgotten() {
+        use crate::gameplay_transport::{command_write, current_write, with_command_write};
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+            payload: &[],
+        };
+        let attempt = |refused: bool| {
+            crate::durability::track_holder_use(async move {
+                let entered = current_write();
+                if refused {
+                    crate::durability::note_refused_checkout_for_test();
+                }
+                command_write::record_read_failed();
+                matches!(
+                    park_refused_route(
+                        command,
+                        &SelectedCapabilities::NONE,
+                        entered,
+                        Ok(Dispatch::Use(
+                            crate::gameplay_transport::UseOutcome::rejected()
+                        )),
+                    ),
+                    Ok(Dispatch::Retry(_))
+                )
+            })
+        };
+        let failed = WriteState::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+        );
+        let clean = WriteState::not_issued();
+        assert_eq!(
+            with_command_write(clean, attempt(true)).await,
+            (true, clean)
+        );
+        assert_eq!(
+            with_command_write(clean, attempt(false)).await,
+            (false, failed)
+        );
+        assert_eq!(
+            with_command_write(failed, attempt(true)).await,
+            (false, failed)
+        );
+    }
+
+    /// Loot of the used corpse is not saved yet. The attempt gives way, unless it has written.
+    #[tokio::test]
+    async fn an_unsaved_corpse_parks_only_an_attempt_that_wrote_nothing() {
+        use crate::gameplay_transport::{command_write, observe_parking, with_command_write};
+        let sent = match perhaps_issued() {
+            Ok(Dispatch::Interrupted(state)) => state,
+            _ => WriteState::not_issued(),
+        };
+        assert!(!sent.is_not_issued());
+        for (start, parks) in [(WriteState::not_issued(), true), (sent, false)] {
+            let attempt =
+                crate::durability::track_holder_use(async { command_write::park_unsaved_corpse() });
+            let (_, busy) = observe_parking(with_command_write(start, attempt)).await;
+            assert_eq!(busy.is_some(), parks);
+        }
     }
 }

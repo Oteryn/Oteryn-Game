@@ -85,7 +85,8 @@ impl DurabilityRoot {
             &callback,
         );
         let mut lane = permit;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut lane, move |holder, deadline, lane| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -113,7 +114,7 @@ impl DurabilityRoot {
                         ).await? {
                         return Ok(false);
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    crate::durability::db::commit_semantic_read(tx, deadline).await?;
                     Ok(true)
                 })
             })

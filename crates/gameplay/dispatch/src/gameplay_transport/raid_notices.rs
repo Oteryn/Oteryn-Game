@@ -6,7 +6,6 @@ use super::{
     capabilities::SelectedCapabilities,
     connection::{AdmittedSession, FreshAdmissionAuthority},
 };
-use crate::durability::DurabilityError;
 use crate::durability::raid_runner::{CommittedRaidAction, CommittedRaidStep, RaidStepIdentity};
 use crate::foundation::{
     ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration,
@@ -737,7 +736,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let CommittedRaidAction::Announcement { text, advance } = &step.action else {
             return Err(());
         };
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            self.movement_cells().index()
+        else {
+            return Err(());
+        };
+        let message = if *advance {
+            ServerMessage::Advance(text.clone())
+        } else {
+            ServerMessage::Warning(text.clone())
+        };
+        // The effect is proven with no guard held. Its publication is idempotent
+        // by step, and the acknowledgement that follows proves the owner again.
+        let pending = self
+            .root
+            .prove_raid_effect(
+                self.holder,
+                step,
+                self.world_id,
+                self.reset_epoch,
+                index.map().overlay.base().digest(),
+            )
+            .await
+            .map_err(|_| ())?
+            .is_some();
         let runtime = self.runtime.lock().await;
         runtime.owner_fence().map_err(|_| ())?;
         let binding = runtime.binding();
@@ -748,76 +770,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(());
         }
-        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
-            self.movement_cells().index()
-        else {
-            return Err(());
-        };
-        let bundle = index.map().overlay.base().digest();
-        let message = if *advance {
-            ServerMessage::Advance(text.clone())
-        } else {
-            ServerMessage::Warning(text.clone())
-        };
-        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
-            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
-            crate::durability::CheckoutOutcome::Busy(busy) => {
-                crate::gameplay_transport::flag_busy(busy);
-                Err(())
-            }
-            crate::durability::CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::report_checkout_failure(&error);
-                Err(())
-            }
-        })?;
-        let mut context = (self, &*runtime, &permit, step, &message);
-        pass.run_with_context(&mut context, move |holder, deadline, context| {
-            Box::pin(async move {
-                use crate::durability::raid_runner::raid_effect_pending_in_transaction;
-                use crate::durability::spell_item_transaction::{
-                    assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
-                };
-                let (owner, runtime, permit, step, message) = context;
-                let binding = runtime.binding();
-                let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                let _authority = assert_spell_item_scope_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    binding.runtime_scope(),
-                    binding.scope_generation().get(),
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                let pending = raid_effect_pending_in_transaction(
-                    &mut tx,
-                    owner.holder,
-                    step,
-                    owner.world_id,
-                    owner.reset_epoch,
-                    bundle,
-                )
-                .await?;
-                if pending {
-                    owner
-                        .states
-                        .server_messages
-                        .publish(step.identity, (**message).clone())
-                        .map_err(|_| DurabilityError::Unavailable)?;
-                }
-                // Publication and its receipt are installed while assignment,
-                // reset and exact effect locks remain held. An uncertain read
-                // transaction rollback cannot duplicate the retained notice.
-                tx.rollback()
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                Ok(())
-            })
-        })
-        .await
-        .map_err(|_| ())
+        if pending {
+            self.states
+                .server_messages
+                .publish(step.identity, message)
+                .map_err(|_| ())?;
+        }
+        Ok(())
     }
 }
 

@@ -1,4 +1,5 @@
 //! Selected quest tools retain a live target through the fenced value commit.
+use super::channel_journal::Corpses;
 use super::{
     AdmissionRetryBudget, ComposedFreshAdmission,
     connection::{UseCommand, UseOutcome},
@@ -649,6 +650,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         } else {
             None
+        };
+        // Some of these tools take the corpse with what is in it. The lane is held, so the use is
+        // tried again while loot from it is unsaved.
+        let used: Vec<_> = corpse.into_iter().collect();
+        let Some(_corpse_write) = self.states.corpse_write(Corpses::These(&used)) else {
+            super::command_write::park_unsaved_corpse();
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         // Reserve only the participants during the Character commit.
         let mut revision = self.revision_sequencer.acquire(fence.character_id).await;

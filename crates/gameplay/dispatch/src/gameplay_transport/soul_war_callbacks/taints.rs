@@ -189,6 +189,52 @@ pub(in crate::gameplay_transport) fn source_player_census(
         .collect())
 }
 
+fn current_context(
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    published: Option<&QualifiedPublishedWorldContext>,
+) -> CurrentTaints {
+    let mut next = CurrentTaints::for_room(runtime, room);
+    if next.context.is_none()
+        && let Some(proof) = published.filter(|proof| proof.matches(room, runtime.content_pin()))
+    {
+        next.context = Some((binding(runtime), Geometry::World(proof.source_frame())));
+    }
+    next
+}
+
+fn players_inside(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    current: &CurrentTaints,
+) -> Result<Vec<(ExactActorRef, GameSessionId)>, ()> {
+    Ok(source_player_census(runtime, states)?
+        .into_iter()
+        .filter(|(actor, _)| {
+            runtime.read_actor_position(*actor).is_ok_and(|position| {
+                current
+                    .context
+                    .is_some_and(|(_, geometry)| geometry.contains(position.position()))
+            })
+        })
+        .collect())
+}
+
+/// The players whose taints the next [`refresh`] of this room reads.
+pub(in crate::gameplay_transport) fn taint_readers(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    native: &NativeGameplayState,
+    published: Option<&QualifiedPublishedWorldContext>,
+) -> Result<Vec<(ExactActorRef, GameSessionId)>, ()> {
+    let current = current_context(runtime, room, published);
+    if current.context.is_none() || !qualifies_source(runtime, native) {
+        return Ok(Vec::new());
+    }
+    players_inside(runtime, states, &current)
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "one source turn borrows current authority, native map and published World proof"
@@ -203,12 +249,7 @@ pub(in crate::gameplay_transport) async fn refresh(
     now: u64,
     published: Option<&QualifiedPublishedWorldContext>,
 ) -> Result<(), ()> {
-    let mut next = CurrentTaints::for_room(runtime, room);
-    if next.context.is_none()
-        && let Some(proof) = published.filter(|proof| proof.matches(room, runtime.content_pin()))
-    {
-        next.context = Some((binding(runtime), Geometry::World(proof.source_frame())));
-    }
+    let mut next = current_context(runtime, room, published);
     if next.context.is_none() {
         states.soul_war_callbacks.taints = next;
         return Ok(());
@@ -221,15 +262,7 @@ pub(in crate::gameplay_transport) async fn refresh(
         states.soul_war_callbacks.taints = next;
         return Ok(());
     }
-    let actors = source_player_census(runtime, states)?
-        .into_iter()
-        .filter(|(actor, _)| {
-            runtime.read_actor_position(*actor).is_ok_and(|position| {
-                next.context
-                    .is_some_and(|(_, geometry)| geometry.contains(position.position()))
-            })
-        })
-        .collect::<Vec<_>>();
+    let actors = players_inside(runtime, states, &next)?;
     let Some(players) = map.current_soul_war_taints(root, runtime, &actors).await else {
         states.soul_war_callbacks.taints = next;
         return Ok(());

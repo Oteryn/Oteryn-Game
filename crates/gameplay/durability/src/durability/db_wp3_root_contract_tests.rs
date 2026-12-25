@@ -671,6 +671,34 @@ async fn fixture_pool_close_disables_a_lazy_read_pool() -> Result<(), Durability
 }
 
 #[tokio::test]
+async fn monster_facts_leave_one_read_connection_to_players() -> Result<(), DurabilityError> {
+    let url = "postgres://localhost/unused";
+    let soon = || TokioInstant::now() + Duration::from_millis(20);
+    for few in [0, 1] {
+        let root = DurabilityRoot::connect_test_runtime(url)?.with_test_read_connections(few);
+        let publisher = root.retained_receipt_publisher_pool()?;
+        assert!(std::ptr::eq(root.monster_facts_pool()?, publisher));
+        assert!(root.monster_facts_place(soon()).await?.is_none());
+    }
+
+    let root = DurabilityRoot::connect_test_runtime(url)?.with_test_read_connections(3);
+    let reads = root.read_pool()?.ok_or(DurabilityError::Unavailable)?;
+    assert!(std::ptr::eq(root.monster_facts_pool()?, reads));
+    let clone = root.clone();
+    let first = root.monster_facts_place(soon()).await?;
+    let second = clone.monster_facts_place(soon()).await?;
+    assert!(first.is_some() && second.is_some());
+    // The third connection is left, whichever clone of the root asks.
+    assert!(matches!(
+        root.monster_facts_place(soon()).await,
+        Err(DurabilityError::RootPassDeadlineExceeded)
+    ));
+    drop(second);
+    assert!(root.monster_facts_place(soon()).await?.is_some());
+    Ok(())
+}
+
+#[tokio::test]
 async fn pooled_read_is_refused_before_the_holder_is_established() -> Result<(), DurabilityError> {
     let root = DurabilityRoot::connect_test_runtime("postgres://localhost/unused")?
         .with_test_read_connections(1);

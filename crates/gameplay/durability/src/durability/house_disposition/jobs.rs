@@ -35,7 +35,8 @@ impl DurabilityRoot {
         let discovery_p = p.clone();
         let mut context = permit;
         let candidates = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
                     let mut tx =
@@ -87,7 +88,7 @@ impl DurabilityRoot {
             let node = node.clone();
             let mut p = p.clone();
             p["operation"] = operation.clone().into();
-            let result=self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,permit|Box::pin(async move {
+            let result=self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,permit|Box::pin(async move {
                 let mut tx=super::super::spell_item_transaction::begin_spell_owner_transaction(holder,deadline).await?;
                 super::super::spell_item_transaction::assert_spell_item_scope_with_recovery(&mut tx,permit,&record,&node,scope,generation)
                     .await.map_err(|_|DurabilityError::Unavailable)?;

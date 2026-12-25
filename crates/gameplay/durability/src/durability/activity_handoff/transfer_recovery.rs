@@ -87,7 +87,8 @@ impl ActivityHandoffOwner {
     ) -> Result<Option<ActivityTransferRecovery>> {
         let root = self.root.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |pass, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(pass, deadline).await?;
@@ -134,7 +135,7 @@ impl ActivityHandoffOwner {
             RuntimeScopeRefV1::Channel { channel_id, .. } => (Some(*channel_id.as_bytes()), None),
             RuntimeScopeRefV1::Instance { instance_id, .. } => (None, Some(instance_id)),
         };
-        self.root.try_issue_semantic_pass()?.run(move |pass, deadline| Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move |pass, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(pass, deadline).await?;
             lock_admission_relations(&mut tx).await?;
             let (activity, scope_matches): (bool, bool) = sqlx::query_as(
@@ -200,7 +201,7 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let root = self.root.clone();
         let node = node.clone();
-        self.root.try_issue_semantic_pass()?.run(move |pass, deadline| Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move |pass, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(pass, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

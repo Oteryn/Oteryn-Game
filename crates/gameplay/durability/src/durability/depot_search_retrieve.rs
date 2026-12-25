@@ -121,7 +121,7 @@ impl DurabilityRoot {
         }
         let wire = key.payload.to_vec();
         let command = key.command;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             let row: Option<(bool, i64)> = sqlx::query_as(
                 "SELECT found,retrieved FROM game_depot_search_retrieve_receipts
@@ -159,7 +159,7 @@ impl DurabilityRoot {
         }
         let wire = wire.to_vec();
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_stash_command(&mut tx, command).await?;
@@ -229,7 +229,7 @@ impl DurabilityRoot {
             return Ok(None);
         };
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
@@ -267,7 +267,7 @@ impl DurabilityRoot {
         let binding = item;
         let wire = wire.to_vec();
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
@@ -305,7 +305,7 @@ impl DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_loop_command(&mut tx, command).await?;
@@ -376,7 +376,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let mut context = (permit, content);
         let wire_retrieval = wire.is_some() || delivery.is_some();
-        let pass = self.try_issue_semantic_pass()?.run_before_pool_return(&mut context, move |holder, deadline, context| Box::pin(async move {
+        let pass = self.issue_semantic_pass_in_turn().await?.run_before_pool_return(&mut context, move |holder, deadline, context| Box::pin(async move {
             let (permit, content) = *context;
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;

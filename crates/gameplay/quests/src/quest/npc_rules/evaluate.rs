@@ -363,6 +363,37 @@ fn words_match(rule: &NpcRule, input: &NpcRuleInput<'_>) -> Result<bool, NpcRule
     Ok(false)
 }
 
+/// Whether a rule of this NPC whose words can match `message` meets `needs`. The evaluator
+/// proves the words before a guard or an effect, so `false` is exact for every topic and trigger.
+/// A word error counts as a match; the evaluator reports it.
+pub(super) fn reaches(
+    catalogue: &NpcRuleCatalog,
+    npc: &str,
+    message: &str,
+    needs: impl Fn(&NpcRule) -> bool,
+) -> bool {
+    let any = |words: &[String], mode| {
+        words
+            .iter()
+            .any(|word| keyword::matches(message, word, mode).unwrap_or(true))
+    };
+    catalogue
+        .programs
+        .iter()
+        .flat_map(|program| &program.document.rules)
+        .filter(|rule| rule.npc == npc && needs(rule))
+        .any(|rule| {
+            let excluded = rule.exclude_keywords.iter().any(|word| {
+                keyword::matches(message, word, NpcKeywordMode::MsgContains).unwrap_or(false)
+            });
+            !excluded
+                && (rule.match_player_name
+                    || rule.any_message
+                    || rule.keywords.is_empty()
+                    || any(&rule.keywords, rule.keyword_mode))
+        })
+}
+
 pub(super) fn plan(
     catalogue: &NpcRuleCatalog,
     input: &NpcRuleInput<'_>,

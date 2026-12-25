@@ -503,9 +503,14 @@ async fn resting_walk(
     to: TilePos,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| at == to)
-        .ok_or_else(|| format!("P10 player walking route blocked: {from:?}->{to:?}"))?;
-    walk(client, world, &path).await?;
+    if let Some(path) = route(world, from, |at| at == to) {
+        walk(client, world, &path).await?;
+    } else {
+        // Only a ladder leaves the rat sewer.
+        let path = rat_followup_route(world, from, |at| at == to)
+            .ok_or_else(|| format!("P10 player walking route blocked: {from:?}->{to:?}"))?;
+        walk_town_actions(client, world, &path).await?;
+    }
     if tile(client.world_spatial().actor_position)? != to {
         return Err(format!("P10 server STEP did not reach {to:?}").into());
     }
@@ -1808,6 +1813,16 @@ async fn service_talk(
     })
 }
 
+/// Greets the NPC. One that already talks to this player accepts the greeting without a line:
+/// without an open conversation the server answers `NoConversation`, which still fails here.
+async fn greet_service(
+    client: &mut DevClientSession,
+    npc: oteryn_dev_client::EntityRef,
+    greeting: &str,
+) -> TestResult {
+    service_answer(client, npc, greeting).await.map(drop)
+}
+
 /// The NPC's lines for an accepted talk, or `None` when it stays silent: an NPC without a reply
 /// to a word only drops the open offer.
 async fn service_answer(
@@ -1977,7 +1992,7 @@ async fn purchase_service(
     quote: &str,
     success: &str,
 ) -> TestResult {
-    service_talk(client, npc, greeting).await?;
+    greet_service(client, npc, greeting).await?;
     let (offer, lines) = service_confirm(client, npc, request).await?;
     if offer != [quote] {
         return Err(
@@ -1993,6 +2008,9 @@ async fn purchase_service(
     Ok(())
 }
 
+/// The creature that kills the player in the death journeys.
+const LETHAL: &str = "oteryn:creature.poison_spider";
+
 /// No SQL receipt reads: new native history plus actual HP loss and temple deltas.
 async fn observed_death(
     client: &mut DevClientSession,
@@ -2005,6 +2023,14 @@ async fn observed_death(
         .contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
     {
         return Err("death journey requires native production map and lethal encounter".into());
+    }
+    // A long walk to the spawn proves nothing here and uses up the row's time: a player far from
+    // the spiders is placed beside them, as one with no walkable way already is.
+    let here = tile(client.world_spatial().actor_position)?;
+    if authored_spawn_path(world, here, spawns, LETHAL).is_some_and(|way| way.len() > 120) {
+        let start = character_prep::spawn_start(world, spawns, LETHAL, |_| true)
+            .ok_or("no walkable fixture tile near the lethal spawn")?;
+        place(client, slot, start, LETHAL).await?;
     }
     let history = deaths(client).await?;
     let before = progress(client).await?;
@@ -2021,7 +2047,7 @@ async fn observed_death(
         y: i32::from(home.y),
         floor: basis.floor(home.floor),
     };
-    approach_spawn(client, slot, world, spawns, "oteryn:creature.poison_spider").await?;
+    approach_spawn(client, slot, world, spawns, LETHAL).await?;
     let encounter = client.world_spatial().actor_position;
     if encounter == temple {
         return Err("lethal encounter coincides with temple".into());
@@ -2358,7 +2384,7 @@ async fn buy_amulet(
     use super::client_row_c20b::{AMULET_PRICE, require_amulet_price};
     use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;
-    service_talk(client, npc, "hi").await?;
+    greet_service(client, npc, "hi").await?;
     // trade opens its own domain; do not wait for a conversation on this command.
     let disposition = npc_shop::talk(
         client.session_mut(),
@@ -2657,7 +2683,7 @@ async fn buy_blessing(
         }
     }
     let npc = approach_service(client, slot, world, npcs, service.0).await?;
-    service_talk(client, npc, "hi").await?;
+    greet_service(client, npc, "hi").await?;
     let quote = blessing_offer(client, service).await?;
     let price = blessing_price(progress(client).await?.1, service.2);
     let gold = total_gold(client).await?;
@@ -2702,7 +2728,7 @@ async fn duplicate_blessing(
     let npc = approach_service(client, slot, world, npcs, service.0).await?;
     let held = blessings(client).await?;
     let owned = holdings(client).await?;
-    service_talk(client, npc, "hi").await?;
+    greet_service(client, npc, "hi").await?;
     let (_, lines) = service_confirm(client, npc, service.1).await?;
     if lines != ["You already have this blessing."] || blessings(client).await? != held {
         return Err(format!(
@@ -3101,7 +3127,7 @@ async fn blessing_services(
         if baseline.iter().any(|key| key != TWIST.2) { return Err(format!("purchase baseline still has regular blessings: {baseline:?}").into()); }
         let npc = approach_service(&mut client, slot, world, npcs, WISDOM.0).await?;
         let owned = holdings(&mut client).await?;
-        service_talk(&mut client, npc, "hi").await?;
+        greet_service(&mut client, npc, "hi").await?;
         let expected_quote = blessing_offer(&mut client, WISDOM).await?;
         let quote = service_talk(&mut client, npc, WISDOM.1).await?;
         if quote != [expected_quote] { return Err(format!("blessing quote unavailable: {quote:?}").into()); }
@@ -3165,7 +3191,7 @@ async fn blessing_services(
         let partial = blessings(&mut client).await?;
         let npc = approach_service(&mut client, slot, world, npcs, "oteryn:npc.henricus").await?;
         let owned = holdings(&mut client).await?;
-        service_talk(&mut client, npc, "hi").await?;
+        greet_service(&mut client, npc, "hi").await?;
         let (_, lines) = service_confirm(&mut client, npc, "blessings").await?;
         if lines != ["You already have a regular blessing. I can only provide the complete set."] || blessings(&mut client).await? != partial { return Err(format!("Henricus partial set not refused unchanged: {lines:?}").into()); }
         unchanged_holdings(&mut client, &owned, "Henricus partial-set refusal charged money").await?;

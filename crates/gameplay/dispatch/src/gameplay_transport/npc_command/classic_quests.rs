@@ -265,6 +265,16 @@ pub(super) async fn apply(
             response(&intent, reply)
         }
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error,
+        )) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "classic_quests_commit",
+            |state| state.classic = previous.map(Pending::Topic),
+        ),
+        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),
         _ => {

@@ -50,7 +50,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -187,7 +188,7 @@ impl DurabilityRoot {
         let recovery_generation = recovery.recovery_generation;
         let node = node.clone();
         let mut gate = gate;
-        let pass = self.issue_step_pass().await?.run_before_pool_return(&mut gate, move |holder, deadline, gate| Box::pin(async move {
+        let pass = self.issue_semantic_pass_in_turn().await?.run_before_pool_return(&mut gate, move |holder, deadline, gate| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

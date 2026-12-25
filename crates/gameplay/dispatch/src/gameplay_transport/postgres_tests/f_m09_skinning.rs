@@ -491,6 +491,11 @@ async fn replay_skinning_frames(
     // at the command before the winning draw.
     let refused_command = winning_command.checked_sub(1).ok_or("refused command")?;
     admitted.continuity.next_command_id = refused_command;
+    owner
+        .states
+        .command_ingress
+        .start_at_for_test(admitted.game_session_id, refused_command)
+        .ok_or("session at the refused command")?;
     super::f_m09_client_replay::record_and_replay(owner, admitted, async |mut client| {
         let mut panel = InventoryPanel::default();
         panel.apply(client.inventory().cloned());

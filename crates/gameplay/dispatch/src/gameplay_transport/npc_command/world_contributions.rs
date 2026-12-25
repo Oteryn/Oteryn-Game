@@ -372,6 +372,14 @@ pub(super) async fn apply(
             )
             .await
         }
+        Err(error) if error.is_holder_unavailable() => super::busy(
+            admission,
+            command,
+            &intent,
+            error,
+            "world_contribution",
+            |state| state.world_contribution = None,
+        ),
         Err(_) => unknown(),
         _ => {
             clear(admission, command.game_session_id);

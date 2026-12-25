@@ -28,10 +28,12 @@ pub(super) fn start(
     }
     // Use the same verified runtime endpoint options as the detached chat
     // relay, with one separate connection and no gameplay holder checkout.
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .acquire_timeout(REQUEST_TIMEOUT)
-        .connect_lazy_with(root.chat_relay_connect_options()?);
+    let pool = root.slot_member().pool(
+        PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(REQUEST_TIMEOUT),
+        root.chat_relay_connect_options()?,
+    );
     let (spool, drain) = AnalyticsSpool::bounded(scope)?;
     let publisher = oteryn_task_supervisor::spawn_lifecycle_supervised(
         "node.analytics_spool",

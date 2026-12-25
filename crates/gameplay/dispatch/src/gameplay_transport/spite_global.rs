@@ -478,6 +478,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::durability::SqlxFailureClass;
     use crate::durability::spell_item_transaction::SpellItemError;
     use crate::gameplay_transport::{OWNER_FENCE_REFUSALS, source_commit_definitely_rejected};
 
@@ -506,5 +507,20 @@ mod tests {
         assert!(!source_commit_definitely_rejected(
             &DurabilityError::CommitOutcomeUnknown.into()
         ));
+    }
+
+    /// A lost snapshot, a deadlock or a refused lock at the COMMIT wrote nothing and says nothing
+    /// about the callback: it stays and is sent again under the same id.
+    #[test]
+    fn spite_commit_passing_failure_retains_the_pending_fire() {
+        for class in [
+            SqlxFailureClass::ServerCondition,
+            SqlxFailureClass::Deadlock,
+            SqlxFailureClass::RetryableStatement,
+        ] {
+            assert!(!source_commit_definitely_rejected(
+                &DurabilityError::Database(class).into()
+            ));
+        }
     }
 }

@@ -857,6 +857,7 @@ mod kill_reward_live {
                 .acquire(CharacterId::from_bytes(id(41)).map_err(debug)?)
                 .await;
             let input = CreatureDeathRewardInput {
+                recorded: None,
                 boss_achievement: None,
                 tutorial_corruptor: None,
                 atomic_source_loot: false,

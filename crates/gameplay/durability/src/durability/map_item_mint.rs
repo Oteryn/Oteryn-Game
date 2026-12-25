@@ -419,7 +419,8 @@ impl DurabilityRoot {
             .map_err(|_| MapItemMintError::AuthorityRejected)?;
         let node = node.clone();
         let (request, reservation) = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -504,7 +505,8 @@ impl DurabilityRoot {
             .map(|candidate| (candidate.request.command, candidate.transaction_id))
             .collect();
         let charged = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run_then_keep(&mut (), move |holder, deadline, _| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -767,7 +769,7 @@ impl DurabilityRoot {
         max_entries: usize,
     ) -> Result<Vec<(u64, bool)>> {
         Self::read_placement_states(
-            self.try_issue_semantic_pass()?,
+            self.issue_semantic_pass_in_turn().await?,
             world_id,
             channel_id,
             base_bundle_digest,
@@ -787,7 +789,7 @@ impl DurabilityRoot {
         max_entries: usize,
     ) -> Result<(Vec<(u64, bool)>, Option<std::time::Duration>)> {
         Self::read_placement_states(
-            self.try_issue_semantic_pass()?,
+            self.issue_semantic_pass_in_turn().await?,
             world_id,
             channel_id,
             base_bundle_digest,
@@ -847,7 +849,7 @@ impl DurabilityRoot {
             return Err(MapItemMintError::AuthorityRejected);
         };
         let node = node.clone();
-        let removed = self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        let removed = self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 lock_admission_relations(&mut tx).await?;

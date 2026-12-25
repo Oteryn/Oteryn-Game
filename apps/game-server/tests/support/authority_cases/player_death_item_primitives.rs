@@ -62,7 +62,7 @@ async fn initialize_for(
     tx.commit().await?;
     Ok(())
 }
-fn request(seed: u8) -> PlayerDeathItemRequest {
+pub(crate) fn request(seed: u8) -> PlayerDeathItemRequest {
     PlayerDeathItemRequest {
         transaction_id: id(seed),
         event_id: id(seed + 1),
@@ -87,7 +87,7 @@ async fn give(
         .await?;
     Ok(item)
 }
-fn death() -> TestResult<CharacterDeathRequest<50>> {
+pub(crate) fn death() -> TestResult<CharacterDeathRequest<50>> {
     let context = ProgressionRevisionContext {
         profile: "profile-1".into(),
         ruleset: "ruleset-1".into(),

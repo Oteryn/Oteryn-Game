@@ -11,8 +11,8 @@ pub(super) async fn remove_member(
     tx: &mut PgConnection,
     envelope: &NodeAdminRequest,
 ) -> Result<(NodeResult, Option<Preview>), Reply> {
-    handle::<GuildMemberRemoveResult>(
-        tx,
+    let removed = handle::<GuildMemberRemoveResult>(
+        &mut *tx,
         envelope,
         "SELECT game_guild_admin_remove_member($1,$2,$3)",
         PreviewImpact::GuildMemberRemove,
@@ -25,7 +25,19 @@ pub(super) async fn remove_member(
             )
         },
     )
-    .await
+    .await?;
+    // A dry run removes nobody. The removal tells the member's running session in its own
+    // transaction that the guild it knows is no longer current.
+    if !envelope.request.dry_run
+        && let NodeResult::GuildMemberRemove(impact) = &removed.0
+    {
+        sqlx::query("SELECT game_raise_character_external_revision($1::text::uuid)")
+            .bind(impact.character_id.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(read_error)?;
+    }
+    Ok(removed)
 }
 
 pub(super) async fn rename(

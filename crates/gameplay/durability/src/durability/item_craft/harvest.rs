@@ -87,7 +87,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:terrain-command:' || encode($1,'hex') || ':' || $2,0))")
@@ -110,13 +110,13 @@ impl DurabilityRoot {
                 result(disposition, false)
             });
             let Some(operand) = &request.operand else {
-                // A receipt probe has no writes to commit. Release the command lock
-                // without taking the mutation's COMMIT acknowledgement path.
-                tx.into_inner().rollback().await?;
+                // A receipt probe changed nothing. It ends as a read, so a command whose next
+                // request is refused is still known to have issued nothing.
+                tx.commit_read(deadline).await?;
                 return Ok(replay);
             };
             if replay.is_some() {
-                tx.commit(deadline).await?;
+                tx.commit_read(deadline).await?;
                 return Ok(replay);
             }
             if operand.scope.content_generation != context.0.source_digest()

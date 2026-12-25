@@ -103,6 +103,7 @@ pub mod item_imbuement;
 pub mod item_loop_move;
 pub mod item_mint;
 pub mod item_mint_audit;
+pub mod item_queue;
 pub mod item_text;
 pub mod item_timed_repair;
 pub mod item_timed_runtime;
@@ -180,9 +181,10 @@ pub mod world_reset;
 // End sorted module declarations.
 
 pub use admission_journal::AdmissionReconnectJournal;
+pub use db::{ChannelSaveFuture, ChannelSaveKeys, ChannelSaveOutcome};
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, MAX_READ_CONNECTIONS,
-    HolderPlace, HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
+    HolderPlace, HolderWaiter, IssuedSemanticPass, OwnerPlace, ROOT_RECOVERY_WINDOW, SemanticPassReturn,
     HolderCheckoutRefusal, observe_holder_checkout_refusal, set_holder_session_generations,
     with_holder_session, fresh_pass_issuance_deadline, holder_deadline, holder_wait_forbidden, observe_checkout_refusal,
     observe_house_command_commit, observe_refused_checkout, observe_store_command_commit,
@@ -202,6 +204,7 @@ pub use db::{
     HolderCommitError, begin_semantic_transaction, begin_transaction as begin_holder_transaction,
     commit_holder_transaction, commit_holder_transaction_with_peer,
 };
+pub use db::{MAX_WRITE_CONNECTIONS, SlotMember, WriteSettings};
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
 #[must_use]
@@ -297,6 +300,17 @@ pub enum SqlxFailureClass {
     /// or transaction timeout (25P04).
     /// Only a caller that knows its operation is read-only may retry this class.
     RetryableStatement,
+    /// PostgreSQL ended the transaction to break a deadlock (40P01). It rolled everything back,
+    /// so the owner may repeat the whole transaction from its start.
+    Deadlock,
+    /// The server cannot do this now, and the statement itself is not the reason: a snapshot
+    /// lost against a concurrent writer (40001), a resource ran out (class 53), the server
+    /// ended or refused the session (57P01, 57P02, 57P03) or its storage failed (class 58).
+    /// The rows of the transaction are not at fault. The one exception is SQL of this repository
+    /// that raises 40001 itself for a stale revision.
+    /// As an error of a statement it proves that nothing was committed. The error of a COMMIT
+    /// carries it only from `HolderCommitError::repeatable`, and then it proves the same.
+    ServerCondition,
     /// A database-raised error, with its registered SQLSTATE kind when it has one; the payload
     /// itself is never kept.
     Database(Option<sqlstate_codes::SqlstateKind>),
@@ -317,6 +331,8 @@ impl SqlxFailureClass {
             sqlx::Error::Configuration(_) | sqlx::Error::InvalidArgument(_) => Self::Configuration,
             sqlx::Error::Database(database) => match database.code().as_deref() {
                 Some("55P03" | "57014" | "25P04") => Self::RetryableStatement,
+                Some("40P01") => Self::Deadlock,
+                Some(code) if is_server_condition(code) => Self::ServerCondition,
                 code => Self::Database(code.and_then(sqlstate_codes::SqlstateKind::from_sqlstate)),
             },
             sqlx::Error::Io(_) => Self::Transport,
@@ -337,6 +353,12 @@ impl SqlxFailureClass {
             _ => Self::Other,
         }
     }
+}
+
+fn is_server_condition(code: &str) -> bool {
+    matches!(code, "40001" | "57P01" | "57P02" | "57P03")
+        || code.starts_with("53")
+        || code.starts_with("58")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -507,7 +529,10 @@ impl DurabilityError {
         drop(error);
         if matches!(
             class,
-            SqlxFailureClass::Database(_) | SqlxFailureClass::RetryableStatement
+            SqlxFailureClass::Database(_)
+                | SqlxFailureClass::RetryableStatement
+                | SqlxFailureClass::Deadlock
+                | SqlxFailureClass::ServerCondition
         ) {
             Self::CommitRejected
         } else {

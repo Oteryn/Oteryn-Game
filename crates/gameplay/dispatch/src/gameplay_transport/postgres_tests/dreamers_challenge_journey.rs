@@ -9,7 +9,9 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::content::{CollisionClass, LogicalCell};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, LogoutReply, SessionContinuity};
+use crate::gameplay_transport::connection::{
+    ControllerBinding, FirstEntryOutcome, LogoutReply, SessionContinuity,
+};
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
@@ -572,15 +574,11 @@ impl Journey<'_, '_, '_> {
         self.check("terminal command replay").await?;
         self.terminal_receipts().await?;
         self.reconnect(npc, id(111)).await?;
-        self.talk(
-            npc,
-            &[
-                ("hi", accepted),
-                ("advancement", NpcIntentDisposition::Rejected),
-            ],
-        )
-        .await?;
-        self.check("fresh command refused after reconnect").await?;
+        // Crystal the_dream_master.lua:70-80 says nothing to "advancement" without a rank, and
+        // the report is done: the word is heard and changes nothing.
+        self.talk(npc, &hand_in).await?;
+        self.check("fresh hand-in unanswered after reconnect")
+            .await?;
         self.terminal_receipts().await?;
         self.hidden_log().await?;
         self.talk(
@@ -950,6 +948,13 @@ impl Journey<'_, '_, '_> {
         );
         let next = super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(next, previous);
+        let transport = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+            self.h.root.clone(),
+        )
+        .current_session(next)
+        .await?
+        .current_transport()
+        .ok_or("successor transport")?;
         let fence = self
             .owner
             .current_quest_fence(next)
@@ -995,6 +1000,11 @@ impl Journey<'_, '_, '_> {
         self.admitted = AdmittedSession {
             game_session_id: next,
             runtime_actor: Some(actor),
+            // The next logout ends the session of this transport, not of the first one.
+            controller: self
+                .admitted
+                .controller
+                .map(|first| ControllerBinding { transport, ..first }),
             item_fence: Some(fence.item_fence()),
             continuity: SessionContinuity {
                 selected_capabilities: capabilities,

@@ -114,6 +114,60 @@ fn checkpoint_cooldowns(
         .collect()
 }
 
+/// The stored form of what `state` and its `native` slot hold at `now`, which is `captured_at` on
+/// the clock of this process.
+fn snapshot<S: Clone>(
+    state: &crate::spell::cast::PlayerSpellState,
+    native: Option<&ConditionStore<S>>,
+    (now, captured_at): (u64, Instant),
+    pve_logout_deadline: Option<Instant>,
+    lease_generation: u64,
+    content_digest: [u8; 32],
+) -> Option<CharacterConditionSnapshot> {
+    let spell_cooldowns = checkpoint_cooldowns(&state.cooldowns, now, captured_at)?;
+    let live = state.owned_conditions();
+    // Only the durable world deadline controls how long Cake lasts.
+    let personal = has_world_regeneration(live).then(|| {
+        let mut personal = live.clone();
+        if live.get(ConflictKey::Recovery).is_some_and(|condition| {
+            condition.definition().key() == super::cake_event::CAKE_REGENERATION_KEY
+        }) {
+            personal.dispel_key(ConflictKey::Recovery);
+        }
+        if live
+            .get(seasonal_regeneration_conflict())
+            .is_some_and(|condition| {
+                condition.definition().key() == super::cake_event::SEASON_REGENERATION_KEY
+            })
+        {
+            personal.dispel_key(seasonal_regeneration_conflict());
+        }
+        personal
+    });
+    Some(CharacterConditionSnapshot {
+        lease_generation,
+        content_digest,
+        conditions: personal
+            .as_ref()
+            .unwrap_or(live)
+            .persistent_snapshot_with_native(native, now)
+            .ok()?,
+        pve_logout_deadline,
+        spell_cooldowns,
+    })
+}
+
+/// Nothing runs: the next login finds the same as without a snapshot.
+pub(super) fn is_bare(saved: &CharacterConditionSnapshot) -> bool {
+    saved.pve_logout_deadline.is_none()
+        && saved.spell_cooldowns.is_empty()
+        && saved
+            .conditions
+            .get("conditions")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(Vec::is_empty)
+}
+
 pub(super) fn restore(
     state: &mut crate::spell::cast::PlayerSpellState,
     prepared: PreparedConditions,
@@ -172,6 +226,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         remaining_us == 0
             || attack.restore_in_fight(runtime, actor, session, self.owner_now(), remaining_us)
+    }
+
+    /// The conditions, cooldowns and logout block of a living player of this Channel, for its list.
+    /// `None` for a dead one: its death and its respawn write what is left of them.
+    pub(super) async fn present_conditions(
+        &self,
+        actor: ExactActorRef,
+        session: crate::durability::channel_batch::SaveSession,
+    ) -> Option<crate::durability::channel_batch::ConditionValue> {
+        let runtime = self.runtime.lock().await;
+        runtime
+            .player_control_facts(actor, session.game_session)
+            .ok()?;
+        let in_fight = {
+            let attack = self.states.attack.lock().await;
+            attack.in_fight_until(actor, session.game_session, self.owner_now())
+        };
+        let states = self.states.spell_states.lock().await;
+        if states.is_dead(actor) {
+            return None;
+        }
+        let state = states.get(&runtime, actor, session.game_session)?;
+        let (now, taken_at) = (self.owner_now().get(), Instant::now());
+        let pve_logout_deadline = in_fight.and_then(|until| {
+            taken_at.checked_add(Duration::from_micros(until.get().checked_sub(now)?))
+        });
+        let native = runtime
+            .actor_conditions_at(actor, Some(session.game_session), now)
+            .ok()?;
+        let snapshot = snapshot(
+            state,
+            Some(native),
+            (now, taken_at),
+            pve_logout_deadline,
+            session.lease_generation,
+            runtime.content_pin().server_artifact_digest(),
+        )?;
+        Some(crate::durability::channel_batch::ConditionValue { taken_at, snapshot })
     }
 
     /// Called only after the release fence stops this actor's mutation lanes.
@@ -246,10 +338,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             drop(attack);
             let now = now.get();
-            let Some(spell_cooldowns) = checkpoint_cooldowns(&state.cooldowns, now, captured_at)
-            else {
-                return false;
-            };
             let native = if dead {
                 // The spell owner has settled death. The native slot may still
                 // hold pre-death conditions until its respawn step clears them.
@@ -268,39 +356,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 Some(native)
             };
-            let live = state.owned_conditions();
-            // Only the durable world deadline controls how long Cake lasts.
-            let personal = has_world_regeneration(live).then(|| {
-                let mut personal = live.clone();
-                if live.get(ConflictKey::Recovery).is_some_and(|condition| {
-                    condition.definition().key() == super::cake_event::CAKE_REGENERATION_KEY
-                }) {
-                    personal.dispel_key(ConflictKey::Recovery);
-                }
-                if live
-                    .get(seasonal_regeneration_conflict())
-                    .is_some_and(|condition| {
-                        condition.definition().key() == super::cake_event::SEASON_REGENERATION_KEY
-                    })
-                {
-                    personal.dispel_key(seasonal_regeneration_conflict());
-                }
-                personal
-            });
-            let Ok(conditions) = personal
-                .as_ref()
-                .unwrap_or(live)
-                .persistent_snapshot_with_native(native, now)
-            else {
+            let Some(saved) = snapshot(
+                state,
+                native,
+                (now, captured_at),
+                pve_logout_deadline,
+                fence.character_lease_generation,
+                runtime.content_pin().server_artifact_digest(),
+            ) else {
                 return false;
             };
-            CharacterConditionSnapshot {
-                lease_generation: fence.character_lease_generation,
-                content_digest: runtime.content_pin().server_artifact_digest(),
-                conditions,
-                pve_logout_deadline,
-                spell_cooldowns,
-            }
+            saved
         };
         // Never retain runtime/player locks across the database await. The release
         // fence remains held, and SQL independently locks and proves the live lease.
@@ -341,6 +407,10 @@ mod tests {
             pve_logout_deadline: None,
             spell_cooldowns: Vec::new(),
         };
+        assert!(is_bare(&saved));
+        saved.spell_cooldowns = vec![("spell:exura".into(), Instant::now())];
+        assert!(!is_bare(&saved), "a cooldown is worth a row");
+        saved.spell_cooldowns.clear();
         assert!(prepare(Some(&saved), 3, [7; 32], 1).is_some());
         assert!(prepare(Some(&saved), 2, [7; 32], 1).is_none());
         assert!(prepare(Some(&saved), 1, [7; 32], 1).is_none());
@@ -399,6 +469,7 @@ mod tests {
         saved.conditions = store
             .persistent_snapshot(0)
             .map_err(|_| "outfit snapshot")?;
+        assert!(!is_bare(&saved));
         for (digest, look) in [([7; 32], true), ([8; 32], false)] {
             let restored = prepare(Some(&saved), 3, digest, 1)
                 .and_then(|prepared| prepared.conditions)

@@ -19,6 +19,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         formula: Option<&dyn BuildFormula>,
         premium: Option<&dyn DeathPremiumOwner>,
     ) -> Result<CommittedCharacterDeath, CharacterProgressionError> {
+        // A death settles what the player was shown: experience, position and items. It waits for
+        // that before it takes the lane, because a save may need the lane. A death that is not
+        // settled yet is tried again by the next pass, so this one does not wait long.
+        let item_fence = fence.item_fence();
+        let _saved = match self.journal_of(&item_fence) {
+            Some((journal, session)) => {
+                let deadline = tokio::time::Instant::now()
+                    + super::item_use::from_memory::SAVED_BEFORE_COMMAND;
+                let ready = journal.commit_first(&[session], deadline).await;
+                Some(ready.map_err(|_| {
+                    CharacterProgressionError::Unavailable(
+                        crate::durability::DurabilityError::Unavailable,
+                    )
+                })?)
+            }
+            None => None,
+        };
         let permit = self
             .optional_spell_lane_permit()
             .await

@@ -28,6 +28,8 @@ pub enum CreatureVisualKind {
         attacker: ExactActorRef,
         target: ExactActorRef,
         applied: std::num::NonZeroU64,
+        /// The element of the primary damage, which colours the damage text.
+        element: oteryn_protocol_oteryn::damage_element::DamageElement,
         /// Direct ranged damage that received a Perfect Shot bonus.
         perfect_shot: bool,
     },
@@ -190,6 +192,7 @@ impl CreatureVisualCue {
         attacker: ExactActorRef,
         target: ExactActorRef,
         applied: std::num::NonZeroU64,
+        element: oteryn_protocol_oteryn::damage_element::DamageElement,
         perfect_shot: bool,
     ) -> Option<Self> {
         let position = Self::damage_position(runtime, target)?;
@@ -202,6 +205,7 @@ impl CreatureVisualCue {
                 attacker,
                 target,
                 applied,
+                element,
                 perfect_shot,
             },
         )

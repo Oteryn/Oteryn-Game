@@ -49,6 +49,7 @@ enum Failure {
     CubeWriteUnknown,
     WorldMachine,
     FluidFallback,
+    EventObjectTimeout,
 }
 
 struct Authority {
@@ -140,6 +141,19 @@ impl FreshAdmissionAuthority for Authority {
             return None;
         }
         Some(true)
+    }
+
+    async fn use_event_world_object(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: WorldObjectTarget,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if self.failure == Failure::EventObjectTimeout {
+            self.hits.set(self.hits.get() + 1);
+            return std::future::pending().await;
+        }
+        Ok(None)
     }
 
     async fn use_drome_cube(
@@ -300,6 +314,76 @@ pub(super) fn run_fluid_fallback_case() -> Result<(), String> {
             expected_revision: 0,
         }),
     )
+}
+
+/// An owner that waited until its time ended and had no pass issued nothing. The route still
+/// reports an unknown write, and the proof of the attempt lets the serve loop repeat it.
+#[tokio::test(start_paused = true)]
+async fn an_owner_that_only_waited_until_its_deadline_is_proven_unissued()
+-> Result<(), Box<dyn Error>> {
+    let authority = Authority {
+        failure: Failure::EventObjectTimeout,
+        hits: Cell::new(0),
+        machine: None,
+        imbuement_checked: Cell::default(),
+        key_checked: Cell::default(),
+    };
+    let world_id = WorldId::decode(&id(1))?;
+    let channel_id = ChannelId::decode(&id(2))?;
+    let actor = ExactActorRef::transport_fixture(world_id, channel_id);
+    let selected = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[CAPABILITY_WORLD_INTERACTION_V1],
+    )
+    .ok_or("capability selection")?;
+    let mut admitted = AdmittedSession {
+        game_session_id: GameSessionId::decode(&id(3))?,
+        world_id,
+        channel_id,
+        runtime_actor: Some(actor),
+        first_entry: FirstEntryOutcome::Positioned,
+        controller: None,
+        continuity: SessionContinuity {
+            selected_capabilities: selected,
+            ..SessionContinuity::FRESH
+        },
+        item_fence: None,
+    };
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::WorldObject(WorldObjectTarget {
+            placement: b"harvest-target".to_vec(),
+            expected_revision: 0,
+        }),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let (dispatch, proof) = crate::durability::track_holder_use(async {
+        let dispatch = Box::pin(route(
+            &authority,
+            actor,
+            &mut admitted,
+            ClientCommandView {
+                command_id: 1,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            },
+            &mut None,
+            &mut None,
+            &None,
+        ))
+        .await;
+        (
+            dispatch,
+            crate::durability::checkout_refusal_ended_attempt(false),
+        )
+    })
+    .await;
+    assert_eq!(authority.hits.get(), 1);
+    assert!(matches!(dispatch, Err(WriteState::IssuedUnknown(_))));
+    assert!(proof.is_some(), "an attempt without a pass issued nothing");
+    Ok(())
 }
 
 #[test]

@@ -356,6 +356,82 @@ async fn cast_gates(
 }
 
 #[test]
+fn creature_illusion_refuses_a_caster_muted_during_its_reads_postgres() -> TestResult {
+    creature_illusion_case(
+        "creature_illusion_refuses_a_caster_muted_during_its_reads_postgres",
+        false,
+        muted_during_reads,
+    )
+}
+
+/// The cast passes every gate, then reads its rows without the Channel guards. A mute that
+/// begins in that window must still stop it.
+async fn muted_during_reads(
+    _h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    spell: NonZeroU32,
+) -> TestResult {
+    use crate::gameplay_transport::rune_use_bridge::test_faults::{Read, pause_after};
+    owner
+        .states
+        .test_owner_time
+        .store(1, std::sync::atomic::Ordering::Relaxed);
+    let actor = admitted.runtime_actor.ok_or("caster actor")?;
+    let session = admitted.game_session_id;
+    let access = owner.refresh_spell_access(actor, session).await;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
+        let health = state.vitals().health;
+        state.restore_saved_vitals(health, 500);
+    }
+    let initial = appearance(owner, admitted).await?.look;
+    let intent = ParameterSpellCastIntent {
+        intent: SpellCastIntent {
+            spell,
+            target: SpellTarget::None,
+            aim_at_target: false,
+        },
+        parameter: Some("Purple Butterfly".into()),
+    };
+    let owner = &*owner;
+    let pause = pause_after(Read::Caster);
+    let mute = async {
+        tokio::time::timeout(std::time::Duration::from_secs(30), pause.reached.notified())
+            .await
+            .map_err(|_| "the cast never finished its caster reads")?;
+        let muted = {
+            let mut runtime = owner.runtime.lock().await;
+            super::parameter_spell_fixtures::find_fiend::install_runtime_mute(
+                &mut runtime,
+                actor,
+                session,
+                owner.owner_now(),
+            )
+        };
+        pause.resume.notify_one();
+        muted
+    };
+    let (cast, muted) = tokio::join!(
+        owner.cast_parameters(actor, session, 1, &intent, &access),
+        mute
+    );
+    muted?;
+    assert!(
+        matches!(cast.cast, NativeCastDispatch::Outcome(outcome)
+            if outcome.disposition == SpellCastDisposition::Rejected),
+        "a muted caster is refused: {:?}",
+        cast.cast
+    );
+    assert!(cast.result.is_none());
+    assert_eq!(appearance(owner, admitted).await?.look, initial);
+    assert_eq!(mana(owner, admitted).await?, 500);
+    Ok(())
+}
+
+#[test]
 fn creature_illusion_spoken_cast_changes_outfit_and_checkpoints_one_payment_postgres() -> TestResult
 {
     creature_illusion_case(

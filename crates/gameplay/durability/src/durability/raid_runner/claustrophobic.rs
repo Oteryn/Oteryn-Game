@@ -64,6 +64,16 @@ pub async fn claustrophobic_cue_pending_in_transaction(
     Ok(row.try_get::<i16, _>("state")? == 1)
 }
 
+/// The next step of a source raid that runs its own timers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaustrophobicNext {
+    Due(ClaustrophobicRaidCue),
+    /// Nothing is due before this time.
+    Waits(Option<i64>),
+    /// This Channel has no running source raid under this firing.
+    Ended,
+}
+
 impl DurabilityRoot {
     pub async fn claustrophobic_raid_complete(
         &self,
@@ -88,12 +98,12 @@ impl DurabilityRoot {
         channel: ChannelId,
         generation: ScopeOwnershipGeneration,
         now_ms: i64,
-    ) -> Result<Option<ClaustrophobicRaidCue>, DurabilityError> {
+    ) -> Result<ClaustrophobicNext, DurabilityError> {
         let now = u64::try_from(now_ms).map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
         self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            let Some((raid,state,steps))=locked_state(&mut tx,&node,firing,channel,generation).await? else{commit_semantic_transaction(tx,deadline).await?;return Ok(None)};
+            let Some((raid,state,steps))=locked_state(&mut tx,&node,firing,channel,generation).await? else{commit_semantic_transaction(tx,deadline).await?;return Ok(ClaustrophobicNext::Ended)};
             let retained:Option<String>=sqlx::query_scalar("SELECT source_cue::text FROM game_world_raid_effects WHERE firing_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND step_ordinal=$3 AND action_kind=5 AND state=1 FOR UPDATE")
                 .bind(firing.as_slice()).bind(channel.as_bytes().as_slice()).bind(i32::try_from(steps).map_err(|_|DurabilityError::InvalidStoredState)?).fetch_optional(&mut *tx).await?;
             let event = if let Some(body)=retained {
@@ -101,7 +111,10 @@ impl DurabilityRoot {
                 if event.raid()!=raid || !event.source_valid() || state.prepare(now)!=Some(event){return Err(DurabilityError::InvalidStoredState)}
                 event
             }else{
-                let Some(event)=state.prepare(now) else{commit_semantic_transaction(tx,deadline).await?;return Ok(None)};
+                let Some(event)=state.prepare(now) else{
+                    let next=state.next_due().and_then(|due|i64::try_from(due).ok());
+                    commit_semantic_transaction(tx,deadline).await?;
+                    return Ok(ClaustrophobicNext::Waits(next))};
                 let body=serde_json::to_string(&event).map_err(|_|DurabilityError::InvalidStoredState)?;
                 sqlx::query("INSERT INTO game_world_raid_step_receipts(firing_id,channel_id,step_ordinal,action_kind,committed_at_ms) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,5,$4)")
                     .bind(firing.as_slice()).bind(channel.as_bytes().as_slice()).bind(i32::try_from(steps).map_err(|_|DurabilityError::InvalidStoredState)?).bind(now_ms).execute(&mut *tx).await?;
@@ -110,7 +123,7 @@ impl DurabilityRoot {
                 event
             };
             commit_semantic_transaction(tx,deadline).await?;
-            Ok(Some(ClaustrophobicRaidCue{identity:RaidStepIdentity{firing_id:firing,channel,generation,ordinal:steps},event}))
+            Ok(ClaustrophobicNext::Due(ClaustrophobicRaidCue{identity:RaidStepIdentity{firing_id:firing,channel,generation,ordinal:steps},event}))
         })).await
     }
     pub async fn acknowledge_claustrophobic_raid_cue(

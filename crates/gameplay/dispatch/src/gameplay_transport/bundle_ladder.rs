@@ -41,7 +41,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
         let native = self.active_generation?.native_gameplay()?;
-        let _permit = self.optional_spell_lane_permit().await?;
+        // Another object is told apart without the lane. The target is proved again below.
         let resolved = {
             let facts = map.facts.pinned();
             let source = MapViewSource {
@@ -87,6 +87,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(result(UseDisposition::NothingToUse));
             }
             resolved
+        };
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
+            return Some(result(UseDisposition::Rejected));
         };
         if !self
             .refresh_pvp_locks_for_use(actor, command.game_session_id)

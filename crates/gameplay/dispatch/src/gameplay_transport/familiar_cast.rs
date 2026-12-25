@@ -512,7 +512,11 @@ mod login_checkout_tests {
     use super::*;
     #[test]
     fn familiar_login_distinguishes_preparation_from_retained_finish_retry() {
-        for error in [DurabilityError::RootNotReady, DurabilityError::Unavailable] {
+        for error in [
+            DurabilityError::RootNotReady,
+            DurabilityError::Unavailable,
+            DurabilityError::RootPassDeadlineExceeded,
+        ] {
             let preparation = FamiliarLoginError::Preparation("fence", error);
             assert!(preparation.retryable());
             assert!(!preparation.retry_retained_finish());
@@ -798,7 +802,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => FamiliarLoginError::Refused("access"),
             }
         })?;
-        OwnedCastFacts::from_owner_reads(binding, raw.build, raw.level, raw.equipment, projections)
+        // Training that waits in the list of the Channel is not stored yet.
+        let build = state.played_build(&raw.build).clone();
+        OwnedCastFacts::from_owner_reads(binding, build, raw.level, raw.equipment, projections)
             .map(|facts| (fence, facts))
             .map_err(|_| FamiliarLoginError::Refused("owned_facts"))
     }
@@ -1349,6 +1355,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(error) => return Err(FamiliarLoginError::equipment("equipment_speed", error)),
             }
         };
+        // Both are stored rows: a stored cast begins once the gear is saved.
         if read.fence() != &item_fence || read.equipment() != owned.equipment() {
             return Err(FamiliarLoginError::Refused("equipment_speed"));
         }
@@ -2401,8 +2408,14 @@ impl FamiliarLoginError {
     pub(in crate::gameplay_transport) fn retryable(&self) -> bool {
         matches!(
             self,
+            // The preparation reads, or repeats what is already stored. So a pass that ran out
+            // of time on a busy database is asked again as well.
             Self::Preparation(_, error)
-                if error.is_holder_unavailable() || matches!(error, DurabilityError::Unavailable)
+                if error.is_holder_unavailable()
+                    || matches!(
+                        error,
+                        DurabilityError::Unavailable | DurabilityError::RootPassDeadlineExceeded
+                    )
         )
     }
 

@@ -311,7 +311,7 @@ async fn inspect_once(
                 return Some(Reply::refused(6));
             }
             let read = InspectionRead::begin(&owner.spell_lane, retry)?;
-            let equipment = super::equipment_move::read_current_equipment(owner, session).await?;
+            let equipment = owner.worn_equipment(target_actor, session).await?;
             let character = crate::domain::CharacterId::from_bytes(equipment.character).ok()?;
             let backpack = item_observation(
                 owner.root.read_character_backpack(owner.character, character).await
@@ -363,7 +363,7 @@ async fn inspect_once(
                 retry,
             )?
                 != backpack
-                || super::equipment_move::read_current_equipment(owner, session).await? != equipment
+                || owner.worn_equipment(target_actor, session).await? != equipment
             {
                 return None;
             }

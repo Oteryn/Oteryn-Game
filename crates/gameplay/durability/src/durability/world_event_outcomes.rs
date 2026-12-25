@@ -298,7 +298,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<Disposition> {
         let recovery = authority.record_for(self).map_err(invalid)?;
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             let Some(c)=control(&mut tx,recovery.recovery_generation).await? else{return Ok(Disposition::Pending)};

@@ -613,6 +613,14 @@ async fn scenario(
         SpellCastDisposition::CoolingDown
     );
     assert_eq!(owner.observe_vitals(actor, session).await, Some(after));
+    if full {
+        // The refused, the paid, the repeated and the cooling cast wrote the reagent item once.
+        let reagent: Vec<(i64, String)> = sqlx::query_as("SELECT quantity,state_revision::text FROM game_item_instances WHERE definition_production_key=$1 ORDER BY item_instance_id")
+            .bind(BLANK)
+            .fetch_all(&h.pool)
+            .await?;
+        assert_eq!(reagent, vec![(1, "2".to_owned())]);
+    }
     drop(owner);
     drop(authority);
     drop(seal);

@@ -102,6 +102,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.wait().await;
             barrier.wait().await;
         }
+        // Only an object that is or was harvestable can have a receipt.
+        let harvestable = match &target {
+            Target::Object(target) => target
+                .placement
+                .strip_prefix(map.overlay.base().digest().as_slice())
+                .and_then(|key| <[u8; 8]>::try_from(key).ok())
+                .is_none_or(|key| may_have_been_harvested(map, u64::from_be_bytes(key))),
+            Target::Handle(Some(ItemKey::MapBase { placement_key, .. })) => {
+                may_have_been_harvested(map, *placement_key)
+            }
+            Target::Handle(_) => true,
+        };
+        if !harvestable {
+            return Ok(None);
+        }
         let has_receipt = match self
             .root
             .map_harvest_receipt_exists(request.command, retry.deadline)
@@ -375,6 +390,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Ok(Some(outcome(result.disposition)))
     }
+}
+
+/// Whether a harvest receipt can name this base object: it is harvestable now, or something has
+/// changed it since the map was loaded. An unknown object is answered with yes.
+fn may_have_been_harvested(map: &crate::map::boot::BundleMap, key: u64) -> bool {
+    use view::MapFacts;
+    if map.facts.object_revision(key) != 0 {
+        return true;
+    }
+    let Some((pos, ordinal)) = view::placement_of(key) else {
+        return true;
+    };
+    map.overlay
+        .base()
+        .tile(pos.x, pos.y, pos.floor)
+        .and_then(|tile| {
+            let (id, _) = tile
+                .ids()
+                .iter()
+                .zip(tile.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .nth(usize::from(ordinal))?;
+            map.facts.base_entry(pos, ordinal, *id)
+        })
+        .is_none_or(|entry| {
+            fishing::map_harvest(entry.appearance_id, 1).is_some()
+                || super::super::novelty_item_use::is_watch_id(entry.appearance_id)
+        })
 }
 
 fn spatial(pos: TilePos) -> Vec<u8> {
