@@ -2884,6 +2884,14 @@ async fn pvp_meet(
     }
 }
 
+/// Names the step whose command failed. The error stays as it came, so its cause is kept.
+fn named_step<T, E: std::fmt::Display>(step: &str, result: Result<T, E>) -> Result<T, E> {
+    if let Err(error) = &result {
+        evidence(&format!("E2EF6_OBSERVATION pvp-death step={step} error={error}"));
+    }
+    result
+}
+
 async fn observed_pvp_death(
     victim: &mut DevClientSession,
     attacker: &mut DevClientSession,
@@ -2891,7 +2899,7 @@ async fn observed_pvp_death(
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<((u64, u32), (u64, u32))> {
     use oteryn_protocol_oteryn::attack;
-    let target = pvp_meet(victim, attacker, world, spawns).await?;
+    let target = named_step("meet", pvp_meet(victim, attacker, world, spawns).await)?;
     let view = attacker
         .world_entities()
         .ok_or("PvP attacker visibility missing")?;
@@ -2900,8 +2908,8 @@ async fn observed_pvp_death(
         .find(|entry| entry.entity.identity == *view.own_identity())
         .ok_or("PvP own attacker actor absent")?
         .entity;
-    let before = progress(victim).await?;
-    let history = deaths(victim).await?;
+    let before = named_step("victim-progress", progress(victim).await)?;
+    let history = named_step("victim-deaths", deaths(victim).await)?;
     let home = world
         .base()
         .subareas
@@ -2923,19 +2931,25 @@ async fn observed_pvp_death(
         .ok_or("PvP initial vitals missing")?
         .health;
     victim.take_events();
-    attack_unmarked_players(attacker).await?;
+    named_step("fight-modes", attack_unmarked_players(attacker).await)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut damaged = false;
     let mut player_hit = false;
     let mut lowest = hp;
     // A player selects the target once; the swings follow without another command. The target is
     // selected again only to survive a lost selection.
-    let mut attack = attacker.session_mut().attack_target(Some(&target)).await?;
+    let mut attack = named_step(
+        "first-attack",
+        attacker.session_mut().attack_target(Some(&target)).await,
+    )?;
     let mut selected = tokio::time::Instant::now();
     loop {
         verdict::Harness::global().bounded_wait(deadline, "pvp-death");
         if selected.elapsed() >= Duration::from_secs(5) {
-            attack = attacker.session_mut().attack_target(Some(&target)).await?;
+            attack = named_step(
+                &format!("repeated-attack lowest={lowest}/{hp}"),
+                attacker.session_mut().attack_target(Some(&target)).await,
+            )?;
             selected = tokio::time::Instant::now();
         }
         victim.service_liveness(Duration::from_millis(50)).await?;
@@ -2996,8 +3010,11 @@ async fn observed_pvp_death(
             return Err(format!("PvP player prerequisite/encounter blocked: required both level>=8, Open policy, legal damage and lethal hit; incoming_damage={damaged} matching_player_damage_frame={player_hit} hp={hp} lowest={lowest} last={attack:?} victim_build={before:?}").into());
         }
     }
-    attacker.session_mut().attack_target(None).await?;
-    let latest = deaths(victim).await?;
+    named_step(
+        "clear-attack",
+        attacker.session_mut().attack_target(None).await,
+    )?;
+    let latest = named_step("victim-deaths-after", deaths(victim).await)?;
     if latest.first() == history.first()
         || latest
             .first()
@@ -3008,7 +3025,8 @@ async fn observed_pvp_death(
         )
         .into());
     }
-    Ok((before, progress(victim).await?))
+    let after = named_step("victim-progress-after", progress(victim).await)?;
+    Ok((before, after))
 }
 
 /// The kill locks its killer in the World for 15 minutes (`pvp/skull.rs` `KILL_BLOCK_US`), so
