@@ -29,6 +29,17 @@ fn party_xp_from_memory_is_the_equal_split() -> TestResult {
 fn party_xp_from_memory_has_prey_then_stamina() -> TestResult {
     run(Case::ModifiersListed)
 }
+
+#[test]
+fn party_xp_listed_kill_is_lost_whole_and_paid_once_after_the_restart_postgres() -> TestResult {
+    run(Case::SharedLostListed)
+}
+
+#[test]
+fn party_xp_listed_kill_is_saved_before_both_sessions_end_postgres() -> TestResult {
+    run(Case::SharedLeftListed)
+}
+
 #[test]
 fn party_xp_real_dispatch_inactive_member_disables_sharing() -> TestResult {
     run(Case::Inactive)
