@@ -214,9 +214,7 @@ BOSS_LEVERS = {
             "scarlett_etzel": {
                 "armor": (33398, 32640, -6),
                 "armor_item": 31482,
-                # BL-scarlett overrides actions_scarlett.lua:84 (20 s) and
-                # creaturescripts_scarlett.lua:89 (4 s).
-                "armor_cooldown_ms": 30000,
+                "armor_cooldown_ms": 20000,
                 "window_ms": 2000,
                 "shuffle_after_ms": 10000,
                 "squares_min": (33390, 32642, -6),
@@ -224,7 +222,7 @@ BOSS_LEVERS = {
                 "squares": 3,
                 "mirrors": [31474, 31475, 31476, 31477],
                 "reduction_percent": 99,
-                "lock_ms": 8000,
+                "lock_ms": 4000,
                 "burst_health_percent": 25,
                 "blast_damage": 7500,
             }

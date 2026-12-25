@@ -15,8 +15,8 @@ class EncounterRules(unittest.TestCase):
         lever = next(row for row in rows if row["key"].endswith("-scarlett-lever"))
         phase = lever["effects"]["encounter"]["phase"]["grave_danger"]
         fight = phase["fight"]["scarlett_etzel"]
-        self.assertEqual(fight["lock_ms"], 8000)
-        self.assertEqual(fight["armor_cooldown_ms"], 30000)
+        self.assertEqual(fight["lock_ms"], 4000)
+        self.assertEqual(fight["armor_cooldown_ms"], 20000)
 
     def test_gem_order_and_wrong_lever_reset(self):
         path = ROOT / "content/quests/authored-world-callbacks.json"
