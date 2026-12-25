@@ -209,7 +209,16 @@ pub(super) async fn provision_promoted(
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<DevClientSession> {
-    let mut client = provisioning::provision_profile(client, clients, 0, 100, "g23").await?;
+    let client = provisioning::provision_profile(client, clients, 0, 100, "g23").await?;
+    purchase_promotion(client, clients, world, npcs).await
+}
+
+pub(super) async fn purchase_promotion(
+    mut client: DevClientSession,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+) -> TestResult<DevClientSession> {
     let npc =
         full_row_p20::approach_npc(&mut client, world, npcs, "oteryn:npc.king_tibianus").await?;
     let greeting = full_row_p20::talk(&mut client, npc, "Hail King").await?;
