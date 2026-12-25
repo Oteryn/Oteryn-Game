@@ -340,7 +340,7 @@ pub async fn serve_gameplay(
             server_messages: std::sync::Arc::new(raid_notices::ServerMessageHub::for_players(
                 players,
             )),
-            spell_states: tokio::sync::Mutex::new(ChannelSpellStates::for_players(players)),
+            spell_states: tokio::sync::Mutex::new(actor_spell::ChannelSpellStates::for_players(players)),
             ..Default::default()
         }),
         revision_sequencer: owners.revision_sequencer,

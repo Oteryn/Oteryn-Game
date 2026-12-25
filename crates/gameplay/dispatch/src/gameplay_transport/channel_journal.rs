@@ -762,7 +762,7 @@ impl ChannelJournal {
         items: &[[u8; 16]],
         deadline: Instant,
     ) -> bool {
-        self.saved_until(|list| list.last_touching(parties, items), parties, deadline)
+        self.saved_until(|list| list.last_touching(parties, items), parties, items, deadline)
             .await
     }
 
@@ -770,7 +770,7 @@ impl ChannelJournal {
     /// Its place and its training change no item, so such a read does not wait for them.
     /// `false` when they are not saved by `deadline` or were dropped.
     pub async fn carried_saved(&self, party: SaveSession, deadline: Instant) -> bool {
-        self.saved_until(|list| list.last_item_of(party), &[party], deadline)
+        self.saved_until(|list| list.last_item_of(party), &[party], &[], deadline)
             .await
     }
 
@@ -778,6 +778,7 @@ impl ChannelJournal {
         &self,
         last: impl FnOnce(&List) -> u64,
         parties: &[SaveSession],
+        items: &[[u8; 16]],
         deadline: Instant,
     ) -> bool {
         let Some(until) = self.lock().map(|mut list| {
