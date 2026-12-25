@@ -1926,24 +1926,25 @@ async fn rune_use(
         }),
     })
     .map_err(|error| format!("rune USE encode: {error:?}"))?;
-    let before = rune_quantity(client, reference)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     // A busy server refuses the USE without spending the rune: press it again, as a player does.
+    // Any other refusal is the answer of this USE.
     let (reply, disposition) = loop {
         let reply = client.session_mut().world_context_use(&payload).await?;
+        if reply.status == CommandStatus::Rejected
+            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            && tokio::time::Instant::now() < deadline
+        {
+            evidence(&format!("busy rune USE repeated: definition={reference}"));
+            client.service_liveness(Duration::from_millis(100)).await?;
+            continue;
+        }
         let (result, _) =
             oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
-                .map_err(|error| format!("rune refusal decode: {error:?}"))?;
+                .map_err(|error| format!("rune refusal decode: {error:?} {reply:?}"))?;
         let disposition = wire::decode_use_result(result)
-            .map_err(|error| format!("rune USE decode: {error:?}"))?;
-        if disposition != wire::UseDisposition::Rejected
-            || rune_quantity(client, reference)? != before
-            || tokio::time::Instant::now() >= deadline
-        {
-            break (reply, disposition);
-        }
-        evidence(&format!("busy rune USE repeated: definition={reference}"));
-        client.service_liveness(Duration::from_millis(100)).await?;
+            .map_err(|error| format!("rune USE decode: {error:?} {reply:?}"))?;
+        break (reply, disposition);
     };
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
@@ -2324,6 +2325,8 @@ async fn barrier_frame(
     deadline: tokio::time::Instant,
 ) -> TestResult<(u64, Option<std::num::NonZeroU32>)> {
     use oteryn_protocol_oteryn::world_map::MapDefinition;
+    let started = tokio::time::Instant::now();
+    let first_sequence = client.last_server_sequence();
     let mut seen = Vec::new();
     // Every map frame of the wait, and what the last one that carried this tile showed.
     let mut frames = Vec::new();
@@ -2368,8 +2371,10 @@ async fn barrier_frame(
             // A busy server skips a map poll and tells nobody (bundle_map_position.rs:125): with
             // no frame at all while other domains advanced, the map was not sent.
             return Err(format!(
-                "C16a missing exact barrier map frame: tile={at:?} present={present} after={after} barriers_seen={seen:?} map_frames={frames:?} tile_shown={shown:?} last_sequence={} expected={references:?}",
-                client.last_server_sequence()
+                "C16a missing exact barrier map frame: tile={at:?} present={present} after={after} barriers_seen={seen:?} map_frames={frames:?} tile_shown={shown:?} waited={:?} sequences={first_sequence}->{} own_position={:?} expected={references:?}",
+                started.elapsed(),
+                client.last_server_sequence(),
+                client.world_spatial().actor_position,
             )
             .into());
         }

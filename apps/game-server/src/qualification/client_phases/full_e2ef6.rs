@@ -1272,19 +1272,24 @@ async fn oressa_talk(
     .map_err(|error| format!("Oressa talk intent: {error:?}"))?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let reply = loop {
-        let reply = client
-            .session_mut()
-            .gated_command(
-                wire::CAPABILITY_NPC_SERVICE_V1,
-                wire::COMMAND_TYPE_NPC_TALK_INTENT,
-                &payload,
-            )
-            .await?;
-        if reply.status != CommandStatus::Accepted {
-            return Err(format!("Oressa {text} command rejected: {reply:?}").into());
-        }
+        let reply = character_prep::command_unless_busy(
+            client,
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
+        .await?;
         let disposition = wire::decode_npc_intent_result(&reply.payload)
-            .map_err(|error| format!("Oressa talk result: {error:?}"))?;
+            .map_err(|error| format!("Oressa talk result: {error:?} {reply:?}"))?;
+        // The server sends the disposition Rejected with the command status Rejected.
+        let status = if disposition == wire::NpcIntentDisposition::Rejected {
+            CommandStatus::Rejected
+        } else {
+            CommandStatus::Accepted
+        };
+        if reply.status != status {
+            return Err(format!("Oressa {text} status and disposition differ: {reply:?}").into());
+        }
         if disposition == wire::NpcIntentDisposition::RateLimited
             && tokio::time::Instant::now() < deadline
         {
@@ -2047,13 +2052,26 @@ async fn purchase_service(
 /// The creature that kills the player in the death journeys.
 const LETHAL: &str = "oteryn:creature.poison_spider";
 
-/// No SQL receipt reads: new native history plus actual HP loss and temple deltas.
 async fn observed_death(
     client: &mut DevClientSession,
     slot: Slot<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<(ActorPosition, (u64, u32), (u64, u32))> {
+    let (encounter, before, after, _) =
+        observed_death_carrying(client, slot, world, spawns).await?;
+    Ok((encounter, before, after))
+}
+
+/// No SQL receipt reads: new native history plus actual HP loss and temple deltas. Also returns
+/// what the player carried last before the death: the last inventory served away from the temple
+/// that still had the main backpack of the encounter.
+async fn observed_death_carrying(
+    client: &mut DevClientSession,
+    slot: Slot<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> TestResult<(ActorPosition, (u64, u32), (u64, u32), CharacterInventory)> {
     if !client
         .selected_capabilities()
         .contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
@@ -2096,9 +2114,30 @@ async fn observed_death(
         .health;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut damaged = false;
+    let mut carried = client
+        .inventory()
+        .ok_or("death entry inventory missing")?
+        .clone();
+    let bag = carried.main_backpack.map(|bag| bag.handle);
     loop {
         verdict::Harness::global().bounded_wait(deadline, "native-death-respawn");
         client.service_liveness(Duration::from_millis(50)).await?;
+        // One death settles all its losses, so a view with the old backpack precedes them.
+        if client.world_spatial().actor_position != temple
+            && client
+                .actor_vitals()
+                .is_some_and(|vitals| vitals.health > 0)
+            && let Some(view) = client.inventory()
+            && view.main_backpack.map(|bag| bag.handle) == bag
+            && *view != carried
+        {
+            evidence(&format!(
+                "E2EF6_CARRIED changed before death: from={:?} to={:?}",
+                custody(&carried),
+                custody(view)
+            ));
+            carried = view.clone();
+        }
         for event in client.take_events() {
             if let SessionEvent::ActorVitals(delta) = event {
                 damaged |= delta.value.health < hp;
@@ -2125,7 +2164,7 @@ async fn observed_death(
         return Err(format!("respawn lacks a new matching native death-history receipt: before={history:?} after={latest:?}").into());
     }
     let after = progress(client).await?;
-    Ok((encounter, before, after))
+    Ok((encounter, before, after, carried))
 }
 
 /// Independent oracle from the accepted finite experience table, including delevelling.
@@ -2529,10 +2568,17 @@ async fn item_loss(
         row.pass("protected-ground-unchanged", after_ground);
         earn_death_prerequisites(&mut client, slot, world, spawns, 9, 1).await?;
         let inventory = client.inventory().ok_or("unprotected inventory missing")?.clone();
-        let original = inventory.main_backpack.ok_or("unprotected death requires a real main backpack")?;
         if inventory.entries.is_empty() { return Err("unprotected death requires actual earned loot in backpack".into()); }
         row.pass("unprotected-bag-and-contents", &inventory);
-        let (encounter, _, _) = observed_death(&mut client, slot, world, spawns).await?;
+        let baseline = custody(&inventory);
+        let (encounter, _, _, inventory) = observed_death_carrying(&mut client, slot, world, spawns).await?;
+        // The walk to the encounter can add loot, which the death takes too. It takes nothing away.
+        let carried = custody(&inventory);
+        let missing: Vec<_> = baseline.iter().filter(|&&(slot, item, count, sub, look)| {
+            !carried.iter().any(|&(s, i, c, u, l)| (s, i, u, l) == (slot, item, sub, look) && c >= count)
+        }).collect();
+        if !missing.is_empty() { return Err(format!("carried items disappeared before the death: missing={missing:?} carried={carried:?}").into()); }
+        let original = inventory.main_backpack.ok_or("unprotected death requires a real main backpack")?;
         // The server drops the backpack into the corpse and leaves an empty plain bag in its place.
         let replacement = client_row_c20b::replacement_bag()?;
         let after = wait_inventory(&mut client, |view| view.entries.is_empty()
@@ -2590,7 +2636,7 @@ async fn item_loss(
         let expected = CharacterInventory { entries: inventory.entries.clone(), ..Default::default() };
         if custody(&observed) != custody(&expected) {
             return Err(format!(
-                "dropped backpack did not retain exact earned contents: observed={:?} expected={:?} bag={bag:?}",
+                "dropped backpack did not retain exact earned contents: observed={:?} expected={:?} before_encounter={baseline:?} bag={bag:?}",
                 custody(&observed), custody(&expected)
             ).into());
         }

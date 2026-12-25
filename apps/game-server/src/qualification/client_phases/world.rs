@@ -4081,7 +4081,7 @@ async fn profile_journey(
     walk(&mut client, world, &back).await?;
     let map = map_journey::run(&mut client, world, &model, samples).await;
     let combat = match travel_to_spawn(&mut client, world, spawns, "oteryn:creature.rat").await {
-        Ok(()) => client_combat_journey::combat_journey(&mut client).await,
+        Ok(()) => client_combat_journey::combat_journey(&mut client, world, spawns).await,
         Err(error) => Err(error),
     };
     let spells = client_spell_journey::spell_journey(&mut client, pz).await;
@@ -4587,7 +4587,7 @@ fn authored_spawn_path(
     })
 }
 
-async fn travel_to_spawn(
+pub(super) async fn travel_to_spawn(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
