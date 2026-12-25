@@ -1,0 +1,294 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.ferumbras_ascension_quest",
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.mazoran",
+      "transition": "oteryn:quest-transition/native/ferumbras/mazoran",
+      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/mazoran",
+      "room": [
+        33572,
+        32679,
+        33599,
+        32701,
+        -14
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/mazoran",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_mazoran.lua:1-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:504-507",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:38-43",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.plagirath",
+      "transition": "oteryn:quest-transition/native/ferumbras/plagirath",
+      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/plagirath",
+      "room": [
+        33159,
+        31491,
+        33185,
+        31513,
+        -13
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/plagirath",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_plagirath.lua:1-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:492-495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:20-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.ragiaz",
+      "transition": "oteryn:quest-transition/native/ferumbras/ragiaz",
+      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/ragiaz",
+      "room": [
+        33472,
+        32323,
+        33493,
+        32347,
+        -13
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/ragiaz",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_ragiaz.lua:1-59",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:496-499",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:14-19",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.razzagorn",
+      "transition": "oteryn:quest-transition/native/ferumbras/razzagorn",
+      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/razzagorn",
+      "room": [
+        33408,
+        32454,
+        33440,
+        32480,
+        -14
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/razzagorn",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_razzagorn.lua:1-50",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:500-503",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:26-31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.shulgrax",
+      "transition": "oteryn:quest-transition/native/ferumbras/shulgrax",
+      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/shulgrax",
+      "room": [
+        33473,
+        32776,
+        33496,
+        32798,
+        -13
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/shulgrax",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_shulgrax.lua:1-56",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:516-519",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:44-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.tarbaz",
+      "transition": "oteryn:quest-transition/native/ferumbras/tarbaz",
+      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/tarbaz",
+      "room": [
+        33447,
+        32832,
+        33473,
+        32856,
+        -11
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/tarbaz",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_tarbaz.lua:1-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:512-515",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:8-13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134",
+        "canary:04b83b512114bfd888000d6e1433ed8ecaec7c5b:data-otservbr-global/scripts/quests/ferumbras_ascension/actions_tarbaz.lua:15-18"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_lord_of_the_lice",
+      "transition": "oteryn:quest-transition/native/ferumbras/the_lord_of_the_lice",
+      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/the_lord_of_the_lice",
+      "room": [
+        33187,
+        31429,
+        33242,
+        31487,
+        -12
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/the_lord_of_the_lice",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/defeat/the_lord_of_the_lice",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_rat_lever.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:524-527",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:2-7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:63-66",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:659"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_shatterer",
+      "transition": "oteryn:quest-transition/native/ferumbras/the_shatterer",
+      "room": [
+        33377,
+        32390,
+        33446,
+        32447,
+        -14
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/fa/defeat/the_shatterer",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/exit/the_shatterer",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_the_shatterer_kill.lua:82-108",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_the_shatterer_lever.lua:1-23"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.zamulosh",
+      "transition": "oteryn:quest-transition/native/ferumbras/zamulosh",
+      "encounter_source": "oteryn:quest-callback/authored-ferumbras-boss/zamulosh",
+      "room": [
+        33634,
+        32749,
+        33654,
+        32765,
+        -11
+      ],
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/fa/exit/zamulosh",
+          "default": 0,
+          "from": {
+            "kind": "any"
+          },
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_zamulosh.lua:1-60",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:508-511",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:32-37",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:109-134"
+      ]
+    }
+  ]
+}
