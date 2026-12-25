@@ -1,13 +1,10 @@
 //! Ownership-loss recovery is fenced by the current House owner node, not an offline session.
-use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::super::character_authority::ReconciledCharacterAuthority;
 use super::super::character_inbox::{
     HirelingRecallRequest, RewardClaimInboxError, RewardClaimInboxOutcome, RewardClaimInboxPlan,
 };
 use super::super::character_progression::numeric_u64;
-use super::super::db::{
-    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
-};
-use super::super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
+use super::super::runtime_scope_assignment::{NodeIncarnationProof, observe_current_incarnation};
 use super::super::{DurabilityError, DurabilityRoot};
 use super::{HirelingLampReturn, HirelingSnapshot, model, receipts, return_lamp};
 use crate::foundation::{ChannelId, CommandId, CommandRef, GameSessionId, WorldId};
@@ -35,10 +32,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
-            if !prove_current_incarnation(&mut tx,&node).await? {return Err(DurabilityError::InvalidStoredState)}
+        self.run_look_in_turn(recovery, move |tx|Box::pin(async move{
+            if !observe_current_incarnation(tx,&node).await? {return Err(DurabilityError::InvalidStoredState)}
             let fact=node.fact();
             let rows=model::snapshot_query!(",a.ownership_generation::text AS house_generation, \
                 uuid_send(h.last_lamp_session) AS source_session,h.last_lamp_command::text AS source_command, \
@@ -51,7 +46,7 @@ impl DurabilityRoot {
                 AND game_house_effective_owner(h.world_id,h.house_key) IS DISTINCT FROM h.owner_character_id \
                 ORDER BY h.hireling_id LIMIT 10")
                 .bind(world.as_bytes().as_slice()).bind(fact.node_id().as_bytes().as_slice())
-                .bind(fact.registration_revision().to_string()).fetch_all(&mut *tx).await?;
+                .bind(fact.registration_revision().to_string()).fetch_all(&mut **tx).await?;
             let mut result=Vec::with_capacity(rows.len());
             for row in rows {
                 let h=model::decode(&row)?;
@@ -67,7 +62,7 @@ impl DurabilityRoot {
                     item_instance_ids:vec![receipts::command_identity(command,b"lamp-forced-return-item")]};
                 result.push(HirelingRecallState{hireling:h,authority:recall,source,content_revision:row.try_get("content_revision")?,ruleset_revision:row.try_get("ruleset_revision")?});
             }
-            commit_semantic_read(tx,deadline).await?;Ok(result)
+            Ok(result)
         })).await
     }
 

@@ -1,8 +1,7 @@
 //! Bounded, current-session-fenced read of the shared cooldown owner.
 use super::super::admission_authority_guards::AdmissionGuardStore;
 use super::super::character_authority::ReconciledCharacterAuthority;
-use super::super::character_progression::assert_item_only_fence;
-use super::super::db::{begin_semantic_transaction, commit_semantic_read};
+use super::super::character_progression::observe_item_only_fence;
 use super::super::item_transfer::CurrentCharacterItemFence;
 use super::*;
 use crate::foundation::admission_authority_publication::{
@@ -97,12 +96,8 @@ impl super::super::DurabilityRoot {
         let guards = AdmissionGuardStore::from_root(self.clone());
         let admissions =
             super::super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.issue_semantic_pass_in_turn().await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
                     let character_id =
                         crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
                             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -110,7 +105,7 @@ impl super::super::DurabilityRoot {
                     // restore loses issuance history. Prove retained identity use
                     // before the independent participant/root/runtime checks.
                     if !admissions
-                        .committed_session_use(&mut tx, character_id, fence.game_session_id)
+                        .committed_session_use(tx, character_id, fence.game_session_id)
                         .await?
                     {
                         return Ok(None);
@@ -121,7 +116,7 @@ impl super::super::DurabilityRoot {
                     // below still compares it to the exact session and root.
                     let character = match guards
                         .load_locked(
-                            &mut tx,
+                            tx,
                             &AdmissionAuthorityGuardKeyV1::Character(character_id),
                         )
                         .await
@@ -141,13 +136,13 @@ impl super::super::DurabilityRoot {
                         AdmissionAuthorityGuardKeyV1::Account { account_id },
                         AdmissionAuthorityGuardKeyV1::Runtime(fence.runtime_scope),
                     ] {
-                        match guards.load_locked(&mut tx, &key).await {
+                        match guards.load_locked(tx, &key).await {
                             Ok(Some(_)) => {}
                             Ok(None) | Err(DurabilityError::InvalidStoredState) => return Ok(None),
                             Err(error) => return Err(error),
                         }
                     }
-                    if assert_item_only_fence(&mut tx, &fence, &node)
+                    if observe_item_only_fence(tx, &fence, &node)
                         .await?
                         .is_err()
                     {
@@ -156,15 +151,15 @@ impl super::super::DurabilityRoot {
                     if let Some(mut page)=catalogue {
                         let keys:Vec<_>=page.entries.iter().map(|e|e.key.clone()).collect();
                         let rows:Vec<(String,i64)>=sqlx::query_as("SELECT boss_key,kill_count FROM game_character_bosstiary_progress WHERE character_id=encode($1,'hex')::uuid AND boss_key=ANY($2::text[]) LIMIT 16")
-                            .bind(fence.character_id.as_bytes().as_slice()).bind(&keys).fetch_all(&mut *tx).await?;
+                            .bind(fence.character_id.as_bytes().as_slice()).bind(&keys).fetch_all(&mut **tx).await?;
                         let points:i64=sqlx::query_scalar("SELECT COALESCE(sum(boss_points),0)::bigint FROM game_character_bosstiary_progress WHERE character_id=encode($1,'hex')::uuid")
-                            .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+                            .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
                         page.points=u64::try_from(points).map_err(|_|DurabilityError::InvalidStoredState)?;
                         for entry in &mut page.entries {
                             entry.kills=rows.iter().find(|(key,_)|key==&entry.key).map_or(Ok(0),|(_,kills)|u64::try_from(*kills).map_err(|_|DurabilityError::InvalidStoredState))?;
                         }
                         let bytes=page.encode().ok_or(DurabilityError::InvalidStoredState)?;
-                        commit_semantic_read(tx,deadline).await?;return Ok(Some(bytes));
+                        return Ok(Some(bytes));
                     }
                     // C collation is also the primary-key collation, matching Rust key ordering.
                     // One extra row establishes continuation without a count or an unbounded scan.
@@ -188,12 +183,12 @@ impl super::super::DurabilityRoot {
                     .bind(SourceBossLever::CourtWarlock.creature())
                     .bind(SourceBossLever::Arbaziloth.boss_key())
                     .bind(SourceBossLever::Arbaziloth.creature())
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
                     let now: i64 = sqlx::query_scalar(
                         "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
                     )
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
                     let more = rows.len() > COOLDOWN_PAGE_SIZE;
                     let entries = rows
@@ -214,7 +209,7 @@ impl super::super::DurabilityRoot {
                          WHERE character_id=encode($1,'hex')::uuid",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
                     let boss_points = u64::try_from(boss_points)
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -225,7 +220,7 @@ impl super::super::DurabilityRoot {
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(&after)
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
                     let progress_more = progress_rows.len() > COOLDOWN_PAGE_SIZE;
                     let progress = progress_rows
@@ -250,11 +245,11 @@ impl super::super::DurabilityRoot {
                     .map_err(|_| DurabilityError::InvalidStoredState)?;
                     if include_taints {
                         let soul_war = super::super::quest_state::soul_war::read_taint_count_in_transaction(
-                            &mut tx, fence.character_id, now / 1_000,
+                            tx, fence.character_id, now / 1_000,
                         ).await?;
                         let (rotten_blood, rotten_blood_flags, rotten_blood_final) =
-                            super::super::quest_state::rotten_blood::read_taints_in_transaction(
-                                &mut tx, fence.character_id,
+                            super::super::quest_state::rotten_blood::observe_taints(
+                                tx, fence.character_id,
                             ).await?;
                         oteryn_protocol_oteryn::boss_encounter::append_boss_taints(
                             &mut payload,
@@ -263,7 +258,6 @@ impl super::super::DurabilityRoot {
                             },
                         ).map_err(|_| DurabilityError::InvalidStoredState)?;
                     }
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Some(payload))
                 })
             })
@@ -292,34 +286,31 @@ impl super::super::DurabilityRoot {
         let guards = AdmissionGuardStore::from_root(self.clone());
         let admissions =
             super::super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let character_id = crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
-            if !admissions.committed_session_use(&mut tx, character_id, fence.game_session_id).await? {
+            if !admissions.committed_session_use(tx, character_id, fence.game_session_id).await? {
                 return Ok(None);
             }
-            let character = match guards.load_locked(&mut tx, &AdmissionAuthorityGuardKeyV1::Character(character_id)).await {
+            let character = match guards.load_locked(tx, &AdmissionAuthorityGuardKeyV1::Character(character_id)).await {
                 Ok(Some(character)) => character,
                 Ok(None) | Err(DurabilityError::InvalidStoredState) => return Ok(None),
                 Err(error) => return Err(error),
             };
             let AdmissionAuthorityGuardStateV1::Character { account_id, .. } = character.state else { return Ok(None); };
             for key in [AdmissionAuthorityGuardKeyV1::Account { account_id }, AdmissionAuthorityGuardKeyV1::Runtime(fence.runtime_scope)] {
-                match guards.load_locked(&mut tx, &key).await {
+                match guards.load_locked(tx, &key).await {
                     Ok(Some(_)) => {}
                     Ok(None) | Err(DurabilityError::InvalidStoredState) => return Ok(None),
                     Err(error) => return Err(error),
                 }
             }
-            if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() { return Ok(None); }
-            let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut *tx).await?;
+            if observe_item_only_fence(tx, &fence, &node).await?.is_err() { return Ok(None); }
+            let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut **tx).await?;
             let after_expires = if let Some(death) = after {
                 let at: Option<i64> = sqlx::query_scalar("SELECT expires_at FROM game_character_boss_reward_chests WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND death_id=encode($3,'hex')::uuid")
                     .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                    .bind(death.as_slice()).fetch_optional(&mut *tx).await?;
+                    .bind(death.as_slice()).fetch_optional(&mut **tx).await?;
                 let Some(at) = at else { return Ok(None); };
                 at
             } else { 0_i64 };
@@ -331,7 +322,7 @@ impl super::super::DurabilityRoot {
             let rows: Vec<(Vec<u8>, String, i64, i64, i32)> = sqlx::query_as(
                 "SELECT decode(replace(death_id::text,'-',''),'hex'),boss_key,minted_at,expires_at,item_count FROM game_character_boss_reward_chests WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND expires_at>$3 AND item_count>0 AND (expires_at,death_id)>($4,encode($5,'hex')::uuid) ORDER BY expires_at,death_id LIMIT 64"
             ).bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(now)
-                .bind(after_expires).bind(after_death.as_slice()).fetch_all(&mut *tx).await?;
+                .bind(after_expires).bind(after_death.as_slice()).fetch_all(&mut **tx).await?;
             let entries = rows.into_iter().take(REWARD_CHEST_PAGE_SIZE).map(|(death,boss_key,minted,expires,item_count)| Ok(BossRewardChestEntry {
                 death: death.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, boss_key,
                 minted_at_unix_ms: u64::try_from(minted).map_err(|_| DurabilityError::InvalidStoredState)?,
@@ -339,7 +330,6 @@ impl super::super::DurabilityRoot {
                 item_count: u32::try_from(item_count).map_err(|_| DurabilityError::InvalidStoredState)?,
             })).collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
             let payload = encode_reward_chest(u64::try_from(now).map_err(|_| DurabilityError::InvalidStoredState)?, &entries).map_err(|_| DurabilityError::InvalidStoredState)?;
-            commit_semantic_read(tx, deadline).await?;
             Ok(Some(payload))
         })).await
     }

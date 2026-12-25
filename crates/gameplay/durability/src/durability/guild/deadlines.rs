@@ -1,4 +1,3 @@
-use crate::durability::db::commit_semantic_read;
 use super::*;
 pub const GUILD_JOB_PASS_MAX: i64 = 100;
 
@@ -33,12 +32,9 @@ impl DurabilityRoot {
     ) -> Result<Vec<GuildPremiumCandidate>> {
         let recovery = authority.record_for(self).map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
             Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if let Err(error) = assert_guild_job_world(&mut tx, &node, world).await {
+                if let Err(error) = observe_guild_job_world(tx, &node, world).await {
                     return Ok(Err(error));
                 }
                 let rows: Vec<(String, Vec<String>)> = sqlx::query_as(
@@ -48,14 +44,13 @@ impl DurabilityRoot {
                        AND (premium_checked_on IS NULL OR premium_checked_on < floor(extract(epoch FROM transaction_timestamp())*1000)::bigint/$3)
                      ORDER BY premium_checked_on NULLS FIRST,g.guild_id LIMIT $2")
                     .bind(world.as_bytes().as_slice()).bind(GUILD_JOB_PASS_MAX)
-                    .bind(PREMIUM_OBSERVATION_DAY_MS).fetch_all(&mut *tx).await?;
+                    .bind(PREMIUM_OBSERVATION_DAY_MS).fetch_all(&mut **tx).await?;
                 let candidates = rows.into_iter().map(|(guild, accounts)| {
                     Ok(GuildPremiumCandidate {
                         guild: GuildId::from_bytes(uuid_text(&guild)?).map_err(|_| DurabilityError::InvalidStoredState)?,
                         accounts: accounts.iter().map(|account| uuid_text(account)).collect::<std::result::Result<_,_>>()?,
                     })
                 }).collect();
-                commit_semantic_read(tx, deadline).await?;
                 Ok(candidates)
             })
         }).await?

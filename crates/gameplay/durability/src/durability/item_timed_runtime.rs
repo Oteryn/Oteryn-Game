@@ -1,7 +1,7 @@
 //! Admitted timed-item commands. Command receipt and every item/fee write share one transaction.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
-    CurrentCharacterGameplayFence, assert_gameplay_fence, uuid_text,
+    CurrentCharacterGameplayFence, assert_gameplay_fence, observe_gameplay_fence, uuid_text,
 };
 use super::db::{begin_type2_transaction, lock_admission_relations};
 use super::item_fee_burn::FeeChangeFacts;
@@ -165,23 +165,18 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| TimedWriteError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_type2_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if !assert_timed_fence(&mut tx, &fence, &node, house_origin).await? {
-                        return Ok(Err(TimedWriteError::AuthorityRejected));
-                    }
-                    let state = timed::load_timed_state(&mut tx, &item)
-                        .await
-                        .map_err(as_storage)?;
-                    tx.commit_read(deadline).await?;
-                    Ok(Ok(state))
-                })
+        // The write that follows compares the revision this look returns.
+        self.run_look_once(recovery, move |tx| {
+            Box::pin(async move {
+                if !observe_timed_fence(tx, &fence, &node, house_origin).await? {
+                    return Ok(Err(TimedWriteError::AuthorityRejected));
+                }
+                Ok(Ok(timed::load_timed_state(tx, &item)
+                    .await
+                    .map_err(as_storage)?))
             })
-            .await?
+        })
+        .await?
     }
 
     /// Replay before handle/content resolution, including committed-but-unacknowledged commands.
@@ -331,26 +326,49 @@ async fn assert_timed_fence(
     house_origin: Option<[u8; 16]>,
 ) -> std::result::Result<bool, DurabilityError> {
     if let Some(origin) = house_origin {
-        if super::house_hireling::fence::assert_house_custody_fence(
+        let house = super::house_hireling::fence::assert_house_custody_fence(
             tx,
             node,
             &fence.item_fence(),
             origin,
         )
-        .await?
-        .is_none()
-        {
-            return Ok(false);
-        }
-        let revision: String = sqlx::query_scalar(
-            "SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
-        ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-        return Ok(revision
-            .parse::<u64>()
-            .map_err(|_| DurabilityError::InvalidStoredState)?
-            == fence.expected_character_revision.get());
+        .await?;
+        return Ok(house.is_some() && revision_is_current(tx, fence).await?);
     }
     Ok(assert_gameplay_fence(tx, fence, node).await?.is_ok())
+}
+
+/// [`assert_timed_fence`] without row locks, for a look.
+async fn observe_timed_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterGameplayFence,
+    node: &NodeIncarnationProof,
+    house_origin: Option<[u8; 16]>,
+) -> std::result::Result<bool, DurabilityError> {
+    if let Some(origin) = house_origin {
+        let house = super::house_hireling::fence::observe_house_custody_fence(
+            tx,
+            node,
+            &fence.item_fence(),
+            origin,
+        )
+        .await?;
+        return Ok(house.is_some() && revision_is_current(tx, fence).await?);
+    }
+    Ok(observe_gameplay_fence(tx, fence, node).await?.is_ok())
+}
+
+async fn revision_is_current(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterGameplayFence,
+) -> std::result::Result<bool, DurabilityError> {
+    let revision: String = sqlx::query_scalar(
+            "SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    Ok(revision
+        .parse::<u64>()
+        .map_err(|_| DurabilityError::InvalidStoredState)?
+        == fence.expected_character_revision.get())
 }
 
 fn as_storage(error: TimedWriteError) -> DurabilityError {

@@ -82,7 +82,7 @@ pub async fn read_current_guild_chat_data(
     let account = assert_session_fence(tx, fence, node)
         .await?
         .map_err(|_| GuildError::NotCurrent)?;
-    read_guild_membership(tx, fence, payload_guild, &account).await
+    read_guild_membership(tx, fence, payload_guild, &account, true).await
 }
 
 pub(super) async fn read_guild_membership(
@@ -90,8 +90,14 @@ pub(super) async fn read_guild_membership(
     fence: &CurrentCharacterItemFence,
     payload_guild: Option<GuildId>,
     account: &str,
+    lock: bool,
 ) -> Result<Option<GuildChatMembership>> {
-    let root = sqlx::query("SELECT account_id::text,world_id::text,lifecycle FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+    // A look has one snapshot instead of the locks.
+    let of = |sql: &'static str| match sql.split_once(" FOR ") {
+        Some((look, _)) if !lock => look,
+        _ => sql,
+    };
+    let root = sqlx::query(of("SELECT account_id::text,world_id::text,lifecycle FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE"))
         .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
         .ok_or(GuildError::NotCurrent)?;
     if root.try_get::<String, _>("account_id")? != account
@@ -116,14 +122,14 @@ pub(super) async fn read_guild_membership(
     if payload_guild.is_some_and(|payload| payload != guild_id) {
         return Ok(None);
     }
-    let guild = sqlx::query("SELECT world_id::text,motd,state FROM game_guilds WHERE guild_id=encode($1,'hex')::uuid FOR UPDATE")
+    let guild = sqlx::query(of("SELECT world_id::text,motd,state FROM game_guilds WHERE guild_id=encode($1,'hex')::uuid FOR UPDATE"))
         .bind(guild_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?.ok_or_else(invalid)?;
     if uuid_text(&guild.try_get::<String, _>("world_id")?)?
         != *fence.runtime_scope.world_id().as_bytes()
     {
         return Err(GuildError::NotCurrent);
     }
-    let member = sqlx::query("SELECT guild_id::text,rank_level FROM game_guild_members WHERE character_id=encode($1,'hex')::uuid FOR SHARE")
+    let member = sqlx::query(of("SELECT guild_id::text,rank_level FROM game_guild_members WHERE character_id=encode($1,'hex')::uuid FOR SHARE"))
         .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     let Some(member) = member else {
         return Ok(None);

@@ -1,5 +1,6 @@
 //! Fenced carried inventory snapshot and item-use PREPARE plans (BAGS-0 §8).
 
+use crate::durability::db::pass_locks::PassKeys;
 use super::super::character_equipment::{
     EquipmentError, EquipmentSnapshot, lock_equipment_content,
     read_current_equipment_snapshot_in_transaction,
@@ -334,7 +335,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

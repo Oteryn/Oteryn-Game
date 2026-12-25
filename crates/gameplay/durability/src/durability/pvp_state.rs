@@ -471,6 +471,19 @@ impl DurabilityRoot {
         let record = recovery
             .record_for(self)
             .map_err(|_| super::DurabilityError::Unavailable)?;
+        permit.check_scope(scope)?;
+        if !self
+            .finds_scope_work(
+                record.clone(),
+                node,
+                scope,
+                generation,
+                super::pvp_expiry::EXPIRED_PVP_ROWS,
+            )
+            .await?
+        {
+            return Ok(PvpCleanup::default());
+        }
         let node = node.clone();
         let mut context = permit;
         self.issue_semantic_pass_in_turn()

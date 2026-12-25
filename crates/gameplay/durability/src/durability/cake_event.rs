@@ -286,6 +286,16 @@ impl DurabilityRoot {
         };
         let sources =
             serde_json::to_value(sources).map_err(|_| DurabilityError::InvalidStoredState)?;
+        // Without an event year there is nothing to settle, project or return.
+        let year = self
+            .run_unfenced_look(move |tx| Box::pin(latest_year(tx, world_id)))
+            .await?;
+        if year.is_none() {
+            return Ok(CakeProjection {
+                states: Vec::new(),
+                restore: false,
+            });
+        }
         let node = node.clone();
         self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;

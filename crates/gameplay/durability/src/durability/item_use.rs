@@ -15,6 +15,7 @@
 //! again. The unit leaves `S` and any flask is returned to the main backpack. The receipt,
 //! item and custody changes, and audit event (type 2, `item_use`) commit together.
 
+use super::db::pass_locks::PassKeys;
 use super::account_achievement::add_progress;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
@@ -867,12 +868,12 @@ async fn read_fenced_use<T: Send>(
         .record_for(root)
         .map_err(|_| ItemUseError::AuthorityRejected)?;
     let node = node.cloned();
-    root.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
+    root.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| {
         Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
             if let Some(node) = node {
-                lock_admission_relations(&mut tx).await?;
                 match assert_item_only_fence(&mut tx, &fence, &node).await? {
                     Ok(_) => {}
                     Err(CharacterProgressionError::Unavailable(error)) => return Err(error),

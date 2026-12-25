@@ -7,6 +7,7 @@
 //! and terminal stamps (migration 0596). The 24-hour cooldown stays on the wall clock
 //! (`concoctions.lua:181`).
 
+use crate::durability::db::pass_locks::PassKeys;
 use super::super::character_build::{
     BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildOccurrence,
     apply_build_in_transaction, load_build_for_update,
@@ -267,9 +268,10 @@ impl DurabilityRoot {
     ) -> Result<bool> {
         let recovery = authority.record_for(self).map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
             let stored: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT e.wire_binding FROM game_character_concoction_effects e \
                  JOIN game_item_use_records u USING(transaction_id) \
@@ -282,7 +284,6 @@ impl DurabilityRoot {
             .fetch_optional(&mut *tx)
             .await?;
             if let Some(stored) = stored {
-                lock_admission_relations(&mut tx).await?;
                 match assert_session_fence(&mut tx, &fence, &node).await? {
                     Ok(_) => {}
                     Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
@@ -370,13 +371,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            super::super::db::lock_admission_relations(&mut tx).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let current = match fence.runtime_scope {
-                crate::foundation::RuntimeScopeRefV1::Instance { .. } => super::super::house_hireling::fence::assert_house_custody_fence(&mut tx, &node, &fence, origin_channel).await?.is_some(),
-                _ => super::super::house_hireling::fence::assert_inventory_fence(&mut tx, &node, &fence, origin_channel).await?,
+                crate::foundation::RuntimeScopeRefV1::Instance { .. } => super::super::house_hireling::fence::observe_house_custody_fence(tx, &node, &fence, origin_channel).await?.is_some(),
+                _ => super::super::house_hireling::fence::observe_inventory_fence(tx, &node, &fence, origin_channel).await?,
             };
             if !current { return Ok(Err(ItemUseError::AuthorityRejected)); }
             let rows = sqlx::query(
@@ -389,7 +387,7 @@ impl DurabilityRoot {
                    FROM latest,instant) \
                  SELECT source,item_id,percent,remaining_ms FROM wealth WHERE remaining_ms>0 LIMIT 1")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-                .bind(WEALTH_DUPLEX_ONLINE_MICROS).fetch_all(&mut *tx).await?;
+                .bind(WEALTH_DUPLEX_ONLINE_MICROS).fetch_all(&mut **tx).await?;
             let mut active = Vec::with_capacity(rows.len());
             for row in rows {
                 active.push(ActivePotionDuration {
@@ -400,7 +398,7 @@ impl DurabilityRoot {
                 });
             }
             // Winter Update 2026: source 3 (Store) and 4 (Daily Reward) are separate lines.
-            let lines = super::super::hunting_xp::xp_boost_lines(&mut tx, fence.character_id.as_bytes().as_slice(), fence.runtime_scope.world_id().as_bytes().as_slice()).await?;
+            let lines = super::super::hunting_xp::xp_boost_lines(tx, fence.character_id.as_bytes().as_slice(), fence.runtime_scope.world_id().as_bytes().as_slice()).await?;
             for (source, line) in [(3, lines.store), (4, lines.daily)] {
                 if let Some(line) = line {
                     active.push(ActivePotionDuration {
@@ -411,7 +409,6 @@ impl DurabilityRoot {
                     });
                 }
             }
-            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(active))
         })).await?
     }

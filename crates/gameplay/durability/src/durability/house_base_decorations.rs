@@ -1,5 +1,6 @@
 //! W18: static House placement state, separate from movable Item instance custody.
 use super::consume_transform::HouseActionContext;
+use super::db::pass_locks::PassKeys;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -250,7 +251,7 @@ impl DurabilityRoot {
             .bind(bundle.to_vec())
             .bind(command.command_id().get().to_string())
             .bind(intent);
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

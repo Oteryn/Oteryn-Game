@@ -1,6 +1,7 @@
 //! Crystal boss-lever policy, current catalogue and durable room lifecycle.
 //! Crystal@201189f `boss_lever.lua`:151-158,183-218,243,266-280;
 //! `boss_lever_death.lua`:21-32. Values and placements come from authored content.
+use crate::durability::db::pass_locks::PassKeys;
 use crate::durability::runtime_scope_assignment::observe_current_incarnation;
 use crate::durability::character_progression::observe_runtime_scope_fence;
 use super::super::boss_encounter::cooldown_storage::{
@@ -134,7 +135,7 @@ impl ActivityHandoffOwner {
         let root = self.root.clone();
         let node = node.clone();
         self.root
-            .issue_semantic_pass_in_turn()
+            .issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

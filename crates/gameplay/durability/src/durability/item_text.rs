@@ -10,6 +10,7 @@
 //! under that lane and exclusion (WRITE-0 §5.1).
 //! No player text, writer name or text-derived diagnostic enters value audit.
 
+use super::db::pass_locks::PassKeys;
 use crate::durability::db::{begin_observation_transaction, commit_semantic_read};
 use super::character_authority::{
     ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence,
@@ -346,7 +347,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemTextWriteError::AuthorityRejected)?;
         let binding = binding.clone();
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(binding.character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

@@ -12,6 +12,7 @@
 //! [`CharmFacts`] inside the command's transaction. Earned currency only grows, and every writer
 //! of the unlocks takes the same root lock and revision, so a double spend is impossible.
 
+use super::db::pass_locks::PassKeys;
 use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
@@ -591,7 +592,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharmStateError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
+        self.issue_owned_pass_in_turn(PassKeys::of_character(character_id))
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
