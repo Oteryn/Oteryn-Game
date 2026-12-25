@@ -5527,6 +5527,7 @@ pub(super) async fn shrine(
     world: &'static BundleWorld,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
+    let vitals = client.actor_vitals().copied();
     let path = off_session_task(client, move || {
         let positions = shrine_positions().map_err(|error| error.to_string())?;
         // A town shrine can stand behind a door or on another floor.
@@ -5542,7 +5543,7 @@ pub(super) async fn shrine(
         )
         .ok_or_else(|| {
             format!(
-                "shrine-prerequisite-blocked:from={from:?} compiled-shrines={positions:?};none reachable within town route budget"
+                "shrine-prerequisite-blocked:from={from:?} vitals={vitals:?} compiled-shrines={positions:?};none reachable within town route budget"
             )
         })
     })
@@ -5716,6 +5717,9 @@ async fn imbuement_journey(
         return Err("unequipping did not remove Strike effect".into());
     }
     row.pass("unequipped-effect");
+    // Leave the hunt first: a player who waits out the fight lock beside the spawn can die
+    // there and respawns at a home temple without a town route to a shrine.
+    shrine(client, world).await?;
     fresh_player(client, clients, 1).await?;
     if imbue_window(client, target).await?.applied != duration
         || strike_effect(client).await? != baseline

@@ -8,12 +8,14 @@
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
+use oteryn_protocol_oteryn::item_view::EquipmentSlot;
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 
 const DAMAGE_RUNE_ID: u32 = 3174;
 const HEAL_RUNE_ID: u32 = 3152;
 const BLANK_RUNE_ID: u32 = 3147;
+const WAND_ID: u32 = 3074;
 const STARTER_CONJURE: &str = "adori dis min vis";
 const ORDINARY_CONJURE: &str = "adori min vis";
 const CONJURED_CHARGES: u64 = 10;
@@ -57,7 +59,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(full_row_c02::PLATFORM_ADMISSION_GAP.into());
     }
     // Both rune legs need level 15 and the healing rune needs magic level.
-    character_prep::declare_seeded("C06", "level-100-sorcerer-magic-level-4-500-gold", "use both runes");
+    character_prep::declare_seeded("C06", "level-100-sorcerer-magic-level-4-500-gold-wand",
+        "use both runes and clear the cave way back");
     character_prep::prepare_build(clients, 1, 100, "c16c-sorcerer").await?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
@@ -72,7 +75,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let damage = provisioning::item_reference(&index, DAMAGE_RUNE_ID)?;
     let healing = provisioning::item_reference(&index, HEAL_RUNE_ID)?;
     let blank = provisioning::item_reference(&index, BLANK_RUNE_ID)?;
-    let mut client = character_prep::connect_world_with_items(clients, 0xc6, &[(3035, 5)]).await?;
+    let mut client = character_prep::connect_world_with_items(clients, 0xc6, &[(3035, 5), (WAND_ID, 1)]).await?;
+    // Bare hands need up to a minute for each creature that blocks the way out of the cave.
+    let wand = provisioning::item_reference(&index, WAND_ID)?;
+    full_row_c02::equip(&mut client, wand, EquipmentSlot::RightHand)
+        .await
+        .map_err(|error| format!("step=1 item={WAND_ID} {error}"))?;
     // Xodet's pinned price is ten gold per blank rune. The second blank
     // makes the immediate repeat test cooldown rather than reagent absence.
     acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2)

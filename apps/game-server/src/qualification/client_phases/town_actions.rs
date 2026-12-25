@@ -343,10 +343,13 @@ pub(super) async fn use_town_action(
         placement.extend_from_slice(&key.to_be_bytes());
         let mut result = client.use_object(&placement, revision).await?;
         // A busy server refuses the USE and changes nothing: use the door or ladder again, as a
-        // player does. A refusal that has another cause still fails when the time is up.
+        // player does. The same holds for the short exhaustion after another use. A refusal that
+        // has another cause still fails when the time is up.
         let busy_until = tokio::time::Instant::now() + Duration::from_secs(10);
-        while result.disposition == UseDisposition::Rejected
-            && tokio::time::Instant::now() < busy_until
+        while matches!(
+            result.disposition,
+            UseDisposition::Rejected | UseDisposition::Exhausted
+        ) && tokio::time::Instant::now() < busy_until
         {
             evidence(&format!("town_route use_repeated object={object:?}"));
             client.service_liveness(Duration::from_millis(500)).await?;
