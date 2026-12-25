@@ -63,13 +63,10 @@ impl DurabilityRoot {
         quest: String,
     ) -> std::result::Result<Vec<String>, DurabilityError> {
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        self.run_unfenced_look(move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    crate::durability::db::lock_admission_relations(&mut tx).await?;
-                    if super::super::character_progression::assert_item_only_fence(
-                        &mut tx, &fence, &node,
+                    if super::super::character_progression::observe_item_only_fence(
+                        tx, &fence, &node,
                     ).await?.is_err() {
                         return Err(DurabilityError::Unavailable);
                     }
@@ -83,9 +80,8 @@ impl DurabilityRoot {
                     )
                     .bind(world.as_bytes().as_slice())
                     .bind(quest)
-                    .fetch_all(&mut *tx)
+                    .fetch_all(&mut **tx)
                     .await?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(names)
                 })
             })
@@ -101,19 +97,16 @@ impl DurabilityRoot {
                 return Ok(now);
             }
         }
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(|holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(now)
-                })
+        self.run_unfenced_look(|tx| {
+            Box::pin(async move {
+                Ok(
+                    sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+                        .fetch_one(&mut **tx)
+                        .await?,
+                )
             })
-            .await
+        })
+        .await
     }
 
     /// Historical selected item USE is answered by an immutable custody proof

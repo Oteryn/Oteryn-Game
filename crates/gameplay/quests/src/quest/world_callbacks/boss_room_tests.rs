@@ -1,0 +1,294 @@
+use super::super::effects::{Encounter, EncounterPhase};
+use super::super::{Callback, Position};
+use super::interned;
+use serde_json::{Value, json};
+
+fn at(x: u16, y: u16) -> Value {
+    json!({"x": x, "y": y, "floor": -14})
+}
+
+fn fight(boss: &str) -> Value {
+    let creature = format!("oteryn:creature.{boss}");
+    json!({"boss_key": format!("oteryn:boss.{boss}"), "boss": creature,
+        "win": [{"creature": creature}],
+        "rules": [{"when": {"below": {"creature": creature, "percent": 50}},
+            "actions": [{"spawn": {"creature": "oteryn:creature.demon",
+                "at": {"area": {"min": at(33398, 32410), "max": at(33402, 32414)}},
+                "count": 4}}]}]})
+}
+
+/// Crystal actions_the_shatterer_lever.lua: pads, room, exit, 48 hours, 20 minutes.
+fn shatterer() -> Value {
+    let pads: Vec<_> = (33403..=33407)
+        .map(|x| json!({"from": {"x": x, "y": 32465, "floor": -13}, "to": at(33398, 32414)}))
+        .collect();
+    json!({"minimum_level": 0, "players": pads,
+        "monsters": [{"creature": "oteryn:creature.the_shatterer", "position": at(33406, 32418)}],
+        "room_min": at(33377, 32390), "room_max": at(33446, 32447),
+        "phase": {"boss_room": {"exit": {"x": 33319, "y": 32318, "floor": -13},
+            "limit_ms": 1_200_000, "after_kill_ms": 120_000, "cooldown_s": 172_800,
+            "fight": fight("the_shatterer")}}})
+}
+
+fn accepted(row: Value) -> bool {
+    let Ok(encounter) = serde_json::from_value::<Encounter>(row) else {
+        return false;
+    };
+    let Some(EncounterPhase::BossRoom(room)) = &encounter.phase else {
+        return false;
+    };
+    room.valid(&encounter, &|at| encounter.contains(at))
+}
+
+#[test]
+fn a_boss_room_refuses_each_wrong_value() {
+    assert!(accepted(shatterer()));
+    let room = "/phase/boss_room";
+    let rule = "/phase/boss_room/fight/rules/0";
+    for (field, bad) in [
+        (format!("{room}/exit"), at(33400, 32400)),
+        (format!("{room}/limit_ms"), json!(0)),
+        (format!("{room}/after_kill_ms"), json!(1_200_001)),
+        (format!("{room}/cooldown_s"), json!(2_592_001)),
+        (format!("{room}/fight/boss_key"), json!("the_shatterer")),
+        (
+            format!("{room}/fight/boss"),
+            json!("oteryn:creature.shaterer"),
+        ),
+        (format!("{room}/fight/win"), json!([])),
+        (format!("{rule}/when/below/percent"), json!(100)),
+        (
+            format!("{rule}/when/below/creature"),
+            json!("oteryn:creature.the_shaterer"),
+        ),
+        (
+            format!("{rule}/actions/0/spawn/at/area/max"),
+            at(33500, 32414),
+        ),
+        (format!("{rule}/actions/0/spawn/count"), json!(0)),
+        (format!("{rule}/actions"), json!([{"unknown": {}}])),
+    ] {
+        let mut row = shatterer();
+        let Some(value) = row.pointer_mut(&field) else {
+            unreachable!("{field} is in the example");
+        };
+        *value = bad;
+        assert!(!accepted(row), "{field} is refused");
+    }
+    // A fight that charges the kill needs a price.
+    let mut free = shatterer();
+    free["phase"]["boss_room"]["cooldown_s"] = json!(0);
+    assert!(accepted(free.clone()), "Shargon has no cooldown");
+    free["phase"]["boss_room"]["charge"] = json!("kill");
+    assert!(!accepted(free));
+}
+
+fn dream_scar() -> Value {
+    let day = |boss: &str, days: Value| {
+        json!({"days": days, "fight": fight(boss), "monsters": [
+            {"creature": format!("oteryn:creature.{boss}"), "position": at(33406, 32418)}]})
+    };
+    let mut row = shatterer();
+    row["monsters"] = json!([]);
+    // actions_dreamscar_levers.lua: Monday to Sunday.
+    row["phase"]["boss_room"]["rotation"] = json!([
+        day("alptramun", json!([0])),
+        day("izcandar_the_banished", json!([1, 4])),
+        day("malofur_mangrinder", json!([2])),
+        day("maxxenius", json!([3, 6])),
+        day("plagueroot", json!([5])),
+    ]);
+    if let Some(room) = row["phase"]["boss_room"].as_object_mut() {
+        room.remove("fight");
+    }
+    row
+}
+
+#[test]
+fn a_rotation_names_each_weekday_once_and_resolves_to_its_boss() -> Result<(), serde_json::Error> {
+    assert!(accepted(dream_scar()));
+    let mut twice = dream_scar();
+    twice["phase"]["boss_room"]["rotation"][0]["days"] = json!([0, 1]);
+    assert!(!accepted(twice), "Tuesday has two bosses");
+    let mut both = dream_scar();
+    both["phase"]["boss_room"]["fight"] = fight("maxxenius");
+    assert!(!accepted(both), "a fight beside a rotation");
+
+    let lever: Callback = serde_json::from_value(json!({
+        "key": "oteryn:quest-callback/dream-scar", "quest": "oteryn:quest/dream-courts",
+        "trigger": "use", "selector": {"position": {"x": 32208, "y": 32020, "floor": -13},
+        "appearance": 8911, "unique": null, "action": null}, "lever": [8911, 8912],
+        "reversible": true, "passages": [], "teleport": null, "storage": [], "offerings": [],
+        "return_on_failure": false,
+        "minimum_level": null, "sources": [], "effects": {"encounter": dream_scar()}}))?;
+    let bosses: Vec<_> = (0..7)
+        .filter_map(|day| {
+            let today = lever.for_weekday(day)?;
+            let encounter = today.effects.encounter.as_ref()?;
+            let Some(EncounterPhase::BossRoom(room)) = &encounter.phase else {
+                return None;
+            };
+            assert_eq!(encounter.monsters.len(), 1);
+            room.current().map(|fight| fight.boss.clone())
+        })
+        .collect();
+    assert_eq!(
+        bosses,
+        [
+            "alptramun",
+            "izcandar_the_banished",
+            "malofur_mangrinder",
+            "maxxenius",
+            "izcandar_the_banished",
+            "plagueroot",
+            "maxxenius"
+        ]
+        .map(|boss| format!("oteryn:creature.{boss}"))
+    );
+    assert!(lever.for_weekday(7).is_none());
+    Ok(())
+}
+
+#[test]
+fn an_annex_belongs_to_the_room() -> Result<(), serde_json::Error> {
+    let mut row = shatterer();
+    let upper = Position {
+        x: 33380,
+        y: 32395,
+        floor: -13,
+    };
+    let encounter: Encounter = serde_json::from_value(row.clone())?;
+    assert!(!encounter.contains(upper));
+    row["phase"]["boss_room"]["annexes"] =
+        json!([[{"x": 33377, "y": 32390, "floor": -13}, {"x": 33390, "y": 32400, "floor": -13}]]);
+    let encounter: Encounter = serde_json::from_value(row)?;
+    assert!(encounter.contains(upper));
+    Ok(())
+}
+
+#[test]
+fn a_text_is_kept_once() {
+    let first = interned("The minion gains greater power!");
+    assert!(std::ptr::eq(
+        first,
+        interned(&String::from("The minion gains greater power!"))
+    ));
+}
+
+#[test]
+fn every_rule_part_refuses_its_wrong_value() {
+    let boss = "oteryn:creature.the_shatterer";
+    let with = |rule: Value| {
+        let mut row = shatterer();
+        row["phase"]["boss_room"]["fight"]["rules"] = json!([rule]);
+        accepted(row)
+    };
+    let tell = json!([{"tell": {"text": "x"}}]);
+    let when = |when: Value| with(json!({"when": when, "actions": tell}));
+    let only = |condition: Value| {
+        with(json!({"when": {"hurt": {"creature": boss}}, "only_if": [condition], "actions": tell}))
+    };
+    let act = |action: Value| with(json!({"when": "start", "actions": [action]}));
+    let (low, high) = (at(33398, 32410), at(33402, 32414));
+    for (right, wrong) in [
+        (
+            when(json!({"full": {"creature": boss}})),
+            when(json!({"full": {"creature": "oteryn:creature.nobody"}})),
+        ),
+        (
+            when(json!({"step": {"creature": boss, "item": 28951}})),
+            when(json!({"step": {"creature": boss, "item": 0}})),
+        ),
+        (
+            when(json!({"appears": {"creatures": [boss]}})),
+            when(json!({"appears": {"creatures": []}})),
+        ),
+        (
+            only(json!({"health": {"creature": boss, "min": 1, "max": 2}})),
+            only(json!({"health": {"creature": boss, "min": 3, "max": 2}})),
+        ),
+        (
+            only(json!({"on": {"creature": boss, "item": 9192}})),
+            only(json!({"on": {"creature": boss, "item": 0}})),
+        ),
+        (
+            only(json!({"place": {"min": low, "max": high}})),
+            only(json!({"place": {"min": high, "max": low}})),
+        ),
+        (
+            act(json!({"mark": {"mark": "fed", "for_ms": 1000}})),
+            act(json!({"mark": {"mark": "fed", "for_ms": 999}})),
+        ),
+        (
+            act(json!({"lower": {"creature": boss, "amount": [1, 1]}})),
+            only(json!({"marked": {"mark": "never set", "on": true}})),
+        ),
+        (
+            act(
+                json!({"effect": {"at": {"items": {"min": low, "max": high, "item": 9192}}, "effect": 12}}),
+            ),
+            act(json!({"effect": {"at": "here", "effect": 12}})),
+        ),
+        (
+            act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low}]}})),
+            act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low, "item": 0}]}})),
+        ),
+        (
+            act(json!({"relocate": {"creature": boss, "to": low}})),
+            act(json!({"match": {"creature": boss, "other": boss}})),
+        ),
+    ] {
+        assert!(right);
+        assert!(!wrong);
+    }
+}
+
+#[test]
+fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
+    #[derive(serde::Deserialize)]
+    struct File {
+        callbacks: Vec<Callback>,
+    }
+    // A plain room with levers inside, the weekday room, a staged fight, a linked fight in
+    // four rooms, two brothers, a boss whose death charges the cooldown and an open room.
+    let file: File = serde_json::from_str(include_str!("boss_room_fights.json"))?;
+    super::super::validate_callbacks(&file.callbacks)?;
+    let rooms: Vec<_> = file
+        .callbacks
+        .iter()
+        .filter_map(|row| match &row.effects.encounter.as_ref()?.phase {
+            Some(EncounterPhase::BossRoom(room)) => Some((
+                room.limit_ms / 1_000,
+                room.cooldown_s,
+                room.charge == super::BossCharge::Kill,
+                room.annexes.len(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        rooms,
+        [
+            (1_200, 172_800, false, 0),
+            (1_800, 72_000, false, 0),
+            (3_600, 72_000, false, 0),
+            (3_600, 604_800, false, 3),
+            (1_200, 72_000, false, 0),
+            (1_800, 158_400, true, 0),
+            (300, 0, false, 0),
+        ]
+    );
+    // Nobody is brought into an open room, so an entry, a price or a guardian refuses it.
+    let azerus = file.callbacks.last().ok_or("azerus")?;
+    for (field, wrong) in [
+        ("cooldown_s", json!(60)),
+        ("minimum_players", json!(2)),
+        ("open", json!(false)),
+    ] {
+        let mut row = serde_json::to_value(azerus)?;
+        row["effects"]["encounter"]["phase"]["boss_room"][field] = wrong;
+        let row: Callback = serde_json::from_value(row)?;
+        assert!(super::super::validate_callbacks(&[row]).is_err(), "{field}");
+    }
+    Ok(())
+}

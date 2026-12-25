@@ -69,6 +69,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     lane.at_ms = now;
                 }
             }
+            self.states
+                .timed_items
+                .weapon_charges
+                .record(&fence, journal);
         }
     }
 }

@@ -533,10 +533,12 @@ where
 }
 
 /// `COMBAT01-CORPSES-PER-SCOPE` (VSL resource-rows decision §4.1 row 6, reused unchanged by the
-/// D3 decision §4.2): at most 64 live corpses per scope. It is the registered hard maximum of the
-/// corpse decay family below: one pending decay timer per live corpse, all sharing the family's
-/// single target-less key, so no new resource row is needed.
-pub const COMBAT01_CORPSES_PER_SCOPE: usize = 64;
+/// D3 decision §4.2): the most stored corpses of one scope. 500 players of a Channel kill about 150
+/// monsters a second; a looted body is stored and lies for up to some minutes. The store has the
+/// same number in `game_corpse_ground_limit` (migration 5273). It is the registered hard maximum
+/// of the corpse decay family below: one pending decay timer per live corpse, all sharing the
+/// family's single target-less key, so no new resource row is needed.
+pub const COMBAT01_CORPSES_PER_SCOPE: usize = 8_192;
 
 /// D135 (`D3-CORPSE-CONTAINER-LOOT-WINDOW-DECAY-V1` §4.6, child D3-6): a corpse decays at the
 /// durable absolute deadline `materialized_at + 60 s`.
@@ -1615,7 +1617,11 @@ mod tests {
 
     #[test]
     fn corpse_decay_cap_is_corpses_per_scope_and_a_corpse_is_scheduled_once() {
-        assert_eq!(CorpseDecayFamily.registered_maximum(), 64);
+        assert_eq!(
+            CorpseDecayFamily.registered_maximum(),
+            COMBAT01_CORPSES_PER_SCOPE
+        );
+        assert_eq!(CORPSE_DECAY_POLICY.max_pending, COMBAT01_CORPSES_PER_SCOPE);
         assert!(matches!(
             OwnerTimerLane::<CorpseDecayFamily, CorpseDecayOccurrence>::for_generation(
                 scope_for(1),
@@ -1632,13 +1638,19 @@ mod tests {
         ));
         let gen1 = generation(1);
         let scope = scope_for(1);
-        let mut lane = decay_lane(scope, gen1);
+        // A lane that takes fewer refuses the next one in the same way.
+        let few = FamilyPolicy {
+            max_pending: 64,
+            ..CORPSE_DECAY_POLICY
+        };
+        let mut lane = OwnerTimerLane::for_generation(scope, gen1, [(CorpseDecayFamily, few)])
+            .expect("a cap below the registered maximum");
         let mut owner_fence = fence(scope, gen1);
         let due = SemanticTimeMicros::from_micros(10);
         for seed in 0..64_u8 {
             let stamp = issue_stamp(&mut owner_fence, gen1);
             schedule_corpse_decay(&mut lane, &owner_fence, stamp, corpse(seed), due)
-                .expect("up to COMBAT01-CORPSES-PER-SCOPE");
+                .expect("up to the cap of the lane");
         }
         let stamp = issue_stamp(&mut owner_fence, gen1);
         assert_eq!(

@@ -117,8 +117,8 @@ fn indexed_ticks_swing_at_the_same_ticks_as_a_scan_of_every_entry() {
     const PLAYERS: usize = 40;
     let (_runtime, mut attack, sessions) = attackers(PLAYERS);
     let (_other, mut scan, _) = attackers(PLAYERS);
-    let mut ticks = 0;
-    for now in (T0..T0 + 3 * INTERVAL).step_by((TICK / PLAYERS as u64) as usize) {
+    let times = (T0..T0 + 3 * INTERVAL).step_by((TICK / PLAYERS as u64) as usize);
+    for (ticks, now) in times.enumerate() {
         let caller = sessions[ticks % PLAYERS];
         // A player that picks a target again swings no earlier and no later for it.
         if ticks % 97 == 96 {
@@ -145,7 +145,6 @@ fn indexed_ticks_swing_at_the_same_ticks_as_a_scan_of_every_entry() {
                 .poll_swing(at(now), INTERVAL, &facts());
         }
         assert_eq!(made, due, "tick {ticks}");
-        ticks += 1;
     }
     let clocks = |owner: &ChannelAttackStates| -> BTreeMap<GameSessionId, _> {
         owner

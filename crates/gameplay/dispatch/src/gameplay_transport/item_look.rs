@@ -1202,13 +1202,7 @@ fn creature_inspection<'a>(
     let policy = &snapshot.state.policy;
     let record = generation
         .native_gameplay()?
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|record| {
-            record.profile.target.key == policy.definition_key
-                && record.profile.target.revision == policy.definition_revision
-        })?;
+        .creature_record_at(&policy.definition_key, &policy.definition_revision)?;
     let ProjectV2AuthoringProfileData::Creature(profile) = &record.profile.data else {
         return None;
     };

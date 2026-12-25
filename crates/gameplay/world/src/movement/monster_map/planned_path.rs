@@ -24,7 +24,7 @@ pub struct PathQuestion {
     pub target: MovementLocalPosition,
     /// The target cell itself, or a cell beside it.
     pub exact: bool,
-    pub push_items: bool,
+    pub pass: MonsterPass,
     pub walks_on_fields: [bool; 3],
     pub occupancy: Arc<PathOccupancy>,
 }
@@ -71,7 +71,7 @@ impl PathWorld {
                 .0
                 .entry((at.x, at.y, at.floor))
                 .or_insert_with(|| self.tile(at)))?;
-            if !tile.admits_monster(question.push_items) {
+            if !tile.admits_monster(self.room.movement_cells(), at, question.pass) {
                 return None;
             }
             question

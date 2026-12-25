@@ -52,6 +52,7 @@ mod wake_exit;
 #[cfg(test)]
 mod wake_exit_matrix;
 use command::CommandOutcome;
+pub(super) use command::busy_attempt;
 pub(crate) use wake_exit::{discarded_guard_refusal, reject_parked_command};
 mod cooldowns;
 mod effects;

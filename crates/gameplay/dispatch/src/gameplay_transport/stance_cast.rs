@@ -122,6 +122,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         intent: &SpellCastIntent,
     ) -> Option<SpellCastOutcome> {
+        let outcome = self
+            .cast_durable_stance_once(actor, session, command_id, intent)
+            .await;
+        // A stance refused only because the database was busy has issued nothing: the command is
+        // repeated within its window, and a stance reserved by then keeps its own occurrence.
+        if outcome
+            .as_ref()
+            .is_some_and(|outcome| outcome.disposition == SpellCastOutcome::rejected().disposition)
+            && let Some(busy) = crate::durability::checkout_refusal_ended_attempt(false)
+        {
+            crate::gameplay_transport::flag_busy(busy);
+        }
+        outcome
+    }
+
+    async fn cast_durable_stance_once(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        intent: &SpellCastIntent,
+    ) -> Option<SpellCastOutcome> {
         let retained = {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;

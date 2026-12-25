@@ -1002,6 +1002,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         nonce: transaction,
                         serial: 0,
                         refused: None,
+                        pending: None,
                     });
             } else {
                 active.remove(&reference.game_session_id());

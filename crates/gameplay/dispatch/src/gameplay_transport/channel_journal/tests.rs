@@ -1,6 +1,7 @@
 #![allow(clippy::expect_used)]
 //! The list against a store that fails at every point. The store keeps what a database would
 //! have after a crash at that moment, so looking into it is the restart.
+use super::list::MOST_STORED_CORPSES;
 use super::*;
 use crate::domain::bestiary::BestiaryRace;
 use crate::domain::progression::{
@@ -300,6 +301,8 @@ struct Durable {
     ids: BTreeMap<u8, ChannelBatchId>,
     /// How many saves the store takes at once. 0 is one.
     streams: usize,
+    /// How many more times the store cannot be opened.
+    closed: usize,
     /// The saves on their way: the stream, and the Characters and items that each one has.
     out: Vec<(u8, Vec<[u8; 16]>)>,
     /// The most saves that were on their way at once.
@@ -505,6 +508,10 @@ impl ChannelStore for Store {
             if durable.replaced {
                 return Err(OpenFailure::LostRight);
             }
+            if durable.closed > 0 {
+                durable.closed -= 1;
+                return Err(OpenFailure::Later);
+            }
             let mut last = [0; SAVE_STREAMS];
             for (stream, number) in &durable.last {
                 last[usize::from(*stream)] = *number;
@@ -597,6 +604,32 @@ impl ChannelOwner for Owner {
             .unwrap_or_else(PoisonError::into_inner)
             .push(report);
     }
+}
+
+/// An owner that knows one position and tells it when it is asked.
+struct Walker;
+
+impl ChannelOwner for Walker {
+    async fn collect(&self, journal: &ChannelJournal) {
+        journal
+            .record_position(session(A), position(1, 100))
+            .expect("the list is open");
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
+/// The database does not answer at first while the node stops already. The last position of the
+/// player is still asked for before the stop closes the list.
+#[tokio::test(start_paused = true)]
+async fn a_stop_before_the_store_opens_saves_the_last_values() {
+    let (journal, store) = (journal(), Store::default());
+    store.with(|durable| durable.closed = 2);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    shutdown.cancel();
+    let end = journal.run(&store, &Walker, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::Saved);
+    assert_eq!(store.with(|durable| durable.number), 1);
 }
 
 /// Run `play` beside the saver. The saver is gone when it returns, as in a crash.
@@ -2562,23 +2595,394 @@ async fn a_refused_drop_goes_from_the_ground() {
 /// The Ground cell of [`slay`].
 const CELL: [u8; 1] = [5];
 
-/// `actor` kills a monster with action `number`. `entries` lie in its corpse.
-fn slay(
-    journal: &ChannelJournal,
-    (number, actor): (u8, u8),
-    entries: &[u8],
-) -> Result<(), NotRecorded> {
-    let touches: Vec<_> = std::iter::once(CORPSE)
+/// The MINT of the corpse `body`, of a monster that `actor` killed with action `number`. `entries`
+/// lie in it.
+fn killed((number, actor): (u8, u8), body: u8, entries: &[u8]) -> QueuedItem {
+    let touches: Vec<_> = std::iter::once(body)
         .chain(entries.iter().copied())
         .collect();
-    let killed = item(number, actor, &touches)
+    let mut copy = corpse(entries);
+    copy.corpse = id(body);
+    item(number, actor, &touches)
         .under_lane(SpellLane::for_scope(scope()))
         .beside_the_carried()
         .with_corpse(NewCorpse {
-            copy: Arc::new(corpse(entries)),
+            copy: Arc::new(copy),
             cell: CELL.to_vec(),
-        });
-    journal.record_kill_corpse(killed)
+        })
+}
+
+/// `actor` kills a monster with action `number`. `entries` lie in its corpse.
+fn slay(journal: &ChannelJournal, kill: (u8, u8), entries: &[u8]) -> Result<(), NotRecorded> {
+    journal.record_kill_corpse(killed(kill, CORPSE, entries))
+}
+
+fn looks_like(key: &str) -> TypedDefinitionRef {
+    TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: key.into(),
+        revision_ref: "r".into(),
+    }
+}
+
+/// The body changes after ten seconds and is gone after a minute.
+fn stages() -> Arc<[CorpseStage]> {
+    [("fresh", 10), ("old", 60)]
+        .map(|(key, ends)| CorpseStage {
+            definition: looks_like(key),
+            ends: Duration::from_secs(ends),
+        })
+        .into()
+}
+
+/// As [`slay`] for a body that lies in memory alone, beside `stored` corpses in the store.
+fn leave_lying(
+    journal: &ChannelJournal,
+    kill: (u8, u8),
+    (body, entries): (u8, &[u8]),
+    stored: usize,
+) -> Result<(), NotRecorded> {
+    journal.hold_kill_corpse(killed(kill, body, entries), stages(), stored)
+}
+
+fn lies_in_memory(journal: &ChannelJournal) -> bool {
+    journal.held_corpses().len() == 1 && journal.unsaved_corpses().is_empty()
+}
+
+/// Nobody touches the body. It looks older, opens to everybody after ten seconds, and is gone
+/// after its minute. The store never heard of it, also not when everything else was saved.
+#[tokio::test(start_paused = true)]
+async fn a_body_that_nobody_touches_is_never_saved() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    assert!(lies_in_memory(&journal));
+    assert_eq!(journal.corpses_in_memory(), [id(CORPSE)]);
+    assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(81)]));
+    assert!(!journal.corpse_is_free(id(CORPSE)));
+    assert!(journal.begin_corpse_read(id(CORPSE)).is_none(), "no row");
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default());
+    act(&journal, 2, A, &[70]).expect("a potion");
+    beside(&journal, &store, &owner, seconds(10)).await;
+    assert!(journal.corpse_is_free(id(CORPSE)), "from its death on");
+    assert_eq!(
+        journal.age_held_corpses(),
+        AgedCorpses {
+            gone: Vec::new(),
+            changed: vec![(id(CORPSE), looks_like("old"))],
+        }
+    );
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default(), "once");
+    seconds(50).await;
+    assert_eq!(
+        take_now(&journal, 3, A, 81),
+        Err(NotRecorded::Differs),
+        "its time is over"
+    );
+    assert_eq!(journal.age_held_corpses().gone, [id(CORPSE)]);
+    assert!(journal.corpses_in_memory().is_empty());
+    assert!(journal.corpse(id(CORPSE)).is_none());
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(2)]);
+    assert_eq!(journal.drops_lost(), 0);
+}
+
+/// Two players take from one body that only memory knows. The first take saves the whole corpse
+/// before it, and the second one finds the same entry. Everything is saved once and in order.
+#[tokio::test(start_paused = true)]
+async fn the_first_take_saves_the_corpse_before_what_is_taken() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    load(&journal, B);
+    leave_lying(&journal, (1, A), (CORPSE, &[81, 82]), 0).expect("a kill");
+    beside(&journal, &store, &owner, seconds(12)).await;
+    assert!(store.with(|durable| durable.items.is_empty()));
+    take_now(&journal, 2, B, 81).expect("free loot");
+    assert!(!lies_in_memory(&journal));
+    assert_eq!(journal.unsaved_corpses().len(), 1);
+    assert!(journal.corpse_is_free(id(CORPSE)), "it stays free");
+    take_now(&journal, 3, A, 82).expect("the rest");
+    assert_eq!(lies_in_the_corpse(&journal), Some(Vec::new()));
+    beside(&journal, &store, &owner, seconds(6)).await;
+    store.with(|durable| {
+        assert_eq!(durable.items, [id(1), id(2), id(3)]);
+        assert_eq!(durable.groups.first(), Some(&1), "the MINT stands alone");
+    });
+    assert!(journal.corpse_is_free(id(CORPSE)), "also after the save");
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default());
+    assert!(owner.dropped().is_empty());
+}
+
+/// Whatever names the corpse or something in it, as a bag that is opened or an item that is thrown
+/// into it, finds its rows first. A writer of all corpses works on rows, and leaves it alone.
+#[tokio::test(start_paused = true)]
+async fn a_writer_waits_until_the_body_it_names_is_saved() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    drop(journal.write_corpses(Corpses::Any).expect("no rows"));
+    let other = [id(90)];
+    drop(
+        journal
+            .write_corpses(Corpses::These(&other))
+            .expect("other"),
+    );
+    assert!(journal.loot_saved(Corpses::Any, Instant::now()).await);
+    assert!(
+        journal
+            .drops_saved(|cell| cell == CELL, Instant::now())
+            .await
+    );
+    assert!(lies_in_memory(&journal), "nobody touched it");
+    assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(81)]));
+
+    let inside = [id(81)];
+    assert!(journal.write_corpses(Corpses::These(&inside)).is_none());
+    assert_eq!(journal.unsaved_corpses().len(), 1);
+    beside(&journal, &store, &owner, async {
+        let deadline = soon();
+        assert!(journal.loot_saved(Corpses::These(&inside), deadline).await);
+        assert!(Instant::now() < deadline, "the save came early");
+    })
+    .await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+    assert!(journal.write_corpses(Corpses::These(&inside)).is_some());
+}
+
+/// Animate Dead finds its corpse by the cell.
+#[tokio::test(start_paused = true)]
+async fn a_body_is_found_by_its_cell() {
+    let journal = journal();
+    load(&journal, A);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    assert!(!journal.store_corpses_on(&[6]));
+    assert!(lies_in_memory(&journal));
+    assert!(journal.store_corpses_on(&CELL));
+    assert!(!lies_in_memory(&journal));
+    assert!(!journal.store_corpses_on(&CELL));
+}
+
+/// The killer leaves and his bodies lie on. One with loot is saved before his session ends, and
+/// another player loots it. An empty one stays in memory until its time is over.
+#[tokio::test(start_paused = true)]
+async fn a_body_outlives_the_session_of_its_killer() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    load(&journal, B);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    leave_lying(&journal, (2, A), (91, &[92]), 0).expect("a kill");
+    leave_lying(&journal, (4, A), (93, &[]), 0).expect("a kill");
+    take_now(&journal, 3, A, 81).expect("loot");
+    assert!(!journal.is_left_behind(id(93)));
+    beside(&journal, &store, &owner, async {
+        journal
+            .leave(session(A), Instant::now() + Duration::from_secs(20))
+            .await
+            .expect("saved")
+            .released(session(A));
+    })
+    .await;
+    assert_eq!(
+        store.with(|durable| durable.items.clone()),
+        [id(1), id(3), id(2)],
+        "everything once, and nothing of the empty body"
+    );
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default());
+    assert_eq!(journal.corpses_in_memory(), [id(93)]);
+    assert!(journal.is_left_behind(id(93)) && !journal.is_left_behind(id(91)));
+    assert!(
+        !journal.loot_saved(Corpses::These(&[id(93)]), soon()).await,
+        "nothing can be put into it"
+    );
+    beside(&journal, &store, &owner, seconds(11)).await;
+    assert!(journal.corpse_is_free(id(91)), "from its death on");
+    let lying = journal.corpse(id(91)).expect("it lies there");
+    let carried = journal.carried(session(B)).expect("loaded");
+    let loot = item(5, B, &[92, 91])
+        .changing_only(vec![id(92)])
+        .under_lane(SpellLane::for_scope(scope()));
+    let mut left = CorpseCopy::clone(&lying);
+    left.entries.clear();
+    journal
+        .record_loot(loot, (&carried, &lying), (inventory(5), left))
+        .expect("the loot of somebody else");
+    beside(&journal, &store, &owner, seconds(50)).await;
+    assert_eq!(
+        store.with(|durable| durable.items.clone()),
+        [id(1), id(3), id(2), id(5)]
+    );
+    assert_eq!(journal.age_held_corpses().gone, [id(93)]);
+    assert!(owner.dropped().is_empty());
+}
+
+/// A planned stop saves the bodies that still hold loot.
+#[tokio::test(start_paused = true)]
+async fn a_planned_stop_saves_the_loot_that_lies_there() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    leave_lying(&journal, (2, A), (91, &[]), 0).expect("a kill");
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    shutdown.cancel();
+    let end = journal.run(&store, &owner, &sequencer, &shutdown).await;
+    assert_eq!(end, RunEnd::Saved);
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+}
+
+/// The store refuses the corpse for good. Who took from it loses that. A body that nobody touched
+/// stays, unless its killer is gone.
+#[tokio::test(start_paused = true)]
+async fn a_refused_corpse_leaves_the_other_bodies() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(1)));
+    for actor in [A, B, C] {
+        load(&journal, actor);
+    }
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    leave_lying(&journal, (2, A), (91, &[92]), 0).expect("a kill");
+    leave_lying(&journal, (3, C), (93, &[94]), 0).expect("a kill");
+    take_now(&journal, 4, B, 81).expect("loot");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert!(store.with(|durable| durable.items.is_empty()));
+    assert!(journal.ending(session(A)).is_some());
+    assert!(journal.ending(session(B)).is_some());
+    assert_eq!(journal.ending(session(C)), None);
+    assert_eq!(journal.corpses_in_memory(), [id(93)]);
+    assert!(journal.corpse(id(93)).is_some(), "its only copy");
+}
+
+/// The answer to the COMMIT of a corpse that was touched is lost. It is not made again.
+#[tokio::test(start_paused = true)]
+async fn a_touched_body_with_an_unknown_commit_is_made_once() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.faults.extend([Fault::LostAfter, Fault::LostBefore]));
+    load(&journal, A);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    take_now(&journal, 2, A, 81).expect("loot");
+    beside(&journal, &store, &owner, seconds(15)).await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1), id(2)]);
+    assert!(owner.dropped().is_empty());
+}
+
+/// A take that finds no place for its corpse in the scope changes nothing. When the store has a
+/// place again, the same take goes through. A killer that stands still is waited for as well.
+#[tokio::test(start_paused = true)]
+async fn a_take_without_a_place_for_its_corpse_changes_nothing() {
+    let journal = journal();
+    load(&journal, A);
+    load(&journal, B);
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), MOST_STORED_CORPSES).expect("memory has room");
+    assert_eq!(take_now(&journal, 2, B, 81), Err(NotRecorded::Full));
+    assert!(lies_in_memory(&journal));
+    assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(81)]));
+    assert!(!journal.owes_items(session(B).game_session));
+    let inside = [id(81)];
+    assert!(!journal.loot_saved(Corpses::These(&inside), soon()).await);
+    journal.stored_corpses(MOST_STORED_CORPSES - 1);
+    let busy = journal
+        .commit_first(&[session(A)], soon())
+        .await
+        .expect("nothing is unsaved");
+    assert_eq!(take_now(&journal, 3, B, 81), Err(NotRecorded::Frozen));
+    assert!(lies_in_memory(&journal));
+    drop(busy);
+    take_now(&journal, 4, B, 81).expect("a place");
+    assert_eq!(journal.unsaved_corpses().len(), 1);
+}
+
+/// Body `number`, on a cell of its own for every four of them, with one item in it.
+fn lying(number: u16) -> ([u8; 16], [u8; 16], Vec<u8>, QueuedItem) {
+    let bytes = number.to_be_bytes();
+    let numbered = |kind: u8| {
+        let mut id = id(kind);
+        (id[13], id[14]) = (bytes[0], bytes[1]);
+        id
+    };
+    let (body, inside) = (numbered(CORPSE), numbered(81));
+    let cell = (number / 4).to_be_bytes().to_vec();
+    let mut killed = killed((1, A), CORPSE, &[81]);
+    killed.id = numbered(1);
+    killed.touches = vec![body, inside];
+    killed.keys = killed.touches.clone();
+    let mut copy = corpse(&[81]);
+    copy.corpse = body;
+    for entry in &mut copy.entries {
+        entry.item.item_instance_id = inside;
+    }
+    killed.corpse = Some(Arc::new(NewCorpse {
+        copy: Arc::new(copy),
+        cell: cell.clone(),
+    }));
+    (body, inside, cell, killed)
+}
+
+/// Ten thousand bodies lie in memory. A kill, a touch and a tick look only at the bodies that they
+/// are about.
+#[tokio::test(start_paused = true)]
+async fn what_is_done_with_one_body_does_not_look_at_the_others() {
+    let journal = journal();
+    load(&journal, A);
+    let visited = || journal.lock().expect("on").take_visited();
+    for number in 0..10_000 {
+        let (.., killed) = lying(number);
+        journal
+            .hold_kill_corpse(killed, stages(), 0)
+            .expect("a kill");
+    }
+    assert_eq!(journal.corpses_in_memory().len(), 10_000);
+    visited();
+
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default());
+    assert_eq!(visited(), 0, "no stage is over");
+    seconds(5).await;
+    let (_, _, cell, killed) = lying(10_000);
+    assert_eq!(journal.held_on_cell(&cell), 0);
+    journal
+        .hold_kill_corpse(killed, stages(), 0)
+        .expect("a kill");
+    assert_eq!(journal.held_on_cell(&cell), 1);
+    assert!(visited() <= 2, "a kill");
+
+    let (body, inside, ..) = lying(7);
+    assert!(
+        !journal
+            .loot_saved(Corpses::These(&[inside]), Instant::now())
+            .await
+    );
+    assert_eq!(journal.unsaved_corpses().len(), 1);
+    assert!(visited() <= 4, "a touch");
+    let (_, _, cell, _) = lying(8);
+    assert!(journal.store_corpses_on(&cell));
+    assert_eq!(journal.unsaved_corpses().len(), 5);
+    assert!(visited() <= 20, "the four bodies of a cell");
+    assert!(journal.corpse(body).is_some());
+
+    seconds(5).await;
+    assert_eq!(journal.age_held_corpses().changed.len(), 9_995);
+    visited();
+    seconds(5).await;
+    assert_eq!(journal.age_held_corpses().changed.len(), 1);
+    assert!(visited() <= 2, "one body is due");
+}
+
+/// Memory keeps so many bodies and no more. Then a new one is left to the store, and no body that
+/// players see goes for it.
+#[tokio::test(start_paused = true)]
+async fn a_full_memory_forgets_no_body() {
+    let journal = journal();
+    load(&journal, A);
+    for number in 0..32_768 {
+        let (.., killed) = lying(number);
+        journal
+            .hold_kill_corpse(killed, stages(), 0)
+            .expect("a kill");
+    }
+    let (.., killed) = lying(32_768);
+    assert_eq!(
+        journal.hold_kill_corpse(killed, stages(), 0),
+        Err(NotRecorded::Full)
+    );
+    assert_eq!(journal.corpses_in_memory().len(), 32_768);
+    assert!(journal.corpse(lying(0).0).is_some());
 }
 
 /// The killer loots the corpse at once. The others wait, and their time runs from the save, as the

@@ -580,7 +580,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then(|| {
                 respawn_vitals
                     .map(|vitals| (vitals.health(), vitals.mana()))
-                    .or_else(|| last_position::admitted_vitals(placement, self.world_id))
+                    .or_else(|| {
+                        // A level gained before the logout and not installed there fills the
+                        // pools (Crystal player.cpp:3675-3677). The mark stays for the refresh.
+                        let level_gained = item_fence.is_some_and(|fence| {
+                            self.states.level_refresh.is_marked(fence.character_id)
+                        });
+                        if level_gained {
+                            return None;
+                        }
+                        last_position::admitted_vitals(placement, self.world_id)
+                    })
             })
             .flatten();
         let admitted_rest = (outcome == FirstEntryOutcome::Positioned)

@@ -1953,7 +1953,9 @@ async fn market_reproof(
         let details_request = details::is_query(&payload);
         if case < 7 {
             // A look locks nothing, so only the holder of a node without read connections makes
-            // it wait. The wares need no database at all.
+            // it wait. The wares need no database at all. The holder of the last case comes back
+            // to the pool in a task of its own.
+            h.root.await_ready().await?;
             let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
             let mut call = std::pin::pin!(owner.market_command(
                 *admitted,
@@ -2110,7 +2112,7 @@ async fn market_memory(
     let look = async |request: MarketRequest| -> TestResult<MarketReply> {
         let payload = encode_request(request).map_err(debug)?;
         let reply = owner.market_command(admitted, 1, &payload).await.ok_or("Market reply")?;
-        Ok(decode_reply(&reply).map_err(debug)?)
+        decode_reply(&reply).map_err(debug)
     };
     let empty = MarketRequest {
         action: 1,

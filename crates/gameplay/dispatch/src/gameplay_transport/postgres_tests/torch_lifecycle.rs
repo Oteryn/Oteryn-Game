@@ -1,7 +1,7 @@
 use super::fixture::{Harness, debug, id, run};
 use super::memory_cast_fixtures::Owner;
 use super::unsaved_play_fixtures::{assert_custody, restart};
-use super::worn_gear_fixtures::remember;
+use super::worn_gear_fixtures::{remember, save_in_play};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::with_single_stalled_commit_response;
@@ -470,7 +470,7 @@ async fn use_from_memory(
         .map(|outcome| outcome.disposition)
 }
 
-/// One round of the saver, as a planned stop makes it.
+/// The last round of the saver, as a planned stop makes it.
 async fn save(owner: &Owner<'_, '_, '_>) -> RunEnd {
     let stop = CancellationToken::new();
     stop.cancel();
@@ -524,8 +524,9 @@ async fn use_twice(pool: &sqlx::PgPool, owner: &Owner<'_, '_, '_>, player: Playe
 
     // Both uses are one save. The answer to its COMMIT is lost, and the repeat finds them.
     let before_save = database_now(pool).await?;
-    let (end, lost) = with_single_stalled_commit_response(0, save(owner)).await;
-    assert_eq!(end, RunEnd::Saved);
+    // The first COMMIT opens the list.
+    let (played, lost) = with_single_stalled_commit_response(1, save_in_play(owner)).await;
+    played?;
     assert!(lost, "a save reached COMMIT");
     let [lit, out] = moments(pool).await?[..] else {
         return Err("each use is stored once".into());
@@ -619,7 +620,7 @@ async fn crash(pool: &sqlx::PgPool, owner: &mut Owner<'_, '_, '_>, player: Playe
     let done = Some(UseDisposition::Committed);
     remember(owner, player.1.game_session_id).await?;
     assert_eq!(use_from_memory(owner, player, 1).await, done);
-    assert_eq!(save(owner).await, RunEnd::Saved);
+    save_in_play(owner).await?;
     let burns = timer(pool).await?;
     assert!(burns.0.is_some());
 

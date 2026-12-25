@@ -170,9 +170,11 @@ impl ItemWeightLookup for Content {
     }
 
     fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
-        self.loop_facts(definition)
-            .map(|_| 1)
-            .ok_or(ItemWeightRefused::Unknown)
+        match self.loop_facts(definition) {
+            Some(_) => Ok(1),
+            // The loot of a corpse.
+            None => TEST_WEIGHTS.weight_of(definition),
+        }
     }
 }
 

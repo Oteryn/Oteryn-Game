@@ -679,9 +679,8 @@ async fn hunt_with_decay(
     if refresh == HunterRefresh::OncePerHunt {
         refresh_hunter(owner, admitted, actor).await;
     }
-    // Leave room for bosses and other live Ground corpses in the same scope.
-    const CORPSE_BATCH: usize =
-        crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE / 4;
+    // The decay owner takes these together, so few of them lie at once.
+    const CORPSE_BATCH: usize = 16;
     let mut corpses = Vec::with_capacity(CORPSE_BATCH);
     for index in 0..count {
         let target = {
@@ -740,8 +739,8 @@ async fn hunt_with_decay(
         };
         if let Some(h) = decay_fixture {
             let corpse = corpse.ok_or("hunted native corpse")?;
-            // COMBAT01 admits 64 live corpses per scope. Drive the real stage
-            // and retirement owners between these accelerated fixture kills.
+            // Drive the real stage and retirement owners between these accelerated
+            // fixture kills.
             corpses.push(corpse);
             if corpses.len() == CORPSE_BATCH || index + 1 == count {
                 super::super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &corpses)

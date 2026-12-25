@@ -819,6 +819,14 @@ impl DurabilityRoot {
         &self,
         retry_until: Option<tokio::time::Instant>,
     ) -> std::result::Result<super::db::IssuedSemanticPass, DurabilityError> {
+        // The reservation of this reward is already committed, so the command cannot be repeated
+        // after a busy holder: it waits here, like a payment, instead of refusing the player.
+        if retry_until.is_none()
+            && !super::db::holder_wait_forbidden()
+            && !super::db::is_background_holder()
+        {
+            return self.issue_payment_pass().await;
+        }
         let mut waiter = None;
         reward_claim_pass_with(
             retry_until,

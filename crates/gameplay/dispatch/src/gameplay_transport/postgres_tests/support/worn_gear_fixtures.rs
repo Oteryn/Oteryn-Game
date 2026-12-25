@@ -2,6 +2,7 @@
 use super::full_world_support::*;
 use super::memory_cast_fixtures::{Owner, prove};
 use crate::content::native_gameplay::NativeGameplayState;
+use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::hotkey_equip::Request;
 
 pub(super) const STEEL: (u8, &str, i64) = (90, "oteryn:item.tibia.i3351", 20);
@@ -111,4 +112,17 @@ pub(super) async fn remember(owner: &Owner<'_, '_, '_>, session: GameSessionId) 
     // The first sight of the session comes before its copies are read, or it drops them.
     let _ = owner.states.owner_copies.note(session);
     prove(owner).await
+}
+
+/// One round of the saver while play goes on. A planned stop would close the list for good.
+pub(super) async fn save_in_play(owner: &Owner<'_, '_, '_>) -> TestResult {
+    let journal = owner.states.journal.get().ok_or("the list is on")?;
+    let never = CancellationToken::new();
+    tokio::select! {
+        end = owner.run_list_saver(&never) => Err(format!("the saver ended: {end:?}").into()),
+        () = async {
+            journal.save_early();
+            journal.all_saved().await;
+        } => Ok(()),
+    }
 }

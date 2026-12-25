@@ -102,6 +102,10 @@ impl ChannelJournal {
                 }
                 Err(OpenFailure::Later) => {}
             }
+            // A stop closes the list below, so the last values of everybody come before it.
+            if stop_by.is_none() && shutdown.is_cancelled() {
+                owner.collect(self).await;
+            }
             if self.stopping(shutdown, &mut stop_by) {
                 return self.stopped();
             }
@@ -158,7 +162,7 @@ impl ChannelJournal {
             return false;
         }
         let by = *stop_by.get_or_insert_with(|| {
-            self.with(List::stop);
+            self.with(|list| list.stop(Instant::now()));
             Instant::now() + self.timing.stop
         });
         Instant::now() >= by

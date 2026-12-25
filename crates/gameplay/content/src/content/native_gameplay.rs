@@ -493,6 +493,8 @@ pub struct NativeGameplayState {
     catalog: Arc<executable_catalog::CompiledCatalog>,
     policies: CompiledCreaturePolicies,
     creatures: CreatureProfilesDocument,
+    /// The places of the records of `creatures`, in document order, by the key of their target.
+    creature_places: Arc<BTreeMap<String, Vec<usize>>>,
     creature_profile_fingerprints: BTreeMap<String, [u8; 32]>,
     presentations: PresentationProfilesDocument,
     items: Option<Arc<IndexedItemProfiles>>,
@@ -651,21 +653,17 @@ impl NativeGameplayState {
     ) -> bool {
         self.source_digest == server_digest
             && self
-                .creatures
-                .records
-                .iter()
+                .creature_records(&profile.target.key)
                 .filter(|r| r.profile.target == profile.target)
                 .count()
                 == 1
-            && self.creatures.records.iter().any(|r| &r.profile == profile)
+            && self
+                .creature_records(&profile.target.key)
+                .any(|r| &r.profile == profile)
     }
     /// Target facts for weapon proficiency from the admitted Crystal creature profile.
     pub fn creature_proficiency_target(&self, creature_key: &str) -> Option<(Option<u16>, bool)> {
-        let record = self
-            .creatures
-            .records
-            .iter()
-            .find(|record| record.profile.target.key == creature_key)?;
+        let record = self.creature_records(creature_key).next()?;
         let ProjectV2AuthoringProfileData::Creature(creature) = &record.profile.data else {
             return None;
         };
@@ -746,6 +744,24 @@ impl NativeGameplayState {
     }
     pub fn creature_profiles(&self) -> &CreatureProfilesDocument {
         &self.creatures
+    }
+    /// The records of [`Self::creature_profiles`] whose target has `key`, in document order,
+    /// without a walk over the others.
+    pub fn creature_records<'a>(
+        &'a self,
+        key: &str,
+    ) -> impl Iterator<Item = &'a CreatureProfileRecord> + use<'a> {
+        self.creature_places
+            .get(key)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|place| self.creatures.records.get(*place))
+    }
+    /// The first record of [`Self::creature_profiles`] whose target has `key` and `revision`.
+    pub fn creature_record_at(&self, key: &str, revision: &str) -> Option<&CreatureProfileRecord> {
+        self.creature_records(key)
+            .find(|record| record.profile.target.revision == revision)
     }
     /// Canonical identity of the original admitted record, retaining explicit null facts.
     pub fn creature_profile_fingerprint(&self, creature: &str) -> Option<[u8; 32]> {
@@ -2289,6 +2305,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
             book: Arc::new(book),
             catalog: Arc::new(catalog),
             policies,
+            creature_places: Arc::new(places_by_key(&creatures)),
             creatures,
             creature_profile_fingerprints,
             presentations,
@@ -2302,6 +2319,16 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
             wheel_profile,
         },
     })
+}
+fn places_by_key(creatures: &CreatureProfilesDocument) -> BTreeMap<String, Vec<usize>> {
+    let mut places = BTreeMap::<String, Vec<usize>>::new();
+    for (place, record) in creatures.records.iter().enumerate() {
+        places
+            .entry(record.profile.target.key.clone())
+            .or_default()
+            .push(place);
+    }
+    places
 }
 fn exact(reference: &ProjectV2DefinitionRef, family: ProjectV2Family) -> Result<(), ContentError> {
     if reference.family != family {
@@ -2712,6 +2739,47 @@ mod tests {
         qualify_native_entry_room_with_gameplay,
     };
     use serde_json::Value;
+
+    #[test]
+    fn creature_records_by_key_are_the_ones_a_full_scan_finds()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let world = test_source(1)?.world_id;
+        let supplied = NativeGameplayInput::from_manifest(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json"),
+        )?;
+        let (controller, _) = test_support::try_activate_input(world, &supplied)
+            .map_err(|error| format!("{error:?}"))?;
+        let native = controller
+            .active()
+            .and_then(|active| active.native_gameplay())
+            .ok_or("active NativeGameplay")?;
+        let records = &native.creature_profiles().records;
+        assert!(!records.is_empty());
+        for record in records {
+            let target = &record.profile.target;
+            assert!(
+                native
+                    .creature_records(&target.key)
+                    .map(std::ptr::from_ref)
+                    .eq(records
+                        .iter()
+                        .filter(|other| other.profile.target.key == target.key)
+                        .map(std::ptr::from_ref))
+            );
+            let found = native.creature_record_at(&target.key, &target.revision);
+            let scanned = records.iter().find(|other| {
+                other.profile.target.key == target.key
+                    && other.profile.target.revision == target.revision
+            });
+            assert_eq!(
+                found.map(std::ptr::from_ref),
+                scanned.map(std::ptr::from_ref)
+            );
+            assert!(native.creature_record_at(&target.key, "absent").is_none());
+        }
+        assert_eq!(native.creature_records("oteryn:creature.absent").count(), 0);
+        Ok(())
+    }
 
     #[test]
     fn spell_lookup_preserves_crystal_registration_names() -> Result<(), Box<dyn std::error::Error>>
@@ -7988,9 +8056,7 @@ impl NativeGameplayState {
         creature: &ProjectV2DefinitionRef,
         ability: &ProjectV2DefinitionRef,
     ) -> Option<&ProjectV2AuthoringProfile> {
-        self.creatures
-            .records
-            .iter()
+        self.creature_records(&creature.key)
             .find(|r| &r.profile.target == creature)?
             .source_item_abilities
             .iter()

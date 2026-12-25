@@ -86,6 +86,28 @@ impl ForgeQuote {
     pub const fn preview(&self) -> (ForgeCost, u8, u8) {
         (self.cost, self.success_percent, self.target_tier.get())
     }
+
+    /// The quote under the event schedule's forge chance, 100 neutral. Crystal
+    /// game.cpp:11213-11220: a fusion's base chance becomes `base + chance - 100` within
+    /// 0..=100 and the core bonus comes on top. The other operations always succeed. A
+    /// quote always names a chance of 1..=100, as its wire form requires.
+    #[must_use]
+    pub fn under_event(mut self, forge_chance: u32) -> Self {
+        if let ForgeOperation::Fusion { boost, .. } = self.operation {
+            let core = if boost {
+                FORGE_BOOSTED_SUCCESS_PERCENT - FORGE_BASE_SUCCESS_PERCENT
+            } else {
+                0
+            };
+            let base = u32::from(FORGE_BASE_SUCCESS_PERCENT)
+                .saturating_add(forge_chance)
+                .saturating_sub(100)
+                .min(100);
+            self.success_percent =
+                u8::try_from((base + u32::from(core)).clamp(1, 100)).unwrap_or(100);
+        }
+        self
+    }
 }
 
 impl AsRef<ForgeCost> for ForgeQuote {

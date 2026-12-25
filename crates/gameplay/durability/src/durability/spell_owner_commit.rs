@@ -145,6 +145,23 @@ impl SpellLane {
         Some(SpellLanePermit::new(self.scope, guard))
     }
 
+    /// Whether an attempt waits here for its resolution. False while another owner has the lane.
+    pub fn has_parked(&self) -> bool {
+        let waits = |attempt: &std::sync::Mutex<Option<Box<dyn Any + Send>>>| {
+            attempt
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_some()
+        };
+        self.state.try_lock().is_ok_and(|state| {
+            waits(&state.unresolved)
+                || state
+                    .detached
+                    .as_ref()
+                    .is_some_and(|receipt| waits(&receipt.parked))
+        })
+    }
+
     /// Capture a predecessor for read-only work without reserving the lane.
     pub fn try_observe_read_fence(&self) -> Option<SpellLaneReadFence> {
         let state = self.state.try_lock().ok()?;

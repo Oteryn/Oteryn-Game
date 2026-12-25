@@ -87,11 +87,12 @@ impl ChatRuntime {
         }
         let text = voices[((draw / 100) % voices.len() as u64) as usize];
         let name = speaker.name.clone();
+        let places = runtime.positioned_players_by_session().unwrap_or_default();
         for (listener, state) in sessions.iter_mut() {
             if !state.mount_sounds {
                 continue;
             }
-            let Ok(Some((_, at))) = runtime.positioned_player_for_session(*listener) else {
+            let Some(at) = places.get(listener) else {
                 continue;
             };
             let at = at.position();

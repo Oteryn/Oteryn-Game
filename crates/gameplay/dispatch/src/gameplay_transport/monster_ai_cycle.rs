@@ -26,6 +26,7 @@ use crate::foundation::{
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
 
+pub(super) mod companion;
 mod player_areas;
 use player_areas::PlayerAreas;
 
@@ -734,6 +735,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let _ = ai.refresh_current_native_creature(&runtime, content, actor);
             }
         }
+        let companion_turn = companion::CompanionTurn {
+            map: self.bundle_map(),
+            room,
+            content,
+            chat: &self.states.chat,
+            now: semantic_now,
+        };
+        companion_turn.death_followups(&mut runtime, attack.kills().take_death_followups());
+        companion_turn.orders(&mut runtime, &mut states, &mut attack, &revisions);
         if states.monster_melee.creature_ai.is_empty()
             && !source_due
             && !states.primal_callbacks.has_native_work()
@@ -1041,6 +1051,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.monster_melee.creature_ai.window_has_room(now.get()),
             );
         let next_pass = if backlog { now.get() } else { next_pass };
+        // A master that walks off or picks a target is noticed between two swing passes.
+        let next_pass = if states.monster_melee.creature_ai.has_companions() {
+            next_pass.min(now.get().saturating_add(companion::ORDER_PERIOD_US))
+        } else {
+            next_pass
+        };
         let mut melee_owner = std::mem::take(&mut states.monster_melee);
         let mut trained = super::attack::skill_training::TrainingDue::new();
         // The accepted Drome role clock is independent of melee chance/cooldown.
@@ -1474,6 +1490,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         states.monster_melee = melee_owner;
+        companion_turn.wild_attacks(&mut runtime, &mut states, &mut attack, &thought_actors);
+        companion_turn.welter_brood(&mut runtime, &mut states.welter_brood, &thought_actors);
         // Source executeConditions follows this actor's complete onAttacking phase,
         // including the native melee selection committed above. Timer-only owner
         // turns cannot expire a marker belonging to an actor that did not think.
@@ -1676,7 +1694,6 @@ fn qualified_melee<'a>(
     catalogue: &TurnCatalogue,
     actor: ExactActorRef,
 ) -> Option<Vec<QualifiedMelee<'a>>> {
-    let snapshot = runtime.companion_snapshot(actor).ok()?;
     let role = crate::monster_summon::current_source_creature_role(runtime, actor).ok()?;
     if !matches!(
         role,
@@ -1685,6 +1702,21 @@ fn qualified_melee<'a>(
     ) {
         return None;
     }
+    melee_entries(runtime, content, catalogue, actor).filter(|entries| {
+        entries
+            .iter()
+            .all(|entry| entry.behavior.targeting.hostile && entry.behavior.targeting.can_target)
+    })
+}
+
+/// The melee entries of any live creature's profile, whoever commands it.
+fn melee_entries<'a>(
+    runtime: &ChannelRuntimeV1,
+    content: &'a crate::content::native_gameplay::NativeGameplayState,
+    catalogue: &TurnCatalogue,
+    actor: ExactActorRef,
+) -> Option<Vec<QualifiedMelee<'a>>> {
+    let snapshot = runtime.companion_snapshot(actor).ok()?;
     let record = catalogue.record(
         content,
         &snapshot.state.policy.definition_key,
@@ -1693,9 +1725,6 @@ fn qualified_melee<'a>(
     let ProjectV2AuthoringProfileData::Behavior(behavior) = &record.behavior.as_ref()?.data else {
         return None;
     };
-    if !behavior.targeting.hostile || !behavior.targeting.can_target {
-        return None;
-    }
     let source_at = |index| {
         let definitions = record.attack_definitions.as_ref()?;
         crate::creature_auto_attack::MeleeSource::from_native(

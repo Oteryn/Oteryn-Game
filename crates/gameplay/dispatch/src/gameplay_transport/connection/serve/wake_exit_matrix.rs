@@ -88,6 +88,7 @@ struct Authority {
     storage_receipt: Option<Vec<u8>>,
     storage_receipt_at: std::cell::Cell<Option<tokio::time::Instant>>,
     opaque_write_issued: bool,
+    catalogue_holder_refused: bool,
     lost_vip_ack: bool,
     door: Option<DoorFixture>,
     owner_park: Option<OwnerPark>,
@@ -791,6 +792,9 @@ impl FreshAdmissionAuthority for Authority {
         >,
     > {
         self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        if self.catalogue_holder_refused {
+            crate::durability::note_refused_checkout_for_test();
+        }
         None
     }
 
@@ -1889,6 +1893,8 @@ enum OpaqueExit {
     Pending,
     PendingThenReplay,
     Rejected,
+    /// The holder refused the read, so the player is told that the server is busy.
+    Busy,
     RejectedAfterApproach,
 }
 
@@ -1943,6 +1949,7 @@ fn assert_opaque_house_failure(
                 let authority = Authority {
                     podium_approach_ready: expected == OpaqueExit::RejectedAfterApproach,
                     opaque_write_issued: expected == OpaqueExit::PendingThenReplay,
+                    catalogue_holder_refused: expected == OpaqueExit::Busy,
                     ..Authority::default()
                 };
                 authority.commands.admit(admitted.game_session_id);
@@ -1960,9 +1967,14 @@ fn assert_opaque_house_failure(
                     let reply = read_result(&mut client).await?;
                     if matches!(
                         expected,
-                        OpaqueExit::Rejected | OpaqueExit::RejectedAfterApproach
+                        OpaqueExit::Rejected | OpaqueExit::Busy | OpaqueExit::RejectedAfterApproach
                     ) {
-                        assert_eq!(reply, Some((1, CommandStatus::Rejected, Vec::new())));
+                        let body = if expected == OpaqueExit::Busy {
+                            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()
+                        } else {
+                            Vec::new()
+                        };
+                        assert_eq!(reply, Some((1, CommandStatus::Rejected, body)));
                         let successor = encode_client_command(
                             1,
                             &ClientCommandValue {
@@ -2046,7 +2058,7 @@ fn assert_opaque_house_failure(
                         assert_eq!(reply.status, CommandStatus::DuplicateReplay);
                         assert_eq!(reply.payload, recovered_payload);
                     }
-                    OpaqueExit::Rejected | OpaqueExit::RejectedAfterApproach => {
+                    OpaqueExit::Rejected | OpaqueExit::Busy | OpaqueExit::RejectedAfterApproach => {
                         assert!(!authority.commands.pending_reconciliation(reference));
                         assert!(authority.commands.original_terminalized(reference));
                     }
@@ -2141,6 +2153,145 @@ fn house_wrap_unavailable_catalogue_rejects_without_stranding_the_command() -> T
         true,
         OpaqueExit::Rejected,
     )
+}
+
+#[test]
+fn house_wrap_catalogue_behind_a_busy_holder_is_told_as_busy() -> TestResult {
+    use oteryn_protocol_oteryn::house_wrap as wire;
+    assert_opaque_house_failure(
+        wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
+        wire::COMMAND_WRAP,
+        wire::encode_catalogue_query(0).ok_or("wrap catalogue payload")?,
+        true,
+        OpaqueExit::Busy,
+    )
+}
+
+/// What a parked command answers when its time is over and it wrote nothing. A command with its
+/// own busy or unavailable contract keeps it, and so does one whose write may have been sent.
+#[test]
+fn a_parked_command_that_expired_unwritten_is_told_as_busy() -> TestResult {
+    use oteryn_protocol_oteryn as wire;
+    let busy = |id: u32, state: WriteState| -> Result<Option<bool>, String> {
+        let selected = select_for_command(id).ok_or("selection")?;
+        assert!(selected.command_selected(id), "command {id}");
+        let admitted = admitted_for_matrix(selected)?;
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type: id,
+            payload: &[],
+        };
+        let Ok(refused) = wake_exit::resolve(&admitted, command, state, true, None) else {
+            return Ok(None);
+        };
+        Ok(Some(
+            match command::busy_after_expiry(selected, command, state, refused) {
+                Dispatch::Reply(CommandStatus::Rejected, payload) => {
+                    payload == wire::COMMAND_BUSY_REFUSAL
+                }
+                _ => false,
+            },
+        ))
+    };
+    for id in [
+        COMMAND_TYPE_USE_INTENT,
+        wire::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+        wire::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+        wire::item_rotate::COMMAND_TYPE_ITEM_ROTATE,
+        wire::stash::COMMAND_TYPE_STASH_INTENT,
+        wire::stash::COMMAND_TYPE_STASH_ROW_ACTION,
+        wire::depot_search::COMMAND_TYPE_DEPOT_SEARCH,
+        wire::party::COMMAND_TYPE_PARTY_QUERY,
+        wire::party::COMMAND_TYPE_PARTY_INTENT,
+        wire::vip::COMMAND_TYPE_VIP_QUERY,
+        wire::quick_loot::COMMAND_TYPE_QUICK_LOOT,
+        wire::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+    ] {
+        assert_eq!(busy(id, WriteState::not_issued())?, Some(true), "{id}");
+        let unread = WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
+        assert_ne!(busy(id, unread)?, Some(true), "{id}");
+    }
+    for id in [
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        wire::logout::COMMAND_TYPE_LOGOUT_INTENT,
+        wire::chat::COMMAND_TYPE_CHAT_INTENT,
+    ] {
+        assert_eq!(busy(id, WriteState::not_issued())?, Some(false), "{id}");
+    }
+    Ok(())
+}
+
+/// Every way a logout ends before its owner saw it tells the player to try again: the rate
+/// limit, late saves, a guard without an answer and a parked command whose time is over.
+#[test]
+fn an_unserved_logout_is_never_an_empty_refusal() -> TestResult {
+    use oteryn_protocol_oteryn::logout::{COMMAND_TYPE_LOGOUT_INTENT, LogoutResult};
+    let id = COMMAND_TYPE_LOGOUT_INTENT;
+    let selected = select_for_command(id).ok_or("selection")?;
+    let admitted = admitted_for_matrix(selected)?;
+    let command = ClientCommandView {
+        command_id: 1,
+        command_type: id,
+        payload: &[],
+    };
+    let expected = oteryn_protocol_oteryn::logout::encode_logout_result(LogoutResult::Busy)
+        .map_err(|error| format!("{error:?}"))?;
+    let unissued = WriteState::not_issued();
+    let limited = || integrity::refusal(&selected, id);
+    let resolved = |expired| {
+        wake_exit::resolve(&admitted, command, unissued, expired, None)
+            .map_err(|_| "a logout that was not issued has an answer")
+    };
+    for refused in [
+        limited(),
+        command::busy_after_expiry(selected, command, unissued, limited()),
+        resolved(false)?,
+        command::busy_after_expiry(selected, command, unissued, resolved(true)?),
+    ] {
+        let Dispatch::Reply(CommandStatus::Rejected, payload) = refused else {
+            return Err("a logout refusal is a rejected reply".into());
+        };
+        assert_eq!(payload, expected);
+    }
+    Ok(())
+}
+
+/// The table of the routes that turned a refused holder into an answer of their own.
+#[tokio::test]
+async fn a_route_repeats_after_a_refused_holder_and_tells_a_deadline_as_busy() {
+    use crate::gameplay_transport::with_command_write;
+    let refused = DurabilityError::RootNotReady;
+    let late = DurabilityError::RootPassDeadlineExceeded;
+    let own = DurabilityError::InvalidStoredState;
+    for read_only in [true, false] {
+        let repeats = crate::durability::track_holder_use(async {
+            crate::durability::note_refused_checkout_for_test();
+            // The owner lost the reason of its failure on the way.
+            command::busy_attempt(&own, read_only)
+        });
+        assert!(matches!(repeats.await, Some(Dispatch::Retry(_))));
+        for error in [&refused, &late] {
+            let told = crate::durability::track_holder_use(async {
+                command::busy_attempt(error, read_only)
+            });
+            assert!(matches!(
+                told.await,
+                Some(Dispatch::Reply(CommandStatus::Rejected, payload))
+                    if payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            ));
+        }
+        let settled =
+            crate::durability::track_holder_use(async { command::busy_attempt(&own, read_only) });
+        assert!(settled.await.is_none());
+        let written = with_command_write(
+            WriteState::Committed(()),
+            crate::durability::track_holder_use(async {
+                crate::durability::note_refused_checkout_for_test();
+                command::busy_attempt(&refused, read_only)
+            }),
+        );
+        assert!(written.await.0.is_none());
+    }
 }
 
 #[test]

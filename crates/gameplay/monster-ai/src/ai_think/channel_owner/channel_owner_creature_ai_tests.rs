@@ -21,6 +21,7 @@ use {
     oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
 };
 
+mod companion_walk_tests;
 mod creature_cadence_tests;
 mod creature_movement_measure;
 mod creature_movement_tests;
@@ -29,6 +30,7 @@ mod creature_return_tests;
 mod creature_snapshot_tests;
 mod creature_think_hook_tests;
 mod entry_index_tests;
+mod faction_tests;
 mod movement_timer_fixture;
 mod planned_think_tests;
 mod reserved_current_think_tests;

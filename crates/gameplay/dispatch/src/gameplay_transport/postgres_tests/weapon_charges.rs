@@ -1,0 +1,255 @@
+//! An enchanted sword loses a charge with each swing, in memory. The saver writes the sum, and the
+//! clock of the worn items turns the empty sword into the plain one.
+use super::full_world_support::*;
+use super::kill_reward_e2e_fixtures::scenario_thread;
+use super::memory_cast_fixtures::{Owner, prove};
+use super::owner_swing_fixtures::{Fight, swing};
+use super::worn_gear_fixtures::remember;
+use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::item_timed_state::TimedExpiryTarget;
+use crate::gameplay_transport::channel_journal::RunEnd;
+use oteryn_foundation::CancellationToken;
+
+const RAT: &str = "oteryn:creature.rat";
+const SWORD: u8 = 90;
+const ENCHANTED: &str = "oteryn:item.tibia.i660";
+const PLAIN: &str = "oteryn:item.tibia.i3271";
+
+#[derive(Clone, Copy)]
+enum Case {
+    Saved,
+    LastCharge,
+    Empty,
+}
+
+#[test]
+fn the_charges_of_a_weapon_are_saved_with_the_round_postgres() -> TestResult {
+    run_case("weapon-charges-saved", Case::Saved)
+}
+
+#[test]
+fn a_weapon_without_a_plain_form_keeps_its_last_charge_postgres() -> TestResult {
+    run_case("weapon-charges-last", Case::LastCharge)
+}
+
+#[test]
+fn an_empty_weapon_turns_into_its_plain_form_postgres() -> TestResult {
+    run_case("weapon-charges-empty", Case::Empty)
+}
+
+fn run_case(name: &str, case: Case) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let stack = scenario_thread::LARGE_STACK_BYTES;
+    scenario_thread::run_with_stack(name, stack, move || scenario(case))
+}
+
+fn scenario(case: Case) -> TestResult {
+    world_scenario!(
+        "weapon_charges",
+        |h,
+         _request,
+         seal,
+         authority,
+         world_id,
+         native,
+         world,
+         cells,
+         room,
+         pin,
+         deps,
+         actor,
+         session,
+         owner,
+         fence,
+         admitted| {
+            wield(
+                &h,
+                if matches!(case, Case::Saved) {
+                    1_000
+                } else {
+                    2
+                },
+            )
+            .await?;
+            step_west(&mut owner, actor, session).await?;
+            assert_eq!(step_west(&mut owner, actor, session).await?, TRADE_CELL);
+            let now = owner.owner_now();
+            let rat = {
+                let mut runtime = owner.runtime.lock().await;
+                let rat = runtime
+                    .realize_native_qualification_spawn(pin.clone(), RAT, RAT_CELL)
+                    .map_err(debug)?
+                    .actor;
+                runtime
+                    .set_test_creature_health(rat, 1_000_000)
+                    .map_err(debug)?;
+                let target = EntityRef {
+                    identity: rat.placement_identity(),
+                    generation: rat.actor_local_generation(),
+                };
+                assert_eq!(
+                    owner.states.attack.lock().await.set_target(
+                        &runtime,
+                        Some(&room),
+                        actor,
+                        session,
+                        now,
+                        Some(target),
+                        1,
+                    ),
+                    AttackIntentDisposition::Ok
+                );
+                rat
+            };
+            let fight = Fight {
+                actor,
+                session,
+                rat,
+                fence,
+            };
+            let outcome = fight_on(&h, &mut owner, fight, case).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            // A failed check still removes its database.
+            let cleanup = h.cleanup().await;
+            outcome?;
+            cleanup
+        }
+    )
+}
+
+/// Test-only custody: the enchanted sword in the hand, with `charges` left.
+async fn wield(h: &Harness, charges: i32) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(
+        crate::durability::item_fee_burn::test_support::item(SWORD, ENCHANTED, "definition-r1", 1),
+    ))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) \
+         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,6,encode($3,'hex')::uuid,encode($3,'hex')::uuid)",
+    )
+    .bind(id(41).as_slice())
+    .bind(id(42).as_slice())
+    .bind(id(SWORD).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision) \
+         VALUES(encode($1,'hex')::uuid,$2,1)",
+    )
+    .bind(id(SWORD).as_slice())
+    .bind(charges)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The charges of the row and how often it was written.
+async fn stored(h: &Harness) -> TestResult<(Option<i64>, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT charges::bigint, state_revision::bigint FROM game_item_timed_states \
+          WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(SWORD).as_slice())
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+async fn definition(h: &Harness) -> TestResult<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT definition_production_key FROM game_item_instances \
+          WHERE item_instance_id=encode($1,'hex')::uuid AND lifecycle=1",
+    )
+    .bind(id(SWORD).as_slice())
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+async fn fight_on(
+    h: &Harness,
+    owner: &mut Owner<'_, '_, '_>,
+    fight: Fight,
+    case: Case,
+) -> TestResult {
+    let session = fight.session;
+    remember(owner, session).await?;
+    // The first swing fills the copies. The clock then reads once what the sword has left.
+    swing(owner, fight).await?;
+    assert!(
+        owner
+            .checkpoint_timed_equipment(fight.actor, session, false)
+            .await
+    );
+    prove(owner).await?;
+    if matches!(case, Case::Empty) {
+        owner.states.timed_items.weapon_charges.turns_into(
+            session,
+            id(SWORD),
+            TimedExpiryTarget {
+                definition: TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: PLAIN.into(),
+                    revision_ref: "definition-r1".into(),
+                },
+                full: None,
+                lit_continuous: false,
+            },
+        );
+    }
+    let unsaved = |owner: &Owner<'_, '_, '_>| {
+        let charges = &owner.states.timed_items.weapon_charges;
+        i64::from(charges.unsaved(session, id(SWORD)))
+    };
+    let before = unsaved(owner);
+    for turn in 0..4 {
+        let (_, swung) = swing(owner, fight).await?;
+        assert_eq!(swung, 0, "swing {turn} writes nothing");
+    }
+    let spent = unsaved(owner);
+    match case {
+        Case::Saved => assert_eq!(spent, before + 4, "one charge for each swing"),
+        Case::LastCharge => assert_eq!(spent, 1),
+        Case::Empty => assert_eq!(spent, 2, "an empty sword has nothing more to lose"),
+    }
+    let (charges, writes) = stored(h).await?;
+    assert_eq!(writes, 1, "no swing wrote the row");
+
+    let stop = CancellationToken::new();
+    stop.cancel();
+    assert_eq!(owner.run_list_saver(&stop).await, RunEnd::Saved);
+    assert_eq!(unsaved(owner), 0);
+    let left = charges.map(|charges| (charges - spent).max(1));
+    assert_eq!(stored(h).await?, (left, 2), "one write for one round");
+
+    assert!(
+        owner
+            .checkpoint_timed_equipment(fight.actor, session, false)
+            .await
+    );
+    let expected = if matches!(case, Case::Empty) {
+        PLAIN
+    } else {
+        ENCHANTED
+    };
+    assert_eq!(definition(h).await?, expected);
+    if matches!(case, Case::Empty) {
+        prove(owner).await?;
+        let worn = owner
+            .worn_equipment(fight.actor, session)
+            .await
+            .ok_or("worn")?;
+        let sword = worn.items.iter().find(|item| item.slot == 6);
+        let sword = sword.ok_or("the plain sword stays in the hand")?;
+        assert_eq!(sword.definition.production_key, PLAIN);
+    }
+    Ok(())
+}

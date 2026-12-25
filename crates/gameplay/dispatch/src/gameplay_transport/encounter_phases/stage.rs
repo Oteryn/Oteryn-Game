@@ -95,6 +95,18 @@ fn mirror_at(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<(u64, u16)>
         .map(|(key, facts)| (key, facts.appearance_id))
 }
 
+/// An object that lies on the tile as a ground Item, such as the vortex that a corrupted
+/// soul leaves behind.
+fn ground_item(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<u16> {
+    let stack =
+        crate::map::view::compose_tile(&map.overlay, &map.facts, tile(local(at))?).ok()??;
+    stack
+        .entries
+        .iter()
+        .map(|entry| entry.facts.appearance_id)
+        .find(|id| ids.contains(id))
+}
+
 /// Run one fight tick against the live room.
 pub(super) fn drive(
     states: &ChannelSpellStates,
@@ -108,8 +120,12 @@ pub(super) fn drive(
     let eject = |runtime: &mut ChannelRuntimeV1, players: Vec<Player>, to| {
         super::eject_room(runtime, cells, players, to)
     };
-    let mirror =
-        |at, ids| bundle(cells).and_then(|map| mirror_at(map, at, ids).map(|found| found.1));
+    let mirror = |at, ids| {
+        let map = bundle(cells)?;
+        mirror_at(map, at, ids)
+            .map(|found| found.1)
+            .or_else(|| ground_item(map, at, ids))
+    };
     run(&Stage {
         inside: &inside,
         dead: &dead,

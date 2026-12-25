@@ -49,3 +49,15 @@ fn party_membership_handles_are_bounded_and_session_scoped()
     assert_eq!(saturated.handles.len(), MAX_HANDLES);
     Ok(())
 }
+
+/// The route repeats a party command that met the busy holder, so it must know this answer.
+#[test]
+fn only_the_unavailable_answer_reads_as_unavailable() -> Result<(), Box<dyn std::error::Error>> {
+    let unavailable = bytes(PartyDisposition::Unavailable).ok_or("unavailable")?;
+    assert!(is_unavailable(&unavailable));
+    assert!(!is_unavailable(
+        &bytes(PartyDisposition::Rejected).ok_or("rejected")?
+    ));
+    assert!(!is_unavailable(&[]));
+    Ok(())
+}

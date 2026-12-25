@@ -1,5 +1,6 @@
 # Allowlist of `impl <seal>::Sealed for T` and `impl PremiumGateOwner for T` sites (file | trait | type).
 # Seals must stay inside the owning crate. Add entries only with CP review.
+apps/game-server/examples/channel_save_load/seed.rs | fresh_source_sealed::Sealed | Readiness
 apps/game-server/src/lifted_tests/auto/bed_sleep_postgres_cases.rs | house_presence_seal::Sealed | FixturePresence
 apps/game-server/src/lifted_tests/party_shared_xp_postgres_tests.rs | fresh_source_sealed::Sealed | Source
 apps/game-server/src/node/runtime_status.rs | fresh_source_sealed::Sealed | Committed

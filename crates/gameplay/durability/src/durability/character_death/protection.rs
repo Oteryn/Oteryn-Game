@@ -1,6 +1,5 @@
 //! Read the latest immutable death outcome under the current admitted session fence.
 use super::*;
-use crate::durability::db::commit_semantic_read;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::player_death_items::audit;
 use oteryn_protocol_oteryn::death_protection::{
@@ -28,14 +27,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if super::super::character_progression::assert_session_fence(
-                        &mut tx, &fence, &node,
+                    if super::super::character_progression::observe_session_fence(
+                        tx, &fence, &node,
                     )
                     .await?
                     .is_err()
@@ -51,7 +46,7 @@ impl DurabilityRoot {
                  WHERE d.character_id=encode($1,'hex')::uuid
                  ORDER BY d.committed_character_revision DESC LIMIT 1"
             )
-                .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
                     let death = match occurrence {
                         Some((occurrence, pvp, kind, respawn_pending)) => {
                             let occurrence =
@@ -61,7 +56,7 @@ impl DurabilityRoot {
                                 .ok()
                                 .and_then(FinalBlowKind::decode)
                                 .ok_or(DurabilityError::InvalidStoredState)?;
-                            match load_receipt(&mut tx, occurrence)
+                            match load_receipt(tx, occurrence)
                                 .await?
                                 .as_ref()
                                 .map(decode_receipt)
@@ -77,7 +72,7 @@ impl DurabilityRoot {
                                                 CharacterProgressionError::RespawnPending,
                                             ));
                                         }
-                                        read_lost_items(&mut tx, occurrence).await?
+                                        read_lost_items(tx, occurrence).await?
                                     } else {
                                         Vec::new()
                                     };
@@ -93,7 +88,6 @@ impl DurabilityRoot {
                         }
                         None => None,
                     };
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(death))
                 })
             })

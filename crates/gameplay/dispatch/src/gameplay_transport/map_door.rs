@@ -8,11 +8,13 @@
 //! next map view update (the connection loop refreshes it every 250 ms and after its own steps);
 //! the overlay stays empty (MAP track packets §1.2), so a commit sends no domain 2 delta.
 
+use super::command_write::current_command;
 use super::connection::{EarnedNotice, UseOutcome};
 use super::world_map::{MapTargetRefusal, MapViewSource, resolve_map_target};
 use crate::content::NativeEntryMovementCells;
 use crate::foundation::{
-    ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
+    ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition,
+    MovementPositionSnapshot,
 };
 use crate::map::boot::BundleMap;
 use crate::map::door::{DoorUse, KeyDoorOpening, KeyDoorOpeningDecision};
@@ -44,16 +46,43 @@ const WORLD_ACTIONS_PER_TURN: u32 = 512;
 /// PR #2771 ANSWER6544165094 exempts the two read-only native panel projections.
 const WHEEL_EX_ACTION_COOLDOWN: std::time::Duration = std::time::Duration::from_millis(490);
 
+/// One running clock: whose it is, when it started and the wire command that started it.
+#[derive(Debug)]
+struct Started<T> {
+    who: T,
+    at: std::time::Duration,
+    command: Option<CommandRef>,
+}
+
+/// Drops the clocks that ran out and tells whether `who` may act: `None` without a running
+/// clock, and otherwise whether the running clock belongs to this same command.
+fn running<T: PartialEq>(
+    clocks: &mut Vec<Started<T>>,
+    who: &T,
+    now: std::time::Duration,
+    cooldown: std::time::Duration,
+    command: Option<CommandRef>,
+) -> Option<bool> {
+    clocks.retain(|clock| now.saturating_sub(clock.at) < cooldown);
+    clocks
+        .iter()
+        .find(|clock| clock.who == *who)
+        .map(|clock| command.is_some() && clock.command == command)
+}
+
 /// The world-interaction admission gate of one Channel (`WORLD_INTERACTION0` §3.4): the
 /// `world_action` cooldown per actor, started at admission and kept after a refused act, and the
 /// per-owner-turn cap. A refused act is `EXHAUSTED`, queues nothing and changes nothing.
+///
+/// A command that met a busy database is parked and runs again from its start. It is still the
+/// one act that was admitted, so the clocks that it started itself do not refuse it.
 #[derive(Debug, Default)]
 pub struct WorldActionGate {
-    started: Vec<(ExactActorRef, std::time::Duration)>,
-    use_with_started: Vec<(ExactActorRef, std::time::Duration)>,
+    started: Vec<Started<ExactActorRef>>,
+    use_with_started: Vec<Started<ExactActorRef>>,
     /// One shared ExAction clock for a session's fresh Wheel and Atelier mutations.
     /// Kept separate from the existing 200 ms world-action and jewelry clocks.
-    wheel_mutations: Vec<(crate::foundation::GameSessionId, std::time::Duration)>,
+    wheel_mutations: Vec<Started<GameSessionId>>,
     /// D3: necklace and ring equip clocks are independent of ordinary actions.
     jewelry: Vec<(ExactActorRef, u8, std::time::Duration)>,
     /// Interactions admitted since the owner's current turn began ([`Self::begin_turn`]).
@@ -69,12 +98,21 @@ impl WorldActionGate {
         session: crate::foundation::GameSessionId,
         now: std::time::Duration,
     ) -> bool {
-        self.wheel_mutations
-            .retain(|(_, at)| now.saturating_sub(*at) < WHEEL_EX_ACTION_COOLDOWN);
-        if self.wheel_mutations.iter().any(|(who, _)| *who == session) {
-            return false;
+        let command = current_command();
+        if let Some(own) = running(
+            &mut self.wheel_mutations,
+            &session,
+            now,
+            WHEEL_EX_ACTION_COOLDOWN,
+            command,
+        ) {
+            return own;
         }
-        self.wheel_mutations.push((session, now));
+        self.wheel_mutations.push(Started {
+            who: session,
+            at: now,
+            command,
+        });
         true
     }
 
@@ -94,8 +132,8 @@ impl WorldActionGate {
         } else {
             self.started
                 .iter()
-                .find(|(who, _)| *who == actor)
-                .map(|(_, at)| *at)
+                .find(|clock| clock.who == actor)
+                .map(|clock| clock.at)
         }?;
         (at + WORLD_ACTION_COOLDOWN)
             .checked_sub(now)
@@ -115,10 +153,14 @@ impl WorldActionGate {
             });
             self.jewelry.push((actor, slot, now));
         } else {
-            self.started.retain(|(who, at)| {
-                now.saturating_sub(*at) < WORLD_ACTION_COOLDOWN && *who != actor
+            self.started.retain(|clock| {
+                now.saturating_sub(clock.at) < WORLD_ACTION_COOLDOWN && clock.who != actor
             });
-            self.started.push((actor, now));
+            self.started.push(Started {
+                who: actor,
+                at: now,
+                command: None,
+            });
         }
     }
 
@@ -135,30 +177,49 @@ impl WorldActionGate {
         actor: ExactActorRef,
         now: std::time::Duration,
     ) -> bool {
-        self.use_with_started
-            .retain(|(_, at)| now.saturating_sub(*at) < WORLD_USE_WITH_COOLDOWN);
-        if self.use_with_started.iter().any(|(who, _)| *who == actor)
-            || self.admitted >= WORLD_ACTIONS_PER_TURN
-        {
-            return false;
-        }
-        self.admitted += 1;
-        self.use_with_started.push((actor, now));
-        true
-    }
-
-    /// Admits one `USE` of `actor` at owner-clock time `now`, or refuses it.
-    pub fn admit(&mut self, actor: ExactActorRef, now: std::time::Duration) -> bool {
-        self.started
-            .retain(|(_, at)| now.saturating_sub(*at) < WORLD_ACTION_COOLDOWN);
-        if self.started.iter().any(|(who, _)| *who == actor) {
-            return false;
+        let command = current_command();
+        if let Some(own) = running(
+            &mut self.use_with_started,
+            &actor,
+            now,
+            WORLD_USE_WITH_COOLDOWN,
+            command,
+        ) {
+            return own;
         }
         if self.admitted >= WORLD_ACTIONS_PER_TURN {
             return false;
         }
         self.admitted += 1;
-        self.started.push((actor, now));
+        self.use_with_started.push(Started {
+            who: actor,
+            at: now,
+            command,
+        });
+        true
+    }
+
+    /// Admits one `USE` of `actor` at owner-clock time `now`, or refuses it.
+    pub fn admit(&mut self, actor: ExactActorRef, now: std::time::Duration) -> bool {
+        let command = current_command();
+        if let Some(own) = running(
+            &mut self.started,
+            &actor,
+            now,
+            WORLD_ACTION_COOLDOWN,
+            command,
+        ) {
+            return own;
+        }
+        if self.admitted >= WORLD_ACTIONS_PER_TURN {
+            return false;
+        }
+        self.admitted += 1;
+        self.started.push(Started {
+            who: actor,
+            at: now,
+            command,
+        });
         true
     }
 }
@@ -1067,6 +1128,53 @@ mod tests {
         assert!(gate.admit_wheel_mutation(session, us(1_490_000)));
         assert!(!gate.admit_wheel_mutation(session, us(1_979_999)));
         assert!(gate.admit_wheel_mutation(session, us(1_980_000)));
+    }
+
+    #[test]
+    fn a_repeated_command_passes_the_clock_that_it_started_itself() {
+        use super::super::{PendingCommand, with_command_identity};
+        use crate::foundation::GameSessionId;
+        use std::time::Duration;
+        let (_runtime, actor, _) = runtime_beside_the_door();
+        let mut bytes = [1; 16];
+        bytes[6] = 0x70;
+        bytes[8] = 0x80;
+        let session = GameSessionId::decode(&bytes).expect("session");
+        let command = |command_id| {
+            PendingCommand::from_wire(
+                session,
+                oteryn_protocol_oteryn::ClientCommandView {
+                    command_id,
+                    command_type: 1,
+                    payload: &[],
+                },
+            )
+            .expect("command")
+        };
+        let ms = Duration::from_millis;
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime")
+            .block_on(async {
+                let mut gate = WorldActionGate::default();
+                for (id, at, admitted) in [(1, 1_000, true), (1, 1_020, true), (2, 1_040, false)] {
+                    let answers = with_command_identity(command(id), async {
+                        [
+                            gate.admit(actor, ms(at)),
+                            gate.admit_use_with(actor, ms(at)),
+                            gate.admit_wheel_mutation(session, ms(at)),
+                        ]
+                    })
+                    .await;
+                    assert_eq!(answers, [admitted; 3], "command {id} at {at}");
+                }
+                assert_eq!(
+                    gate.admitted, 2,
+                    "a repeat takes no further share of the turn"
+                );
+                // Without an identity nobody passes a running clock.
+                assert!(!gate.admit(actor, ms(1_050)));
+            });
     }
 
     #[test]

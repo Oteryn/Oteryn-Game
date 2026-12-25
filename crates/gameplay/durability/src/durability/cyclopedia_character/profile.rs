@@ -1,6 +1,5 @@
 //! Identity, friend or VIP consent, and profile facts share one fenced read.
 use super::*;
-use crate::durability::db::commit_semantic_read;
 use oteryn_protocol_oteryn::cyclopedia_character::{Badge, profile::Profile};
 const PROFILE_VISIBLE_SQL: &str = "SELECT $1=$2 OR EXISTS(
     SELECT 1 FROM game_character_roots v
@@ -42,22 +41,19 @@ impl DurabilityRoot {
     ) -> Result<Profile, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline| Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if super::super::character_progression::assert_item_only_fence(&mut tx,&viewer_fence,&node).await?.is_err() { return Ok(Err(CharacterAuthorityError::Rejected)); }
-            let allowed=profile_visible(&mut tx,viewer_fence.character_id,target).await?;
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            if super::super::character_progression::observe_item_only_fence(tx,&viewer_fence,&node).await?.is_err() { return Ok(Err(CharacterAuthorityError::Rejected)); }
+            let allowed=profile_visible(tx,viewer_fence.character_id,target).await?;
             if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
-            let Some(name)=sqlx::query_scalar::<_,String>("SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(target.as_bytes().as_slice()).fetch_optional(&mut *tx).await? else { return Ok(Err(CharacterAuthorityError::Rejected)); };
-            let ids = visible_badge_ids(&mut tx, target, target == viewer_fence.character_id).await?;
+            let Some(name)=sqlx::query_scalar::<_,String>("SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(target.as_bytes().as_slice()).fetch_optional(&mut **tx).await? else { return Ok(Err(CharacterAuthorityError::Rejected)); };
+            let ids = visible_badge_ids(tx, target, target == viewer_fence.character_id).await?;
             let mut badges=Vec::new();
             for id in ids { let Some(badge)=u8::try_from(id).ok().and_then(Badge::from_id) else { return Ok(Err(CharacterAuthorityError::Rejected)); }; badges.push(badge); }
-            let rows=sqlx::query(INSPECTION_SQL).bind(target.as_bytes().as_slice()).fetch_all(&mut *tx).await?;
+            let rows=sqlx::query(INSPECTION_SQL).bind(target.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
             let equipment=rows.iter().map(|row| Ok(EquippedItem {slot:narrow(i64::from(row.try_get::<i16,_>("slot")?))?,definition:row.try_get("definition_production_key")?,quantity:narrow(row.try_get("quantity")?)?})).collect::<Result<Vec<_>,sqlx::Error>>()?;
             let profile=Profile {character:*target.as_bytes(),name,badges,equipment};
             if profile.encode().is_err() { return Ok(Err(CharacterAuthorityError::Rejected)); }
-            commit_semantic_read(tx,deadline).await?; Ok(Ok(profile))
+            Ok(Ok(profile))
         })).await?
     }
 }

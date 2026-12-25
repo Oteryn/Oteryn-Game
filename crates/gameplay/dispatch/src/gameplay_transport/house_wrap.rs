@@ -276,8 +276,11 @@ pub(super) async fn execute(
         .await
     {
         Ok(target) => target,
-        Err(_) => {
-            super::command_write::record_read_failed();
+        Err(error) => {
+            // The route tells a recorded failed read as busy.
+            if super::database_unreadable(&error) {
+                super::command_write::record_read_failed();
+            }
             return refuse(wire::Refusal::Stale);
         }
     };
@@ -461,6 +464,9 @@ pub(super) async fn execute(
             | DurabilityError::Database(_)
             | DurabilityError::InvalidStoredState => {
                 record_failure(stage, "refused", &error);
+                if super::database_unreadable(&error) {
+                    super::command_write::record_read_failed();
+                }
                 refuse(wire::Refusal::Stale)
             }
             _ => {

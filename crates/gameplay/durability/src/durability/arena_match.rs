@@ -466,7 +466,8 @@ pub(super) async fn load_state(
     read_state(tx, fence, true).await
 }
 
-async fn read_state(
+/// The stored match, locked for its writer or read from the snapshot of a look.
+pub(super) async fn read_state(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,
     lock: bool,

@@ -46,12 +46,12 @@ struct Add {
 }
 
 #[derive(Debug)]
-struct Hit {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    amount: u32,
-    kind: PlayerHitKind,
-    occurrence: String,
+pub(super) struct Hit {
+    pub(super) actor: ExactActorRef,
+    pub(super) session: GameSessionId,
+    pub(super) amount: u32,
+    pub(super) kind: PlayerHitKind,
+    pub(super) occurrence: String,
 }
 
 /// Scarlett Etzel's armor, mirrors and damage lock.
@@ -980,6 +980,10 @@ impl Registry {
     ) -> Option<(u64, Vec<Cue>, Feedback)> {
         let mut active = self.active.lock().ok()?;
         active.iter_mut().find_map(|phase| {
+            if let Fight::BossRoom(fight) = &mut phase.fight {
+                return (fight.is_current(runtime) && fight.use_object(player, at, appearance))
+                    .then(|| (phase.key, Vec::new(), Vec::new()));
+            }
             let Fight::GraveDanger(fight) = &mut phase.fight else {
                 return None;
             };
@@ -1053,6 +1057,7 @@ pub(super) fn dispatch_hits(
     let hits: Vec<Hit> = registry
         .iter_mut()
         .filter_map(|phase| match &mut phase.fight {
+            Fight::BossRoom(fight) => Some(std::mem::take(&mut fight.hits)),
             Fight::GraveDanger(fight) => Some(std::mem::take(&mut fight.hits)),
             _ => None,
         })
@@ -1079,7 +1084,7 @@ pub(super) fn dispatch_hits(
     }
 }
 
-fn transform(
+pub(super) fn transform(
     runtime: &mut ChannelRuntimeV1,
     actor: ExactActorRef,
     creature: &str,
@@ -1095,7 +1100,7 @@ fn boss_health(runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> Result<i64, 
 }
 
 /// Move a creature when the tile is walkable and free.
-fn relocate(
+pub(super) fn relocate(
     runtime: &mut ChannelRuntimeV1,
     stage: &Stage<'_>,
     actor: ExactActorRef,
@@ -1223,7 +1228,7 @@ fn scatter_offsets(radius: i32) -> Vec<(i32, i32)> {
 }
 
 /// SplitMix64 finalizer for the fight's unpredictable choices.
-fn mix(value: u64) -> u64 {
+pub(super) fn mix(value: u64) -> u64 {
     let mut x = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);

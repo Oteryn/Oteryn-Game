@@ -58,7 +58,7 @@ fn defence_draws_within_its_bounds_and_never_below_zero() {
 }
 
 #[test]
-fn weapon_only_defence_uses_base_value() {
+fn weapon_only_defence_adds_the_extra_defence() {
     let world = oteryn_protocol_oteryn::WorldId::decode(&[
         1, 144, 0, 0, 0, 8, 112, 0, 128, 0, 0, 0, 0, 0, 0, 8,
     ])
@@ -70,7 +70,7 @@ fn weapon_only_defence_uses_base_value() {
             world, &manifest,
         );
     for (key, value, skill_index) in [
-        ("oteryn:item.tibia.i3264", 12, 2),
+        ("oteryn:item.tibia.i3264", 13, 2),
         ("oteryn:item.tibia.i10392", 22, 2),
         ("oteryn:item.tibia.i10406", 15, 3),
         ("oteryn:item.tibia.i21176", 18, 3),
@@ -90,4 +90,26 @@ fn weapon_only_defence_uses_base_value() {
             "{key}",
         );
     }
+    let bow = hand_defence(&native, constants(), |slot| {
+        (slot == 6).then_some(("oteryn:item.tibia.i3350", "definition-r1"))
+    })
+    .expect("bow");
+    assert_eq!(
+        (bow.source, bow.value, bow.skill_index),
+        (DefenceSource::WeaponWithoutDefence, 0, Some(4))
+    );
+    // player.cpp:685: a weapon without defence scales by 0.15, one with defence by 0.146.
+    let bounds = |source| {
+        let hand = HandDefence {
+            source,
+            value: 100,
+            skill_index: Some(4),
+        };
+        player_defence_bounds(constants(), hand, 100, FightMode::Offensive, false)
+    };
+    assert_eq!(
+        bounds(DefenceSource::WeaponWithoutDefence),
+        Some((204, 408))
+    );
+    assert_eq!(bounds(DefenceSource::Weapon), Some((198, 397)));
 }

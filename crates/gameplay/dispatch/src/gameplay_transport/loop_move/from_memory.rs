@@ -449,7 +449,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The last picture may be a moment old, so memory uses only half of each limit.
         let cell = ground_cell(to.x, to.y, to.floor);
         let unsaved = journal.unsaved_drops();
-        let corpses = journal.unsaved_corpses();
         let lying = ground
             .overlay()
             .tile(tile)
@@ -458,7 +457,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .filter(|drop| drop.item.ground.spatial_position == cell)
                 .count()
-            + corpses.iter().filter(|corpse| corpse.cell == cell).count();
+            + journal
+                .unsaved_corpses()
+                .iter()
+                .filter(|corpse| corpse.cell == cell)
+                .count()
+            + journal.held_on_cell(&cell);
+        // A tile that may be too full for a player is left to the owner, which counts it.
+        let stored = ground
+            .overlay()
+            .tile(tile)
+            .map_or(0, |tile| tile.added().len());
+        let items = items_on_tile(ground.overlay(), &ground.facts(&map.facts), to)?;
+        if items + lying.saturating_sub(stored) > TILE_ITEMS_MAX {
+            return None;
+        }
         let all = ground.ordinals.len() + unsaved.len();
         if ground.overlay().base().digest() != base.digest()
             || lying >= GROUND_CELL_ROOT_LIMIT / 2

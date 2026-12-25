@@ -423,7 +423,7 @@ fn every_writer_that_the_server_starts_asks_the_list() -> std::io::Result<()> {
     assert_eq!(
         alone,
         BTreeSet::from([
-            // A trade is a command of a player.
+            // Beside its `commit_first` of both traders.
             "player_trade/command.rs",
             // Beside its `commit_first`.
             "pvp_death.rs",

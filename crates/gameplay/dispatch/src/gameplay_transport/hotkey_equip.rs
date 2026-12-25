@@ -45,8 +45,8 @@ pub(super) enum RejectionStage {
 }
 
 impl RejectionStage {
-    pub(super) fn log(self, command_id: u64) {
-        let stage = match self {
+    pub(super) fn token(self) -> &'static str {
+        match self {
             Self::Payload => "payload",
             Self::Throttled => "throttled",
             Self::InputUnavailable => "input_unavailable",
@@ -71,7 +71,11 @@ impl RejectionStage {
             Self::EquipmentCommandId => "equipment_command_id",
             Self::EquipmentRequest => "equipment_request",
             Self::EquipmentCommit => "equipment_commit",
-        };
+        }
+    }
+
+    pub(super) fn log(self, command_id: u64) {
+        let stage = self.token();
         super::operator_event(&format!(
             "event=hotkey_equip_rejected stage={stage} command_id={command_id}"
         ));

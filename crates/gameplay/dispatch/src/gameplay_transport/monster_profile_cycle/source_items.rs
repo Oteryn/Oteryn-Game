@@ -33,10 +33,8 @@ fn sources<'a>(
                 .current_live_creature_identity(proposal.issuer)
                 .ok()?;
             let record = native
-                .creature_profiles()
-                .records
-                .iter()
-                .find(|record| record.profile.target.key.as_bytes() == identity)?;
+                .creature_records(std::str::from_utf8(identity).ok()?)
+                .next()?;
             native.source_item_ability(&record.profile.target, &proposal.ability)?;
             Some((&record.profile.target, proposal))
         })

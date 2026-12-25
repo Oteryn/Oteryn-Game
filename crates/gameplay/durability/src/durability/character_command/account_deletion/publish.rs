@@ -1,3 +1,4 @@
+use crate::durability::runtime_scope_assignment::observe_current_incarnation;
 use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::native_admission_source::{account_closure::Publication, descriptor::Operation};
@@ -295,11 +296,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let p = p.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
-   let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
-   if !prove_current_incarnation(&mut tx,&p).await?{return Err(DurabilityError::Unavailable);}
+        self.run_look_in_turn(recovery, move |tx|Box::pin(async move{
+   if !observe_current_incarnation(tx,&p).await?{return Err(DurabilityError::Unavailable);}
    let rows=sqlx::query("SELECT s.game_session_id::text,s.runtime_scope_kind,s.runtime_scope_world_id::text,s.runtime_scope_channel_id::text,s.runtime_scope_instance_id::text FROM game_durability_reconnect_sessions s JOIN game_account_closure_members m ON m.character_id=s.character_id JOIN game_account_closures c ON c.account_id=m.account_id AND c.close_operation_id=m.close_operation_id JOIN game_runtime_scope_assignments r ON r.scope_kind=s.runtime_scope_kind AND r.world_id=s.runtime_scope_world_id AND r.channel_id IS NOT DISTINCT FROM s.runtime_scope_channel_id AND (CASE WHEN r.scope_kind=2 THEN game_house_scope_instance_id(r.world_id,r.house_key) ELSE NULL END) IS NOT DISTINCT FROM s.runtime_scope_instance_id AND r.state=1 WHERE c.state IN('CLOSING','CANCELLING') AND m.step=0 AND s.session_state=3 AND s.character_lease_generation=(SELECT max(s2.character_lease_generation) FROM game_durability_reconnect_sessions s2 WHERE s2.character_id=s.character_id) AND r.world_id=encode($1,'hex')::uuid AND (r.scope_kind=2 OR r.channel_id=encode($2,'hex')::uuid) AND r.holder_node_id=$3::uuid AND r.holder_registration_revision=$4::numeric AND NOT EXISTS(SELECT 1 FROM game_account_closure_offline o WHERE o.game_session_id=s.game_session_id) ORDER BY s.game_session_id LIMIT 32")
-    .bind(scope.0.as_slice()).bind(scope.1.as_slice()).bind(uuid_string(p.fact().node_id().as_bytes())).bind(p.fact().registration_revision().to_string()).fetch_all(&mut *tx).await?;
+    .bind(scope.0.as_slice()).bind(scope.1.as_slice()).bind(uuid_string(p.fact().node_id().as_bytes())).bind(p.fact().registration_revision().to_string()).fetch_all(&mut **tx).await?;
    let mut sessions=Vec::with_capacity(rows.len());
    for row in rows {
     let world=crate::foundation::WorldId::decode(&uuid_text(&row.try_get::<String,_>("runtime_scope_world_id")?)?).map_err(|_|DurabilityError::InvalidStoredState)?;
@@ -310,7 +310,7 @@ impl DurabilityRoot {
     };
     sessions.push((uuid_text(&row.try_get::<String,_>("game_session_id")?)?,scope));
    }
-   commit_semantic_read(tx,deadline).await?;Ok(sessions)
+   Ok(sessions)
   })).await
     }
 }
@@ -332,10 +332,9 @@ impl DurabilityRoot {
         let recovery = a
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
+        self.run_look_in_turn(recovery, move |tx|Box::pin(async move{
    use prost::Message;
-   let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
-   let rows=sqlx::query("SELECT event_id::text,envelope,payload_sha256 FROM game_account_closure_audit_outbox WHERE publication_state=1 ORDER BY occurred_at,game_account_closure_audit_outbox.event_id LIMIT $1").bind(i64::from(limit)).fetch_all(&mut *tx).await?;
+   let rows=sqlx::query("SELECT event_id::text,envelope,payload_sha256 FROM game_account_closure_audit_outbox WHERE publication_state=1 ORDER BY occurred_at,game_account_closure_audit_outbox.event_id LIMIT $1").bind(i64::from(limit)).fetch_all(&mut **tx).await?;
    let mut events=Vec::with_capacity(rows.len());
    for row in rows {
     let event_id=uuid_text(row.try_get("event_id")?)?;let envelope:Vec<u8>=row.try_get("envelope")?;
@@ -344,7 +343,7 @@ impl DurabilityRoot {
     if decoded.event_id!=event_id||decoded.event_type_id!=7||decoded.event_schema_revision!=1||decoded.payload_sha256!=hash||Sha256::digest(&decoded.payload).as_slice()!=hash {return Err(DurabilityError::InvalidStoredState);}
     events.push(AuditDelivery{event_id,envelope});
    }
-   commit_semantic_read(tx,deadline).await?;Ok(events)
+   Ok(events)
   })).await
     }
     pub async fn acknowledge_account_closure_audit(

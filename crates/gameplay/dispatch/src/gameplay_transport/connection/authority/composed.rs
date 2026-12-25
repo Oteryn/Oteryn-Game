@@ -1301,6 +1301,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         view: &item_view::SessionItemView,
     ) -> Option<item_view::InventoryItems> {
+        if let Some(known) =
+            item_ref_admission::join_inventory_from_memory(self, actor, admitted, view).await
+        {
+            return Some(known);
+        }
         // A resumed session may have actions that are not saved yet.
         if !self.save_drops_near(admitted.game_session_id).await {
             return None;
@@ -2322,6 +2327,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => None,
         };
+        // The tool proves its corpse by the stored rows.
+        if let Some(corpse) = corpse
+            && !self.states.corpse_is_stored(corpse).await
+        {
+            return Ok(Some(UseOutcome::rejected()));
+        }
         if corpse.is_some() || matches!(source, Some(item_view::ItemKey::Instance(_))) {
             return self
                 .use_carried_quest_item(actor, command, &intent, source, corpse, views, false)
@@ -2407,6 +2418,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 .use_event_item_impl(actor, command, intent, source, visible_target)
                 .await
                 .map_err(legacy_error);
+        }
+        // One pass answers for all owners below. A holder that is busy to the end parks the
+        // command, as the first receipt read of a USE always did.
+        if let Err(error) = self.admit_carried_use(command, source).await {
+            crate::gameplay_transport::command_write::record_prewrite_read_error(&error);
+            return Ok(Some(UseOutcome::rejected()));
         }
         if let Some(outcome) = self
             .use_dream_catcher(actor, command, &intent, source, visible_target)

@@ -11,11 +11,11 @@ drain due	crates/gameplay/durability/src/durability/item_loop_move/floor_transfo
 drain elemental altar boss unit	crates/gameplay/dispatch/src/gameplay_transport/loop_move/elemental_arrival.rs:49	Needs two authorized altar realizations and visible boss spawn results.
 drain native activity attempts	crates/gameplay/dispatch/src/gameplay_transport/native_activity/replay.rs:107	Needs two native attempts with independently controlled admission receipts.
 drain source house dispositions	crates/gameplay/dispatch/src/gameplay_transport/house_move_out.rs:112	Needs two House disposition records and separate custody receipts.
-drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:339	Needs two due parties and observable expiry under refusal.
+drain source party deadlines bounded	crates/gameplay/dispatch/src/gameplay_transport/source_item_cycle.rs:343	Needs two due parties and observable expiry under refusal.
 due	crates/admin/agent/src/store/reconcile.rs:77	Needs an admin journal fixture with two operations and an observable retry clock.
 durability lost commit	crates/gameplay/durability/src/durability/db/write_lanes.rs:270	Waits for the server process of one lost commit to end and takes no queued rows. Needs two lost commits with separately ended server processes.
 durability shared group return	crates/gameplay/durability/src/durability/db/write_lanes.rs:190	Returns the one holder of a finished group once and takes no queued rows. Needs a holder return that fails while the next group waits.
-edit guest	crates/gameplay/durability/src/durability/guild_chat/guests.rs:151	Edits one Guild chat guest for one request; SKIP LOCKED skips a target holding its own session fence. No scheduled worker case covers it.
+edit guest	crates/gameplay/durability/src/durability/guild_chat/guests.rs:149	Edits one Guild chat guest for one request; SKIP LOCKED skips a target holding its own session fence. No scheduled worker case covers it.
 freeze	crates/gameplay/durability/src/durability/server_save_sweep.rs:606	Censuses one Channel Ground sweep within one server-save occurrence. Needs a caller-level recovery case.
 evaluate stored skull	crates/gameplay/durability/src/durability/pvp_skull_storage.rs:8	Evaluates a player skull history at one read cut. Needs an owning caller fixture.
 grizzly boss pass	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:27	Needs two Grizzly lifecycle phases with independently observable results.
@@ -26,7 +26,7 @@ monster turn facts	crates/gameplay/dispatch/src/gameplay_transport/monster_profi
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:846	Needs a scripted signed Platform stream spanning a refusal and a later page.
 produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:552	Builds a single Forge output plan. No separate queued consumer drives this function.
 publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:226	Needs two activity owners and a durable publication observer.
-read bazaar audit	crates/gameplay/durability/src/durability/bazaar/audit.rs:41	Needs two retained audit envelopes and a production acknowledgement consumer.
+read bazaar audit	crates/gameplay/durability/src/durability/bazaar/audit.rs:49	Needs two retained audit envelopes and a production acknowledgement consumer.
 read extra sources	crates/gameplay/durability/src/durability/highscore_snapshot.rs:619	Needs eligible and refused supplementary source records in one snapshot cut.
 read paid scroll scenes	crates/gameplay/durability/src/durability/quest_world_callback/paid_projection.rs:147	Reads scenes for a single projection. Needs a composed pagination case.
 read phosphorus	crates/gameplay/durability/src/durability/highscore_snapshot.rs:898	Needs mixed character source rows under the Phosphorus category.
@@ -53,6 +53,6 @@ unacknowledged lineage	crates/gameplay/durability/src/durability/activity_handof
 verify	crates/gameplay/durability/src/durability/offline_training_state.rs:109	Validates one Character offline-training chain. Needs a caller-level recovery case.
 verify all character proficiency histories	crates/gameplay/durability/src/durability/character_authority.rs:1729	Walks proficiency histories within one authority validation. Needs a caller-level recovery case.
 verify character audit payloads	crates/gameplay/durability/src/durability/character_authority.rs:1691	Walks an audit cut within one authority validation. Needs a caller-level recovery case.
-verify familiar chain	crates/gameplay/durability/src/durability/character_familiar.rs:1089	Validates one Character familiar chain. Needs a caller-level recovery case.
-verify familiar group	crates/gameplay/durability/src/durability/spell_familiar_group.rs:256	Validates one familiar group history. Needs a caller-level recovery case.
-verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3362	Validates one spell item history. Needs a caller-level recovery case.
+verify familiar chain	crates/gameplay/durability/src/durability/character_familiar.rs:1090	Validates one Character familiar chain. Needs a caller-level recovery case.
+verify familiar group	crates/gameplay/durability/src/durability/spell_familiar_group.rs:250	Validates one familiar group history. Needs a caller-level recovery case.
+verify spell item chain	crates/gameplay/durability/src/durability/spell_item_transaction.rs:3442	Validates one spell item history. Needs a caller-level recovery case.

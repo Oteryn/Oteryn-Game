@@ -1,7 +1,4 @@
-use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::super::db::{
-    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
-};
+use super::super::character_authority::ReconciledCharacterAuthority;
 use super::super::item_transfer::CurrentCharacterItemFence;
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
@@ -43,29 +40,18 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if !super::fence::assert_house_inventory_fence(
-                        &mut tx,
-                        &node,
-                        &fence,
-                        origin_channel,
-                    )
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if !super::fence::observe_house_inventory_fence(tx, &node, &fence, origin_channel)
                     .await?
-                    {
-                        return Err(DurabilityError::InvalidStoredState);
-                    }
-                    let result = read_house_hirelings_in_transaction(&mut tx, &fence).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(result)
-                })
+                {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                let result = read_house_hirelings_in_transaction(tx, &fence).await?;
+                Ok(result)
             })
-            .await
+        })
+        .await
     }
 
     pub async fn read_owned_hirelings(

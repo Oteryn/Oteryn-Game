@@ -783,7 +783,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.root
                 .with_background_operation(self.root.vintage_potion_bonus(self.world_id))
                 .await,
-            self.root.colours_potion_bonus(self.world_id, at).await,
+            self.root
+                .with_background_operation(self.root.colours_potion_bonus(self.world_id, at))
+                .await,
         ) else {
             return;
         };
@@ -824,7 +826,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Domain 9 from memory. The copy has no equipment slots, so the worn items have those of the
-    /// worn copy, and without one they keep the slots that `view` shows; when the two do not hold the same items the stored rows decide.
+    /// worn copy, and without one they keep the slots that `view` shows; when the two do not hold
+    /// the same items the stored rows decide.
     pub(in crate::gameplay_transport) async fn inventory_from_memory(
         &self,
         game_session: GameSessionId,
@@ -841,16 +844,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // An equip in memory is newer than the view.
         let worn = self.states.owner_copies.worn(game_session);
-        let slot = |item: [u8; 16]| match &worn {
-            Some(worn) => {
-                let mut items = worn.equipment().items.iter();
-                let worn = items.find(|worn| worn.item_instance_id == item)?;
-                wire_slot(worn.slot)
-            }
-            None => view.equipped_slot(&ItemKey::Instance(item)),
-        };
-        let holds = worn.as_ref().map(|worn| worn.equipment().items.len());
-        let shown = index.and_then(|index| shown_inventory(&copy, index, view, (&slot, holds)));
+        let shown = index.and_then(|index| shown_with_worn(&copy, index, view, worn.as_deref()));
         if let Some(shown) = shown {
             return Remembered::Known(shown);
         }
@@ -865,6 +859,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Remembered::Behind
         }
+    }
+
+    /// Domain 9 for the first picture of a joined session, when memory holds all of it. Unsaved
+    /// actions are in the copy, so nothing waits for their save. `None`: the stored rows decide.
+    pub(in crate::gameplay_transport) fn joined_from_memory(
+        &self,
+        fence: &CurrentCharacterItemFence,
+        index: &crate::content::item_ref::ItemDefinitionIndex,
+        view: &SessionItemView,
+    ) -> Option<InventoryItems> {
+        let (journal, session) = self.journal_of(fence)?;
+        let copy = journal.carried(session)?;
+        let worn = self.states.owner_copies.worn(session.game_session);
+        // The slots that a resumed view remembers may be older than the copy.
+        if view.equip_drop() && worn.is_none() {
+            return None;
+        }
+        shown_with_worn(&copy, index, view, worn.as_deref())
     }
 
     /// Before a stored fact about a carried item is only read: what the player did before is
@@ -912,6 +924,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Remembered::Behind
         }
     }
+}
+
+/// [`shown_inventory`] with the slots of the worn copy, or without one those that `view` shows.
+fn shown_with_worn(
+    copy: &ItemUseInventory,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    view: &SessionItemView,
+    worn: Option<&crate::durability::character_equipment::MovementEquipmentSnapshot>,
+) -> Option<InventoryItems> {
+    let slot = |item: [u8; 16]| match worn {
+        Some(worn) => {
+            let mut items = worn.equipment().items.iter();
+            let worn = items.find(|worn| worn.item_instance_id == item)?;
+            wire_slot(worn.slot)
+        }
+        None => view.equipped_slot(&ItemKey::Instance(item)),
+    };
+    let holds = worn.map(|worn| worn.equipment().items.len());
+    shown_inventory(copy, index, view, (&slot, holds))
 }
 
 fn shown_inventory(

@@ -647,6 +647,9 @@ pub struct QuestAdmission {
     /// An obligation attempt failed without an outcome: request the pending obligations again
     /// after the backoff (at most once a minute, §5.4).
     pub retry: bool,
+    /// The database did not answer the load, which says nothing about the quest state: a copy
+    /// the session already has stays, and the load is due again soon.
+    pub unread: bool,
 }
 
 /// The admission step of fresh admission and resume: load the Character's tracks, quest states
@@ -684,19 +687,27 @@ pub async fn admit_character_quest_state_with<G: grizzly::GrizzlyPremiumGate>(
     premium: &G,
     makeshift_recovery: bool,
 ) -> QuestAdmission {
-    let Ok(mut copy) = root
+    let mut copy = match root
         .read_character_quest_state(authority, fence.character_id)
         .await
-    else {
-        return QuestAdmission {
-            copy: None,
-            retry: false,
-        };
+    {
+        Ok(copy) => copy,
+        Err(error) => {
+            return QuestAdmission {
+                copy: None,
+                retry: false,
+                unread: matches!(
+                    error,
+                    CharacterProgressionError::Unavailable(ref cause)
+                        if !matches!(cause, DurabilityError::InvalidStoredState)
+                ),
+            };
+        }
     };
     if let Some(catalogue) = catalogue
         && copy.read_tracks(catalogue).is_none()
     {
-        return QuestAdmission { copy: None, retry: false };
+        return QuestAdmission { copy: None, retry: false, unread: false };
     }
     match request_pending_obligations(
         sequencer,
@@ -714,10 +725,12 @@ pub async fn admit_character_quest_state_with<G: grizzly::GrizzlyPremiumGate>(
         Some(retry) => QuestAdmission {
             copy: Some(copy),
             retry,
+            unread: false,
         },
         None => QuestAdmission {
             copy: None,
             retry: false,
+            unread: false,
         },
     }
 }
