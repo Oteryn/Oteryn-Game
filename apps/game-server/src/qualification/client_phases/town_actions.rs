@@ -123,6 +123,68 @@ pub(super) fn offset(at: TilePos, dx: i16, dy: i16) -> Option<TilePos> {
     })
 }
 
+/// A place beside one of these authored points where nothing narrows the cave, so neither of two
+/// members bars the other's way to the creature that comes to them.
+pub(super) fn open_beside(world: &BundleWorld, points: &[(TilePos, u32)], at: TilePos) -> bool {
+    points.iter().any(|(point, _)| {
+        at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 3
+    }) && (-1..=1).all(|dy| {
+        (-1..=1).all(|dx| {
+            offset(at, dx, dy).is_some_and(|at| {
+                world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
+            })
+        })
+    })
+}
+
+/// The open place under this town with the fewest authored creatures in view. The sewer way to
+/// the nearest one leads through a corridor full of rats, which starting members fight one by one.
+pub(super) fn quiet_meeting_place(
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> Option<TilePos> {
+    let points = full_row_p05::spawn_points(spawns, creature);
+    let crowd = |at: TilePos| {
+        spawns
+            .sources
+            .iter()
+            .filter(|source| source.floor == at.floor)
+            .flat_map(|source| &source.points)
+            .filter(|point| at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 8)
+            .count()
+    };
+    let mut places = BTreeMap::new();
+    for (point, _) in &points {
+        // Native floors fall with depth.
+        if point.floor != TOWN.floor - 1 || apart_from(*point, TOWN) > 40 {
+            continue;
+        }
+        for (dx, dy) in (-3..=3).flat_map(|dy| (-3..=3).map(move |dx| (dx, dy))) {
+            if let Some(at) = offset(*point, dx, dy)
+                && open_beside(world, &points, at)
+            {
+                places.insert(at, crowd(at));
+            }
+        }
+    }
+    let crowds: std::collections::BTreeSet<_> = places.values().copied().collect();
+    // Only a place on the town's own ways: both members walk home from it.
+    crowds.into_iter().find_map(|fewest| {
+        nearest_town_goal(world, TOWN, |at| {
+            (places.get(&at) == Some(&fewest)).then_some(at)
+        })
+        .map(|(at, _)| at)
+    })
+}
+
+pub(super) fn apart_from(a: TilePos, b: TilePos) -> u16 {
+    a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
+}
+
 fn map_object_key(
     world: &BundleWorld,
     pos: TilePos,

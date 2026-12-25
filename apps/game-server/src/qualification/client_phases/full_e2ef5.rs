@@ -3318,6 +3318,73 @@ async fn aim_comparison(
     }
 }
 
+/// Out of sight of a monster: farther than any creature wakes or perceives a player.
+const OUT_OF_SIGHT: u16 = 12;
+
+/// The way to the nearest tile of the same floor whose distance from `target` fits, around the
+/// tiles in `occupied`.
+fn stand_off(
+    world: &BundleWorld,
+    from: TilePos,
+    target: TilePos,
+    distance: std::ops::RangeInclusive<u16>,
+    occupied: &[TilePos],
+) -> Option<Vec<town_actions::TownAction>> {
+    town_action_route_avoiding(
+        world,
+        from,
+        |at| {
+            at.floor == target.floor
+                && distance.contains(&town_actions::apart_from(at, target))
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+        },
+        false,
+        |at| !occupied.contains(&at),
+    )
+}
+
+/// The quiet ground of the combat rows: the open place with the fewest authored creatures in
+/// view. The nearest rats live in a crowded passage, where another one always joins the pair.
+fn quiet_ground(world: &BundleWorld, id: &str) -> TestResult<TilePos> {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let spawns = crate::qualification::client_world::served_walk(&bytes)?.spawns;
+    character_prep::declare_seeded(
+        id,
+        "placement",
+        "the nearest rats live in a crowded passage; the row compares hits of one monster",
+    );
+    town_actions::quiet_meeting_place(world, &spawns, "oteryn:creature.rat")
+        .ok_or_else(|| format!("{id} fixture: no open place beside an authored spawn").into())
+}
+
+/// Checks that a placed player entered beside `at`: a creature there moves the entry a little.
+fn entered_beside(client: &DevClientSession, id: &str, at: TilePos) -> TestResult {
+    let entered = tile(client.world_spatial().actor_position)?;
+    if entered.floor != at.floor || town_actions::apart_from(entered, at) > 2 {
+        return Err(format!("{id} fixture: entered at {entered:?} instead of {at:?}").into());
+    }
+    evidence(&format!("E2EF5_OBSERVATION {id} placed={entered:?}"));
+    Ok(())
+}
+
+/// Logs the player out in the town and admits it again at `at`.
+async fn start_at(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    id: &str,
+    (tag, character): (u8, usize),
+    at: TilePos,
+) -> TestResult {
+    let basis = spatial_basis::current(client)?;
+    player_logout(client).await?;
+    reset_fixture_position(clients, character, actor_position(at, basis)).await?;
+    *client = admit_row(clients, tag, character).await?;
+    entered_beside(client, id, at)
+}
+
 async fn directional_aim(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -3331,6 +3398,8 @@ async fn directional_aim(
         .spoken(words)
         .ok_or("Scorch absent from served book")?
         .spell;
+    let ground = quiet_ground(world, "C18a")?;
+    start_at(client, clients, "C18a", (0xe8, 1), ground).await?;
     row.pass(
         "player-spell-access",
         combat_access(client, world, book, words).await?,
@@ -3488,7 +3557,9 @@ async fn combat_rejoin(
 
 /// Whose hit `monster_hit_by` waits for.
 #[derive(Clone, Copy, Debug)]
-enum Attacker {
+enum Attacker<'a> {
+    /// Any of these monsters, each named by its exact identity and generation.
+    OneOf(&'a [oteryn_dev_client::EntityRef]),
     Exact(oteryn_dev_client::EntityRef),
     /// Any monster on a tile beside the observing player, in reach of his Challenge.
     BesideObserver,
@@ -3511,7 +3582,7 @@ async fn monster_hit(
 async fn monster_hit_by(
     victim: &mut DevClientSession,
     observer: &mut DevClientSession,
-    wanted: Attacker,
+    wanted: Attacker<'_>,
     seconds: u64,
 ) -> TestResult<(oteryn_dev_client::EntityRef, u64)> {
     use oteryn_protocol_oteryn::presentation::PresentationEventKind;
@@ -3544,6 +3615,13 @@ async fn monster_hit_by(
                 }
                 let attacker = match (wanted, event.kind) {
                     (Attacker::Exact(monster), _) => Some(monster),
+                    (
+                        Attacker::OneOf(monsters),
+                        PresentationEventKind::ValueText {
+                            attacker: Some(attacker),
+                            ..
+                        },
+                    ) => monsters.iter().copied().find(|entity| *entity == attacker),
                     (
                         Attacker::BesideObserver,
                         PresentationEventKind::ValueText {
@@ -3582,7 +3660,7 @@ async fn monster_hit_by(
                     Attacker::Exact(monster) => {
                         creature(victim, monster).map(|entry| entry.position).ok()
                     }
-                    Attacker::BesideObserver => None,
+                    Attacker::OneOf(_) | Attacker::BesideObserver => None,
                 },
                 victim.actor_vitals().map(|vitals| vitals.health),
             )
@@ -3622,12 +3700,39 @@ async fn challenge(
             spell.vocations
         ).into());
     }
+    // The competing player starts beside the quiet spawn. The caster starts out of its sight, so
+    // the rat there meets the competing player first.
+    let ground = quiet_ground(world, "C17d")?;
+    let mut apart = ground;
+    for action in stand_off(world, ground, ground, OUT_OF_SIGHT..=u16::MAX, &[])
+        .ok_or("C17d fixture: no place out of sight of the quiet spawn")?
+    {
+        apart = match action {
+            town_actions::TownAction::Step(direction)
+            | town_actions::TownAction::OpenDoor {
+                step: direction, ..
+            } => {
+                let (dx, dy) = direction.delta();
+                destination(world, apart, direction)
+                    .or_else(|| town_actions::offset(apart, dx as i16, dy as i16))
+                    .ok_or("C17d fixture: the way out of sight breaks off")?
+            }
+            town_actions::TownAction::ChangeFloor { landing, .. } => landing,
+        };
+    }
+    start_at(client, clients, "C17d", (0xec, 0), apart).await?;
     row.pass(
         "player-challenge-access",
         combat_access(client, world, book, words).await?,
     );
     let duration = challenge_duration(spell)?;
-    let mut peer = admit_row(clients, 0xc5, 1).await?;
+    with_idle_observer(
+        client,
+        reset_fixture_position(clients, 1, actor_position(ground, basis)),
+    )
+    .await?;
+    let mut peer = with_idle_observer(client, admit_row(clients, 0xc5, 1)).await?;
+    entered_beside(&peer, "C17d", ground)?;
     let result = tokio::time::timeout(Duration::from_secs(130), async {
         // A shield, a weapon or armor blocks most swings of a rat; the row needs hits that land.
         with_idle_observer(&mut peer, unequip(client, &BLOCKING)).await?;
@@ -3793,22 +3898,43 @@ async fn challenge(
             client.take_events();
             peer.take_events();
         }
-        // After real-clock expiry the same monster must be free to select B
-        // while A is STILL an eligible visible target. Walking out of sight
-        // would only prove target invalidation, not expiry of Challenge.
-        let monster_at = creature(&peer, monster)?.position;
-        let retreat = route(world, tile(client.world_spatial().actor_position)?, |at| {
-            let at = actor_position(at, basis);
-            at.floor == monster_at.floor
-                && at.x.abs_diff(monster_at.x).max(at.y.abs_diff(monster_at.y)) == 3
-                && tile(at)
-                    .ok()
-                    .and_then(|p| world.base().tile(p.x, p.y, p.floor))
-                    .is_some_and(|tile| !tile.protection_zone())
+        // After real-clock expiry a challenged monster must be free to keep B while A is an
+        // eligible visible target. A rat never changes a target it can reach (its authored
+        // change_target chance is 0), so A first leaves its sight and B becomes its target.
+        // That alone would only prove target invalidation, so A comes back into its sight: a
+        // Challenge that still ran would take A again at the next think, whenever A is eligible
+        // (monster-ai ai_think/summon_plan.rs, `forced_target`). Only monsters of the last
+        // Challenge count, and its time has passed for all of them.
+        let monster_tile = tile(creature(&peer, monster)?.position)?;
+        let from = tile(client.world_spatial().actor_position)?;
+        let peer_tile = tile(peer.world_spatial().actor_position)?;
+        let retreat = stand_off(
+            world,
+            from,
+            monster_tile,
+            OUT_OF_SIGHT..=u16::MAX,
+            &[monster_tile, peer_tile],
+        )
+        .ok_or("C17d no ordinary same-floor way out of the monster's sight after expiry")?;
+        with_idle_observer(&mut peer, walk_town_actions(client, world, &retreat)).await?;
+        monster = monster_hit_by(&mut peer, client, Attacker::OneOf(&challenged), 30)
+            .await?
+            .0;
+        let monster_tile = tile(creature(&peer, monster)?.position)?;
+        let from = tile(client.world_spatial().actor_position)?;
+        let peer_tile = tile(peer.world_spatial().actor_position)?;
+        let back = stand_off(world, from, monster_tile, 3..=4, &[monster_tile, peer_tile])
+            .ok_or("C17d no ordinary way back into the monster's sight after expiry")?;
+        with_idle_observer(&mut peer, walk_town_actions(client, world, &back)).await?;
+        // Two thinks of the monster with the caster in its sight before a hit counts.
+        with_idle_observer(&mut peer, async {
+            client.service_liveness(Duration::from_secs(2)).await?;
+            TestResult::Ok(())
         })
-        .ok_or("C17d no ordinary same-floor retreat within monster perception after expiry")?;
-        with_idle_observer(&mut peer, walk(client, world, &retreat)).await?;
-        let expiry = monster_hit(&mut peer, client, monster, 30).await?;
+        .await?;
+        let (source, expiry) =
+            monster_hit_by(&mut peer, client, Attacker::OneOf(&challenged), 30).await?;
+        monster = source;
         let monster_at = creature(client, monster)?.position;
         let caster_at = client.world_spatial().actor_position;
         let cell = tile(caster_at)?;
