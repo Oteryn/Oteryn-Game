@@ -334,9 +334,8 @@ pub(super) async fn retire_hunted_corpses(
     let items: Vec<_> = corpses.iter().map(|id| id.to_vec()).collect();
     let mut remaining = corpses.len();
     let mut passes = 0;
-    while remaining > 0
-        && passes + remaining <= crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE
-    {
+    // Four attempts for the largest batch of a hunt.
+    while remaining > 0 && passes + remaining <= 64 {
         owner.drain_corpse_deadline_batch(remaining).await;
         passes += remaining;
         let retired: i64 = sqlx::query_scalar(

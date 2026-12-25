@@ -10,6 +10,12 @@ use std::time::Duration;
 
 /// How long one round of the clock goes on while corpses are due. A round is due every second.
 const ROUND_TIME: Duration = Duration::from_secs(1);
+/// With more bodies than these, the comparison of all of them with the stored Ground costs too much
+/// for each pass. It repairs what a lost answer left behind, so it may wait for
+/// [`PASSES_PER_COMPARISON`]. What is due leaves at its time all the same.
+const COMPARED_EACH_PASS: usize = 1_024;
+/// A pass comes at least once a second.
+const PASSES_PER_COMPARISON: usize = 5;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Called by the server's one-second item clock, including with no connected players: retire
@@ -170,6 +176,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    /// Whether this pass compares every body with the stored Ground. `bodies` is how many there are.
+    fn compares_all_corpses(&self, bodies: usize) -> bool {
+        if bodies <= COMPARED_EACH_PASS {
+            return true;
+        }
+        let Ok(mut cursors) = self.states.background_cursors.lock() else {
+            return true;
+        };
+        let pass = cursors.entry("corpse_comparison").or_insert(0);
+        *pass = pass.wrapping_add(1);
+        *pass % PASSES_PER_COMPARISON == 1
+    }
+
     /// `None`: nothing was retired. Else whether more corpses are due.
     async fn drain_corpse_deadline_pass(
         &self,
@@ -190,9 +209,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
         };
+        let in_memory = self
+            .states
+            .journal
+            .get()
+            .map_or(0, |journal| journal.held_corpses_len());
+        // A page that is not complete looks for the corpses outside it, one in each pass.
+        let compares = !schedule.complete
+            || self.compares_all_corpses(schedule.corpses.len().saturating_add(in_memory));
         let mut live: BTreeSet<_> = schedule
             .corpses
             .iter()
+            .filter(|_| compares)
             .map(|corpse| corpse.corpse_item_instance_id)
             .collect();
         // Players see these corpses already. Their save and their record both need the lane that is
@@ -200,11 +228,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(journal) = self.states.journal.get() {
             // A page that is not complete does not count them, so nothing more finds a place.
             journal.stored_corpses(if schedule.complete {
-                live.len()
+                schedule.counted
             } else {
                 usize::MAX
             });
-            live.extend(journal.corpses_in_memory());
+            if compares {
+                live.extend(journal.corpses_in_memory());
+            }
         }
         let mut due: Vec<_> = schedule
             .corpses
@@ -299,6 +329,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
             && runtime.binding().runtime_scope() == fence.runtime_scope
         {
+            if !compares {
+                for item in &gone {
+                    let _ = runtime.set_corpse_item_ground_position(*item, None);
+                }
+                if retired {
+                    // The containers of these bodies close, and the cached Ground still has them.
+                    self.states.loop_ground.forget_corpses(&gone);
+                    self.states
+                        .item_deadline_epoch
+                        .fetch_add(1, std::sync::atomic::Ordering::Release);
+                }
+                return retired.then_some(left);
+            }
             let mut removed_from_view = retired;
             // A cache containing off-page items must be rebuilt from Ground custody.
             self.states

@@ -393,6 +393,20 @@ impl ChannelRuntimeV1 {
         revision_ref: &str,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
+        // The corpse clock asks this for every stored corpse, and nearly all look as before.
+        let looks_so = self
+            .carrier
+            .corpse_projections
+            .of_item(item_instance_id)
+            .and_then(|death| death.binding.as_ref())
+            .is_none_or(|binding| {
+                binding.item.family == family
+                    && binding.item.production_key == production_key
+                    && binding.item.revision_ref == revision_ref
+            });
+        if looks_so {
+            return Ok(());
+        }
         self.carrier.corpse_projections.show_as(
             item_instance_id,
             RuntimeCorpseItem {

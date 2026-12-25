@@ -21,9 +21,11 @@ use crate::domain::CharacterId;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// So many corpses of one scope, unsaved ones included, are shown before their save. The rest of
-/// [`COMBAT01_CORPSES_PER_SCOPE_MAX`] is for the writers that commit by themselves meanwhile.
-const EARLY_CORPSES_PER_SCOPE: usize = 40;
+/// So many corpses of one scope, unsaved ones included, are shown before their save. The other
+/// 1,024 of [`COMBAT01_CORPSES_PER_SCOPE_MAX`] are for the writers that commit by themselves
+/// meanwhile: more than the kills of 500 players in some seconds.
+const EARLY_CORPSES_PER_SCOPE: usize =
+    crate::foundation::owner_timer::COMBAT01_CORPSES_PER_SCOPE - 1_024;
 /// As [`EARLY_CORPSES_PER_SCOPE`] for the items on one cell.
 const EARLY_CELL_ROOTS: usize = GROUND_CELL_ROOT_LIMIT / 2;
 /// The time of a corpse that no source names, as in migration 1357.
@@ -78,7 +80,7 @@ impl KillCorpseRoom {
             .filter(|_| self.on_cell.saturating_add(on_cell) < EARLY_CELL_ROOTS)
     }
 
-    /// The stored corpses of the scope.
+    /// The stored corpses of the scope, or a few more: the store counts them only now and then.
     #[must_use]
     pub const fn stored_corpses(&self) -> usize {
         self.corpses
@@ -146,7 +148,7 @@ async fn corpse_room(
     let row = sqlx::query(
         "SELECT game_corpse_ground_admits(encode($1,'hex')::uuid, encode($2,'hex')::uuid, \
                   encode($3,'hex')::uuid, $4, $5) AS admits, \
-                game_corpse_ground_cap_recount(encode($1,'hex')::uuid, encode($2,'hex')::uuid, \
+                game_corpse_ground_taken(encode($1,'hex')::uuid, encode($2,'hex')::uuid, \
                   encode($3,'hex')::uuid) AS corpses, \
                 floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS occurred_at, \
                 game_summer_corpse_chain($5) AS chain, \

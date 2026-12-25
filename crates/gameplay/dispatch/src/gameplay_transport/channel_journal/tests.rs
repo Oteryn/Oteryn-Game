@@ -1,6 +1,7 @@
 #![allow(clippy::expect_used)]
 //! The list against a store that fails at every point. The store keeps what a database would
 //! have after a crash at that moment, so looking into it is the restart.
+use super::list::MOST_STORED_CORPSES;
 use super::*;
 use crate::domain::bestiary::BestiaryRace;
 use crate::domain::progression::{
@@ -2837,14 +2838,14 @@ async fn a_take_without_a_place_for_its_corpse_changes_nothing() {
     let journal = journal();
     load(&journal, A);
     load(&journal, B);
-    leave_lying(&journal, (1, A), (CORPSE, &[81]), 48).expect("memory has room");
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), MOST_STORED_CORPSES).expect("memory has room");
     assert_eq!(take_now(&journal, 2, B, 81), Err(NotRecorded::Full));
     assert!(lies_in_memory(&journal));
     assert_eq!(lies_in_the_corpse(&journal), Some(vec![id(81)]));
     assert!(!journal.owes_items(session(B).game_session));
     let inside = [id(81)];
     assert!(!journal.loot_saved(Corpses::These(&inside), soon()).await);
-    journal.stored_corpses(47);
+    journal.stored_corpses(MOST_STORED_CORPSES - 1);
     let busy = journal
         .commit_first(&[session(A)], soon())
         .await

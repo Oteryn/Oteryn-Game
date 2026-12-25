@@ -87,9 +87,14 @@ const EVENT_TYPE_ID: i64 = audit::EVENT_TYPE_ID as i64;
 pub const CORPSE_MATERIALIZATION_PURPOSE_KEY: &str = "CORPSE_MATERIALIZATION";
 
 /// VSL resource-rows decision §4.1 row 6 / D3 §4.2: the one bound on live
-/// Ground corpse projections per scope (`COMBAT01-CORPSES-PER-SCOPE`). MINT
-/// and carried drops enforce it under the per-scope `oteryn:corpse-cap:` lock.
-pub(super) const COMBAT01_CORPSES_PER_SCOPE_MAX: i64 = 64;
+/// Ground corpse projections per scope (`COMBAT01-CORPSES-PER-SCOPE`), as large as
+/// [`crate::foundation::owner_timer::COMBAT01_CORPSES_PER_SCOPE`] says. MINT
+/// and carried drops enforce it under the per-scope `oteryn:corpse-cap:` lock, by
+/// `game_corpse_ground_limit` of migration 5273.
+pub(super) const COMBAT01_CORPSES_PER_SCOPE_MAX: i64 = 8_192;
+/// Permanent butterfly remains of one scope, which `game_corpse_ground_admits` admits beside the
+/// other corpses (migration 3332).
+pub(super) const PERMANENT_REMAINS_MAX: i64 = 20_000;
 // Terminal Koshei remains stop taking corpse slots at the committed transform.
 // Reserve space for every Koshei corpse the former combined cap allowed. Count
 // its whole chain at mint so a later permanent transform needs no new slot.
@@ -1046,9 +1051,9 @@ impl DurabilityRoot {
     ///   transaction's own commit finalizes (D133/D135);
     /// - before the existing `fence_is_live` check and before this MINT's own
     ///   insert, it takes the per-scope `oteryn:corpse-cap:` advisory
-    ///   transaction lock and recounts live corpses for the death's scope,
-    ///   refusing `CapacityExceeded` at or above the already-accepted
-    ///   `COMBAT01-CORPSES-PER-SCOPE` = 64 ceiling (VSL resource-rows decision
+    ///   transaction lock and asks for a place among the live corpses of the
+    ///   death's scope, refusing `CapacityExceeded` at the
+    ///   `COMBAT01-CORPSES-PER-SCOPE` ceiling (VSL resource-rows decision
     ///   §4.1 row 6; D3 §4.2) -- never a freeze-time-only count, so two
     ///   concurrent corpse commits for one scope can never both observe room
     ///   and both succeed.
@@ -2676,6 +2681,23 @@ pub(super) async fn lock_corpse_cap(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// The same limit with a small number, for a test that fills it. `most` applies from the next
+/// corpse on.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn limit_ground_corpses_for_test(
+    pool: &sqlx::PgPool,
+    most: u32,
+) -> std::result::Result<(), sqlx::Error> {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE OR REPLACE FUNCTION game_corpse_ground_limit() RETURNS BIGINT \
+         LANGUAGE sql STABLE AS $$ SELECT {most}::bigint $$; \
+         DELETE FROM game_corpse_ground_credits"
+    )))
+    .execute(pool)
+    .await
+    .map(drop)
 }
 
 /// A freeze-time count is advisory. Read after the lock in the MINT transaction.

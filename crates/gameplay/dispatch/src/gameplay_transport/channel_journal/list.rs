@@ -55,9 +55,10 @@ const MAX_CORPSES: usize = 8_192;
 /// once, so no body on the screen goes for it.
 const MAX_HELD: usize = 32_768;
 /// So many corpses may be stored in the scope, unsaved ones included, when a touched one takes its
-/// place there. The rest up to the limit of the store (64) is for the writers that commit by
+/// place there. The other 1,024 up to the limit of the store are for the writers that commit by
 /// themselves.
-const MOST_STORED_CORPSES: usize = 48;
+pub(super) const MOST_STORED_CORPSES: usize =
+    crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE - 1_024;
 /// So many unsaved corpses may wait when a session that ends adds the bodies that it leaves. A MINT
 /// takes a few milliseconds, so these are saved long before the clock of the list stops play. When a
 /// whole Channel leaves at once, the others end after them.
@@ -1543,6 +1544,11 @@ impl List {
             .map(|corpse| corpse.copy.corpse)
             .chain(self.held.newest_first().map(|(id, _)| id).rev())
             .collect()
+    }
+
+    /// How many corpses lie in memory alone.
+    pub(super) fn held_len(&self) -> usize {
+        self.held.len()
     }
 
     /// How many bodies the functions of the list looked at since the last call.

@@ -798,6 +798,20 @@ impl LoopGroundCache {
         }
     }
 
+    /// The Ground is read again if the last read has one of `gone`.
+    pub(super) fn forget_corpses(&self, gone: &std::collections::BTreeSet<[u8; 16]>) {
+        if let Ok(mut state) = self.state.lock()
+            && state.current.as_ref().is_some_and(|current| {
+                gone.iter().any(|item| {
+                    current.ground_corpses.contains(item) || current.player_corpses.contains(item)
+                })
+            })
+        {
+            state.epoch = state.epoch.wrapping_add(1);
+            state.current = None;
+        }
+    }
+
     fn cached(&self) -> (u64, Option<Arc<LoopGroundOverlay>>, bool) {
         self.state
             .lock()

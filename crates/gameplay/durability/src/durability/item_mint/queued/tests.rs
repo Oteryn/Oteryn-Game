@@ -143,6 +143,16 @@ fn a_corpse_is_shown_early_only_where_its_save_surely_has_room() {
     assert!(!of(usize::MAX, 0).fits(unsaved(1, 0)), "no overflow");
     let places = i64::try_from(most).expect("few");
     assert!(places < COMBAT01_CORPSES_PER_SCOPE_MAX && on_cell < GROUND_CELL_ROOT_LIMIT);
+    let registered = crate::foundation::owner_timer::COMBAT01_CORPSES_PER_SCOPE;
+    assert_eq!(
+        i64::try_from(registered).ok(),
+        Some(COMBAT01_CORPSES_PER_SCOPE_MAX)
+    );
+    let store = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/game-server/migrations/5273_corpse_ground_room.sql"
+    ));
+    assert!(store.contains(&format!("SELECT {registered}::bigint")));
 }
 
 /// A corpse may lie in memory alone when its time is known, however full the scope is: it takes a

@@ -515,6 +515,12 @@ impl ChannelJournal {
             .map_or_else(Vec::new, |list| list.corpses_in_memory())
     }
 
+    /// How many corpses lie in memory alone.
+    #[must_use]
+    pub fn held_corpses_len(&self) -> usize {
+        self.lock().map_or(0, |list| list.held_len())
+    }
+
     /// The store has so many corpses in this scope. The caller holds the spell lane.
     pub fn stored_corpses(&self, stored: usize) {
         if let Some(mut list) = self.lock() {
