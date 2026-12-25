@@ -2,7 +2,6 @@ use super::value::{ValueWrite, apply_value};
 use super::*;
 use crate::durability::DurabilityRoot;
 use crate::durability::bank::{lock_balances, new_entry_id};
-use crate::durability::db::{begin_semantic_transaction, bound_periodic_lock_wait, commit_semantic_read};
 use crate::durability::runtime_scope_assignment::{
     NodeIncarnationProof, prove_current_incarnation,
 };
@@ -29,12 +28,8 @@ impl DurabilityRoot {
         world: WorldId,
         after: Option<[u8; 16]>,
     ) -> Result<Vec<HouseSettlementRequest>> {
-        self.try_issue_background_semantic_pass()?
-            .run(move |holder, deadline| Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                bound_periodic_lock_wait(&mut tx).await?;
-                let page = scan_due(&mut tx, world, after).await?;
-                commit_semantic_read(tx, deadline).await?;
+        self.run_unfenced_look(move |tx| Box::pin(async move {
+                let page = scan_due(tx, world, after).await?;
                 Ok(page)
             }))
             .await

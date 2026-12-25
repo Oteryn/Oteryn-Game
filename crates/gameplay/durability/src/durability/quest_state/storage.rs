@@ -97,19 +97,16 @@ impl DurabilityRoot {
                 return Ok(now);
             }
         }
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(|holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(now)
-                })
+        self.run_unfenced_look(|tx| {
+            Box::pin(async move {
+                Ok(
+                    sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+                        .fetch_one(&mut **tx)
+                        .await?,
+                )
             })
-            .await
+        })
+        .await
     }
 
     /// Historical selected item USE is answered by an immutable custody proof

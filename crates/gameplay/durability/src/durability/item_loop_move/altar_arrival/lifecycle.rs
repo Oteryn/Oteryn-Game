@@ -1,5 +1,6 @@
 //! Current-owner recovery and exact native-death settlement for pending altars.
 use super::*;
+use crate::durability::db::pass_locks::{PassKey, PassKeys};
 use crate::durability::spell_item_transaction::assert_spell_item_scope_with_recovery;
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 
@@ -46,7 +47,7 @@ impl DurabilityRoot {
             }
         }
         let mut context = (permit, map);
-        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
+        self.issue_owned_pass_in_turn(PassKeys::new([PassKey::scope(scope)])).await?.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
             let (permit,map)=*context;
             let mut tx=crate::durability::db::begin_background_sensitive_transaction(holder,deadline).await?;
             let owner=assert_spell_item_scope_with_recovery(&mut tx,permit,&record,&node,scope,generation.get()).await.map_err(owner_error)?;

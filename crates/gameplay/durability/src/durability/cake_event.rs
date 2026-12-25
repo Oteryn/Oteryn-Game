@@ -1,7 +1,6 @@
 //! Cake's annual world phase. Existing world/reset owners call these helpers
 //! inside their already fenced physical transaction; no new identity registry.
 use super::DurabilityError;
-use crate::durability::db::commit_semantic_read;
 use crate::foundation::WorldId;
 use sqlx::{Postgres, Transaction};
 
@@ -377,11 +376,10 @@ impl DurabilityRoot {
     /// NPC spawning reads the latest annual occurrence, including the period
     /// after the seasonal catalogue key ends. Only the reset owner changes it.
     pub async fn cake_brutus_present(&self, world: WorldId) -> Result<bool, DurabilityError> {
-        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
-            let mut tx=begin_semantic_transaction(holder,deadline).await?;
+        self.run_unfenced_look(move |tx|Box::pin(async move {
             let present:bool=sqlx::query_scalar("SELECT coalesce((SELECT p.brutus_present FROM game_cake_world_progress w LEFT JOIN game_cake_phases p USING(world_id,event_year) WHERE w.world_id=encode($1,'hex')::uuid ORDER BY w.event_year DESC LIMIT 1),false)")
-                .bind(world.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-            commit_semantic_read(tx,deadline).await?;Ok(present)
+                .bind(world.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+            Ok(present)
         })).await
     }
     /// Expiry uses the same database clock that opens the seven-day bonus. The
@@ -390,16 +388,13 @@ impl DurabilityRoot {
         &self,
         world: WorldId,
     ) -> Result<Option<CakeWorldBonus>, DurabilityError> {
-        self.try_issue_background_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let bonus = active_world_bonus_in_transaction(&mut tx, world).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(bonus)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let bonus = active_world_bonus_in_transaction(tx, world).await?;
+                Ok(bonus)
             })
-            .await
+        })
+        .await
     }
 }
 
@@ -483,16 +478,12 @@ impl DurabilityRoot {
 
 impl DurabilityRoot {
     pub async fn current_cake_year(&self, world: WorldId) -> Result<Option<i32>, DurabilityError> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let year = latest_year(&mut tx, world).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(year)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let year = latest_year(tx, world).await?;
+                Ok(year)
             })
-            .await
+        })
+        .await
     }
 }

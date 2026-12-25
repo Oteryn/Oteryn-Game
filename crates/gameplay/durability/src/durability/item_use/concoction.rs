@@ -77,12 +77,8 @@ impl DurabilityRoot {
             oteryn_gameplay_items::concoctions::Concoction::WealthDuplex => "wealth_duplex",
             _ => return Ok(0),
         };
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
                     let remaining: i64 = sqlx::query_scalar(
                         "SELECT COALESCE((SELECT greatest(0, ceil(extract(epoch FROM \
                          (started_at + interval '24 hours' - public.game_daily_effect_now())) \
@@ -92,9 +88,8 @@ impl DurabilityRoot {
                     )
                     .bind(character_id.as_bytes().as_slice())
                     .bind(name)
-                    .fetch_one(&mut *tx)
+                    .fetch_one(&mut **tx)
                     .await?;
-                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(u64::try_from(remaining)
                         .map_err(|_| DurabilityError::InvalidStoredState)?))
                 })
@@ -311,14 +306,9 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let active = wealth_duplex_active_in(&mut tx, character_id).await?;
-                    commit_semantic_read(tx, deadline).await?;
+                    let active = wealth_duplex_active_in(tx, character_id).await?;
                     Ok(Ok(active))
                 })
             })

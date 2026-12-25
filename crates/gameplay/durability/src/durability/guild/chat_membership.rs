@@ -1,4 +1,4 @@
-use crate::durability::db::commit_semantic_read;
+use crate::durability::character_progression::observe_session_fence;
 use super::*;
 impl DurabilityRoot {
     /// Server-selected current membership for send/login; absence is not permission to send.
@@ -37,14 +37,9 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| GuildError::NotCurrent)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
+        self.run_look_in_turn(recovery, move |tx| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    match read_current_guild_chat_data(
-                        &mut tx,
-                        &recovery,
+                    match observe_guild_chat_data(tx,
                         &node,
                         &fence,
                         payload_guild,
@@ -52,7 +47,6 @@ impl DurabilityRoot {
                     .await
                     {
                         Ok(data) => {
-                            commit_semantic_read(tx, deadline).await?;
                             Ok(Ok(data))
                         }
                         Err(GuildError::Unavailable(error)) => Err(error),
@@ -83,6 +77,20 @@ pub async fn read_current_guild_chat_data(
         .await?
         .map_err(|_| GuildError::NotCurrent)?;
     read_guild_membership(tx, fence, payload_guild, &account, true).await
+}
+
+/// [`read_current_guild_chat_data`] for a look under the recovery fence of its snapshot. It shows
+/// the committed membership and authorizes no write.
+pub(in crate::durability) async fn observe_guild_chat_data(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    payload_guild: Option<GuildId>,
+) -> Result<Option<GuildChatMembership>> {
+    let account = observe_session_fence(tx, fence, node)
+        .await?
+        .map_err(|_| GuildError::NotCurrent)?;
+    read_guild_membership(tx, fence, payload_guild, &account, false).await
 }
 
 pub(super) async fn read_guild_membership(

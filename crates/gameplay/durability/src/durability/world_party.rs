@@ -1274,26 +1274,19 @@ impl super::DurabilityRoot {
         world: crate::foundation::WorldId,
         character: crate::foundation::CharacterId,
     ) -> Result<PartySnapshot> {
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-                    let mut snapshots = observe_world_party_batch(
-                        &mut tx,
-                        *world.as_bytes(),
-                        vec![*character.as_bytes()],
-                    )
-                    .await
-                    .map_err(|_| super::DurabilityError::Unavailable)?;
-                    super::db::commit_semantic_read(tx, deadline).await?;
-                    snapshots
-                        .pop()
-                        .ok_or(super::DurabilityError::InvalidStoredState)
-                })
+        self.run_unfenced_look(move |tx| {
+            Box::pin(async move {
+                let mut snapshots =
+                    observe_world_party_batch(tx, *world.as_bytes(), vec![*character.as_bytes()])
+                        .await
+                        .map_err(|_| super::DurabilityError::Unavailable)?;
+                snapshots
+                    .pop()
+                    .ok_or(super::DurabilityError::InvalidStoredState)
             })
-            .await
-            .map_err(SpellItemError::from)
+        })
+        .await
+        .map_err(SpellItemError::from)
     }
 
     /// Complete current Channel-census source pass for node refresh/revision checks.
