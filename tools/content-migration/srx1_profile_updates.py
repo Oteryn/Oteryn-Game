@@ -220,6 +220,7 @@ def coalesce_dispenser_top_order(document, source_records, house_overlay):
 def generate(
     root, generated, profile_path, manifest_path, order, canonical, *, draft=False
 ):
+    import client_item_admissions
     import crystal_item_decay
     import dispenser_item_profiles
     import equipment_eligibility
@@ -257,7 +258,9 @@ def generate(
     house_decoration_actions.apply_top_order(
         original_document["records"], house_overlay
     )
+    client_profiles = client_item_admissions.profiles(root)
     for provider in (original_document, enriched):
+        client_item_admissions.admit(provider, client_profiles, order)
         foolish_item_profiles.admit(root, provider, order)
     # Qualify both provider versions after the source owners' exact comparisons
     # so updated records cannot restore unknown eligibility.
