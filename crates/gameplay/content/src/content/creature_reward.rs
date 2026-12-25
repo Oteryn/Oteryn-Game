@@ -416,6 +416,7 @@ fn lower_loot_entries(
                 direct_corpse_drop: false,
                 creature_product: facts.creature_product,
                 gut_bonus_hundredths: 0,
+                gut_extra_rolls: 0,
                 rated_probability_ppm: None,
             },
         });

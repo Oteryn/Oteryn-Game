@@ -2094,10 +2094,20 @@ fn apply_scheduled_loot_rate(
             extra_rolls: rolls,
             boosted_entries,
         };
+        // Crystal functions.lua:68-71 raises the chance of the one base roll, Gut included; here
+        // that is `multiplier - 1` more rolls of it. The rolls of a boost stay without Gut.
+        keep_gut_on_base_rolls(&mut table.entries, multiplier - 1);
     } else {
         oteryn_gameplay_items::loot_plan::apply_configured_loot_rate(table, rate);
     }
     table.entries.extend(backpack);
+}
+
+fn keep_gut_on_base_rolls(entries: &mut [crate::combat::LootTableEntry], extra_rolls: u8) {
+    for entry in entries {
+        entry.details.gut_extra_rolls = extra_rolls;
+        keep_gut_on_base_rolls(&mut entry.details.children, extra_rolls);
+    }
 }
 
 fn loot_table_mint_ceiling(
@@ -3079,6 +3089,8 @@ fn record_quest_encounter_kill(
         &damage_shares,
         top.is_gone(),
     );
+    // The hazard and Prey rolls below come after these entries.
+    let base_entries = row.loot_table.entries.len();
     if let Some(effects) =
         super::hazard::effects(runtime, principal.actor, principal.session, target)
     {
@@ -3186,8 +3198,9 @@ fn record_quest_encounter_kill(
             recipients,
         })
     });
-    // W22b: the loot owner's Gut Charm on this race widens every creature-product roll, the
-    // extra Prey, daily boost and hazard rolls included.
+    // W22b: the loot owner's Gut Charm on this race widens the creature products of the base
+    // roll. Crystal `ondroploot__base.lua:18-21` alone passes it; the Prey, hazard, boost and
+    // Wealth Duplex rolls have `gut = false`.
     let gut = sink.prey.zip(sink.charms).map_or(0, |(states, charms)| {
         super::attack::charm_combat::gut_bonus_hundredths(
             states,
@@ -3203,7 +3216,7 @@ fn record_quest_encounter_kill(
         )
     });
     if gut > 0 {
-        apply_gut_to_loot(&mut Arc::make_mut(&mut row).loot_table.entries, gut);
+        apply_gut_to_base_roll(&mut Arc::make_mut(&mut row).loot_table, base_entries, gut);
     }
     if top.is_gone() {
         // A proficiency-only entry reserves no loot MINT capacity.
@@ -6174,6 +6187,17 @@ fn apply_gut_to_loot(entries: &mut [crate::combat::LootTableEntry], gut_bonus_hu
         }
         apply_gut_to_loot(&mut entry.details.children, gut_bonus_hundredths);
     }
+}
+
+/// Gives the Gut Charm to the first `base_entries` of `table`: what follows them are further
+/// rolls of the same monster.
+fn apply_gut_to_base_roll(
+    table: &mut oteryn_gameplay_items::loot_plan::LootTableDefinition,
+    base_entries: usize,
+    gut_bonus_hundredths: u32,
+) {
+    let base = base_entries.min(table.entries.len());
+    apply_gut_to_loot(&mut table.entries[..base], gut_bonus_hundredths);
 }
 
 fn apply_talisman_loot_bonus(
