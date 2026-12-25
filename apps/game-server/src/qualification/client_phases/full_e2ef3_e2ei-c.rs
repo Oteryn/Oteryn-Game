@@ -524,13 +524,107 @@ fn loot_deadline() -> Instant {
     deadline
 }
 
+/// A rat corpse without a decay chain of its own lies this long (1357_instance_corpse_mint.sql:164).
+const CORPSE_LIFETIME_MS: i64 = 60_000;
+/// The server looks for due corpses once a second and hides them in that round; the rest is the
+/// push to this client and its own 100 ms poll. The same grace as the Energy Ring's retirement.
+const CORPSE_LEAVE_GRACE_MS: i64 = 5_000;
+
+/// Database-clock milliseconds of one corpse. The spatial deltas carry no server time.
+#[derive(Debug, Clone, Copy)]
+struct CorpseTiming {
+    materialized_at: i64,
+    /// Read right after the leave delta.
+    left_at: i64,
+    /// `(deadline, committed_at)` of the corpse's own retirement receipt.
+    retired: Option<(i64, i64)>,
+}
+
 fn verify_corpse_retirement_timing(
     step: &mut &'static str,
     leave_sequence: u64,
     stale_use: UseDisposition,
+    timing: Option<CorpseTiming>,
 ) -> TestResult {
     *step = "verify-server-corpse-retirement-timing";
-    Err(format!("SERVER-GAP missing server timestamps for rat corpse materialization and retirement; leave-sequence={leave_sequence}; stale-use={stale_use:?}; 60s fallback at 1357_instance_corpse_mint.sql:164; enter/leave projection at world_spatial_entities.rs:188").into())
+    let context = format!("leave-sequence={leave_sequence}; stale-use={stale_use:?}");
+    let Some(timing) = timing else {
+        return Err(format!("missing server timestamps for rat corpse materialization; {context}; 60s fallback at 1357_instance_corpse_mint.sql:164").into());
+    };
+    let deadline = timing.materialized_at + CORPSE_LIFETIME_MS;
+    if !(deadline..=deadline + CORPSE_LEAVE_GRACE_MS).contains(&timing.left_at) {
+        return Err(format!(
+            "rat corpse left {}ms after its {CORPSE_LIFETIME_MS}ms lifetime; {timing:?}; {context}",
+            timing.left_at - deadline
+        )
+        .into());
+    }
+    if timing
+        .retired
+        .is_none_or(|(receipt, committed_at)| receipt != deadline || committed_at < deadline)
+    {
+        return Err(format!(
+            "rat corpse has no retirement receipt for deadline={deadline}; {timing:?}; {context}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// The newest corpse Item on `at`, with its materialization time. Its handle is served only
+/// after the commit that binds this Item, so the row exists once the corpse was opened.
+async fn committed_corpse(
+    clients: &SeamClients<'_>,
+    at: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+) -> TestResult<Option<(Vec<u8>, i64)>> {
+    use sqlx::Connection as _;
+    let mut cell = at.x.to_be_bytes().to_vec();
+    cell.extend_from_slice(&at.y.to_be_bytes());
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let corpse = sqlx::query_as(
+        "SELECT decode(replace(m.item_instance_id::text,'-',''),'hex'), m.materialized_at
+         FROM game_item_mint_receipts m JOIN game_item_ground_locations g USING (item_instance_id)
+         WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
+         AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
+         AND m.materialized_at IS NOT NULL AND substring(g.spatial_position FROM 1 FOR 8)=$3
+         ORDER BY m.materialized_at DESC LIMIT 1",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(cell)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(corpse)
+}
+
+async fn database_time_ms(clients: &SeamClients<'_>) -> TestResult<i64> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let now =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint")
+            .fetch_one(&mut database)
+            .await?;
+    database.close().await?;
+    Ok(now)
+}
+
+async fn corpse_retirement(
+    clients: &SeamClients<'_>,
+    corpse: &[u8],
+) -> TestResult<Option<(i64, i64)>> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let receipt = sqlx::query_as(
+        "SELECT deadline, committed_at FROM game_item_decay_retire_receipts
+         WHERE item_instance_id=encode($1,'hex')::uuid
+         AND corpse_item_instance_id=item_instance_id",
+    )
+    .bind(corpse)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(receipt)
 }
 
 /// Fights the rats next to the standing player, who otherwise dies beside the watched corpse.
@@ -581,6 +675,7 @@ async fn decay(
     let before = quantities(live)?;
     let at = tile(corpse.entity.position)?;
     let stationary = live.world_spatial().actor_position;
+    let committed = committed_corpse(clients, corpse.entity.position).await?;
     *step = "observe-decay";
     let deadline = Instant::now() + Duration::from_secs(75);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
@@ -614,6 +709,7 @@ async fn decay(
         fight_back(live, &mut foe).await?;
         live.service_liveness(Duration::from_millis(100)).await?;
     };
+    let left_at = database_time_ms(clients).await?;
     if foe.is_some() {
         live.session_mut().attack_target(None).await?;
     }
@@ -663,7 +759,15 @@ async fn decay(
         )
         .into());
     }
-    verify_corpse_retirement_timing(step, leave_sequence, stale_use.disposition)
+    let timing = match committed {
+        Some((instance, materialized_at)) => Some(CorpseTiming {
+            materialized_at,
+            left_at,
+            retired: corpse_retirement(clients, &instance).await?,
+        }),
+        None => None,
+    };
+    verify_corpse_retirement_timing(step, leave_sequence, stale_use.disposition, timing)
 }
 
 fn request(action: Action) -> loot::QuickLootRequest {
@@ -1448,7 +1552,7 @@ fn manual_click_addresses_the_selected_corpse_item_handle() -> TestResult {
 #[test]
 fn rat_retirement_requires_server_timestamps() {
     let mut step = "relogin-retirement";
-    let result = verify_corpse_retirement_timing(&mut step, 17, UseDisposition::StaleState);
+    let result = verify_corpse_retirement_timing(&mut step, 17, UseDisposition::StaleState, None);
     assert_eq!(step, "verify-server-corpse-retirement-timing");
     assert!(result.is_err_and(|error| {
         let error = error.to_string();
@@ -1457,6 +1561,34 @@ fn rat_retirement_requires_server_timestamps() {
             && error.contains("stale-use=StaleState")
             && error.contains("60s fallback")
     }));
+}
+
+#[test]
+fn rat_retirement_requires_the_60_second_lifetime_and_its_receipt() -> TestResult {
+    let mut step = "relogin-retirement";
+    let mut check = |left_at, retired| {
+        verify_corpse_retirement_timing(
+            &mut step,
+            17,
+            UseDisposition::StaleState,
+            Some(CorpseTiming {
+                materialized_at: 1_000,
+                left_at,
+                retired,
+            }),
+        )
+    };
+    check(61_000, Some((61_000, 61_040)))?;
+    check(66_000, Some((61_000, 70_000)))?;
+    for (left_at, retired) in [
+        (60_999, Some((61_000, 61_040))),
+        (66_001, Some((61_000, 61_040))),
+        (61_500, None),
+        (61_500, Some((71_000, 71_040))),
+    ] {
+        assert!(check(left_at, retired).is_err());
+    }
+    Ok(())
 }
 
 #[test]

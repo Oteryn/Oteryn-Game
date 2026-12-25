@@ -207,25 +207,19 @@ async fn reward_bag(
         *candidate.entry(reference.get()).or_default() += 1;
         candidates.push(candidate);
     }
-    // A busy server refuses the USE and commits nothing: the player clicks again. The quantity
-    // check below still catches a second consumed bag.
-    let until = tokio::time::Instant::now() + Duration::from_secs(10);
-    let response = loop {
-        let response = client.use_item(item.handle).await?;
-        if response.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
-            || tokio::time::Instant::now() >= until
-        {
-            break response;
-        }
-        evidence(&format!(
-            "E2EF3_OBSERVATION reward-bag={constant} refused USE repeated"
-        ));
-        client.service_liveness(Duration::from_millis(250)).await?;
-    };
+    // The quantity check below also catches a second consumed bag.
+    let (response, disposition) = use_unless_busy(
+        client,
+        &oteryn_protocol_oteryn::world_object::encode_use_item_intent(item.handle),
+    )
+    .await?;
     if response.status != CommandStatus::Accepted
-        || response.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+        || disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {
-        return Err(format!("E2EF3 reward USE refused: {response:?}").into());
+        return Err(format!(
+            "E2EF3 reward USE refused: {disposition:?} {response:?}; expected-remainder={expected:?}"
+        )
+        .into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
@@ -245,6 +239,34 @@ async fn reward_bag(
         bag.rewards.len()
     ));
     Ok(true)
+}
+
+/// One USE of a player who clicks again while the server answers busy, which commits nothing.
+/// Only that answer is repeated: a typed `Rejected` is the server's decision and is returned.
+/// `DevClientSession::use_item` drops the reply body, so it cannot tell the two apart.
+pub(super) async fn use_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    payload: &[u8],
+) -> TestResult<(
+    oteryn_dev_client::native_session::GatedCommandResult,
+    oteryn_protocol_oteryn::world_object::UseDisposition,
+)> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let reply = client.session_mut().world_context_use(payload).await?;
+        let busy = reply.status == CommandStatus::Rejected
+            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        if !busy {
+            let disposition = crate::qualification::decode_use_reply(&reply.payload)
+                .map_err(|error| format!("USE reply {reply:?}: {error}"))?;
+            return Ok((reply, disposition));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("USE still answered busy after 10s".into());
+        }
+        evidence("E2EF3_OBSERVATION busy USE repeated");
+        client.service_liveness(Duration::from_millis(250)).await?;
+    }
 }
 
 /// These reads intentionally use the server-issued instance handle, not Catalogue.

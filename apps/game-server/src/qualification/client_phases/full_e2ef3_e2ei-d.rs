@@ -550,20 +550,7 @@ async fn refine(
     })
     .map_err(|error| format!("pick USE intent: {error:?}"))?;
     check.action = "use-with";
-    let until = tokio::time::Instant::now() + Duration::from_secs(10);
-    // A busy server refuses the USE and commits nothing: the player clicks again.
-    let (response, disposition) = loop {
-        let response = client.session_mut().world_context_use(&payload).await?;
-        let disposition = crate::qualification::decode_use_reply(&response.payload)
-            .map_err(|error| format!("pick USE result: {error:?}"))?;
-        if disposition != world_object::UseDisposition::Rejected
-            || tokio::time::Instant::now() >= until
-        {
-            break (response, disposition);
-        }
-        evidence("E2EF3_OBSERVATION pick refused USE repeated");
-        client.service_liveness(Duration::from_millis(250)).await?;
-    };
+    let (response, disposition) = use_unless_busy(client, &payload).await?;
     if response.status != CommandStatus::Accepted
         || disposition != world_object::UseDisposition::Committed
     {
@@ -1018,25 +1005,78 @@ fn energy_field_route(world: &BundleWorld, from: TilePos) -> Option<Vec<StepDire
     route_avoiding(world, from, field, |at| at != WOLF_BLOCKED_LANDING)
 }
 
-/// The most points natural regeneration returns between the step into the field and its vitals.
-/// A hit without the shield leaves the mana whole and takes far more health than this hides.
-const FIELD_REGENERATION: u32 = 5;
+/// The most health and mana the server's own clock returns to this Paladin in `elapsed`: every
+/// second it can have credited (one more for each cut-off second at the ends), with both clocks
+/// and carries one tick before a credit. An unfed character regains no more than a fed one.
+fn paladin_regeneration(
+    elapsed: Duration,
+    max: oteryn_protocol_oteryn::actor_spell::ActorVitals,
+) -> (u32, u32) {
+    use oteryn_gameplay_progression::regeneration as regen;
+    let paladin = crate::spell::Vocation::Paladin;
+    let mut state = regen::RegenerationState {
+        health: 1,
+        mana: 0,
+        regen_health_ms: regen::FED_HEALTH_PERIOD_MS - regen::FOOD_TICK_MS,
+        regen_mana_ms: regen::FED_MANA_PERIOD_MS - regen::FOOD_TICK_MS,
+        regen_health_carry: 9_999,
+        regen_mana_carry: 9_999,
+    };
+    for _ in 0..elapsed.as_secs().saturating_add(2) {
+        regen::credit_fed_second(
+            &mut state,
+            paladin,
+            regen::rate(paladin),
+            max.max_health,
+            max.max_mana,
+        );
+    }
+    (state.health - 1, state.mana)
+}
 
-/// Whether `after` is the exact result `floor` of the hit, apart from natural regeneration.
-fn within_regeneration(floor: u32, after: u32) -> bool {
-    after
-        .checked_sub(floor)
-        .is_some_and(|regained| regained <= FIELD_REGENERATION)
+/// The share of one 100-point hit that a shield with `mana` takes, two mana a point.
+fn field_absorbed(mana: u32) -> u32 {
+    100.min(mana / 2)
+}
+
+/// Whether `after` is the exact result of one shielded 100-point hit on `before`, given what the
+/// clock can have returned. Mana regained before the hit also feeds the shield, so every split
+/// of that gain around the hit is one candidate; each has its own exact pair.
+fn shielded_hit(
+    before: (u32, u32),
+    after: (u32, u32),
+    (health_gain, mana_gain): (u32, u32),
+) -> (bool, bool) {
+    let mut mana_seen = false;
+    for early in 0..=mana_gain {
+        let mana = before.1 + early;
+        let absorbed = field_absorbed(mana);
+        let floor = mana - 2 * absorbed;
+        if !(floor..=floor + (mana_gain - early)).contains(&after.1) {
+            continue;
+        }
+        mana_seen = true;
+        let floor = before.0.saturating_sub(100 - absorbed);
+        if (floor..=floor + health_gain).contains(&after.0) {
+            return (true, true);
+        }
+    }
+    (mana_seen, false)
 }
 
 #[test]
 fn an_energy_field_hit_allows_only_regeneration() {
-    assert!(within_regeneration(77, 77));
-    assert!(within_regeneration(77, 78));
-    assert!(!within_regeneration(77, 76));
-    // No shield: 100 points from the health, none from the mana.
-    assert!(!within_regeneration(77, 50));
-    assert!(!within_regeneration(1, 55));
+    // 100 mana absorb 50 points; 50 spill into the health.
+    assert_eq!(shielded_hit((180, 100), (130, 0), (0, 0)), (true, true));
+    assert_eq!(shielded_hit((180, 100), (131, 0), (0, 0)), (true, false));
+    assert_eq!(shielded_hit((180, 100), (130, 1), (0, 0)), (false, false));
+    // Two mana returned before the hit absorb one point more, returned after it they stay.
+    assert_eq!(shielded_hit((180, 100), (131, 0), (0, 2)), (true, true));
+    assert_eq!(shielded_hit((180, 100), (130, 2), (0, 2)), (true, true));
+    assert_eq!(shielded_hit((180, 100), (131, 2), (0, 2)), (true, false));
+    // No shield: the whole hit from the health, none from the mana.
+    assert_eq!(shielded_hit((180, 100), (80, 100), (2, 4)), (false, false));
+    assert!(!shielded_hit((180, 2), (80, 2), (2, 4)).1);
 }
 
 async fn observe_shield(
@@ -1062,8 +1102,8 @@ async fn observe_shield(
         let before = *client
             .actor_vitals()
             .ok_or("energy field approach did not project actor vitals")?;
-        let absorbed = 100.min(before.mana / 2);
-        let mana = before.mana - 2 * absorbed;
+        let started = std::time::Instant::now();
+        let absorbed = field_absorbed(before.mana);
         let health = before.health.saturating_sub(100 - absorbed);
         if absorbed == 0 || health == 0 {
             return Err(format!(
@@ -1079,12 +1119,24 @@ async fn observe_shield(
                 .filter(|after| after.health < before.health || after.mana < before.mana)
         })
         .await?;
-        if !within_regeneration(mana, after.mana) {
-            return Err(format!("Energy Field 2126 damage=100 expected mana={mana} before={before:?} after={after:?}").into());
+        let elapsed = started.elapsed();
+        let gain = paladin_regeneration(elapsed, before);
+        let (mana_exact, health_exact) = shielded_hit(
+            (before.health, before.mana),
+            (after.health, after.mana),
+            gain,
+        );
+        let observed = || {
+            format!(
+                "Energy Field 2126 damage=100 absorbed={absorbed} regeneration<={gain:?} elapsed={elapsed:?} before={before:?} after={after:?}"
+            )
+        };
+        if !mana_exact {
+            return Err(format!("mana is not the shield's share: {}", observed()).into());
         }
         check.action = "health-spill";
-        if !within_regeneration(health, after.health) {
-            return Err(format!("Energy Field 2126 damage=100 expected health={health} before={before:?} after={after:?}").into());
+        if !health_exact {
+            return Err(format!("health is not the spill: {}", observed()).into());
         }
         walk(client, world, &[retreat]).await?;
         if health < before.health {
