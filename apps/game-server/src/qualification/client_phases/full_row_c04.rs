@@ -648,10 +648,10 @@ async fn place_fear_sources(
     for at in tiles {
         let answer = loop {
             let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-            // Only the placement of `--spawn-forge` names an exact tile, and it asks for a Forge
-            // class: one influence stack. The creature and its spells are the ordinary ones.
+            // Only `--spawn-forge` names an exact tile. The paragon has no Forge difficulty, so
+            // it is placed as the ordinary creature it is.
             let placement = format!(
-                "{FEAR_SOURCE} {} {} {} influenced 1",
+                "{FEAR_SOURCE} {} {} {} ordinary",
                 at.x,
                 at.y,
                 -i16::from(at.floor)
