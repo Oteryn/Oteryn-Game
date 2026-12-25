@@ -1265,7 +1265,7 @@ impl PreparedNativeCombatCast {
                         "critical",
                         FieldValue::Token(if evidence.critical { "true" } else { "false" }),
                     )
-                    .field("element", FieldValue::Token("physical"))
+                    .field("element", FieldValue::Token(evidence.element))
                     .field("committed", FieldValue::Owned(committed.to_string()))
                     .field("committed_hits", FieldValue::U64(committed_hits as u64))
                     .field(

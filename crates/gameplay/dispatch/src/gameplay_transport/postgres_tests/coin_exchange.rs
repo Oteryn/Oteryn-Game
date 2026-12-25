@@ -1207,7 +1207,9 @@ fn converter_scenario() -> TestResult {
         assert_eq!(quantity(&h, "3031").await?, 100);
 
         // L23-55: the owner tick upgrades a carried 100-stack and spends one durable charge.
+        owner.states.tutorial_sessions.take_inventory_changed(session);
         assert!(owner.tick_magic_converter(session).await);
+        assert!(owner.states.tutorial_sessions.take_inventory_changed(session));
         assert_eq!(quantity(&h, "3031").await?, 0);
         assert_eq!(quantity(&h, "3035").await?, 100);
         assert_eq!(converter_row(&h, 180).await?.2, Some(499));
@@ -1215,8 +1217,10 @@ fn converter_scenario() -> TestResult {
         assert_eq!(quantity(&h, "3035").await?, 0);
         assert_eq!(quantity(&h, "3043").await?, 1);
         assert_eq!(converter_row(&h, 180).await?.2, Some(498));
+        assert!(owner.states.tutorial_sessions.take_inventory_changed(session));
         assert!(owner.tick_magic_converter(session).await);
         assert_eq!(converter_row(&h, 180).await?.2, Some(498));
+        assert!(!owner.states.tutorial_sessions.take_inventory_changed(session));
 
         // Switching off keeps the charges and stops the owner tick.
         let off = owner.use_item_completion(deps.actor, command(6), ItemKey::Instance(id(180))).await.ok_or("switch off")?;
