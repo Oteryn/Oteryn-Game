@@ -139,6 +139,41 @@ fn shrine_target(world: &BundleWorld) -> TestResult<WorldObjectTarget> {
     })
 }
 
+/// USE the shrine. Only the recognisable busy refusal, which changed nothing, is sent again;
+/// every other answer is returned as it came, with the number of busy ones before it.
+async fn use_shrine_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    target: &WorldObjectTarget,
+) -> TestResult<(
+    oteryn_dev_client::native_session::GatedCommandResult,
+    UseDisposition,
+    u32,
+)> {
+    let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(target)
+        .map_err(|error| format!("shrine USE intent: {error:?}"))?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut repeats = 0;
+    loop {
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        let busy = reply.status == CommandStatus::Rejected
+            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        if busy && tokio::time::Instant::now() < deadline {
+            repeats += 1;
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        if busy || (reply.status == CommandStatus::Rejected && reply.payload.is_empty()) {
+            return Ok((reply, UseDisposition::Rejected, repeats));
+        }
+        let disposition = client
+            .session_mut()
+            .decode_use_receipt(&reply.payload)
+            .map_err(|error| format!("shrine USE result: {error:?} reply={reply:?}"))?
+            .disposition;
+        return Ok((reply, disposition, repeats));
+    }
+}
+
 fn shrine_revision(base: u64, published: Option<u64>) -> TestResult<u64> {
     published.filter(|revision| *revision > base).ok_or_else(|| format!("repeat-use needs a newer published shrine revision, base={base} observed={published:?}").into())
 }
@@ -225,14 +260,18 @@ async fn journey(
             "Guidance control requires an unfinished pilgrimage with an unused shrine".into(),
         );
     }
-    let first = client
-        .session_mut()
-        .use_object(&target.placement, target.expected_revision)
-        .await?;
-    if first.status != CommandStatus::Accepted || first.disposition != UseDisposition::Committed {
+    client.take_events();
+    let (first, disposition, busy) = use_shrine_unless_busy(&mut client, &target).await?;
+    if first.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
+        let at = client.world_spatial().actor_position;
+        let published = client
+            .world_object_overlay()
+            .iter()
+            .find(|entry| entry.placement == target.placement)
+            .map(|entry| entry.revision);
         return Err(format!(
-            "USE reply status={:?} disposition={:?}; server needs a player-reachable prerequisite path for questline=3,guidance=0,level>=6",
-            first.status, first.disposition
+            "USE reply status={:?} disposition={disposition:?} payload={:?} busy-repeats={busy} at={at:?} revision-sent={} revision-published={published:?} events={:?}; seeded questline=3,guidance=0,level=100",
+            first.status, first.payload, target.expected_revision, client.take_events()
         )
         .into());
     }
@@ -250,14 +289,19 @@ async fn journey(
         .find(|entry| entry.placement == target.placement)
         .map(|entry| entry.revision);
     let revision = shrine_revision(target.expected_revision, observed_revision)?;
-    let second = client
-        .session_mut()
-        .use_object(&target.placement, revision)
-        .await?;
-    if second.status != CommandStatus::Rejected || second.disposition != UseDisposition::Rejected {
+    let used_target = WorldObjectTarget {
+        placement: target.placement.clone(),
+        expected_revision: revision,
+    };
+    // A busy answer says nothing about the used shrine, so it never proves the refusal.
+    let (second, repeated, busy) = use_shrine_unless_busy(&mut client, &used_target).await?;
+    if second.status != CommandStatus::Rejected
+        || repeated != UseDisposition::Rejected
+        || second.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+    {
         return Err(format!(
-            "repeat USE status={:?} disposition={:?}",
-            second.status, second.disposition
+            "repeat USE status={:?} disposition={repeated:?} payload={:?} busy-repeats={busy}",
+            second.status, second.payload
         )
         .into());
     }
