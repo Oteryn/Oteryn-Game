@@ -20,6 +20,7 @@ mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
 mod from_memory;
+mod fuse_push;
 mod ground_add;
 mod ground_teleport;
 mod house_container;

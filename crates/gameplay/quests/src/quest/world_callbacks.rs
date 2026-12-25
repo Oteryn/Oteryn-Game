@@ -117,7 +117,10 @@ mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
 mod puzzle;
-pub use puzzle::{EjectPlayers, Gathering, GatheringStation, MAX_SWAP_ITEMS, MAX_SWAP_TILES, SwapTile, TimedSwap};
+pub use puzzle::{
+    BlastRoom, EjectPlayers, FUSE_ITEMS, FuseItem, Gathering, GatheringStation, MAX_SWAP_ITEMS, MAX_SWAP_TILES,
+    SwapTile, TimedSwap,
+};
 #[cfg(test)]
 mod puzzle_tests;
 #[cfg(test)]

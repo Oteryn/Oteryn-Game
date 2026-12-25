@@ -33,6 +33,7 @@ mod endurance;
 pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
+mod fuses;
 mod gathering;
 mod goblin_elevator;
 mod ground_stack;
@@ -198,6 +199,7 @@ pub(super) struct PendingCallbacks {
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
     endurance: std::sync::Mutex<endurance::Trials>,
     target_lanes: std::sync::Mutex<target_range::Lanes>,
+    fuses: std::sync::Mutex<fuses::Fuses>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
@@ -3300,6 +3302,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if result == UseDisposition::Committed {
             self.credit_players_nearby(callback, resolved.pos, actor, command)
                 .await;
+            self.light_fuse(callback, actor, command);
         }
         Some(UseOutcome {
             disposition: result,
@@ -3652,6 +3655,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             c.actor_kind == world_callbacks::ActorKind::Player
                                 && c.trigger == trigger
                                 && c.effects.gathering.is_none()
+                                && c.effects.blast_room.is_none()
                                 && self.calendar_admits(c)
                                 && c.sources
                                     .iter()

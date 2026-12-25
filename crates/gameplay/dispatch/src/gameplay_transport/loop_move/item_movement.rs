@@ -230,6 +230,11 @@ async fn move_loop_item_attempt(
         }
         return result;
     }
+    if let ItemKey::MapAdded(key) = request.item
+        && admission.states.quest_callbacks.is_burning(key)
+    {
+        return fuse_push::push(admission, actor, command, request, &permit, key).await;
+    }
     if matches!(request.item, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)) {
         let result =
             map_pickup::move_map_item(admission, actor, command, request, &permit, None).await;

@@ -179,3 +179,57 @@ fn a_gathering_needs_a_station_for_every_player_and_credits_storage_only() {
         json!([at(100, 105), at(105, 111)])
     )));
 }
+
+#[test]
+fn a_fuse_item_burns_for_a_bounded_time_and_its_rooms_credit_storage_only() -> Result<(), String> {
+    let position = |x: u16, y: u16| json!({"x": x, "y": y, "floor": -7});
+    let mut lever = row("oteryn:quest-callback/t16/lever", "use");
+    lever["storage"] = json!([{"track": "oteryn:quest-progress/t16/growth",
+        "minimum": 1, "maximum": 1, "set": 1, "preserve": true}]);
+    lever["effects"] = json!({"fuse": {"item": 27492, "lit": 27491, "position": position(90, 90),
+        "burn_ms": 120_000, "lit_ms": 2_000, "radius": 6, "effect": 7,
+        "lit_text": "Tsssss...!", "blast_text": "KABOOM!!"}});
+    assert!(accepted(std::slice::from_ref(&lever)));
+    let mut forever = lever.clone();
+    forever["effects"]["fuse"]["burn_ms"] = json!(3_600_000);
+    assert!(!accepted(&[forever]));
+
+    let mut room = row("oteryn:quest-callback/t16/room", "step_in");
+    room["return_on_failure"] = json!(false);
+    room["storage"] = json!([
+        {"track": "oteryn:quest-progress/t16/first",
+            "minimum": 0, "maximum": 0, "set": 1, "at_least": true},
+        {"track": "oteryn:quest-progress/t16/count",
+            "minimum": 0, "maximum": 4, "set": 1, "increment": true}
+    ]);
+    room["effects"] = json!({"blast_room": {
+        "fuse": "oteryn:quest-callback/t16/lever", "to": position(110, 108)}});
+    assert!(accepted(std::slice::from_ref(&room)));
+    let callback: super::Callback =
+        serde_json::from_value(room.clone()).map_err(|error| error.to_string())?;
+    let blast = callback.effects.blast_room.as_ref().ok_or("room")?;
+    let native = callback.selector.native.as_ref().ok_or("native")?.position;
+    assert!(blast.contains(&callback, native));
+    assert!(blast.contains(&callback, blast.to));
+    assert!(!blast.contains(
+        &callback,
+        super::Position {
+            x: blast.to.x + 1,
+            ..blast.to
+        }
+    ));
+    assert!(!blast.contains(
+        &callback,
+        super::Position {
+            floor: -13,
+            ..native
+        }
+    ));
+    let mut paid = room.clone();
+    paid["experience"] = json!(10);
+    assert!(!accepted(&[paid]));
+    let mut inside_out = room;
+    inside_out["effects"]["blast_room"]["to"] = position(1, 1);
+    assert!(!accepted(&[inside_out]));
+    Ok(())
+}

@@ -370,6 +370,12 @@ pub struct CallbackEffects {
     /// A player on every station at once: each gets the row's storage values and all pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gathering: Option<super::Gathering>,
+    /// A committed Use puts down an item that players may push and that blows up later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuse: Option<super::FuseItem>,
+    /// The storage credit of a fuse item that blows up in this room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blast_room: Option<super::BlastRoom>,
     /// The appearance the selected placement must show now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requires_form: Option<u16>,

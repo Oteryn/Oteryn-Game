@@ -13,6 +13,10 @@ const MAX_EJECT_SPAN: u16 = 64;
 /// The farthest a committed Use credits other players.
 const MAX_CREDIT_RADIUS: u8 = 8;
 const MAX_GATHERING: usize = 8;
+/// The items of the `fuse` rows, burning and lit. The map facts know them without a base tile.
+pub const FUSE_ITEMS: [u16; 2] = [27491, 27492];
+const MAX_BLAST_RADIUS: u8 = 6;
+const MAX_FUSE_TEXT: usize = 64;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -138,8 +142,75 @@ impl Gathering {
             })
             && (1..=255).contains(&self.effect)
             && !callback.return_on_failure
-            && credits_only_storage(callback, Trigger::StepIn)
+            && credits_only_storage(callback, Trigger::StepIn, false)
             && callback.storage.iter().any(|state| state.at_least)
+    }
+}
+
+/// An item without an owner that burns down where the players push it, such as the
+/// barrels of the Dangerous Depths.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FuseItem {
+    pub item: u16,
+    /// What it turns into for the last `lit_ms`.
+    pub lit: u16,
+    pub position: Position,
+    pub burn_ms: u32,
+    pub lit_ms: u32,
+    pub radius: u8,
+    pub effect: u16,
+    pub lit_text: String,
+    pub blast_text: String,
+}
+
+impl FuseItem {
+    fn valid(&self, callback: &Callback) -> bool {
+        let text = |text: &str| (1..=MAX_FUSE_TEXT).contains(&text.len());
+        FUSE_ITEMS.contains(&self.item)
+            && FUSE_ITEMS.contains(&self.lit)
+            && self.item != self.lit
+            && valid_floor(self.position)
+            && (1_000..=600_000).contains(&self.burn_ms)
+            && (1_000..=10_000).contains(&self.lit_ms)
+            && self.radius <= MAX_BLAST_RADIUS
+            && (1..=255).contains(&self.effect)
+            && text(&self.lit_text)
+            && text(&self.blast_text)
+            && callback.actor_kind == ActorKind::Player
+            && callback.trigger == Trigger::Use
+            && callback.selector.native.is_some()
+            && !callback.storage.is_empty()
+    }
+}
+
+/// The room between the native source of its row and `to`, both inclusive.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BlastRoom {
+    /// The key of the row with the `fuse`.
+    pub fuse: String,
+    pub to: Position,
+}
+
+impl BlastRoom {
+    #[must_use]
+    pub fn contains(&self, callback: &Callback, position: Position) -> bool {
+        callback.selector.native.as_ref().is_some_and(|native| {
+            let from = native.position;
+            position.floor == from.floor
+                && (from.x..=self.to.x).contains(&position.x)
+                && (from.y..=self.to.y).contains(&position.y)
+        })
+    }
+
+    fn valid(&self, callback: &Callback) -> bool {
+        self.contains(callback, self.to)
+            && crate::quest::valid_quest_key(&self.fuse)
+            && self.fuse != callback.key
+            && !callback.return_on_failure
+            && credits_only_storage(callback, Trigger::StepIn, true)
+            && callback.storage.iter().any(|state| !state.preserve)
     }
 }
 
@@ -162,16 +233,20 @@ pub(super) fn distinct_forms(left: &Callback, right: &Callback) -> bool {
 }
 
 /// A credited bystander meets no price, reward or world check, so the row may hold
-/// nothing but raised and checked storage values.
-fn credits_only_storage(callback: &Callback, trigger: Trigger) -> bool {
+/// nothing but raised and checked storage values, and counters where the row allows them.
+fn credits_only_storage(callback: &Callback, trigger: Trigger, counters: bool) -> bool {
     callback.actor_kind == ActorKind::Player
         && callback.trigger == trigger
         && !callback.storage.is_empty()
         && callback.storage.iter().all(|state| {
-            state.at_least != state.preserve
+            [state.at_least, state.preserve, counters && state.increment]
+                .iter()
+                .filter(|set| **set)
+                .count()
+                == 1
                 && state.set_if.is_none()
                 && state.add.is_none()
-                && !state.increment
+                && (counters || !state.increment)
                 && !state.read_only
         })
         && callback.operation_count() == 0
@@ -214,12 +289,20 @@ pub(super) fn valid(callback: &Callback) -> bool {
             .is_none_or(EjectPlayers::valid)
         && effects.credit_radius.is_none_or(|radius| {
             (1..=MAX_CREDIT_RADIUS).contains(&radius)
-                && credits_only_storage(callback, Trigger::Use)
+                && credits_only_storage(callback, Trigger::Use, false)
         })
         && effects
             .gathering
             .as_ref()
             .is_none_or(|gathering| gathering.valid(callback))
+        && effects
+            .fuse
+            .as_ref()
+            .is_none_or(|fuse| fuse.valid(callback))
+        && effects
+            .blast_room
+            .as_ref()
+            .is_none_or(|room| room.valid(callback))
         && effects
             .reset_to
             .is_none_or(|appearance| appearance != 0 && effects.reset_after_ms.is_some())

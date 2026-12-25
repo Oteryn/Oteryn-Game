@@ -76,6 +76,7 @@ impl BundleFacts {
         .chain(6594..=6608)
         .chain(light_period_items.iter().map(|item| item.appearance))
         .chain(oteryn_gameplay_quests::quest::world_callbacks::TARGETS)
+        .chain(oteryn_gameplay_quests::quest::world_callbacks::FUSE_ITEMS)
         .chain([234, 2066, 2374, 2904, 2979, 2998, 3485])
         .filter_map(|id| {
             let definition = item(&format!("oteryn:item.tibia.i{id}"))?;

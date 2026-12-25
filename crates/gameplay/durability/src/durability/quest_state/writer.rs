@@ -1127,7 +1127,8 @@ impl DurabilityRoot {
             && world_callbacks.iter().any(|callback| {
                 callback.key == request.transition_key
                     && (callback.effects.credit_radius.is_some()
-                        || callback.effects.gathering.is_some())
+                        || callback.effects.gathering.is_some()
+                        || callback.effects.blast_room.is_some())
             });
         if source_key != soul_input
             || area_key != area_input

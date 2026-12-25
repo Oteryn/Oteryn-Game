@@ -128,6 +128,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
                     .chain(self.states.quest_callbacks.next_endurance_due_us())
                     .chain(self.states.quest_callbacks.next_target_due_us())
+                    .chain(self.states.quest_callbacks.next_fuse_due_us())
                     .chain(states.herald_field_schedule.next_due())
                     .chain(super::quest_callbacks::phosphorus::next_due(
                         &states, &runtime,
@@ -254,6 +255,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .with_background_operation(self.reconcile_source_boss(None))
                                     .await;
                                 self.drain_quest_encounter_deadlines().await;
+                                self.root.with_background_operation(self.burn_fuses()).await;
                             }
                         }
                         5 => {

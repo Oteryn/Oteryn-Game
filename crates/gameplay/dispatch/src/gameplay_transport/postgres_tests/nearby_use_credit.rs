@@ -33,6 +33,19 @@ fn gate() -> serde_json::Value {
     })
 }
 
+const ROOM: &str = "oteryn:quest-callback/nearby-use-fixture/room";
+
+/// A room of the pushed barrels: its counter goes up by one.
+fn room() -> serde_json::Value {
+    let mut room = gate();
+    room["key"] = serde_json::json!(ROOM);
+    room["storage"] = serde_json::json!([
+        {"track": TRACK, "minimum": 0, "maximum": 0, "set": 1, "increment": true}]);
+    room["effects"] = serde_json::json!({"blast_room": {
+        "fuse": PUMP, "to": {"x": 32930, "y": 31465, "floor": -7}}});
+    room
+}
+
 fn pump() -> serde_json::Value {
     serde_json::json!({
         "key": PUMP, "quest": QUEST, "trigger": "use",
@@ -78,6 +91,11 @@ fn a_nearby_use_credits_the_bystander_once_postgres() -> TestResult {
 #[test]
 fn a_gathering_credits_every_player_once_postgres() -> TestResult {
     credited_once("gathering_credit", GATE, gate())
+}
+
+#[test]
+fn a_blast_counts_its_room_once_postgres() -> TestResult {
+    credited_once("blast_room_credit", ROOM, room())
 }
 
 fn credited_once(

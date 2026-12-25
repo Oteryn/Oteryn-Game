@@ -111,7 +111,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         let mut waiting = Vec::new();
         for (_, session, _) in members {
-            if !self.may_gather(callback, *session) {
+            if !self.meets_storage(callback, *session) {
                 return false;
             }
             if self.holds_credit(callback, *session) {
@@ -144,7 +144,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    fn may_gather(&self, callback: &Callback, session: GameSessionId) -> bool {
+    /// Whether the player's current copy allows the row.
+    pub(super) fn meets_storage(&self, callback: &Callback, session: GameSessionId) -> bool {
         let initial = |track: &str| {
             self.quest_catalogue
                 .as_ref()
