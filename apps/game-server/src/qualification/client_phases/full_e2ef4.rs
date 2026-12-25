@@ -1,11 +1,14 @@
 //! E2EF4: real-world economy/social probes, with fail-closed full-row evidence.
 //! No clock overrides or invented wire handles. Declared fixtures (`declare_seeded`): Premium, the
-//! E03 coins, converters and last charge, the S01 meeting place, the S03 opposing guild and the S18
-//! speakers.
+//! E03 coins, converters and last charge, the S01 meeting place, the S03 opposing guild, the S09
+//! idle place and the S18 speakers.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef};
 
 use verdict::Row;
+
+#[path = "full_e2ef4_idle.rs"]
+mod idle;
 
 // Detail stays on the GAP lines, separate from the report's single-token evidence field.
 // A failure is never turned into MISSING-SERVER merely because this journey is unfinished.
@@ -211,14 +214,18 @@ pub(super) async fn run(
         };
         finish_row(client, &mut previous_session, row, result).await;
     }
+    // S09's idle character waits out the real 15 and 16 minutes beside the other rows.
+    let idle = idle::start(clients, world).await;
     row!("E03", E03, coins, clients);
     row!(travel town, "E04", E04, trade, clients, world, spawns);
     row!(travel locker, "E05", E05, market, clients, world, npcs, spawns);
     row!(travel stocked_locker, "E07", E07, storage, clients, world, npcs, spawns);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
     row!(travel locker, "S03", S03, guild, clients, world, npcs);
-    row!("S09", S09, logout, clients, world, spawns);
     row!("S18", S18, speech, clients, world);
+    // Last, so that the rows above fill the idle time.
+    let idle = idle::settled(client, &mut previous_session, idle).await;
+    row!("S09", S09, logout, clients, world, spawns, idle);
     recover_primary(client, clients, world, &mut previous_session, "lifecycle")
         .await
         .map_err(|error| format!("lifecycle recovery admission: {error}"))?;
@@ -2904,8 +2911,9 @@ async fn follow_to_pz(
         let behind_leader = peer.world_entities().is_some_and(|view| {
             view.others().any(|entry| {
                 entry.entity.identity == leader
-                    && tile(entry.position)
-                        .is_ok_and(|ahead| ahead.floor == at.floor && apart_from(ahead, at) <= 2)
+                    && tile(entry.position).is_ok_and(|ahead| {
+                        ahead.floor == at.floor && town_actions::apart_from(ahead, at) <= 2
+                    })
             })
         });
         let alive = peer.actor_vitals().is_none_or(|vitals| vitals.health > 0);
@@ -3700,11 +3708,13 @@ async fn logout(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    idle: TestResult<idle::Removal>,
 ) -> TestResult {
     // A death in an earlier row leaves this peer in its hometown, far from the Thais rats.
     let entry = spatial_basis::current(client)?.position(TOWN);
     keep_alive(client, reset_fixture_position(clients, 0, entry)).await?;
-    keep_alive(client, logout_peer(row, clients, world, spawns)).await
+    keep_alive(client, logout_peer(row, clients, world, spawns)).await?;
+    keep_alive(client, idle::report(row, clients, idle?)).await
 }
 
 async fn logout_peer(
@@ -3821,10 +3831,7 @@ async fn logout_peer(
         )
         .into());
     }
-    // The idle clock is the monotonic process clock and node boot sets no `[gameplay_idle]`, so
-    // the warning needs 15 real minutes and the removal 16. The qualification clock file moves
-    // only the game date, and the journey budget is 240 s.
-    Err("idle-warning/idle-removal/gameplay-resets-idle: need 15 and 16 real minutes of inactivity and the journey budget is 240 s; source:crates/gameplay/dispatch/src/gameplay_transport/connection/gameplay_idle.rs:15;crates/gameplay/dispatch/src/gameplay_transport/connection/authority.rs:356".into())
+    Ok(())
 }
 
 fn adjacent_creature(client: &DevClientSession) -> Option<EntityRef> {
@@ -3870,7 +3877,7 @@ async fn speech(
     world: &BundleWorld,
 ) -> TestResult {
     use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatSpeechMode};
-    // S09 leaves this peer at a NOLOGOUT tile of another town, where no town route leads.
+    // An earlier row can leave this peer in another town, where no town route leads.
     let entry = spatial_basis::current(client)?.position(TOWN);
     keep_alive(client, reset_fixture_position(clients, 0, entry)).await?;
     let mut peer = keep_alive(client, connect_character(clients, 0x86, 0)).await?;

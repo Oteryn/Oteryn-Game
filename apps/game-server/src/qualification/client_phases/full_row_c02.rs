@@ -859,11 +859,13 @@ async fn retreat_with_final_xp(
 /// The range of both weapons (Wand of Vortex and Snakebite Rod).
 const WEAPON_RANGE: i32 = 3;
 /// A rat with little health flees, and a player in STAND mode stays: the weapon falls silent.
-/// Shoot the nearest creature in range, or step after the target when there is none.
+/// Shoot the nearest creature in range, or step after the target when there is none. A `silent`
+/// weapon has no clear shot at a target in range, for example around a corner.
 async fn keep_in_range(
     client: &mut DevClientSession,
     world: &BundleWorld,
     aim: &mut Option<oteryn_dev_client::EntityRef>,
+    silent: bool,
 ) -> TestResult {
     let here = client.world_spatial().actor_position;
     let near: Vec<_> = client
@@ -883,12 +885,12 @@ async fn keep_in_range(
     let Some(&(gap, fled, at)) = aimed else {
         return Ok(());
     };
-    if gap <= WEAPON_RANGE {
+    if gap <= WEAPON_RANGE && !silent {
         return Ok(());
     }
     if let Some(&(_, next, _)) = near
         .iter()
-        .filter(|(gap, ..)| *gap <= WEAPON_RANGE)
+        .filter(|(gap, entity, _)| *gap <= WEAPON_RANGE && *entity != fled)
         .min_by_key(|(gap, ..)| *gap)
     {
         let reply = client.session_mut().attack_target(Some(&next)).await?;
@@ -926,6 +928,7 @@ async fn finish_kill(
         .and_then(|state| state.target);
     let mut reads = 0_u32;
     let mut shown = Vec::new();
+    let mut last_shot = tokio::time::Instant::now();
     loop {
         let xp = experience(client).await?;
         reads += 1;
@@ -953,7 +956,13 @@ async fn finish_kill(
             )
             .into());
         }
-        keep_in_range(client, world, &mut aim).await?;
+        // Two attack turns without a hit.
+        let silent = last_shot.elapsed() >= Duration::from_secs(5);
+        if silent {
+            last_shot = tokio::time::Instant::now();
+        }
+        keep_in_range(client, world, &mut aim, silent).await?;
+        let hits = shown.len();
         client.service_liveness(Duration::from_millis(250)).await?;
         for event in client.take_events() {
             if let SessionEvent::Presentation(delta) = event {
@@ -967,6 +976,9 @@ async fn finish_kill(
                     _ => None,
                 }));
             }
+        }
+        if shown.len() > hits {
+            last_shot = tokio::time::Instant::now();
         }
     }
 }
