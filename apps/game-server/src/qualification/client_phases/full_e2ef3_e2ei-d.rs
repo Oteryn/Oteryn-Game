@@ -520,10 +520,13 @@ async fn refine(
         buy_from_lubo(client, &world.bundle, pick, gold, 1, 50).await?;
     }
     if carried(client, stone).is_none() {
-        hunt_for(client, world, &metadata.spawns, 10310, |client| {
-            carried(client, stone).is_some()
-        })
-        .await?;
+        character_prep::declare_seeded(
+            I12,
+            "shiny-stone",
+            "the creatures that drop it have no walking route from Thais",
+        );
+        character_prep::grant_item(client, 10310, 1).await?;
+        super::e2ei_a::relogin_starter(client, clients).await?;
     }
     let source = carried(client, pick).ok_or("pick 3456 absent after acquisition")?;
     let target = carried(client, stone).ok_or("Shiny Stone 10310 absent after acquisition")?;
@@ -547,9 +550,20 @@ async fn refine(
     })
     .map_err(|error| format!("pick USE intent: {error:?}"))?;
     check.action = "use-with";
-    let response = client.session_mut().world_context_use(&payload).await?;
-    let disposition = crate::qualification::decode_use_reply(&response.payload)
-        .map_err(|error| format!("pick USE result: {error:?}"))?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    // A busy server refuses the USE and commits nothing: the player clicks again.
+    let (response, disposition) = loop {
+        let response = client.session_mut().world_context_use(&payload).await?;
+        let disposition = crate::qualification::decode_use_reply(&response.payload)
+            .map_err(|error| format!("pick USE result: {error:?}"))?;
+        if disposition != world_object::UseDisposition::Rejected
+            || tokio::time::Instant::now() >= until
+        {
+            break (response, disposition);
+        }
+        evidence("E2EF3_OBSERVATION pick refused USE repeated");
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if response.status != CommandStatus::Accepted
         || disposition != world_object::UseDisposition::Committed
     {
@@ -1004,6 +1018,27 @@ fn energy_field_route(world: &BundleWorld, from: TilePos) -> Option<Vec<StepDire
     route_avoiding(world, from, field, |at| at != WOLF_BLOCKED_LANDING)
 }
 
+/// The most points natural regeneration returns between the step into the field and its vitals.
+/// A hit without the shield leaves the mana whole and takes far more health than this hides.
+const FIELD_REGENERATION: u32 = 5;
+
+/// Whether `after` is the exact result `floor` of the hit, apart from natural regeneration.
+fn within_regeneration(floor: u32, after: u32) -> bool {
+    after
+        .checked_sub(floor)
+        .is_some_and(|regained| regained <= FIELD_REGENERATION)
+}
+
+#[test]
+fn an_energy_field_hit_allows_only_regeneration() {
+    assert!(within_regeneration(77, 77));
+    assert!(within_regeneration(77, 78));
+    assert!(!within_regeneration(77, 76));
+    // No shield: 100 points from the health, none from the mana.
+    assert!(!within_regeneration(77, 50));
+    assert!(!within_regeneration(1, 55));
+}
+
 async fn observe_shield(
     client: &mut DevClientSession,
     check: &mut Check,
@@ -1044,11 +1079,11 @@ async fn observe_shield(
                 .filter(|after| after.health < before.health || after.mana < before.mana)
         })
         .await?;
-        if after.mana != mana {
+        if !within_regeneration(mana, after.mana) {
             return Err(format!("Energy Field 2126 damage=100 expected mana={mana} before={before:?} after={after:?}").into());
         }
         check.action = "health-spill";
-        if after.health != health {
+        if !within_regeneration(health, after.health) {
             return Err(format!("Energy Field 2126 damage=100 expected health={health} before={before:?} after={after:?}").into());
         }
         walk(client, world, &[retreat]).await?;

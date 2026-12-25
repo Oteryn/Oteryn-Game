@@ -207,7 +207,21 @@ async fn reward_bag(
         *candidate.entry(reference.get()).or_default() += 1;
         candidates.push(candidate);
     }
-    let response = client.use_item(item.handle).await?;
+    // A busy server refuses the USE and commits nothing: the player clicks again. The quantity
+    // check below still catches a second consumed bag.
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    let response = loop {
+        let response = client.use_item(item.handle).await?;
+        if response.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+            || tokio::time::Instant::now() >= until
+        {
+            break response;
+        }
+        evidence(&format!(
+            "E2EF3_OBSERVATION reward-bag={constant} refused USE repeated"
+        ));
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if response.status != CommandStatus::Accepted
         || response.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
     {

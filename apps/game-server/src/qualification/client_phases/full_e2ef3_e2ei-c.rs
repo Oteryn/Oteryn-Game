@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::{
     logout::LogoutResult,
     quick_loot::{self as loot, QuickLootAction as Action, QuickLootFilterMode as Filter},
     world_object::UseDisposition,
-    world_spatial_entities::WorldSpatialEntity,
+    world_spatial_entities::{EntityRef, WorldSpatialEntity},
 };
 use std::collections::BTreeSet;
 use tokio::time::Instant;
@@ -533,6 +533,40 @@ fn verify_corpse_retirement_timing(
     Err(format!("SERVER-GAP missing server timestamps for rat corpse materialization and retirement; leave-sequence={leave_sequence}; stale-use={stale_use:?}; 60s fallback at 1357_instance_corpse_mint.sql:164; enter/leave projection at world_spatial_entities.rs:188").into())
 }
 
+/// Fights the rats next to the standing player, who otherwise dies beside the watched corpse.
+/// The prior fight mode is Stand, so an attack never moves the player. A refused attack is
+/// tried again on the next call.
+async fn fight_back(client: &mut DevClientSession, foe: &mut Option<EntityRef>) -> TestResult {
+    let here = tile(client.world_spatial().actor_position)?;
+    let adjacent: Vec<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.others())
+        .filter(|entity| {
+            entity.kind == EntityKind::Creature
+                && entity.display_name.is_some_and(|name| {
+                    name.as_str()
+                        .is_ok_and(|name| name.eq_ignore_ascii_case("rat"))
+                })
+                && tile(entity.position).is_ok_and(|at| nearby(here, at))
+        })
+        .map(|entity| entity.entity)
+        .collect();
+    if foe.is_some_and(|current| adjacent.contains(&current)) {
+        return Ok(());
+    }
+    *foe = None;
+    if let Some(next) = adjacent.first() {
+        let reply = client.session_mut().attack_target(Some(next)).await?;
+        if reply.status == CommandStatus::Accepted
+            && reply.disposition == AttackIntentDisposition::Ok
+        {
+            *foe = Some(*next);
+        }
+    }
+    Ok(())
+}
+
 async fn decay(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -550,6 +584,7 @@ async fn decay(
     *step = "observe-decay";
     let deadline = Instant::now() + Duration::from_secs(75);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
+    let mut foe = None;
     let leave_sequence = loop {
         let position = live.world_spatial().actor_position;
         if position != stationary {
@@ -576,8 +611,12 @@ async fn decay(
             )
             .into());
         }
+        fight_back(live, &mut foe).await?;
         live.service_liveness(Duration::from_millis(100)).await?;
     };
+    if foe.is_some() {
+        live.session_mut().attack_target(None).await?;
+    }
     *step = "retired-loot-unavailable";
     let stale_use = live.use_item(corpse.handle).await?;
     if stale_use.status != CommandStatus::Accepted
@@ -909,6 +948,8 @@ async fn loot_policy(
     town: TilePos,
 ) -> TestResult {
     let live = client.as_mut().ok_or("connection closed")?;
+    // I06 stands among the rats for up to 75 seconds.
+    creature_sweep::restore_fixture_health(live).await?;
     let deadline = loot_deadline();
     let mut corpse = hunt
         .lootable(live, step, "loot-all", "loot-all", deadline)
