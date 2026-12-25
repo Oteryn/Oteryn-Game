@@ -1634,14 +1634,18 @@ impl ChannelRuntimeV1 {
         now_micros: u64,
         sees: impl Fn(MovementLocalPosition, MovementLocalPosition) -> bool,
     ) -> Result<SpawnDriveReport, CarrierError> {
-        self.drive_spawn_respawns_at_world_time(now_micros, None, sees)
+        self.drive_spawn_respawns_at_world_time(now_micros, None, sees, |_| false)
     }
 
+    /// `admits(cell)` says whether a creature may stand on a cell beside an occupied spawn
+    /// point: the owner decision of 2026-12-25 puts the creature on the nearest free one. With
+    /// no such cell the Occupied chain runs. The point keeps its own cell as its home.
     pub fn drive_spawn_respawns_at_world_time(
         &mut self,
         now_micros: u64,
         is_day: Option<bool>,
         sees: impl Fn(MovementLocalPosition, MovementLocalPosition) -> bool,
+        admits: impl Fn(MovementLocalPosition) -> bool,
     ) -> Result<SpawnDriveReport, CarrierError> {
         use spawn::{RespawnOutcome, RespawnStep};
         self.owner_fence()?;
@@ -1738,14 +1742,21 @@ impl ChannelRuntimeV1 {
                         y: cell.y,
                         floor: cell.floor,
                     };
-                    let occupied = !self.spawn_point_enabled(point)?
-                        || self.carrier.cell_occupied(context, local);
-                    if !occupied {
+                    let target = if !self.spawn_point_enabled(point)? {
+                        None
+                    } else if self.carrier.cell_occupied(context, local) {
+                        self.carrier.free_cell_beside(context, cell, &admits)
+                    } else {
+                        Some(local)
+                    };
+                    let occupied = target.is_none();
+                    if let Some(target) = target {
                         let actor = match self.carrier.respawn_into_free_cell(
                             &self.continuity,
                             SpawnSourceId(point.source),
                             usize::from(point.ordinal),
                             context,
+                            target,
                         ) {
                             Ok(actor) => actor,
                             Err(error) => {

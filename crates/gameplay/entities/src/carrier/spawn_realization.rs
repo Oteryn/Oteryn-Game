@@ -1639,6 +1639,36 @@ impl ChannelActorCarrier {
         self.cell_occupied_unless(position_context, cell, |_| false)
     }
 
+    /// The first free cell beside `home` that `admits` accepts, from north clockwise. A diagonal
+    /// cell needs an admitted cell between it and `home`, so no creature appears behind a corner.
+    pub(super) fn free_cell_beside(
+        &self,
+        position_context: PreProductionPositionContext,
+        home: MovementLocalPosition,
+        admits: impl Fn(MovementLocalPosition) -> bool,
+    ) -> Option<LocalPosition> {
+        runtime_actor_death::respawn_fallback_cells(home)
+            .skip(1)
+            .take(8)
+            .find(|&at| {
+                let reached = at.x == home.x
+                    || at.y == home.y
+                    || admits(MovementLocalPosition { x: home.x, ..at })
+                    || admits(MovementLocalPosition { y: home.y, ..at });
+                let local = LocalPosition {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                };
+                reached && admits(at) && !self.cell_occupied(position_context, local)
+            })
+            .map(|at| LocalPosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            })
+    }
+
     pub(super) fn cell_occupied_unless(
         &self,
         position_context: PreProductionPositionContext,
@@ -1832,6 +1862,7 @@ impl ChannelActorCarrier {
         source: SpawnSourceId,
         cell_index: usize,
         position_context: PreProductionPositionContext,
+        cell: LocalPosition,
     ) -> Result<ExactActorRef, CarrierError> {
         self.validate_current_continuity(continuity)?;
         self.validate_position_context(position_context)?;
@@ -1842,11 +1873,6 @@ impl ChannelActorCarrier {
             return Err(CarrierError::PlanConflict);
         }
         let realization = &self.spawns[spawn_index];
-        let cell = *realization
-            .definition
-            .placement_cells
-            .get(cell_index)
-            .ok_or(CarrierError::UnknownSpawnCell)?;
         let dead_actor = realization
             .cells
             .get(cell_index)
