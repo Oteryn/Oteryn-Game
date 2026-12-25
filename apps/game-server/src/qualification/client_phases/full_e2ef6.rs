@@ -112,7 +112,50 @@ pub(super) async fn run(
     run_blessing_services(clients, world, spawns, npcs).await;
     let death_verified = run_blessing_death(clients, world, spawns, npcs).await;
 
-    let mut resting = Row::new("P10", RESTING_BONUSES).needs(&[fixture_need(clients, 1).await]);
+    run_resting_bonuses(clients, world, spawns).await;
+    (loss_verified, death_verified)
+}
+
+/// The mana and soul deficits need spells of the character's own vocation: a knight, like the
+/// shared character, has neither exura nor a spell that costs soul without a reagent.
+async fn run_resting_bonuses(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) {
+    character_prep::declare_seeded(
+        "P10",
+        "level-100-paladin,premium-account",
+        "the deficits come from casting exura and exevo con, which a knight cannot learn",
+    );
+    let mut resting = Row::new("P10", RESTING_BONUSES);
+    let prepared: TestResult<_> = async {
+        // An unused Premium account, so its daily wall is unclaimed on this fresh stack.
+        let (accounts, characters) =
+            character_prep::dedicated_character(clients, "NODE_BOOT_P06_ACCOUNT")
+                .await?
+                .replace_slot(clients, 1)?;
+        let scoped = SeamClients {
+            accounts: &accounts,
+            characters: &characters,
+            ..*clients
+        };
+        character_prep::prepare_build(&scoped, 1, 100, "paladin").await?;
+        Ok((accounts, characters))
+    }
+    .await;
+    let (accounts, characters) = match prepared {
+        Ok(slot) => slot,
+        Err(error) => {
+            resting.finish(Err(verdict::not_started("fixture-prepared", &*error)));
+            return;
+        }
+    };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let watch = resting.0.watch();
     let result = watch
         .bound(
@@ -122,7 +165,6 @@ pub(super) async fn run(
         )
         .await;
     resting.finish(result);
-    (loss_verified, death_verified)
 }
 
 /// Level 25 needs no hunting for the level 20 promotion and stays above it after two deaths.
@@ -335,7 +377,7 @@ pub(super) async fn run_blessing_services(
 }
 
 
-// P10 owns its connection and never borrows the fixture-provisioned character.
+// P10 owns its connection and its character; see `run_resting_bonuses`.
 const RESTING_BONUSES: &[&str] = &[
     "unopened-claim-refused",
     "shrine-open-and-claim",
@@ -362,7 +404,7 @@ async fn resting_stamina(client: &mut DevClientSession) -> TestResult<u16> {
     bounded_stamina(current_stats(client, 50).await?.stamina_minutes)
 }
 
-// Independent integer oracle for the packet's earned knight/elite-knight build.
+// Independent integer oracle for the row's paladin build; see `resting_units`.
 // Carries are private: one completed period can credit floor or ceil of the
 // percentage/legacy floor. Doubling applies to that integer credit, before cap.
 fn resting_credit(before: u32, after: u32, maximum: u32, units: u64, multiplier: u64) -> bool {
@@ -371,6 +413,18 @@ fn resting_credit(before: u32, after: u32, maximum: u32, units: u64, multiplier:
     }
     let gain = u64::from(after - before);
     gain == multiplier * (units / 10_000) || gain == multiplier * units.div_ceil(10_000)
+}
+
+/// Regeneration units (1/10_000 point) per completed period as (health, mana). Paladin: 0.08 %
+/// health and 0.10 % mana of the maximum, at least 1 health per 8 s and 2 mana per 4 s scaled to
+/// 3 s. Royal paladin: 0.10 % and 0.15 %, at least 1 health per 6 s and 2 mana per 3 s.
+fn resting_units(max_health: u32, max_mana: u32, promoted: bool) -> (u64, u64) {
+    let (health, mana) = (u64::from(max_health), u64::from(max_mana));
+    if promoted {
+        ((health * 10).max(5_000), (mana * 15).max(20_000))
+    } else {
+        ((health * 8).max(3_750), (mana * 10).max(15_000))
+    }
 }
 
 async fn daily_wall(
@@ -560,8 +614,8 @@ async fn resting_spend(client: &mut DevClientSession, soul: bool) -> TestResult 
     let entries = wire::decode_catalog(&snapshot.payload)
         .map_err(|error| format!("P10 served spell catalogue: {error:?}"))?;
     let spell = entries.iter().find(|entry| entry.available && entry.rune_item.is_none()
-        && if soul { entry.soul > 0 } else { entry.words == "exura" })
-        .ok_or_else(|| format!("P10 player {} deficit blocked: no available learned {} spell in the admitted native catalogue; no vocation, learning, Premium or reagent grant allowed", if soul { "soul" } else { "mana" }, if soul { "soul-consuming" } else { "exura" }))?;
+        && if soul { entry.soul > 0 && entry.words == "exevo con" } else { entry.words == "exura" })
+        .ok_or_else(|| format!("P10 player {} deficit blocked: the declared level 100 paladin has no available {} in the admitted native catalogue", if soul { "soul" } else { "mana" }, if soul { "exevo con" } else { "exura" }))?;
     let before = client
         .actor_vitals()
         .copied()
@@ -636,6 +690,8 @@ async fn resting_deficits(
     // Hunt closes its target; return to an actual spawn for nonlethal damage.
     travel_to_spawn(client, world, spawns, "oteryn:creature.rat").await?;
     // Wait for nonlethal native damage, then physically retreat. A death fails this setup.
+    // The walk back regenerates health, so stay for 24 missing HP while the time allows it;
+    // eight are the minimum.
     let health = client
         .actor_vitals()
         .ok_or("P10 hunt vitals missing")?
@@ -643,9 +699,15 @@ async fn resting_deficits(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
     while client
         .actor_vitals()
-        .is_none_or(|v| v.health >= health || v.max_health - v.health < 8)
+        .is_none_or(|v| v.health >= health || v.max_health - v.health < 24)
     {
         if tokio::time::Instant::now() >= deadline {
+            if client
+                .actor_vitals()
+                .is_some_and(|v| v.health < health && v.max_health - v.health >= 8)
+            {
+                break;
+            }
             return Err("P10 HP deficit prerequisite blocked: no nonlethal native rat damage with at least eight missing HP".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -734,9 +796,9 @@ async fn resting_bonuses(
         row.pass("bonuses-without-streak", full);
         resting_deficits(&mut client, clients, world, spawns, outside).await?;
         let look = self_look(&mut client).await?;
-        let promoted = look.ends_with(", elite knight).");
-        if !promoted && !look.ends_with(", knight).") {
-            return Err(format!("P10 ordinary knight prerequisite blocked: native build={look}").into());
+        let promoted = look.ends_with(", royal paladin).");
+        if !promoted && !look.ends_with(", paladin).") {
+            return Err(format!("P10 declared paladin prerequisite blocked: native build={look}").into());
         }
         let initial_vitals = client.actor_vitals().copied().ok_or("P10 deficit vitals missing")?;
         row.pass("player-earned-deficits", (initial_vitals, resting_stamina(&mut client).await?));
@@ -764,7 +826,7 @@ async fn resting_bonuses(
                         return Err(format!("P10 unrelated damage/debit/death or cap violation during resting: {previous:?}->{v:?}").into());
                     }
                     if v.health > previous.health && v.health < v.max_health {
-                        let units = (u64::from(v.max_health) * if promoted { 15 } else { 10 }).max(if promoted { 7500 } else { 5000 });
+                        let (units, _) = resting_units(v.max_health, v.max_mana, promoted);
                         if !resting_credit(previous.health, v.health, v.max_health, units, 2) {
                             return Err(format!("P10 resting HP gain is not the doubled integer credit: {previous:?}->{v:?}").into());
                         }
@@ -773,7 +835,7 @@ async fn resting_bonuses(
                         health |= u64::from(v.health - previous.health) > units.div_ceil(10_000);
                     }
                     if v.mana > previous.mana && v.mana < v.max_mana {
-                        let units = (u64::from(v.max_mana) * if promoted { 10 } else { 8 }).max(10_000);
+                        let (_, units) = resting_units(v.max_health, v.max_mana, promoted);
                         if !resting_credit(previous.mana, v.mana, v.max_mana, units, 2) {
                             return Err(format!("P10 resting mana gain is not the doubled integer credit: {previous:?}->{v:?}").into());
                         }
@@ -840,14 +902,14 @@ async fn resting_bonuses(
                     }
                     if v.health > previous_outside.health && v.health < v.max_health {
                         if !resting_credit(previous_outside.health, v.health, v.max_health,
-                            (u64::from(v.max_health) * if promoted { 15 } else { 10 }).max(if promoted { 7500 } else { 5000 }), 1) {
+                            resting_units(v.max_health, v.max_mana, promoted).0, 1) {
                             return Err(format!("P10 resting HP multiplier leaked outside: {previous_outside:?}->{v:?}").into());
                         }
                         base_health = true;
                     }
                     if v.mana > previous_outside.mana && v.mana < v.max_mana {
                         if !resting_credit(previous_outside.mana, v.mana, v.max_mana,
-                            (u64::from(v.max_mana) * if promoted { 10 } else { 8 }).max(10_000), 1) {
+                            resting_units(v.max_health, v.max_mana, promoted).1, 1) {
                             return Err(format!("P10 resting mana multiplier leaked outside: {previous_outside:?}->{v:?}").into());
                         }
                         base_mana = true;
@@ -2902,7 +2964,90 @@ async fn saved_blessings(
     wait_inventory(
         client,
         |view| custody(view) == owned,
-        "blessing fresh admission custody differs",
+        &format!("blessing fresh admission custody differs; expected={owned:?}"),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Wait until the inventory shows exactly what the latest death took. The inventory frame can
+/// follow the respawn, so a view read right after the death can still hold the lost items. With
+/// one blessing the loss is drawn per item, so the server's own death report names it: a lost
+/// backpack takes its contents and leaves an empty plain bag, and nothing else may change.
+async fn settled_death_loss(
+    client: &mut DevClientSession,
+    carried: &CharacterInventory,
+) -> TestResult {
+    use oteryn_protocol_oteryn::death_protection as wire;
+    let selected = client
+        .selected_capabilities()
+        .contains(&wire::CAPABILITY_DEATH_OUTCOME_V1);
+    if !selected {
+        return Err("death loss needs the native death outcome capability".into());
+    }
+    let reply = client
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_DEATH_AND_BLESSINGS_V1,
+            wire::COMMAND_TYPE_DEATH_REPORT_QUERY,
+            &[],
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("death report refused: {reply:?}").into());
+    }
+    let (_, outcome) = wire::DeathReportReply::decode_with_outcome(&reply.payload)
+        .ok_or("death report is malformed")?;
+    let lost = outcome.ok_or("death report is absent after a death")?.items;
+    let index = provisioning::item_index()?;
+    let mut worn = CharacterInventory {
+        equipment: carried.equipment.clone(),
+        ..Default::default()
+    };
+    for item in lost.iter().filter(|item| !item.backpack) {
+        let id = character_prep::item_id(&item.item_type)?;
+        let reference = provisioning::item_reference(&index, id)?;
+        let at = worn
+            .equipment
+            .iter()
+            .position(|entry| {
+                entry.item.item_definition_ref == reference
+                    && entry.item.count.get() == u32::from(item.count)
+            })
+            .ok_or_else(|| format!("the death took an item that was not worn: {item:?}"))?;
+        worn.equipment.remove(at);
+    }
+    let bag_lost = lost.iter().any(|item| item.backpack);
+    let replacement = client_row_c20b::replacement_bag()?;
+    let kept = custody(&CharacterInventory {
+        main_backpack: carried.main_backpack,
+        entries: carried.entries.clone(),
+        ..Default::default()
+    });
+    let worn = custody(&worn);
+    wait_inventory(
+        client,
+        |view| {
+            let bags = CharacterInventory {
+                main_backpack: view.main_backpack,
+                entries: view.entries.clone(),
+                ..Default::default()
+            };
+            let equipment = CharacterInventory {
+                equipment: view.equipment.clone(),
+                ..Default::default()
+            };
+            let bags_settled = if bag_lost {
+                view.entries.is_empty()
+                    && view
+                        .main_backpack
+                        .is_some_and(|bag| bag.item_definition_ref == replacement)
+            } else {
+                custody(&bags) == kept
+            };
+            bags_settled && custody(&equipment) == worn
+        },
+        &format!("death custody differs from the death report; lost={lost:?} carried={carried:?}"),
     )
     .await?;
     Ok(())
@@ -3223,10 +3368,12 @@ async fn blessing_death(
         row.pass("regular-and-twist-purchased", &both);
         duplicate_blessing(&mut client, slot, world, npcs, TWIST).await?;
         row.pass("duplicate-purchase-refused", blessings(&mut client).await?);
-        let (_, _, after) = observed_death(&mut client, slot, world, spawns).await?;
+        let (_, _, after, carried) =
+            observed_death_carrying(&mut client, slot, world, spawns).await?;
         let twist = vec![TWIST.2.to_owned()];
         if blessings(&mut client).await? != twist { return Err("PvE must consume regular blessing and retain Twist".into()); }
         row.pass("pve-consumes-regular-keeps-twist", &twist);
+        settled_death_loss(&mut client, &carried).await?;
         saved_blessings(&mut client, clients, 1, 0xa4, &twist, after).await?;
         row.pass("pve-relog", (&twist, after));
         buy_blessing(&mut client, slot, world, spawns, npcs, WISDOM).await?;
@@ -3236,6 +3383,7 @@ async fn blessing_death(
             earn_death_prerequisites(&mut attacker, Slot { index: 0, ..slot }, world, spawns, 8, 0).await?;
             let (prior, _, _) = client_row_c20c::read_protection(&mut client).await?;
             let prior = prior.0.ok_or("Twist PvP prerequisite has no preceding PvE death receipt")?;
+            let carried = client.inventory().ok_or("Twist PvP inventory missing")?.clone();
             let (before, after) = observed_pvp_death(&mut client, &mut attacker, world, spawns).await?;
             let regular = vec![WISDOM.2.to_owned()];
             if after.0 >= before.0 || blessings(&mut client).await? != regular {
@@ -3247,6 +3395,7 @@ async fn blessing_death(
                 return Err(format!("Twist PvP did not produce a new Twist-only receipt: {receipt:?}").into());
             }
             row.pass("twist-pvp-consumes-only-twist", (&regular, before, after));
+            settled_death_loss(&mut client, &carried).await?;
             saved_blessings(&mut client, clients, 1, 0xa6, &regular, after).await?;
             let (fresh, result, frame) = client_row_c20c::read_protection(&mut client).await?;
             if fresh != protection {
