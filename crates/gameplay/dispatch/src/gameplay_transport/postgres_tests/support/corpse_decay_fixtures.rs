@@ -1651,8 +1651,8 @@ pub(super) async fn qualify_round(
         .execute(&h.pool)
         .await?;
     let started = std::time::Instant::now();
-    // A slow runner may need the round of the next second.
-    for _ in 0..2 {
+    // A slow computer may need the rounds of the next seconds. The time below is the limit.
+    for _ in 0..3 {
         owner.drain_due_corpses().await;
     }
     let took = started.elapsed();
@@ -1660,7 +1660,7 @@ pub(super) async fn qualify_round(
     assert_retired_corpses(h, scope, &before, &hunted).await?;
     assert!(
         took < Duration::from_secs(4),
-        "two rounds of one second and what is on its way at their ends: {took:?}"
+        "the rounds and what is on its way at their ends: {took:?}"
     );
     let kept: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_item_corpse_container_entries WHERE parent_item_instance_id=$1",

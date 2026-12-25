@@ -120,7 +120,7 @@ async fn stored_time(h: &Harness) -> TestResult<(i64, i64)> {
     Ok(row.unwrap_or((FULL_MS, 0)))
 }
 
-/// One round of the saver, as a planned stop makes it.
+/// The last round of the saver, as a planned stop makes it.
 async fn save(owner: &Owner<'_, '_, '_>) -> RunEnd {
     let stop = CancellationToken::new();
     stop.cancel();
@@ -152,12 +152,12 @@ async fn wear(h: &Harness, owner: &mut Owner<'_, '_, '_>, player: Player) -> Tes
 
     let before = stored_time(h).await?;
 
-    // Six seconds of wear are one entry. The answer to its COMMIT is lost, and the repeat finds
-    // the write.
+    // Six seconds of wear are one entry. The database does not answer the opening of the list, and
+    // the stop comes meanwhile. The wear is saved all the same.
     owner.clock_origin -= Duration::from_secs(6);
     let (end, lost) = with_single_stalled_commit_response(0, save(owner)).await;
     assert_eq!(end, RunEnd::Saved);
-    assert!(lost, "a save reached COMMIT");
+    assert!(lost, "the list was opened with a COMMIT");
     let (left, writes) = stored_time(h).await?;
     assert_eq!(writes, before.1 + 1, "one write for one round");
     let ran = before.0 - left;
@@ -197,7 +197,8 @@ async fn wear_two(h: &Harness, owner: &mut Owner<'_, '_, '_>, player: Player) ->
     let before: i64 = sqlx::query_scalar(count).fetch_one(&h.pool).await?;
 
     owner.clock_origin -= Duration::from_secs(6);
-    let (end, lost) = with_single_stalled_commit_response(0, save(owner)).await;
+    // The first COMMIT opens the list.
+    let (end, lost) = with_single_stalled_commit_response(1, save(owner)).await;
     assert_eq!(end, RunEnd::Saved);
     assert!(lost, "a save reached COMMIT");
     let after: i64 = sqlx::query_scalar(count).fetch_one(&h.pool).await?;
@@ -311,8 +312,9 @@ async fn change(
         (saved(h).await?, stored_time(h).await?.0),
         ((0, 1), FULL_MS)
     );
-    let (end, lost) = with_single_stalled_commit_response(0, save(owner)).await;
-    assert_eq!(end, RunEnd::Saved);
+    // The first COMMIT opens the list.
+    let (played, lost) = with_single_stalled_commit_response(1, save_in_play(owner)).await;
+    played?;
     assert!(lost, "a save reached COMMIT");
     assert_eq!(saved(h).await?, (4, 5), "each move once");
     assert_eq!(stored_time(h).await?.0, second, "the time of memory");
@@ -382,7 +384,8 @@ async fn crash(h: &Harness, owner: &mut Owner<'_, '_, '_>, player: Player) -> Te
     remember(owner, session).await?;
     assert_eq!(move_ring(owner, player, 1, true).await, done);
     play(owner, player, 8).await?;
-    assert_eq!(save(owner).await, RunEnd::Saved);
+    save_in_play(owner).await?;
+    prove(owner).await?;
     let left = stored_time(h).await?;
     assert_paid(FULL_MS, left.0, 8);
 

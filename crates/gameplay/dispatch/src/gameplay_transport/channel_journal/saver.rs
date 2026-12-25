@@ -102,6 +102,10 @@ impl ChannelJournal {
                 }
                 Err(OpenFailure::Later) => {}
             }
+            // A stop closes the list below, so the last values of everybody come before it.
+            if stop_by.is_none() && shutdown.is_cancelled() {
+                owner.collect(self).await;
+            }
             if self.stopping(shutdown, &mut stop_by) {
                 return self.stopped();
             }

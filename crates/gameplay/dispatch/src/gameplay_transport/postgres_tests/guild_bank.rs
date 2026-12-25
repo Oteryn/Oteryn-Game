@@ -275,6 +275,8 @@ fn scenario() -> TestResult {
             .map_err(debug)?;
         drop(held);
         drop(reads);
+        // The pass ended without a COMMIT, so its connection is proved again first.
+        h.root.await_ready().await?;
         assert_eq!(looked, expected);
         member = initial;
         let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
