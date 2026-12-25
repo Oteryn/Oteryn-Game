@@ -13,6 +13,9 @@ use super::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::domain::CharacterId;
 use crate::durability::character_progression::ExperienceCommitOutcome;
 use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::spell::Vocation;
+use crate::spell::cast::CharacterCastFacts;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 
 /// The Characters with a committed level increase not yet installed live.
 #[derive(Default)]
@@ -62,6 +65,15 @@ pub(super) fn leveled_character(outcome: &ExperienceCommitOutcome) -> Option<Cha
     let (ExperienceCommitOutcome::Committed(award)
     | ExperienceCommitOutcome::AlreadyCommitted(award)) = outcome;
     (award.level_after > award.level_before).then_some(award.character_id)
+}
+
+/// Crystal data-global/scripts/creaturescripts/others/rookgaard_advance.lua: said at level 8 to
+/// a player that has no vocation yet.
+fn island_advice(facts: &CharacterCastFacts) -> Option<&'static str> {
+    (facts.level == 8 && facts.vocation == Vocation::None).then_some(
+        "Congratulations! You are ready to leave this island and choose a vocation now. \
+         Go see the Oracle over the academy in Rookgaard before you advance to level 10!",
+    )
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -154,10 +166,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let next = (facts.level > state.facts.level)
             .then(|| state.after_level_up(facts))
             .flatten();
+        let advice = next
+            .as_ref()
+            .and_then(|_| island_advice(&facts))
+            .map(|text| ServerMessage::Advance(text.to_owned()));
         if let Some(next) = next
             && let Some(state) = states.get_mut(&runtime, actor, session)
         {
             *state = next;
+        }
+        if let Some(advice) = advice {
+            self.states.server_messages.send_current(session, advice);
         }
         self.states.level_refresh.unmark(character);
     }
@@ -202,6 +221,24 @@ mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn the_oracle_is_named_once_and_only_without_a_vocation() {
+        let facts = |vocation, level| CharacterCastFacts {
+            vocation,
+            level,
+            magic_level: 0,
+            max_health: 185,
+            max_mana: 90,
+            max_soul: 100,
+        };
+        let advice = island_advice(&facts(Vocation::None, 8)).expect("advice");
+        assert!(advice.ends_with("in Rookgaard before you advance to level 10!"));
+        assert!(!advice.contains("  "));
+        assert!(island_advice(&facts(Vocation::None, 7)).is_none());
+        assert!(island_advice(&facts(Vocation::None, 9)).is_none());
+        assert!(island_advice(&facts(Vocation::Knight, 8)).is_none());
+    }
 
     #[test]
     fn marks_dedupe_and_unmark_exactly_one_character() {
