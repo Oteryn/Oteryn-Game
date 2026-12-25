@@ -23,6 +23,7 @@ use crate::durability::character_equipment::{
     EquippedItem, MovementEquipmentSnapshot, RawLifecycleDurableFacts,
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::character_quick_loot::DurableQuickLootSettings;
 use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::owner_watch::{OwnerIdentity, OwnerStanding, OwnerWatch, WatchedSession};
 use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryCustody};
@@ -252,6 +253,9 @@ struct Entry {
     access: Option<Arc<AccessCopy>>,
     cast: Option<Arc<CastCopy>>,
     unskulled: bool,
+    /// The Quick Loot settings. Only commands of the player that need everything saved write
+    /// them, so they go before each of those.
+    loot_settings: Option<Arc<DurableQuickLootSettings>>,
 }
 
 impl Entry {
@@ -275,6 +279,7 @@ impl Entry {
             access: None,
             cast: None,
             unskulled: false,
+            loot_settings: None,
         }
     }
 
@@ -293,6 +298,7 @@ impl Entry {
             Part::All => {
                 self.clear(Part::Commanded);
                 self.access = None;
+                self.loot_settings = None;
             }
             Part::Commanded => {
                 self.clear(Part::Worn);
@@ -757,6 +763,34 @@ impl OwnerCopies {
         let copies = self.proven()?;
         let worn = copies.sessions.get(&session)?.worn.as_ref()?;
         Some(Arc::clone(&worn.read))
+    }
+
+    pub(super) fn loot_settings(
+        &self,
+        session: GameSessionId,
+    ) -> Option<Arc<DurableQuickLootSettings>> {
+        self.proven()?.sessions.get(&session)?.loot_settings.clone()
+    }
+
+    /// Only the running command of `session` calls this, after its own read.
+    pub(super) fn keep_loot_settings(
+        &self,
+        session: GameSessionId,
+        settings: Arc<DurableQuickLootSettings>,
+    ) {
+        if let Some(mut copies) = self.proven()
+            && let Some(entry) = copies.sessions.get_mut(&session)
+        {
+            entry.loot_settings = Some(settings);
+        }
+    }
+
+    pub(super) fn forget_loot_settings(&self, session: GameSessionId) {
+        if let Some(mut copies) = self.lock()
+            && let Some(entry) = copies.sessions.get_mut(&session)
+        {
+            entry.loot_settings = None;
+        }
     }
 
     pub(super) fn discovery(&self, session: GameSessionId) -> Option<Arc<DiscoveryCopy>> {

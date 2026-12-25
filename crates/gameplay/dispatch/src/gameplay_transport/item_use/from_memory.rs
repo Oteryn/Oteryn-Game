@@ -59,6 +59,16 @@ pub enum Remembered<T> {
     Behind,
 }
 
+/// What memory knows of a Quick Loot command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum QuickLooted {
+    New,
+    /// It went to its transaction. Only the receipt tells whether that committed.
+    Stored,
+    /// The result that the player got.
+    Answered(Vec<u8>),
+}
+
 /// Whether an owner may read and write the stored items of a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoredItems {
@@ -153,6 +163,38 @@ impl ItemUseGates {
         }
         gate.moves_ms.push(now_ms);
         true
+    }
+
+    /// What memory knows of the Quick Loot `command`, if it is the last one.
+    pub(in crate::gameplay_transport) fn quick_looted(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command: u64,
+    ) -> QuickLooted {
+        let last = self
+            .0
+            .iter()
+            .find(|(present, held, _)| *present == actor && *held == session)
+            .and_then(|(_, _, gate)| gate.last_quick_loot.as_ref());
+        match last {
+            Some((last, Some(result))) if *last == command => QuickLooted::Answered(result.clone()),
+            Some((last, None)) if *last == command => QuickLooted::Stored,
+            _ => QuickLooted::New,
+        }
+    }
+
+    /// Keep the result of `command`, or with `None` that its transaction answers it.
+    pub(in crate::gameplay_transport) fn keep_quick_loot(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: u64,
+        result: Option<Vec<u8>>,
+    ) {
+        if let Some(gate) = self.gate(runtime, actor, session) {
+            gate.last_quick_loot = Some((command, result));
+        }
     }
 
     pub(in crate::gameplay_transport) fn moved(
@@ -312,6 +354,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // First the gate, then the save: no shot comes between the two.
         if let Some((journal, session)) = self.journal_of(fence) {
             journal.begin_command(session.game_session);
+            self.states
+                .owner_copies
+                .forget_loot_settings(session.game_session);
         }
         let stored = self.save_before_a_stored_read(fence).await;
         if matches!(stored, StoredItems::Saved) {

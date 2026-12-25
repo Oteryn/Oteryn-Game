@@ -132,7 +132,10 @@ pub fn carried_limit(
     capacity.checked_sub(hidden)
 }
 
-fn carried_weight(copy: &ItemUseInventory, weights: &dyn ItemWeightLookup) -> Option<u64> {
+pub(in crate::durability) fn carried_weight(
+    copy: &ItemUseInventory,
+    weights: &dyn ItemWeightLookup,
+) -> Option<u64> {
     copy.equipment
         .iter()
         .chain(copy.backpack.iter().flat_map(|bag| {
@@ -460,6 +463,18 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
         corpse: [u8; 16],
     ) -> Result<Option<ReadCorpse>> {
+        self.read_corpse_copies(authority, scope, vec![corpse])
+            .await
+            .map(|mut read| read.pop().flatten())
+    }
+
+    /// As [`Self::read_corpse_copy`] for several corpses in one pass, in the given order.
+    pub async fn read_corpse_copies(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        scope: RuntimeScopeRefV1,
+        corpses: Vec<[u8; 16]>,
+    ) -> Result<Vec<Option<ReadCorpse>>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemTransferError::AuthorityRejected)?;
@@ -469,7 +484,10 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let read = corpse_copy(&mut tx, scope, corpse).await?;
+                    let mut read = Vec::with_capacity(corpses.len());
+                    for corpse in corpses {
+                        read.push(corpse_copy(&mut tx, scope, corpse).await?);
+                    }
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(read))
                 })
@@ -565,6 +583,19 @@ async fn corpse_copy(
 }
 
 impl CorpseCopy {
+    /// Whether `character` may take from it, and this copy knows enough of every entry.
+    pub(in crate::durability) fn is_plain_for(&self, character: CharacterId, free: bool) -> bool {
+        (free || self.owner == *character.as_bytes()) && self.special.is_empty()
+    }
+
+    /// What is left when `taken` are gone.
+    pub(in crate::durability) fn without(&self, taken: &[[u8; 16]]) -> Self {
+        let mut left = self.clone();
+        left.entries
+            .retain(|entry| !taken.contains(&entry.item.item_instance_id));
+        left
+    }
+
     /// For the tests of the owners of a copy.
     #[cfg(any(test, feature = "test-support"))]
     #[must_use]

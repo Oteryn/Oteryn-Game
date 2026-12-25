@@ -229,6 +229,7 @@ fn item(number: u8, actor: u8, touches: &[u8]) -> QueuedItem {
         keys: touches.iter().map(|seed| id(*seed)).collect(),
         lane: None,
         ground: None,
+        lifted: None,
         beside: false,
         write: Arc::new(NoStatements),
     }
@@ -1837,6 +1838,53 @@ async fn of_two_looters_one_gets_the_item() {
     });
 }
 
+/// Loot All out of two corpses is one entry. When somebody took from one of them meanwhile, it
+/// takes nothing from the other, and when its save is refused both copies go.
+#[tokio::test(start_paused = true)]
+async fn loot_of_several_corpses_is_recorded_whole_or_not_at_all() {
+    const OTHER: u8 = 90;
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(3)));
+    load(&journal, A);
+    load(&journal, B);
+    open(&journal, &[81, 82]);
+    let mut other = corpse(&[91]);
+    other.corpse = id(OTHER);
+    let read = journal.begin_corpse_read(id(OTHER)).expect("free");
+    assert!(journal.keep_corpse(read, Arc::new(other), Instant::now()));
+    let shown = || [CORPSE, OTHER].map(|corpse| journal.corpse(id(corpse)).expect("open"));
+    let take_all = |number: u8, held: [Arc<CorpseCopy>; 2]| {
+        let carried = journal.carried(session(A)).expect("loaded");
+        let loot = item(number, A, &[81, 82, 91, CORPSE, OTHER])
+            .alone_under(SpellLane::for_scope(scope()));
+        let corpses = held
+            .into_iter()
+            .map(|held| {
+                let mut left = CorpseCopy::clone(&held);
+                left.entries.clear();
+                (held, left)
+            })
+            .collect();
+        journal.record_quick_loot(loot, (&carried, inventory(u16::from(number))), corpses)
+    };
+    let early = shown();
+    take_now(&journal, 1, B, 81).expect("from the first corpse");
+    let before = journal.carried(session(A)).expect("loaded");
+    assert_eq!(take_all(2, early), Err(NotRecorded::Differs));
+    let unchanged = journal.carried(session(A)).expect("loaded");
+    assert!(Arc::ptr_eq(&before, &unchanged));
+    let [_, untouched] = shown();
+    assert_eq!(untouched.entries.len(), 1, "nothing left the other corpse");
+    assert_eq!(take_all(3, shown()), Ok(()));
+    assert!(shown().iter().all(|held| held.entries.is_empty()));
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(store.with(|durable| durable.items.clone()), [id(1)]);
+    assert!(journal.corpse(id(CORPSE)).is_none(), "read again");
+    assert!(journal.corpse(id(OTHER)).is_none(), "read again");
+    assert!(journal.ending(session(A)).is_some());
+    assert_eq!(journal.ending(session(B)), None);
+}
+
 /// The transaction refuses a loot, for the owner window or the weight. The item is in the corpse
 /// again, and what others took from the copy after it goes back too.
 #[tokio::test(start_paused = true)]
@@ -2054,6 +2102,88 @@ async fn a_drop_is_shown_until_it_is_saved() {
         assert_eq!(durable.items, [id(1), id(2)]);
         assert_eq!(durable.groups, [1, 1], "the lane is held for one drop");
     });
+}
+
+/// `actor` picks up the unsaved drop `seed` with action `number`.
+fn pick_up_on(
+    journal: &ChannelJournal,
+    (number, actor, seed): (u8, u8, u8),
+) -> Result<(), NotRecorded> {
+    let drop = journal
+        .unsaved_drops()
+        .into_iter()
+        .find(|drop| drop.item.item_instance_id == id(seed))
+        .expect("it lies there");
+    lift(journal, (number, actor, seed), drop)
+}
+
+fn lift(
+    journal: &ChannelJournal,
+    (number, actor, seed): (u8, u8, u8),
+    drop: Arc<LoopGroundItem>,
+) -> Result<(), NotRecorded> {
+    let from = journal.carried(session(actor)).expect("loaded");
+    let lifted = item(number, actor, &[seed])
+        .lifting(drop)
+        .alone_under(SpellLane::for_scope(scope()));
+    journal.record_item(lifted, &from, inventory(u16::from(number)))
+}
+
+/// B takes what A dropped, before either is saved. From then on nobody sees it, also not when
+/// only the drop is saved and the stored Ground has the item. The two are saved in order.
+#[tokio::test(start_paused = true)]
+async fn a_drop_that_is_picked_up_is_shown_to_nobody() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    load(&journal, A);
+    load(&journal, B);
+    drop_on(&journal, (1, A, 60), 1);
+    let seen = journal.unsaved_drops().pop().expect("the drop");
+    pick_up_on(&journal, (2, B, 60)).expect("pickup");
+    assert!(lies_on_the_ground(&journal).is_empty());
+    assert_eq!(journal.unsaved_pickups(), [id(60)].into());
+    assert_eq!(
+        lift(&journal, (3, A, 60), Arc::clone(&seen)),
+        Err(NotRecorded::Differs),
+        "one item is picked up once"
+    );
+    // Dropped again it lies there again.
+    drop_on(&journal, (4, B, 60), 2);
+    assert_eq!(lies_on_the_ground(&journal), [id(60)]);
+    assert!(journal.unsaved_pickups().is_empty());
+    pick_up_on(&journal, (5, A, 60)).expect("pickup");
+    assert!(
+        !journal
+            .drops_saved(|cell| cell == [2], Instant::now())
+            .await,
+        "a command near the cell waits for a pickup too"
+    );
+    assert!(journal.write_corpses(Corpses::Any).is_some(), "no loot");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert!(journal.unsaved_pickups().is_empty());
+    assert_eq!(journal.drops_lost(), 0);
+    store.with(|durable| {
+        assert_eq!(durable.items, [id(1), id(2), id(4), id(5)]);
+        assert_eq!(durable.groups, [1; 4], "each under the lane, alone");
+    });
+    // The drop is saved, so the item belongs to the stored Ground and its writers.
+    assert_eq!(lift(&journal, (6, B, 60), seen), Err(NotRecorded::Differs));
+}
+
+/// The drop of A is refused for good, so B never had the item. Whoever shows the Ground is told.
+#[tokio::test(start_paused = true)]
+async fn a_refused_drop_takes_its_pickup_with_it() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    store.with(|durable| durable.bad_item = Some(id(1)));
+    load(&journal, A);
+    load(&journal, B);
+    drop_on(&journal, (1, A, 60), 1);
+    pick_up_on(&journal, (2, B, 60)).expect("pickup");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert!(store.with(|durable| durable.items.is_empty()));
+    assert_eq!(journal.drops_lost(), 2);
+    assert!(journal.unsaved_pickups().is_empty());
+    assert!(journal.ending(session(A)).is_some());
+    assert!(journal.ending(session(B)).is_some());
 }
 
 /// The transaction refuses a drop. The item is not on the Ground any more, and a picture that

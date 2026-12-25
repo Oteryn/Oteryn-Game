@@ -122,6 +122,8 @@ struct ItemUseGate {
     last_utterance: Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
     /// The CommandId of the last item move that memory answered.
     last_move: Option<u64>,
+    /// The CommandId of the last Quick Loot, and its result when memory answered it.
+    last_quick_loot: Option<(u64, Option<Vec<u8>>)>,
     /// The owner-clock times of the moves that memory answered in the last second.
     moves_ms: Vec<u64>,
     /// W09: retain a Cube PREPARE across cancellation/unknown COMMIT, never re-plan it.
@@ -382,6 +384,7 @@ impl ItemUseGates {
                 gate.last = None;
                 gate.last_utterance = None;
                 gate.last_move = None;
+                gate.last_quick_loot = None;
                 gate.essence_last = None;
                 gate.source_last = None;
                 gate.arbaziloth_rod_last = None;

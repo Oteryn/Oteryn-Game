@@ -77,10 +77,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .item_fence
             .filter(|fence| fence.game_session_id == admitted.game_session_id)
             .ok_or(crate::durability::DurabilityError::Unavailable)?;
-        // The USE route of a session with a list answers from memory first. Before every owner
-        // that reads the database it looks for the receipt itself.
-        if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-            && self.journal_of(&fence).is_some()
+        // The routes of USE and of Quick Loot answer from memory first in a session with a list.
+        // Before every owner that reads the database they look for the receipt themselves.
+        if matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+                | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT
+                | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2
+        ) && self.journal_of(&fence).is_some()
         {
             return Ok(None);
         }

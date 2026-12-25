@@ -107,7 +107,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// What is carried and the most that it may weigh. The first loot reads both, and with
     /// nothing unsaved: what weighs but is not in the copy is known to the stored rows only.
-    async fn carried_up_to(
+    pub(super) async fn carried_up_to(
         &self,
         journal: &ChannelJournal,
         saved: crate::durability::channel_batch::SaveSession,
@@ -149,6 +149,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then_some((stored, limit))
     }
 
+    /// Whether nothing keeps the player from taking items now. Whatever is not plainly fine is
+    /// refused by the owner in its own words.
+    pub(super) fn may_take_from_corpses(
+        &self,
+        runtime: &crate::foundation::ChannelRuntimeV1,
+        states: &crate::gameplay_transport::actor_spell::ChannelSpellStates,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+    ) -> bool {
+        let session = fence.game_session_id;
+        !self.source_boss_publishing(session)
+            && native_for_move(
+                runtime,
+                self.active_generation,
+                states.is_dead(actor),
+                states.has_pending_spell_commit(actor, session),
+            )
+            .is_some_and(|native| {
+                item_move_current(
+                    self,
+                    runtime,
+                    states,
+                    actor,
+                    fence,
+                    native,
+                    self.has_pending_quest_callback(session),
+                )
+            })
+            && states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+            && self.states.player_trades.physical(session, None)
+    }
+
     /// Check, plan and record one loot without a wait between the check and the record.
     async fn loot_turn(
         &self,
@@ -167,28 +199,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let (runtime, mut states) = self.runtime_with_spell_states().await;
         let states = &mut *states;
-        // Whatever is not plainly fine is refused by the owner in its own words.
-        if self.source_boss_publishing(session)
-            || !native_for_move(
-                &runtime,
-                self.active_generation,
-                states.is_dead(actor),
-                states.has_pending_spell_commit(actor, session),
-            )
-            .is_some_and(|native| {
-                item_move_current(
-                    self,
-                    &runtime,
-                    states,
-                    actor,
-                    fence,
-                    native,
-                    self.has_pending_quest_callback(session),
-                )
-            })
-            || !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
-            || !self.states.player_trades.physical(session, None)
-        {
+        if !self.may_take_from_corpses(&runtime, states, actor, fence) {
             return Turn::NotFromMemory;
         }
         let (Some(target), Ok(own)) = (
