@@ -5289,6 +5289,12 @@ async fn boot_and_serve(
         private_key: material.gameplay_key.clone_key(),
         max_connections: usize::try_from(config.listener.max_connections)
             .map_err(|_| BootError::Serve)?,
+        max_players: config
+            .scope
+            .max_players
+            .map(usize::try_from)
+            .transpose()
+            .map_err(|_| BootError::Serve)?,
         max_handshake_units: usize::try_from(config.listener.max_handshake_units)
             .map_err(|_| BootError::Serve)?,
         entry_deadline: Duration::from_millis(config.listener.entry_deadline_ms),

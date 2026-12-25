@@ -46,6 +46,17 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+/// Whether the Channel can keep `players`, and every one of them may hold a connection.
+fn players_fit(players: u32, max_connections: u32) -> bool {
+    let (Ok(players), Ok(connections)) =
+        (usize::try_from(players), usize::try_from(max_connections))
+    else {
+        return false;
+    };
+    crate::gameplay_transport::ChannelPlayerLimit::new(players)
+        .is_some_and(|limit| limit.fits_listener(connections))
+}
+
 const fn reject<T>(key: &'static str) -> Result<T, ConfigError> {
     Err(ConfigError { key })
 }
@@ -173,6 +184,11 @@ pub struct ScopeConfig {
     pub assignment_wait_ms: u64,
     /// Required explicit non-production first-slice actor bound. No fallback exists.
     pub preproduction_actor_capacity: u32,
+    /// How many players may play on this Channel at once, up to
+    /// [`crate::gameplay_transport::ChannelPlayerLimit::MAX`]. Twice
+    /// `listener.max_connections` must cover it. Without the key the Channel keeps 256.
+    #[serde(default)]
+    pub max_players: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -974,6 +990,11 @@ impl NodeConfig {
         }
         if self.scope.preproduction_actor_capacity != PREPRODUCTION_FIRST_SLICE_ACTOR_CAPACITY {
             return reject("scope.preproduction_actor_capacity");
+        }
+        if let Some(players) = self.scope.max_players
+            && !players_fit(players, listener.max_connections)
+        {
+            return reject("scope.max_players");
         }
         check_database(&self.database)?;
         check_character(&self.character)?;
@@ -3019,6 +3040,44 @@ source_authority = "oteryn:game:primary"
                 "listener.handshake_deadline_ms"
             );
         }
+    }
+
+    #[test]
+    fn x7a_limit_of_players_is_optional_and_fits_the_listener() {
+        let parsed = NodeConfig::parse(NODE.as_bytes()).expect("node");
+        assert_eq!(parsed.scope.max_players, None);
+        let set = |players: &str, connections: &str| {
+            NodeConfig::parse(
+                NODE.replace(
+                    "preproduction_actor_capacity = 131072",
+                    &format!("preproduction_actor_capacity = 131072\nmax_players = {players}"),
+                )
+                .replace(
+                    "max_connections = 256",
+                    &format!("max_connections = {connections}"),
+                )
+                .as_bytes(),
+            )
+        };
+        for (players, connections) in [("1", "1"), ("256", "256"), ("500", "256"), ("500", "250")] {
+            let node = set(players, connections).expect("in range");
+            assert_eq!(
+                node.scope.max_players.map(|n| n.to_string()).as_deref(),
+                Some(players)
+            );
+        }
+        for (players, connections) in [("0", "256"), ("501", "256"), ("500", "249"), ("3", "1")] {
+            assert_eq!(
+                set(players, connections).expect_err("refused").key,
+                "scope.max_players"
+            );
+        }
+        // Without the key a small listener boots as before.
+        NodeConfig::parse(
+            NODE.replace("max_connections = 256", "max_connections = 1")
+                .as_bytes(),
+        )
+        .expect("no new check without the key");
     }
 
     #[test]

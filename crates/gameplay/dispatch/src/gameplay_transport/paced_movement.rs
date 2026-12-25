@@ -1,5 +1,6 @@
 //! Tutorial step interception around the existing owner movement path.
 use super::actor_spell::ChannelSpellStates;
+use super::node_metrics::{RuntimeUser, wait_runtime};
 use super::*;
 use crate::foundation::MovementLocalPosition;
 use std::cell::Cell;
@@ -922,11 +923,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let Ok(runtime) = self.runtime.try_lock() else {
                 drop(permit);
+                let wait = wait_runtime(RuntimeUser::Step);
                 drop(
                     self.root
                         .without_holder_reservation(self.runtime.lock())
                         .await,
                 );
+                wait.over();
                 continue;
             };
             let Ok(states) = self.states.spell_states.try_lock() else {
@@ -1779,7 +1782,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(StepDrainResult::Complete(Some(at)));
                 }
             };
-            let mut runtime = self.runtime.lock().await;
+            let wait = wait_runtime(RuntimeUser::Step);
+            let mut runtime = wait.held(self.runtime.lock().await);
             let mut states = self.states.spell_states.lock().await;
             let mut pending = self.states.step_publications.pending.lock().ok()?;
             let Some(current) = pending.iter_mut().find(|current| current.same_step(&step)) else {

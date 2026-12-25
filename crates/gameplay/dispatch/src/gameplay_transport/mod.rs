@@ -185,6 +185,7 @@ mod party_xp_command;
 mod plain_object;
 mod platform_jail;
 mod player_death_items;
+mod player_limit;
 mod premium_overview;
 mod primal_callbacks;
 mod primal_entry;
@@ -308,6 +309,7 @@ pub use list_saver::LIST_SAVED_AT_STOP;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
+pub use player_limit::ChannelPlayerLimit;
 pub use promotion_login::PremiumSessions;
 pub use quest_callbacks::load_step_content;
 pub use raid_notices::ChannelBroadcastRefusal;
@@ -437,7 +439,12 @@ impl ListenerLimits {
     /// Whether one more connection may be accepted, with `open` connections of which
     /// `entering` are not past their admission.
     fn has_room(&self, open: usize, entering: usize) -> bool {
-        entering < self.connections && open < 2 * self.connections
+        entering < self.connections && open < Self::open_for(self.connections)
+    }
+
+    /// All open connections, players online included, beside `connections` before admission.
+    const fn open_for(connections: usize) -> usize {
+        connections.saturating_mul(2)
     }
 
     pub fn new(
@@ -568,6 +575,9 @@ pub struct GameplayListenerConfig {
     /// Connections before admission, at most the registered 256. As many players again may be
     /// online without taking a place from the next login.
     pub max_connections: usize,
+    /// The configured players of the Channel, at most [`ChannelPlayerLimit::MAX`]. Without it the
+    /// Channel keeps [`ChannelPlayerLimit::DEFAULT`] and nothing more is checked.
+    pub max_players: Option<usize>,
     /// At most the registered 64.
     pub max_handshake_units: usize,
     /// Bound on the wait for a handshake unit, TLS and the entry frame of one connection.

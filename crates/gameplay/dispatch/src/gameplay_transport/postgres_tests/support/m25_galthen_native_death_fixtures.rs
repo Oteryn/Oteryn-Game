@@ -584,6 +584,7 @@ async fn serve_idle_successor(
                     )
                     .into(),
                     max_connections: 1,
+                    max_players: None,
                     max_handshake_units: 1,
                     entry_deadline: Duration::from_secs(1),
                     handshake_deadline: Duration::from_secs(1),

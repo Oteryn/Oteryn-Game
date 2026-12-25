@@ -2,7 +2,7 @@
 //! selected server-message domain. A durable step is acknowledged only after
 //! one atomic publication to the currently connected recipient snapshot.
 use super::{
-    ComposedFreshAdmission,
+    ChannelPlayerLimit, ComposedFreshAdmission,
     capabilities::SelectedCapabilities,
     connection::{AdmittedSession, FreshAdmissionAuthority},
 };
@@ -20,9 +20,6 @@ use oteryn_protocol_oteryn::zones_nologout::{
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-// Existing GameplayListenerConfig / ListenerLimits registration. A recipient
-// is a currently serving connection, never an unbounded historical session.
-const MAX_RECIPIENTS: usize = 256;
 // Ordinary kill traffic has its own bounded queue so it does not consume the
 // reserved raid notification capacity. Each entry is one complete report.
 const MAX_LOOT_REPORTS: usize = 64;
@@ -70,11 +67,20 @@ impl NoticeState {
 
 #[derive(Default)]
 pub(super) struct ServerMessageHub {
+    /// A recipient is a player who plays here now, never an unbounded historical session.
+    recipients: ChannelPlayerLimit,
     state: Mutex<NoticeState>,
     changed: tokio::sync::Notify,
 }
 
 impl ServerMessageHub {
+    pub(super) fn for_players(recipients: ChannelPlayerLimit) -> Self {
+        Self {
+            recipients,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn connection_root(
         &self,
         session: GameSessionId,
@@ -110,7 +116,9 @@ impl ServerMessageHub {
                 return true;
             }
         }
-        if !state.recipients.contains_key(&session) && state.recipients.len() >= MAX_RECIPIENTS {
+        if !state.recipients.contains_key(&session)
+            && state.recipients.len() >= self.recipients.get()
+        {
             return false;
         }
         let connection_root = (session, connection_generation);
