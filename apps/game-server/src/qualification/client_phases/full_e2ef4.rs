@@ -1,6 +1,6 @@
 //! E2EF4: real-world economy/social probes, with fail-closed full-row evidence.
 //! No clock overrides or invented wire handles. Declared fixtures (`declare_seeded`): Premium, the
-//! S03 opposing guild and the S18 speakers.
+//! E03 coins, converters and last charge, the S03 opposing guild and the S18 speakers.
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityRef};
 
@@ -980,10 +980,19 @@ async fn coins(
     let held = backpack_coins(client, refs)?;
     character_prep::declare_seeded(
         "E03",
-        "100-gold-coins,100-platinum-coins",
-        "rat loot pays a few gold coins a kill; every exchange is played",
+        "100-gold-coins,100-platinum-coins,gold-converter-23722,magic-gold-converter-28525",
+        "rat loot pays a few gold coins a kill and only the Store sells the converters; every exchange is played",
     );
-    character_prep::grant_items(client, &[(3031, 100), (3035, 100)]).await?;
+    character_prep::grant_items(
+        client,
+        &[
+            (3031, 100),
+            (3035, 100),
+            (GOLD_CONVERTER, 1),
+            (MAGIC_CONVERTER, 1),
+        ],
+    )
+    .await?;
     // A fixture item shows in the next admission, not in the open session.
     relog(client, clients).await?;
     wait_coins(
@@ -1015,22 +1024,325 @@ async fn coins(
         ))?;
         let expected = exchange_counts(before, plan)
             .ok_or("coin use denomination delta exceeds observed backpack counts")?;
-        let result = client.use_item(item.handle).await?;
-        if result.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-            return Err(format!("{step}: use refused {:?}", result.disposition).into());
-        }
+        coin_use(
+            client,
+            step,
+            &oteryn_protocol_oteryn::world_object::encode_use_item_intent(item.handle),
+        )
+        .await?;
         wait_coins(client, refs, expected, step).await?;
         row.pass(step, "exact-backpack-coin-delta");
         before = expected;
     }
     relog(client, clients).await?;
     wait_coins(client, refs, before, "relog-coins").await?;
-    evidence(
-        "E2EF4_OBSERVATION E03 fresh session retained the exact coin counts; converter charges unproven",
+    let before = gold_converter(row, client, clients, refs, before).await?;
+    magic_converter(row, client, clients, refs, before).await
+}
+
+const GOLD_CONVERTER: u32 = 23722;
+const MAGIC_CONVERTER: u32 = 28525;
+const MAGIC_CONVERTER_ACTIVE: u32 = 28526;
+/// What a converter holds that was never used (gold_converter.lua, magic_gold_converter.lua).
+const CONVERTER_CHARGES: i64 = 500;
+
+/// One coin or converter USE that must commit; only a busy answer is repeated.
+async fn coin_use(client: &mut DevClientSession, step: &str, payload: &[u8]) -> TestResult {
+    let (reply, disposition) = super::full_e2ef3::use_unless_busy(client, payload)
+        .await
+        .map_err(|error| format!("{step}: {error}"))?;
+    if reply.status != oteryn_protocol_oteryn::CommandStatus::Accepted
+        || disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    {
+        return Err(format!(
+            "{step}: use refused {disposition:?} status={:?} payload={:?}",
+            reply.status, reply.payload
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// The one carried backpack stack of `id` that `admits` its count.
+fn carried_entry(
+    client: &DevClientSession,
+    id: u32,
+    admits: impl Fn(u32) -> bool,
+) -> TestResult<Option<oteryn_protocol_oteryn::item_view::ItemEntry>> {
+    let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
+    Ok(client.inventory().and_then(|inventory| {
+        inventory
+            .entries
+            .iter()
+            .find(|entry| entry.item_definition_ref == reference && admits(entry.count.get()))
+            .copied()
+    }))
+}
+
+/// Uses the gold converter on a carried coin stack.
+async fn convert(
+    client: &mut DevClientSession,
+    step: &str,
+    coin: u32,
+    admits: impl Fn(u32) -> bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
+    let converter = carried_entry(client, GOLD_CONVERTER, |_| true)?
+        .ok_or_else(|| format!("{step}: gold converter absent from the backpack"))?;
+    let stack = carried_entry(client, coin, admits)?
+        .ok_or_else(|| format!("{step}: no eligible stack of coin {coin}"))?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(converter.handle),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(stack.handle)),
+        use_with_position: None,
+    })
+    .map_err(|error| format!("{step}: USE intent: {error:?}"))?;
+    coin_use(client, step, &payload).await
+}
+
+/// The instance and charges of the backpack Item `id`, from the database: no frame carries a
+/// converter's charges. An Item without a charge row was never used and is full.
+async fn converter_charges(
+    clients: &SeamClients<'_>,
+    id: u32,
+) -> TestResult<Option<(Vec<u8>, i64)>> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let held = sqlx::query_as(
+        "SELECT decode(replace(i.item_instance_id::text,'-',''),'hex'),
+                COALESCE(t.charges::bigint,$4)
+         FROM game_item_container_slots s
+         JOIN game_item_container_entries e ON e.parent_item_instance_id=s.item_instance_id
+         JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+         LEFT JOIN game_item_timed_states t ON t.item_instance_id=i.item_instance_id
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.world_id=encode($2,'hex')::uuid
+           AND i.definition_production_key=$3 AND i.lifecycle=1",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(format!("oteryn:item.tibia.i{id}"))
+    .bind(CONVERTER_CHARGES)
+    .fetch_optional(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(held)
+}
+
+/// Leaves one charge in the converter of the released row character. Playing the other 498
+/// conversions costs more than any row budget.
+async fn seed_last_charge(clients: &SeamClients<'_>, converter: &[u8]) -> TestResult {
+    use sqlx::Connection as _;
+    wait_character_released(clients, 1).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let seeded = sqlx::query(
+        "UPDATE game_item_timed_states SET charges=1
+         WHERE item_instance_id=encode($1,'hex')::uuid AND charges>1",
+    )
+    .bind(converter)
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() != 1 {
+        return Err(format!(
+            "last charge seeded on {} converters",
+            seeded.rows_affected()
+        )
+        .into());
+    }
+    tx.commit().await?;
+    database.close().await?;
+    Ok(())
+}
+
+/// One conversion spends one charge; the conversion of the last charge burns the converter.
+async fn gold_converter(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    refs: [std::num::NonZeroU32; 3],
+    before: CoinCounts,
+) -> TestResult<CoinCounts> {
+    use super::client_row_e02::wait_coins;
+    let (converter, charges) = converter_charges(clients, GOLD_CONVERTER)
+        .await?
+        .ok_or("converter-charge: granted gold converter absent from custody")?;
+    if charges != CONVERTER_CHARGES {
+        return Err(format!("converter-charge: unused converter holds {charges} charges").into());
+    }
+    let expected = exchange_counts(before, COIN_STEPS[0])
+        .ok_or("converter-charge: no 100 gold coins to convert")?;
+    convert(client, "converter-charge", 3031, |count| count == 100).await?;
+    wait_coins(client, refs, expected, "converter-charge").await?;
+    let spent = converter_charges(clients, GOLD_CONVERTER).await?;
+    if spent != Some((converter.clone(), CONVERTER_CHARGES - 1)) {
+        return Err(format!(
+            "converter-charge: expected {} charges on {converter:02x?}, observed={spent:02x?}",
+            CONVERTER_CHARGES - 1
+        )
+        .into());
+    }
+    row.pass(
+        "converter-charge",
+        "exact-coin-delta-and-one-of-500-charges-spent",
     );
-    // Both converters are sold only by the Store, for Tibia Coins. Node boot configures no Store,
-    // so no player there can own one, charge it, retire it or toggle it.
-    Err("converter-charge/converter-retirement/magic-toggle/magic-tick/relog-coins-charges: the Store is the only source of a gold converter (i23722) or magic gold converter (i28525) and node boot configures no Store; source:rulesets/economy/store/catalogue.json:267,436;tools/qualification/node_boot/README.md:83".into())
+
+    character_prep::declare_seeded(
+        "E03",
+        "one-charge-left-on-the-used-gold-converter",
+        "498 more conversions exceed the row budget; the last one is played",
+    );
+    let (result, logout, attempts, _) = super::logout_once(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(
+            format!("converter-retirement: logout refused: {logout}; attempts={attempts}").into(),
+        );
+    }
+    seed_last_charge(clients, &converter).await?;
+    *client = connect_character(clients, 0x85, 1).await?;
+    wait_coins(client, refs, expected, "converter-retirement-relog").await?;
+    let after = exchange_counts(expected, COIN_STEPS[1])
+        .ok_or("converter-retirement: no platinum coin to convert")?;
+    // A stack of 100 platinum would become one crystal coin; any other gives 100 gold.
+    convert(client, "converter-retirement", 3035, |count| count < 100).await?;
+    wait_coins(client, refs, after, "converter-retirement").await?;
+    let kept = converter_charges(clients, GOLD_CONVERTER).await?;
+    if kept.is_some() || carried_entry(client, GOLD_CONVERTER, |_| true)?.is_some() {
+        return Err(
+            format!("converter-retirement: spent converter still carried: {kept:02x?}").into(),
+        );
+    }
+    row.pass(
+        "converter-retirement",
+        "last-charge-converted-and-burned-the-converter",
+    );
+    Ok(after)
+}
+
+/// Waits until the backpack shows `id`, the other state of a switched magic converter.
+async fn wait_carried(client: &mut DevClientSession, id: u32, step: &str) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+    while carried_entry(client, id, |_| true)?.is_none() {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("{step}: committed switch never showed item {id}").into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    }
+    Ok(())
+}
+
+async fn switch_magic(client: &mut DevClientSession, from: u32, to: u32, step: &str) -> TestResult {
+    let converter = carried_entry(client, from, |_| true)?
+        .ok_or_else(|| format!("{step}: magic gold converter {from} absent"))?;
+    coin_use(
+        client,
+        step,
+        &oteryn_protocol_oteryn::world_object::encode_use_item_intent(converter.handle),
+    )
+    .await?;
+    wait_carried(client, to, step).await
+}
+
+/// The upgrades `(gold, platinum)` that lead from `before` to `after`, if only upgrades did.
+fn magic_upgrades(before: CoinCounts, after: CoinCounts) -> Option<(u64, u64)> {
+    let gold = before[0].checked_sub(after[0])?;
+    let platinum = after[2].checked_sub(before[2])?;
+    let upgrades = gold / 100;
+    (gold % 100 == 0 && before[1] + upgrades == after[1] + 100 * platinum)
+        .then_some((upgrades, platinum))
+}
+
+/// The switched-on converter upgrades each carried stack of 100 by itself, one charge each.
+async fn magic_converter(
+    row: &mut Row,
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    refs: [std::num::NonZeroU32; 3],
+    before: CoinCounts,
+) -> TestResult {
+    use super::client_row_e02::{backpack_coins, wait_coins};
+    let (converter, _) = converter_charges(clients, MAGIC_CONVERTER)
+        .await?
+        .ok_or("magic-toggle: granted magic gold converter absent from custody")?;
+    switch_magic(
+        client,
+        MAGIC_CONVERTER,
+        MAGIC_CONVERTER_ACTIVE,
+        "magic-toggle",
+    )
+    .await?;
+    // The server's item clock runs once a second and upgrades one stack a pass.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    let settled = loop {
+        let coins = backpack_coins(client, refs)?;
+        let pending = [3031, 3035]
+            .into_iter()
+            .map(|coin| carried_entry(client, coin, |count| count == 100))
+            .collect::<TestResult<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .count();
+        if pending == 0 {
+            break coins;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            // Charges already spent mean the upgrade committed and this client was not told.
+            let stored = converter_charges(clients, MAGIC_CONVERTER_ACTIVE).await?;
+            return Err(format!("magic-tick: {pending} stacks of 100 still shown: before={before:?} shown={coins:?} stored-converter={stored:02x?}; source:crates/gameplay/dispatch/src/gameplay_transport/coin_use.rs:230").into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+        client.take_events();
+    };
+    let (gold, platinum) = magic_upgrades(before, settled)
+        .filter(|&(gold, _)| gold > 0)
+        .ok_or_else(|| {
+            format!("magic-tick: coins are no upgrade: before={before:?} after={settled:?}")
+        })?;
+    let left = CONVERTER_CHARGES - i64::try_from(gold + platinum)?;
+    let expected = Some((converter, left));
+    let active = converter_charges(clients, MAGIC_CONVERTER_ACTIVE).await?;
+    if active != expected {
+        return Err(format!("magic-tick: upgrades gold={gold} platinum={platinum}: expected={expected:02x?} observed={active:02x?}").into());
+    }
+    row.pass("magic-tick", "one-charge-per-upgraded-stack");
+    switch_magic(
+        client,
+        MAGIC_CONVERTER_ACTIVE,
+        MAGIC_CONVERTER,
+        "magic-toggle-off",
+    )
+    .await?;
+    let idle = converter_charges(clients, MAGIC_CONVERTER).await?;
+    if idle != expected {
+        return Err(
+            format!("magic-toggle-off: expected={expected:02x?} observed={idle:02x?}").into(),
+        );
+    }
+    row.pass("magic-toggle", "switched-on-and-off-with-charges-kept");
+    relog(client, clients).await?;
+    wait_coins(client, refs, settled, "relog-coins-charges").await?;
+    let reloaded = converter_charges(clients, MAGIC_CONVERTER).await?;
+    if reloaded != expected
+        || carried_entry(client, MAGIC_CONVERTER, |_| true)?.is_none()
+        || carried_entry(client, GOLD_CONVERTER, |_| true)?.is_some()
+    {
+        return Err(format!(
+            "relog-coins-charges: expected={expected:02x?} stored={reloaded:02x?} inventory={:?}",
+            client.inventory()
+        )
+        .into());
+    }
+    row.pass(
+        "relog-coins-charges",
+        "fresh-session-kept-coins-charges-and-the-burned-converter",
+    );
+    Ok(())
 }
 
 async fn inventory_after_trade(
@@ -3756,6 +4068,16 @@ mod tests {
         assert!(!row.complete());
         row.pass("sell-all", "observed");
         assert!(row.complete());
+    }
+
+    #[test]
+    fn magic_upgrades_admit_only_upgrades_of_full_stacks() {
+        assert_eq!(magic_upgrades([103, 100, 0], [3, 1, 1]), Some((1, 1)));
+        assert_eq!(magic_upgrades([103, 100, 0], [3, 101, 0]), Some((1, 0)));
+        // Lost, created and downgraded coins.
+        assert_eq!(magic_upgrades([103, 100, 0], [3, 100, 0]), None);
+        assert_eq!(magic_upgrades([103, 100, 0], [53, 100, 1]), None);
+        assert_eq!(magic_upgrades([3, 100, 1], [3, 200, 0]), None);
     }
 
     #[test]
