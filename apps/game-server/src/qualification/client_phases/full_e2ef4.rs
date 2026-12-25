@@ -2725,10 +2725,22 @@ async fn party(
             Ok(())
         }.await;
         let left: TestResult = async {
-            // Wait out the combat lock where no monster renews it.
-            keep_alive(client, return_to_pz(&mut peer, world)).await?;
+            // The leaver waits out his combat lock where no monster renews it, so he walks home
+            // first. The other member walks home during that wait, not before it: a member who
+            // stands in the cave meanwhile is hit again, and his lock starts anew.
+            let started = tokio::time::Instant::now();
             keep_alive(&mut peer, return_to_pz(client, world)).await?;
-            keep_alive(&mut peer, send(client, Some(PartyIntent::Leave))).await?;
+            let home = started.elapsed();
+            let (leave, peer_home) = tokio::join!(
+                send(client, Some(PartyIntent::Leave)),
+                return_to_pz(&mut peer, world)
+            );
+            evidence(&format!(
+                "E2EF4_OBSERVATION S01 leaver-walk={home:?} lock-and-peer-walk={:?}",
+                started.elapsed().saturating_sub(home)
+            ));
+            leave?;
+            peer_home?;
             if !send(client, None).await?.members.is_empty() {
                 return Err("party leave retained membership".into());
             }
