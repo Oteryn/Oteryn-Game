@@ -587,9 +587,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(runtime.read_actor_position(actor).unwrap_or(entered))
     }
 
+    /// No arrival: a travel that keeps its record is not decided, and nothing but this exit
+    /// moves a player who stands still, so the exit runs again. Without a record it is over.
+    fn unfinished_guild_return(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<MovementPositionSnapshot>, super::HolderBusy> {
+        if self.states.guild_stone_moves.held(session) {
+            return Err(super::HolderBusy::deadline());
+        }
+        Ok(None)
+    }
+
     /// The Guild exit consumes the Stone's attunement or uses the citizen temple.
-    /// `Err` is a busy holder that decided nothing, so the exit runs again; `None` leaves
-    /// the actor on the exit tile.
+    /// `Err` is a busy holder that decided nothing, or a travel that is started and not
+    /// finished: the exit runs again. `None` leaves the actor on the exit tile.
     async fn adventurers_guild_return(
         &self,
         actor: ExactActorRef,
@@ -607,7 +619,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // its record: finish that one, because a second travel never starts beside it.
         if self.states.guild_stone_moves.held(session) {
             if !self.resume_guild_stone_move(actor, session).await {
-                return Ok(None);
+                return self.unfinished_guild_return(session);
             }
             return Ok(self.runtime.lock().await.read_actor_position(actor).ok());
         }
@@ -661,12 +673,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(None);
             };
             // The travel parks only a checkout that issued nothing.
-            return super::holder_attempt(super::holder_wait_guarded(), self.commit_stone_move(map, super::adventurers_stone::StoneMove {
+            let travelled = super::holder_attempt(super::holder_wait_guarded(), self.commit_stone_move(map, super::adventurers_stone::StoneMove {
                 actor, fence,
                 command: crate::foundation::CommandRef::new(session, id),
                 expected: entered, destination: target,
                 travel: crate::durability::quest_state::adventurers_stone::GuildStoneTravel::Return { town },
-            })).await;
+            })).await?;
+            return match travelled {
+                Some(arrival) => Ok(Some(arrival)),
+                None => self.unfinished_guild_return(session),
+            };
         }
         let mut runtime = self.runtime.lock().await;
         if runtime.binding().runtime_scope() != scope || runtime.owner_fence().is_err() {

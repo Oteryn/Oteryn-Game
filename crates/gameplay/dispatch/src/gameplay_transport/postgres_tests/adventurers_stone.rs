@@ -265,7 +265,8 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
         assert_eq!(live_position(&owner, actor).await?, ARRIVAL);
         assert!(!owner.states.guild_stone_moves.held(session));
 
-        // The Guild exit consumes the origin, and its outcome is lost in the same way.
+        // The Guild exit consumes the origin, and its outcome is lost in the same way. The
+        // exit finishes that travel itself: a player who stands still sends no other step.
         fault.store(true, SeqCst);
         let _ = owner
             .ordinary_paced_step(actor, session, StepDirection::East, None, None)
@@ -281,9 +282,6 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
         );
         assert_eq!(stored_origin(&h).await?, None);
         assert_eq!(saved_position(&owner, current).await?, carlin);
-        assert_ne!(live_position(&owner, actor).await?, carlin);
-        assert!(owner.states.guild_stone_moves.held(session));
-        assert!(owner.resume_dawnport_departure(actor, session).await);
         assert_eq!(live_position(&owner, actor).await?, carlin);
         assert!(!owner.states.guild_stone_moves.held(session));
     } else if matches!(case, Case::Return) {
