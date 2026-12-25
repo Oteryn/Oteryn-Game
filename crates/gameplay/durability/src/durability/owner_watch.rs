@@ -142,6 +142,14 @@ impl EquippedItem {
     }
 }
 
+/// The item and the state revision that an [`EquippedItem::quiver_stamp`] names.
+#[must_use]
+pub fn stamped_quiver_entry(stamp: &str) -> Option<([u8; 16], u64)> {
+    let mut parts = stamp.split(':').skip(2);
+    let item = Uuid::parse_str(parts.next()?).ok()?;
+    Some((*item.as_bytes(), parts.next()?.parse().ok()?))
+}
+
 /// Every write of a track stores a later Character revision, and no track is deleted.
 #[must_use]
 pub fn proficiency_stamp(tracks: &[StoredProficiencyTrack]) -> String {

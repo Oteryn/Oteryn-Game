@@ -16,6 +16,7 @@
 //! - The held swing weapon outlives a dropped copy. [`OwnerCopies::gear_state`] says whether the
 //!   worn equipment and the quiver it was taken from have moved.
 use super::ComposedFreshAdmission;
+use super::spell_access_facts::OwnedCastRead;
 use crate::durability::DurabilityError;
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
 use crate::durability::character_equipment::{
@@ -40,6 +41,8 @@ const HOLD_AFTER: Duration = Duration::from_secs(10);
 /// Consecutive proof reads that must miss a session before its connection is closed. An
 /// ordinary logout or transfer settles its own connection within this time.
 const ENDED_READS: u8 = 3;
+/// How long a cast is decided from one read of its caster.
+const CAST_FOR: Duration = Duration::from_secs(60);
 /// An ended session is forgotten after this many proof reads.
 const FORGOTTEN_READS: u8 = 60;
 
@@ -83,6 +86,23 @@ pub(super) struct AccessCopy {
     pub(super) promoted: bool,
 }
 
+/// What the last stored cast of a session read about its caster.
+pub(super) struct CastCopy {
+    pub(super) read: OwnedCastRead,
+    pub(super) promoted: bool,
+    pub(super) talisman: BountyTalismanSnapshot,
+    read_at: Instant,
+}
+
+/// The copies a cast is decided from.
+pub(super) struct KeptCaster {
+    pub(super) copy: Arc<CastCopy>,
+    /// A stored cast found no black skull, and no PvP state was written since.
+    pub(super) unskulled: bool,
+    /// The entries of the worn quivers after the shots since. Absent when none was read.
+    pub(super) quiver: Option<Arc<Vec<EquippedItem>>>,
+}
+
 /// The PvP deadlines on the owner clock, with the fence they were read under.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct PvpCopy {
@@ -105,6 +125,8 @@ pub(super) struct QuiverCopy {
     pub(super) entries: Arc<Vec<EquippedItem>>,
     /// The slots that hold a quiver. Another container there is not read.
     pub(super) slots: Vec<u8>,
+    /// The quiver of each entry and its placement ordinal there. May name entries that are gone.
+    pub(super) places: Arc<std::collections::BTreeMap<[u8; 16], ([u8; 16], u64)>>,
 }
 
 impl QuiverCopy {
@@ -137,6 +159,7 @@ impl QuiverCopy {
         Some(Self {
             entries: Arc::new(entries),
             slots: self.slots.clone(),
+            places: Arc::clone(&self.places),
         })
     }
 }
@@ -219,12 +242,16 @@ struct Entry {
     gear: Option<Gear>,
     worn: Option<Worn>,
     quiver: Option<QuiverCopy>,
+    /// Shots whose use is not saved yet. A dropped copy leaves them.
+    shots: shots::UnsavedShots,
     /// The stamp of the stored tracks; `states.proficiencies` holds their live values.
     proficiency: Option<String>,
     talisman: Option<TalismanCopy>,
     discovery: Option<Arc<DiscoveryCopy>>,
     pvp: Option<PvpCopy>,
     access: Option<Arc<AccessCopy>>,
+    cast: Option<Arc<CastCopy>>,
+    unskulled: bool,
 }
 
 impl Entry {
@@ -240,11 +267,14 @@ impl Entry {
             gear: None,
             worn: None,
             quiver: None,
+            shots: shots::UnsavedShots::default(),
             proficiency: None,
             talisman: None,
             discovery: None,
             pvp: None,
             access: None,
+            cast: None,
+            unskulled: false,
         }
     }
 
@@ -254,6 +284,11 @@ impl Entry {
     }
 
     fn clear(&mut self, part: Part) {
+        // A cast reads the worn equipment, the quiver, the talisman, the account and the
+        // promotion in one. Its other values are played in memory.
+        if !matches!(part, Part::Proficiency | Part::Discovery | Part::Pvp) {
+            self.cast = None;
+        }
         match part {
             Part::All => {
                 self.clear(Part::Commanded);
@@ -263,7 +298,7 @@ impl Entry {
                 self.clear(Part::Worn);
                 self.proficiency = None;
                 self.discovery = None;
-                self.pvp = None;
+                self.clear(Part::Pvp);
             }
             Part::Worn => {
                 self.worn = None;
@@ -274,7 +309,10 @@ impl Entry {
             Part::Proficiency => self.proficiency = None,
             Part::Talisman => self.talisman = None,
             Part::Discovery => self.discovery = None,
-            Part::Pvp => self.pvp = None,
+            Part::Pvp => {
+                self.pvp = None;
+                self.unskulled = false;
+            }
             Part::Access => self.access = None,
         }
     }
@@ -434,7 +472,8 @@ impl Drop for Writing<'_> {
     }
 }
 
-/// A leaf lock, never held across an await.
+/// A leaf lock, never held across an await. Only the list of the Channel is locked under it, by
+/// [`OwnerCopies::shoot`].
 #[derive(Default)]
 pub(super) struct OwnerCopies(Mutex<Copies>);
 
@@ -668,6 +707,52 @@ impl OwnerCopies {
         self.proven()?.sessions.get(&session)?.access.clone()
     }
 
+    /// Keeps what a stored cast read about its caster. `note` was taken before its first read;
+    /// `unskulled` is absent when the cast did not ask for a black skull.
+    pub(super) fn install_cast(
+        &self,
+        note: Note,
+        read: OwnedCastRead,
+        (promoted, talisman): (bool, BountyTalismanSnapshot),
+        unskulled: Option<bool>,
+    ) {
+        let fence = *read.fence();
+        self.install(note, fence.game_session_id, (&fence).into(), |entry, _| {
+            entry.cast = Some(Arc::new(CastCopy {
+                read,
+                promoted,
+                talisman,
+                read_at: Instant::now(),
+            }));
+            entry.unskulled = unskulled.unwrap_or(entry.unskulled);
+        });
+    }
+
+    /// The caster of the last stored cast. `None` once the worn equipment differs, and after
+    /// [`CAST_FOR`]: the learned spells and the Wheel are read again then.
+    pub(super) fn caster(&self, session: GameSessionId) -> Option<KeptCaster> {
+        let copies = self.proven()?;
+        let entry = copies.sessions.get(&session)?;
+        let copy = entry
+            .cast
+            .as_ref()
+            .filter(|cast| cast.read_at.elapsed() < CAST_FOR)
+            .filter(|cast| {
+                entry
+                    .worn
+                    .as_ref()
+                    .is_none_or(|worn| cast.read.wears(worn.read.equipment()))
+            })?;
+        Some(KeptCaster {
+            copy: Arc::clone(copy),
+            unskulled: entry.unskulled,
+            quiver: entry
+                .quiver
+                .as_ref()
+                .map(|quiver| Arc::clone(&quiver.entries)),
+        })
+    }
+
     pub(super) fn worn(&self, session: GameSessionId) -> Option<Arc<MovementEquipmentSnapshot>> {
         let copies = self.proven()?;
         let worn = copies.sessions.get(&session)?.worn.as_ref()?;
@@ -843,6 +928,11 @@ fn compare(
     } else {
         0
     };
+    // Memory is ahead of the store by the shots that are not saved.
+    let quiver = entry.shots.settled_stamps(&found.quiver);
+    if found.identity == entry.identity {
+        entry.shots.forget_saved(&found.quiver, started);
+    }
     // The stamps of the last swing read are older than this snapshot, so another value is a
     // change, also while commands keep dropping the copies themselves.
     let changed = entry
@@ -853,7 +943,7 @@ fn compare(
             if found.worn.as_deref() != Some(gear.worn.as_str()) {
                 Some(Part::Worn)
             } else {
-                (!gear.quiver.matches(&found.quiver)).then_some(Part::Quiver)
+                (!gear.quiver.matches(&quiver)).then_some(Part::Quiver)
             }
         });
     if let Some(part) = changed {
@@ -897,7 +987,7 @@ fn compare(
             entry
                 .quiver
                 .as_ref()
-                .is_some_and(|copy| !copy.matches(&found.quiver)),
+                .is_some_and(|copy| !copy.matches(&quiver)),
             Part::Quiver,
         ),
         (
@@ -925,10 +1015,13 @@ fn compare(
             Part::Pvp,
         ),
         (
-            entry
-                .access
-                .as_ref()
-                .is_some_and(|copy| found.promoted != copy.promoted),
+            [
+                entry.access.as_ref().map(|copy| copy.promoted),
+                entry.cast.as_ref().map(|copy| copy.promoted),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|promoted| found.promoted != promoted),
             Part::Access,
         ),
     ];
@@ -1014,6 +1107,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+#[path = "owner_copy/shots.rs"]
+mod shots;
 #[path = "owner_copy/timer_facts.rs"]
 mod timer_facts;
 

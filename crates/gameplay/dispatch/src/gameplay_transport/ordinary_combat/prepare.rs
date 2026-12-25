@@ -199,7 +199,7 @@ struct PaidPreparation {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare_inner(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
@@ -266,7 +266,7 @@ pub(super) async fn prepare_inner(
         return Err(SpellCastDisposition::TargetIllegal);
     }
     let cast_origin_tile = qualify_aggressive_cast_origin(
-        tx,
+        reads,
         authority,
         room,
         runtime,
@@ -311,8 +311,8 @@ pub(super) async fn prepare_inner(
             crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk
         ) {
         Some(
-            crate::gameplay_transport::party_spell_owner::read_source_party_world_in_transaction(
-                tx, root, authority, runtime, states, actor, session,
+            crate::gameplay_transport::party_spell_owner::cast_party_world(
+                reads, root, authority, runtime, states, actor, session,
             )
             .await
             .map_err(|_| SpellCastDisposition::Rejected)?,
@@ -339,7 +339,7 @@ pub(super) async fn prepare_inner(
         .cloned()
         .collect::<Vec<_>>();
     let spatial = prepare_spatial(
-        tx,
+        reads,
         authority,
         runtime,
         room,
@@ -361,7 +361,8 @@ pub(super) async fn prepare_inner(
         spatial.tiles.contains_key(at)
     });
     let carnage =
-        outgoing_charms::read_carnage_tiles(tx, authority, room, runtime, objects, carnage).await?;
+        outgoing_charms::read_carnage_tiles(reads, authority, room, runtime, objects, carnage)
+            .await?;
     let caster_position = spatial.caster_position;
     let TargetPhase {
         mut world,
@@ -371,7 +372,7 @@ pub(super) async fn prepare_inner(
         chain_start,
         bindings,
     } = qualify_targets(
-        tx, owner, authority, runtime, states, room, objects, spell, &targeted, profile, actor,
+        reads, owner, authority, runtime, states, room, objects, spell, &targeted, profile, actor,
         named, pvp, &players, &creatures, spatial, now,
     )
     .await?;
@@ -769,7 +770,7 @@ pub(in crate::gameplay_transport) fn planned_reads(
 
 #[allow(clippy::too_many_arguments)]
 async fn prepare_spatial(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     authority: &SpellItemAuthority,
     runtime: &ChannelRuntimeV1,
     room: &QualifiedNativeEntryRoom,
@@ -822,7 +823,7 @@ async fn prepare_spatial(
     for p in footprint {
         let flags = match cast_origin_tile {
             Some(flags) if p == caster_position => flags,
-            _ => read_tile(tx, authority, room, runtime, objects, p).await?,
+            _ => cast_tile(reads, authority, room, runtime, objects, p).await?,
         };
         tiles.insert(p, flags);
     }

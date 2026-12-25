@@ -90,7 +90,7 @@ mod weapon_damage_tests;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_from_owners(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     root: &crate::durability::DurabilityRoot,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
@@ -178,7 +178,7 @@ pub async fn prepare_from_owners(
         .clone();
     let before = &before_snapshot;
     let cast_origin_tile = qualify_aggressive_cast_origin(
-        tx,
+        reads,
         authority,
         room,
         runtime,
@@ -196,8 +196,8 @@ pub async fn prepare_from_owners(
             crate::spell::Vocation::Monk | crate::spell::Vocation::ExaltedMonk
         ) {
         Some(
-            crate::gameplay_transport::party_spell_owner::read_source_party_world_in_transaction(
-                tx, root, authority, runtime, states, b.actor, b.session,
+            crate::gameplay_transport::party_spell_owner::cast_party_world(
+                reads, root, authority, runtime, states, b.actor, b.session,
             )
             .await
             .map_err(|_| SpellCastDisposition::Rejected)?,
@@ -298,7 +298,7 @@ pub async fn prepare_from_owners(
         delayed,
         equipment_geometry,
     } = prepare_spatial(
-        tx,
+        reads,
         authority,
         runtime,
         states,
@@ -326,8 +326,10 @@ pub async fn prepare_from_owners(
         tiles.contains_key(at)
     });
     tiles.extend(
-        super::outgoing_charms::read_carnage_tiles(tx, authority, room, runtime, objects, carnage)
-            .await?,
+        super::outgoing_charms::read_carnage_tiles(
+            reads, authority, room, runtime, objects, carnage,
+        )
+        .await?,
     );
     let equipment = equipment_facts
         .as_ref()
@@ -785,7 +787,7 @@ pub(in crate::gameplay_transport) fn planned_tiles(
 
 #[allow(clippy::too_many_arguments)]
 async fn prepare_spatial(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     authority: &SpellItemAuthority,
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
@@ -852,7 +854,7 @@ async fn prepare_spatial(
     for p in footprint {
         let flags = match cast_origin_tile {
             Some(flags) if p == position => flags,
-            _ => read_tile(tx, authority, room, runtime, objects, p).await?,
+            _ => cast_tile(reads, authority, room, runtime, objects, p).await?,
         };
         tiles.insert(p, flags);
     }
@@ -1815,7 +1817,7 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
         aim_at_target: false,
     };
     let spatial = prepare_spatial(
-        tx,
+        &mut CastReads::Stored(tx),
         authority,
         runtime,
         states,

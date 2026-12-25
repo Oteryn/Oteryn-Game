@@ -32,6 +32,7 @@ impl CastEquipmentReader {
             read_quiver_entries(tx, &self.authority.world, &facts.equipment, content)
                 .await
                 .map_err(EquipmentError::from)?
+                .entries
         } else {
             Vec::new()
         };

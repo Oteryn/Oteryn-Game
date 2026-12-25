@@ -4,7 +4,9 @@
 //! The writers that commit by themselves (`training_save`, `hunting_stamina`) stay for everything
 //! the list cannot carry: a Channel without a list, a House, a running exercise weapon, stamina
 //! that grows, and stamina that falls while no try and no mana waits. They write nothing while an
-//! entry of the same session is unsaved, because the stored values are behind memory then.
+//! entry of the same session is unsaved, because the stored values are behind memory then. For the
+//! same reason a cast writes no build of its own once the list has taken the training of its
+//! caster: it banks its mana, and a level that it reaches is recorded here.
 use super::actor_spell::{ChannelSpellStates, PENDING_TRAINING, TrainingSave};
 use super::channel_journal::{ChannelJournal, Ended, NotRecorded};
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, SecureIdentifiers};
@@ -239,6 +241,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(NotRecorded::Ended) => return Listed::Over,
             Err(_) => return Listed::Busy,
         }
+        next.train_through_the_list();
         *state = next;
         states.stamina_is_listed(actor, session, stamina.1);
         if advanced {

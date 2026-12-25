@@ -16,8 +16,7 @@ use std::sync::Arc;
 
 pub struct SwingInputsRead {
     pub worn: MovementEquipmentSnapshot,
-    /// As [`DurabilityRoot::read_quiver_ammunition`] orders them.
-    pub quiver: Vec<EquippedItem>,
+    pub quiver: QuiverEntries,
     /// Absent when the stored board cannot be decoded.
     pub talisman: Option<TalismanRead>,
     /// Absent when no definitions were given or the stored history cannot be decoded.

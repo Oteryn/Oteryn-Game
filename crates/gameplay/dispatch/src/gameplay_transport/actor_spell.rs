@@ -88,6 +88,7 @@ pub(in crate::gameplay_transport) use native_combat_cast::{
         current_revision as current_rune_revision, source_context as rune_source_context,
     },
 };
+pub(in crate::gameplay_transport) use world_item_cast::grants_items;
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
 #[path = "training_save.rs"]

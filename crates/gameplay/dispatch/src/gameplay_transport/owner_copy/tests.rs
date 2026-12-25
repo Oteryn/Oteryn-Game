@@ -2,7 +2,7 @@
 use super::*;
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::durability::character_build::DurableBuildState;
-use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::character_equipment::{EquipmentSnapshot, RawCastDurableFacts};
 use crate::durability::imbuement::EquippedImbuement;
 use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -10,8 +10,11 @@ use crate::durability::owner_watch::{
     EnforcementChange, GuildStanding, OrdinarySession, TimerFacts, enforcement_changes,
 };
 use crate::durability::spell_items_abi::{QualifiedItemDefinition, SpellFieldClass};
-use crate::foundation::{ChannelId, ConnectionGeneration, WorldId};
+use crate::foundation::{ChannelId, CommandId, CommandRef, ConnectionGeneration, WorldId};
 use oteryn_protocol_oteryn::guild_emblem::Emblem;
+
+#[path = "shots_tests.rs"]
+mod shots_tests;
 
 const OCCURRENCE: [u8; 16] = [3; 16];
 const ITEM: [u8; 16] = [4; 16];
@@ -634,6 +637,7 @@ fn arm(copies: &OwnerCopies, note: Note, quantity: u32) {
         QuiverCopy {
             entries: Arc::new(vec![arrows(quantity, 5)]),
             slots: vec![QUIVER_SLOT],
+            places: Arc::new([(ARROWS, ([8; 16], 1))].into()),
         },
         Some(TalismanCopy {
             snapshot: Arc::default(),
@@ -1022,4 +1026,104 @@ async fn an_unproven_channel_still_knows_its_own_equipment_changes() {
     assert_eq!(copies.gear_state(tag, mark), GearState::Unwatched);
     copies.drop_part(Whose::Character(id(1)), Part::Worn);
     assert_eq!(copies.gear_state(tag, mark), GearState::Moved);
+}
+
+/// Keeps what a stored cast of `tag` read, as the cast itself does after its COMMIT.
+fn keep_cast(copies: &OwnerCopies, tag: u8, unskulled: Option<bool>) {
+    let fence = fence(tag, 1).item_fence();
+    let read = OwnedCastRead::for_test(RawCastDurableFacts {
+        learned: std::collections::BTreeSet::new(),
+        account: id(0x21),
+        loyalty_points: 0,
+        equipment: worn(fence, 1).equipment().clone(),
+        build: DurableBuildState::new("druid", (0, 0), [(10, 0); 7]).expect("build"),
+        level: 25,
+        command: CommandRef::new(session(tag), CommandId::new(1).expect("command")),
+        fence,
+    });
+    let note = copies.note(session(tag));
+    copies.install_cast(
+        note,
+        read,
+        (false, BountyTalismanSnapshot::default()),
+        unskulled,
+    );
+}
+
+fn casts(copies: &OwnerCopies, tag: u8) -> Option<bool> {
+    copies.caster(session(tag)).map(|caster| caster.unskulled)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_caster_is_kept_until_something_that_a_cast_reads_is_written() {
+    let writes = |part| {
+        let copies = filled(1);
+        keep_cast(&copies, 1, Some(true));
+        assert_eq!(casts(&copies, 1), Some(true));
+        drop(copies.writing(Whose::Session(session(1)), part));
+        casts(&copies, 1)
+    };
+    for part in [
+        Part::All,
+        Part::Commanded,
+        Part::Worn,
+        Part::Quiver,
+        Part::Talisman,
+        Part::Access,
+    ] {
+        assert_eq!(writes(part), None, "{part:?}");
+    }
+    for part in [Part::Proficiency, Part::Discovery] {
+        assert_eq!(writes(part), Some(true), "{part:?}");
+    }
+    // A death by a player can give a skull: the caster stays, the answer is asked again.
+    assert_eq!(writes(Part::Pvp), Some(false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cast_that_asked_for_no_skull_changes_no_answer() {
+    let copies = filled(1);
+    keep_cast(&copies, 1, None);
+    assert_eq!(casts(&copies, 1), Some(false));
+    keep_cast(&copies, 1, Some(true));
+    keep_cast(&copies, 1, None);
+    assert_eq!(casts(&copies, 1), Some(true));
+    keep_cast(&copies, 1, Some(false));
+    assert_eq!(casts(&copies, 1), Some(false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stored_promotion_and_a_long_time_end_a_kept_caster() {
+    let copies = filled(1);
+    keep_cast(&copies, 1, Some(true));
+    prove(&copies, vec![stored(1)]);
+    assert_eq!(casts(&copies, 1), Some(true));
+    let mut promoted = stored(1);
+    promoted.promoted = true;
+    prove(&copies, vec![promoted]);
+    assert_eq!(casts(&copies, 1), None);
+
+    let copies = filled(1);
+    keep_cast(&copies, 1, Some(true));
+    for _ in 0..CAST_FOR.as_secs() {
+        assert_eq!(casts(&copies, 1), Some(true));
+        tokio::time::advance(Duration::from_secs(1)).await;
+        prove(&copies, vec![stored(1)]);
+    }
+    assert_eq!(casts(&copies, 1), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cast_from_memory_keeps_its_caster_over_the_end_of_its_command() {
+    let copies = filled(1);
+    keep_cast(&copies, 1, Some(true));
+    copies.keep_after_command(session(1));
+    copies.after_command(session(1));
+    assert_eq!(casts(&copies, 1), Some(true));
+    copies.after_command(session(1));
+    assert_eq!(
+        casts(&copies, 1),
+        None,
+        "another command may write anything"
+    );
 }

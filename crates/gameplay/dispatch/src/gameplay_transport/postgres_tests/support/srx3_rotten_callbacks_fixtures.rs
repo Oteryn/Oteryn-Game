@@ -47,7 +47,14 @@ pub(super) async fn publish_native_fixture_player_source(
                 .await
                 .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                 crate::gameplay_transport::soul_war_callbacks::publish_command_source(
-                    &mut tx, &authority, active, room, runtime, states, actor, now,
+                    &mut crate::gameplay_transport::actor_spell::native_combat_cast::CastReads::Stored(&mut tx),
+                    &authority,
+                    active,
+                    room,
+                    runtime,
+                    states,
+                    actor,
+                    now,
                 )
                 .await?;
                 tx.rollback().await?;

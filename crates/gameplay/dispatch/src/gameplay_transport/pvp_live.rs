@@ -1,4 +1,5 @@
 //! PvP joins the existing exact-actor combat batch and source SQL owners.
+use super::actor_spell::native_combat_cast::CastReads;
 use super::equipment_move::equipment_effects_owner::combat_charges::CombatCharges;
 use super::{
     ComposedFreshAdmission,
@@ -1291,7 +1292,7 @@ pub(super) struct SpellHarm {
 /// Decides the harm of a native spell under the Channel guards and stages its combat locks.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn plan_spell_harm(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &item_tx::SpellItemAuthority,
     runtime: &ChannelRuntimeV1,
@@ -1328,6 +1329,9 @@ pub(super) async fn plan_spell_harm(
         {
             continue;
         }
+        let Some(tx) = reads.stored() else {
+            return Err(SpellCastDisposition::Rejected);
+        };
         let facts = legal_player(
             tx,
             owner.root,

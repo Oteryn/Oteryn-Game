@@ -45,7 +45,9 @@ type Result<T> = std::result::Result<T, SpellItemError>;
 
 mod direct_companion;
 mod kept_reads;
+mod memory_authority;
 mod operator_spawn;
+mod queued;
 mod soul_war_caster;
 pub use direct_companion::{
     CommittedDirectCompanionAcquisition, DirectCompanionAcquisitionSource, DirectCompanionSource,
@@ -58,6 +60,7 @@ pub use kept_reads::{
     MissingReads, keep_soul_war_caster_taints_in_transaction, keep_world_party_in_transaction,
 };
 pub use operator_spawn::empty_operator_spawn_tiles;
+pub use queued::{CarriedGrant, QueuedShot};
 pub use soul_war_caster::read_current_soul_war_caster_taints_in_transaction;
 
 /// Read immutable source attribution only for an exact current live Ground item.
@@ -1694,32 +1697,16 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
     permit.check_scope(fence.runtime_scope)?;
     assert_current_spell_item_fence(tx, record, node, fence, command, compatible_content_digest)
         .await?;
-    let world = fence.runtime_scope.world_id();
-    let channel = match fence.runtime_scope {
-        crate::foundation::RuntimeScopeRefV1::Channel { channel_id, .. } => {
-            Some(*channel_id.as_bytes())
-        }
-        crate::foundation::RuntimeScopeRefV1::Instance { .. } => None,
-    };
     let physical_transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    Ok(SpellItemAuthority {
-        root: root.clone(),
-        due_read_only: false,
-        physical_transaction,
-        served_tiles: std::sync::Mutex::new(None),
-        kept: std::sync::Mutex::default(),
-        world: *world.as_bytes(),
-        channel,
-        character: *fence.character_id.as_bytes(),
-        ownership_generation: fence.scope_ownership_generation.get(),
+    Ok(SpellItemAuthority::bound(
+        root,
+        fence,
         command,
         compatible_content_digest,
-        runtime_scope: fence.runtime_scope,
-        character_lease_generation: fence.character_lease_generation,
-        connection_generation: fence.connection_generation,
-    })
+        physical_transaction,
+    ))
 }
 
 pub(super) async fn assert_current_spell_item_fence(

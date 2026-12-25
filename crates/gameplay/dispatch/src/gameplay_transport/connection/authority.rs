@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::gameplay_transport::item_use::from_memory::{CarriedUse, Remembered, StoredItems};
+use crate::gameplay_transport::rune_use_bridge::CarriedRuneSource;
 
 mod composed;
 #[cfg(test)]
@@ -877,6 +878,20 @@ pub trait FreshAdmissionAuthority {
         _actor: ExactActorRef,
         _command: UseCommand,
         _source: CarriedUse,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
+    /// A rune out of a carried bag answered from the memory of the Channel. As
+    /// [`Self::use_from_memory`].
+    fn use_rune_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _intent: &UseIntent,
+        _source: CarriedRuneSource,
+        _visible: bool,
+        _field_runes: bool,
     ) -> impl Future<Output = Option<UseOutcome>> {
         async { None }
     }

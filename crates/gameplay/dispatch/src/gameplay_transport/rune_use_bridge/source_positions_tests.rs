@@ -337,3 +337,30 @@ fn rune_wrong_floor_detail_preserves_legacy_result_bytes() -> Result<(), String>
     }
     Ok(())
 }
+
+/// Memory casts the runes whose charge is all that changes. A rune that makes a field, summons,
+/// or takes a corpse or a creature keeps its transaction.
+#[test]
+fn memory_casts_only_the_runes_that_change_their_charge_alone() -> Result<(), String> {
+    use crate::gameplay_transport::actor_spell::native_combat_cast::casts_from_the_bag;
+    let scene = crate::gameplay_transport::wire_position::test_scene::source_scene()?;
+    for (item, from_memory) in [
+        (3152, true),
+        (3153, true),
+        (3155, true),
+        (3160, true),
+        (3191, true),
+        (3148, false),
+        (3177, false),
+        (3178, false),
+        (3188, false),
+        (3197, false),
+        (3203, false),
+    ] {
+        let Some(spell) = scene.book.rune(item) else {
+            return Err(format!("rune {item} is not in the book"));
+        };
+        assert_eq!(casts_from_the_bag(spell), from_memory, "rune {item}");
+    }
+    Ok(())
+}

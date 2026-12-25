@@ -108,6 +108,8 @@ pub enum ItemUseKind {
     PromotionScroll,
     /// WU26-06: one Temple Teleport Scroll composed with its `game_temple_scroll_uses` row.
     TempleScroll,
+    /// One charge of a rune in a carried bag, used by a cast from the memory of the Channel.
+    RuneCharge,
 }
 
 impl ItemUseKind {
@@ -127,6 +129,7 @@ impl ItemUseKind {
             Self::PickRefine { .. } => mining::PICK_REFINE_CAUSE,
             Self::PromotionScroll => promotion_scroll::PROMOTION_SCROLL_CAUSE,
             Self::TempleScroll => temple_scroll::TEMPLE_SCROLL_CAUSE,
+            Self::RuneCharge => queued::RUNE_CHARGE_CAUSE,
         }
     }
 }
@@ -285,7 +288,8 @@ impl ItemUseRequest {
                 | ItemUseKind::HirelingLamp { .. }
                 | ItemUseKind::HirelingFood { .. }
                 | ItemUseKind::PromotionScroll
-                | ItemUseKind::TempleScroll,
+                | ItemUseKind::TempleScroll
+                | ItemUseKind::RuneCharge,
             ) => true,
             (
                 _,
@@ -300,7 +304,8 @@ impl ItemUseRequest {
                 | ItemUseKind::HirelingLamp { .. }
                 | ItemUseKind::HirelingFood { .. }
                 | ItemUseKind::PromotionScroll
-                | ItemUseKind::TempleScroll,
+                | ItemUseKind::TempleScroll
+                | ItemUseKind::RuneCharge,
             ) => false,
             (ItemUseFlaskPlan::Missing, ItemUseKind::Potion) => true,
             (
@@ -551,6 +556,7 @@ impl DurabilityRoot {
                 | ItemUseKind::ProficiencyOrb
                 | ItemUseKind::PromotionScroll
                 | ItemUseKind::TempleScroll
+                | ItemUseKind::RuneCharge
                 | ItemUseKind::RottenEssence
                 | ItemUseKind::SoulWarSourceUse { .. }
         ) || oteryn_gameplay_progression::condition_potions::ConditionPotion::from_key(
@@ -823,7 +829,8 @@ async fn write_use_in_transaction(
                 | ItemUseKind::HirelingFood { .. }
                 | ItemUseKind::DromeCube { .. }
                 | ItemUseKind::PromotionScroll
-                | ItemUseKind::TempleScroll => None,
+                | ItemUseKind::TempleScroll
+                | ItemUseKind::RuneCharge => None,
             };
             if let Some(counted) = counted {
                 add_progress(

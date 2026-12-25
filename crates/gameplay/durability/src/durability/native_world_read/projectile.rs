@@ -145,6 +145,30 @@ impl PreparedProjectileMap {
         })
     }
 
+    /// One tile of a bundle map with its Items from the memory of the Channel. A bundle tile
+    /// carries its complete source stack, so no initialization receipt is needed. An error that
+    /// is not a refused tile means the memory cannot answer.
+    pub fn kept_tile(
+        &self,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        facts: &crate::durability::monster_turn_facts::MonsterTurnFacts,
+        position: MovementLocalPosition,
+    ) -> Result<Option<CombatTileFacts>, NativeWorldReadError<Infallible>> {
+        let Some(tile) = tile::<Infallible>(room, position)? else {
+            return Ok(None);
+        };
+        if self.entry_blockers.contains(&cell(position)) {
+            return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
+        }
+        let target = self
+            .target(room, position)
+            .map_err(NativeWorldReadError::GroundAddress)?;
+        let items = facts
+            .tile_items(position, target)
+            .map_err(NativeWorldReadError::Items)?;
+        Ok(Some(CombatTileFacts::join(&tile, &items)))
+    }
+
     /// The caller has checked the transaction and the authority.
     async fn fetch(
         &self,

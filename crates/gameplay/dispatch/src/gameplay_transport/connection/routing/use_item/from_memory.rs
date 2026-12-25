@@ -38,7 +38,11 @@ pub(super) async fn answer<A: FreshAdmissionAuthority>(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
     intent: Option<&UseIntent>,
-    item_view: Option<&SessionItemView>,
+    (item_view, containers, visibility): (
+        Option<&SessionItemView>,
+        Option<&ContainerViewState>,
+        Option<&SessionVisibility>,
+    ),
 ) -> Result<Option<Dispatch>, WriteState> {
     let use_command = UseCommand {
         game_session_id: admitted.game_session_id,
@@ -65,6 +69,19 @@ pub(super) async fn answer<A: FreshAdmissionAuthority>(
         return Ok(Some(Dispatch::Use(outcome)));
     }
     let selected = &admitted.continuity.selected_capabilities;
+    if let Some(intent) = intent
+        && let Some(outcome) = Box::pin(transport::rune_use_bridge::dispatch_from_memory(
+            authority,
+            actor,
+            use_command,
+            intent,
+            (item_view, containers, visibility),
+            selected,
+        ))
+        .await
+    {
+        return Ok(Some(Dispatch::Use(outcome)));
+    }
     if selected.contains(CAPABILITY_ITEM_USE_V1)
         && let Some(source) = intent.and_then(|intent| carried_use(intent, item_view))
         && let Some(outcome) = authority.use_from_memory(actor, use_command, source).await

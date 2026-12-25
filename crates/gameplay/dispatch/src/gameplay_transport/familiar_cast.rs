@@ -802,7 +802,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => FamiliarLoginError::Refused("access"),
             }
         })?;
-        OwnedCastFacts::from_owner_reads(binding, raw.build, raw.level, raw.equipment, projections)
+        // Training that waits in the list of the Channel is not stored yet.
+        let build = state.played_build(&raw.build).clone();
+        OwnedCastFacts::from_owner_reads(binding, build, raw.level, raw.equipment, projections)
             .map(|facts| (fence, facts))
             .map_err(|_| FamiliarLoginError::Refused("owned_facts"))
     }

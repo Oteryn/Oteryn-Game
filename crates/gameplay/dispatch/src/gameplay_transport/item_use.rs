@@ -185,7 +185,9 @@ impl ItemUseGate {
             | ItemUseKind::ProficiencyCatalyst
             | ItemUseKind::ProficiencyOrb
             | ItemUseKind::RottenEssence
-            | ItemUseKind::SoulWarSourceUse { .. } => {
+            | ItemUseKind::SoulWarSourceUse { .. }
+            // The cooldowns of a rune are the ones of its spell.
+            | ItemUseKind::RuneCharge => {
                 return Err(UseDisposition::Rejected);
             }
         };

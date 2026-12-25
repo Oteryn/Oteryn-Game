@@ -129,7 +129,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|state| {
                     let now = self.owner_now().get();
                     let (effects, _, _, _, _, equipment, _) = equipment.as_ref()?;
-                    state.owned_effective_skills(&build, now).ok()?;
+                    state
+                        .owned_effective_skills(state.played_build(&build), now)
+                        .ok()?;
                     // The installed adjustment reflects any imbuement checkpoint fallback.
                     let adjustments = state.owned_skill_adjustments(now).ok()?;
                     let mut values = [0; 8];

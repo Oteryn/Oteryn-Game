@@ -319,6 +319,8 @@ pub(super) struct List {
     /// The writers of the server that work on carried items now.
     writing: Vec<ServerWrite>,
     writes: u64,
+    /// The sessions whose command may write stored items now.
+    commanded: BTreeSet<GameSessionId>,
     /// The corpses that players loot from memory.
     corpses: BTreeMap<[u8; 16], KnownCorpse>,
     /// Reads of corpses that run now. As `reading`.
@@ -371,6 +373,7 @@ impl List {
             carried: BTreeMap::new(),
             writing: Vec::new(),
             writes: 0,
+            commanded: BTreeSet::new(),
             corpses: BTreeMap::new(),
             corpse_reads: BTreeMap::new(),
             corpse_writes: 0,
@@ -842,7 +845,7 @@ impl List {
                 .iter()
                 .any(|write| write.game_session == session.game_session)
             || self.entries().any(|entry| {
-                matches!(entry.change, Change::Item(_))
+                matches!(&entry.change, Change::Item(item) if !item.beside)
                     && entry.sessions.iter().any(|own| own.character == character)
             })
         {
@@ -926,6 +929,40 @@ impl List {
             },
         );
         Ok(())
+    }
+
+    /// A command of `game_session` may write its stored items until [`Self::end_command`].
+    pub(super) fn begin_command(&mut self, game_session: GameSessionId) {
+        self.commanded.insert(game_session);
+    }
+
+    pub(super) fn end_command(&mut self, game_session: GameSessionId) {
+        self.commanded.remove(&game_session);
+    }
+
+    /// Add one action on items that the carried copy does not name. A shot is no command of its
+    /// player and may come at any time, so nothing is added while anybody writes the stored items
+    /// of the session.
+    pub(super) fn push_beside(
+        &mut self,
+        item: QueuedItem,
+        now: Instant,
+    ) -> Result<(), NotRecorded> {
+        let session = item.session;
+        if self.is_ended(session) {
+            return Err(NotRecorded::Ended);
+        }
+        if !item.beside
+            || (item.scope, item.generation) != self.scope()
+            || self.commanded.contains(&session.game_session)
+            || self
+                .writing
+                .iter()
+                .any(|write| write.game_session == session.game_session)
+        {
+            return Err(NotRecorded::Differs);
+        }
+        self.push(vec![session], Change::Item(Arc::new(item)), now)
     }
 
     /// As [`Self::push_item`] for loot that was planned from the corpse `from_corpse` as well,
@@ -1093,6 +1130,7 @@ impl List {
 
     /// The session is released. A late value of it finds the door closed.
     pub(super) fn released(&mut self, session: SaveSession) {
+        self.end_command(session.game_session);
         self.end(session);
     }
 
