@@ -595,7 +595,12 @@ impl ChannelRuntimeV1 {
                 {
                     current.store.active_speed_delta(now.get())
                 }
-                (Some(_), Some(_)) => return Err(ConditionOwnerError::FactsMismatch),
+                // One creature has one speed condition: the later one replaced the other
+                // (creature.cpp `onAddCondition`), whichever store took it.
+                (Some(a), Some(b)) if b.started_at() > a.started_at() => {
+                    companion.conditions.active_speed_delta(now.get())
+                }
+                (Some(_), Some(_)) => current.store.active_speed_delta(now.get()),
                 (Some(_), None) => current.store.active_speed_delta(now.get()),
                 (None, _) => companion.conditions.active_speed_delta(now.get()),
             };
@@ -1099,6 +1104,48 @@ impl ChannelRuntimeV1 {
             self.publish_creature_condition_removal(index, next)
         }
         Ok(result)
+    }
+
+    /// A creature's own speed spell (Crystal monster.cpp:1352-1372). The cast bypasses the
+    /// caster's own immunity. Haste ends paralysis (creature.cpp `onAddCondition`), which may
+    /// stand in either condition store of the creature. One think's occurrence applies once.
+    pub fn commit_creature_self_speed(
+        &mut self,
+        actor: ExactActorRef,
+        definition: &ConditionDefinition,
+        facts: ApplicationFacts<'_>,
+    ) -> Result<(), ConditionOwnerError> {
+        let now = SemanticTimeMicros::from_micros(facts.now);
+        let plan = self.prepare_actor_condition(
+            actor,
+            None,
+            ActorConditionTransition::Apply {
+                definition,
+                source: ConditionSource {
+                    actor,
+                    session: None,
+                    kind: ConditionSourceKind::SelfUse,
+                },
+                immunities: &[],
+                facts,
+            },
+            now,
+        )?;
+        let index = self.condition_index(actor, None)?;
+        self.commit_actor_condition(&plan, now)?;
+        if definition.condition_type() == ConditionType::Haste
+            && let Slot::CreatureOccupied {
+                companion,
+                spell_combat,
+                ..
+            } = &mut self.carrier.slots[index]
+        {
+            if let Some(companion) = companion {
+                companion.conditions.remove_type(ConditionType::Paralysis);
+            }
+            spell_combat.paralysed = false;
+        }
+        Ok(())
     }
 }
 
