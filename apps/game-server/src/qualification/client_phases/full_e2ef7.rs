@@ -5677,8 +5677,21 @@ async fn imbuement_journey(
     }
     row.pass("occupied-refusal");
     equipment_move(client, target, true).await?;
-    if strike_effect(client).await? != baseline + 100_000 {
-        return Err("worn basic Strike did not add exact 10% critical chance".into());
+    // The equipment effects follow the inventory frame, so the tab can still show the old set.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let worn = strike_effect(client).await?;
+        if worn == baseline + 100_000 {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "worn basic Strike did not add exact 10% critical chance: before={baseline} worn={worn} (parts per million)"
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
     }
     row.pass("worn-effect");
     // Combat is a real eligible interval for Strike; no clock override. Removing
