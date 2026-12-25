@@ -123,6 +123,68 @@ pub(super) fn offset(at: TilePos, dx: i16, dy: i16) -> Option<TilePos> {
     })
 }
 
+/// A place beside one of these authored points where nothing narrows the cave, so neither of two
+/// members bars the other's way to the creature that comes to them.
+pub(super) fn open_beside(world: &BundleWorld, points: &[(TilePos, u32)], at: TilePos) -> bool {
+    points.iter().any(|(point, _)| {
+        at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 3
+    }) && (-1..=1).all(|dy| {
+        (-1..=1).all(|dx| {
+            offset(at, dx, dy).is_some_and(|at| {
+                world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
+            })
+        })
+    })
+}
+
+/// The open place under this town with the fewest authored creatures in view. The sewer way to
+/// the nearest one leads through a corridor full of rats, which starting members fight one by one.
+pub(super) fn quiet_meeting_place(
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> Option<TilePos> {
+    let points = full_row_p05::spawn_points(spawns, creature);
+    let crowd = |at: TilePos| {
+        spawns
+            .sources
+            .iter()
+            .filter(|source| source.floor == at.floor)
+            .flat_map(|source| &source.points)
+            .filter(|point| at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 8)
+            .count()
+    };
+    let mut places = BTreeMap::new();
+    for (point, _) in &points {
+        // Native floors fall with depth.
+        if point.floor != TOWN.floor - 1 || apart_from(*point, TOWN) > 40 {
+            continue;
+        }
+        for (dx, dy) in (-3..=3).flat_map(|dy| (-3..=3).map(move |dx| (dx, dy))) {
+            if let Some(at) = offset(*point, dx, dy)
+                && open_beside(world, &points, at)
+            {
+                places.insert(at, crowd(at));
+            }
+        }
+    }
+    let crowds: std::collections::BTreeSet<_> = places.values().copied().collect();
+    // Only a place on the town's own ways: both members walk home from it.
+    crowds.into_iter().find_map(|fewest| {
+        nearest_town_goal(world, TOWN, |at| {
+            (places.get(&at) == Some(&fewest)).then_some(at)
+        })
+        .map(|(at, _)| at)
+    })
+}
+
+pub(super) fn apart_from(a: TilePos, b: TilePos) -> u16 {
+    a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
+}
+
 fn map_object_key(
     world: &BundleWorld,
     pos: TilePos,
@@ -293,14 +355,37 @@ pub(super) async fn use_town_action(
         // A creature standing on the landing tile refuses the floor change, as it does a step.
         // The travelling character stays put and tries again until the creature has moved.
         let landing_until = tokio::time::Instant::now() + Duration::from_secs(20);
-        while after.is_err()
-            && result.disposition == UseDisposition::NotPossible
-            && tokio::time::Instant::now() < landing_until
-        {
-            evidence(&format!(
-                "town_route landing_blocked object={object:?} landing={after:?}"
-            ));
-            client.service_liveness(Duration::from_secs(1)).await?;
+        // The server lets a player use the ladder from its own tile or one beside it. A push or a
+        // chase during the walk can leave the character farther away: it walks back into reach
+        // within the same time. The refusal of a character that is in reach stays an error.
+        while after.is_err() && tokio::time::Instant::now() < landing_until {
+            let here = tile(client.world_spatial().actor_position)?;
+            let in_reach = |at| full_row_w01b::distance(at, object) <= 1;
+            if result.disposition == UseDisposition::NotPossible {
+                evidence(&format!(
+                    "town_route landing_blocked object={object:?} landing={after:?}"
+                ));
+                client.service_liveness(Duration::from_secs(1)).await?;
+            } else if result.disposition == UseDisposition::TooFar && !in_reach(here) {
+                evidence(&format!(
+                    "town_route out_of_reach object={object:?} at={here:?}"
+                ));
+                let steps = route(world, here, in_reach).ok_or_else(|| {
+                    format!("no way back from {here:?} to the ladder or sewer at {object:?}")
+                })?;
+                walk_with_landing_budget(
+                    client,
+                    &steps,
+                    |at, direction| destination(world, at, direction),
+                    None,
+                    None,
+                    Some(landing_until),
+                    |_| {},
+                )
+                .await?;
+            } else {
+                break;
+            }
             result = client.use_object(&placement, revision).await?;
         }
         if result.disposition != UseDisposition::Committed {

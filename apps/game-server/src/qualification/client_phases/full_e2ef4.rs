@@ -2522,64 +2522,6 @@ async fn sellable_item(
     Ok(None)
 }
 
-/// A place beside one of these authored points where nothing narrows the cave, so neither of two
-/// members bars the other's way to the creature that comes to them.
-fn open_beside(world: &BundleWorld, points: &[(TilePos, u32)], at: TilePos) -> bool {
-    points.iter().any(|(point, _)| {
-        at.floor == point.floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 3
-    }) && (-1..=1).all(|dy| {
-        (-1..=1).all(|dx| {
-            town_actions::offset(at, dx, dy).is_some_and(|at| {
-                world
-                    .base()
-                    .tile(at.x, at.y, at.floor)
-                    .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
-            })
-        })
-    })
-}
-
-/// The open place under this town with the fewest authored creatures in view. The sewer way to
-/// the nearest one leads through a corridor full of rats, which starting members fight one by one.
-fn quiet_meeting_place(
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
-    creature: &str,
-) -> Option<TilePos> {
-    let points = super::full_row_p05::spawn_points(spawns, creature);
-    let crowd = |at: TilePos| {
-        spawns
-            .sources
-            .iter()
-            .filter(|source| source.floor == at.floor)
-            .flat_map(|source| &source.points)
-            .filter(|point| at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 8)
-            .count()
-    };
-    let mut places = BTreeMap::new();
-    for (point, _) in &points {
-        // Native floors fall with depth.
-        if point.floor != TOWN.floor - 1 || apart_from(*point, TOWN) > 40 {
-            continue;
-        }
-        for (dx, dy) in (-3..=3).flat_map(|dy| (-3..=3).map(move |dx| (dx, dy))) {
-            if let Some(at) = town_actions::offset(*point, dx, dy)
-                && open_beside(world, &points, at)
-            {
-                places.insert(at, crowd(at));
-            }
-        }
-    }
-    let crowds: std::collections::BTreeSet<_> = places.values().copied().collect();
-    // Only a place on the town's own ways: both members walk home from it.
-    crowds.into_iter().find_map(|fewest| {
-        town_actions::nearest_town_goal(world, TOWN, |at| {
-            (places.get(&at) == Some(&fewest)).then_some(at)
-        })
-        .map(|(at, _)| at)
-    })
-}
-
 /// Starts both members beside each other at the meeting place and returns the peer.
 async fn start_at_meeting_place(
     client: &mut DevClientSession,
@@ -2588,7 +2530,7 @@ async fn start_at_meeting_place(
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
 ) -> TestResult<DevClientSession> {
-    let spot = quiet_meeting_place(world, spawns, creature)
+    let spot = town_actions::quiet_meeting_place(world, spawns, creature)
         .ok_or("S01 fixture: no open place beside an authored spawn under the town")?;
     let beside = town_actions::offset(spot, 1, 0).ok_or("S01 fixture: no tile beside the place")?;
     character_prep::declare_seeded(
@@ -2609,7 +2551,7 @@ async fn start_at_meeting_place(
     for (who, session, at) in [("leader", &*client, beside), ("peer", &peer, spot)] {
         let entered = tile(session.world_spatial().actor_position)?;
         // A creature on the tile moves the entry to a neighbour of it.
-        if entered.floor != at.floor || apart_from(entered, at) > 2 {
+        if entered.floor != at.floor || town_actions::apart_from(entered, at) > 2 {
             return Err(
                 format!("S01 fixture: {who} entered at {entered:?} instead of {at:?}").into(),
             );
@@ -2617,10 +2559,6 @@ async fn start_at_meeting_place(
     }
     evidence(&format!("E2EF4_OBSERVATION S01 meeting-place={spot:?}"));
     Ok(peer)
-}
-
-fn apart_from(a: TilePos, b: TilePos) -> u16 {
-    a.x.abs_diff(b.x).max(a.y.abs_diff(b.y))
 }
 
 /// Leads both members to an open place beside an authored spawn.
@@ -2640,7 +2578,7 @@ async fn meet_in_the_open(
     };
     let from = tile(peer.world_spatial().actor_position)?;
     let (spot, peer_path) = town_actions::nearest_town_goal(world, from, |at| {
-        open_beside(world, &points, at).then_some(at)
+        town_actions::open_beside(world, &points, at).then_some(at)
     })
     .ok_or("shared-xp-split: no open place beside an authored spawn")?;
     let from = tile(client.world_spatial().actor_position)?;
@@ -2898,8 +2836,16 @@ async fn party(
             // first. The other member walks home at the same time: a member who stands in the
             // cave meanwhile is hit again, and his own lock starts anew.
             let started = tokio::time::Instant::now();
-            let (home, peer_home) =
-                tokio::join!(return_to_pz(client, world), return_to_pz(&mut peer, world));
+            let leader = own(client)?.identity;
+            evidence(&format!(
+                "E2EF4_OBSERVATION S01 walk-home-start leader={:?} peer={:?}",
+                client.actor_vitals(),
+                peer.actor_vitals()
+            ));
+            let (home, peer_home) = tokio::join!(
+                return_to_pz(client, world),
+                follow_to_pz(&mut peer, leader, world)
+            );
             let walked = started.elapsed();
             evidence(&format!("E2EF4_OBSERVATION S01 walk-home={walked:?}"));
             home?;
@@ -2934,8 +2880,44 @@ async fn party(
     if cleanup_result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
-    returned?;
-    result
+    // The journey's own error comes first: a failed way back is mostly its consequence.
+    result?;
+    returned
+}
+
+/// Walks home behind the other member. The cave has one-tile corridors, and the first in one
+/// fights the monster that bars it for longer than a walk waits for an occupied tile. The second
+/// then walks on once the way is free; giving up would leave him in the cave until he dies.
+/// Every other failure of the walk is returned at once.
+async fn follow_to_pz(
+    peer: &mut DevClientSession,
+    leader: [u8; 16],
+    world: &BundleWorld,
+) -> TestResult {
+    // As long as `fight_blocking_creature` lets one fight last.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let Err(error) = return_to_pz(peer, world).await else {
+            return Ok(());
+        };
+        let at = tile(peer.world_spatial().actor_position)?;
+        let behind_leader = peer.world_entities().is_some_and(|view| {
+            view.others().any(|entry| {
+                entry.entity.identity == leader
+                    && tile(entry.position)
+                        .is_ok_and(|ahead| ahead.floor == at.floor && apart_from(ahead, at) <= 2)
+            })
+        });
+        let alive = peer.actor_vitals().is_none_or(|vitals| vitals.health > 0);
+        if !behind_leader || !alive || tokio::time::Instant::now() >= deadline {
+            return Err(error);
+        }
+        evidence(&format!(
+            "E2EF4_OBSERVATION S01 peer waits behind the leader at={at:?} vitals={:?} after={error}",
+            peer.actor_vitals()
+        ));
+        peer.service_liveness(Duration::from_millis(500)).await?;
+    }
 }
 
 /// The name of the guild the S03 row founds.
