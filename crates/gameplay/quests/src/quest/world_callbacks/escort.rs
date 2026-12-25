@@ -97,9 +97,15 @@ fn dangerous_depths_escort_rules_bind_start_finish_and_same_floor_radius() -> Re
     let rules = rules()?;
     let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
-    for creature in ["oteryn:creature.gnome_pack_crawler", "oteryn:creature.lost_gnome"] {
+    for creature in [
+        "oteryn:creature.gnome_pack_crawler",
+        "oteryn:creature.lost_gnome",
+    ] {
         assert_eq!(
-            rules.iter().filter(|rule| rule.creature == creature).count(),
+            rules
+                .iter()
+                .filter(|rule| rule.creature == creature)
+                .count(),
             1
         );
     }

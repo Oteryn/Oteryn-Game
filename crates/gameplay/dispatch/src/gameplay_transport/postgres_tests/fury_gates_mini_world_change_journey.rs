@@ -230,9 +230,13 @@ async fn play(h: &Harness) -> TestResult {
     use_callback(&mut owner, &mut admitted, entry, UseDisposition::Rejected).await?;
     assert_progress(&owner, &mut admitted, journal_index, 0, 0, goal, false).await?;
     owner.premium_coordinator = Some(&premium);
-    let (facts, build) =
-        super::party_xp_fixtures::initialize_build(&owner, admitted.game_session_id, "knight", 220)
-            .await?;
+    let (facts, build) = super::character_build_fixtures::initialize_build(
+        &owner,
+        admitted.game_session_id,
+        "knight",
+        220,
+    )
+    .await?;
     assert_eq!(facts.level, COMBAT_LEVEL);
     super::annihilator_combat::prepare_supplies(&owner, &admitted, &build, false).await?;
     let monk = owner

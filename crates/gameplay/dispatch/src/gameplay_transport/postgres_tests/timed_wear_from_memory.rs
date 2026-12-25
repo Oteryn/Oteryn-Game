@@ -342,7 +342,8 @@ async fn change(
     Ok(())
 }
 
-/// The database takes a moment of the last 90 seconds that is not before the last one it knows.
+/// The database takes a moment of the last day that is not before the last one it knows. An outage
+/// may last longer than the sessions that it ends.
 async fn refused_moments(h: &Harness) -> TestResult {
     let (now, last): (i64, i64) = sqlx::query_as(
         "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint, max(moved_at_unix_ms) \
@@ -352,17 +353,19 @@ async fn refused_moments(h: &Harness) -> TestResult {
     .await?;
     assert!(last <= now);
     // An allowed moment gets as far as the columns that this row leaves out.
-    for (moment, refusal) in [
-        (now + 60_000, "23514"),
-        (now - 100_000, "23514"),
-        (last - 1, "23514"),
-        (last, "23502"),
+    for (character, moment, refusal) in [
+        (41, now + 60_000, "23514"),
+        (41, last - 1, "23514"),
+        (41, last, "23502"),
+        // Nothing is recorded for this one.
+        (99, now - 90_000_000, "23514"),
+        (99, now - 600_000, "23502"),
     ] {
         let Err(error) = sqlx::query(
             "INSERT INTO game_character_equipment_receipts(character_id,moved_at_unix_ms) \
              VALUES (encode($1,'hex')::uuid,$2)",
         )
-        .bind(id(41).as_slice())
+        .bind(id(character).as_slice())
         .bind(moment)
         .execute(&h.pool)
         .await

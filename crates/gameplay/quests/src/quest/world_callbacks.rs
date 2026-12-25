@@ -143,10 +143,10 @@ mod solid_repairs;
 pub mod stag_surface;
 mod state_operations;
 pub mod survey;
+mod target_range;
 pub mod timira_chest;
 pub mod timira_group;
 pub mod timira_water;
-mod target_range;
 pub use target_range::{TARGETS, TargetHit, TargetRange};
 #[cfg(test)]
 mod target_range_tests;

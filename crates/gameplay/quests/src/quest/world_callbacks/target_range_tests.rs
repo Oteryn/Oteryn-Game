@@ -65,8 +65,14 @@ fn loaded(rows: &[Value]) -> Result<Vec<super::Callback>, String> {
 #[test]
 fn a_cannon_has_one_row_for_each_target() -> Result<(), String> {
     let rows = loaded(&cannon())?;
-    assert_eq!(rows[0].effects.target_range.map(|lane| lane.every_seconds), Some(4));
-    assert_eq!(rows[1].effects.target_hit.map(|hit| hit.appearance), Some(15710));
+    assert_eq!(
+        rows[0].effects.target_range.map(|lane| lane.every_seconds),
+        Some(4)
+    );
+    assert_eq!(
+        rows[1].effects.target_hit.map(|hit| hit.appearance),
+        Some(15710)
+    );
     Ok(())
 }
 

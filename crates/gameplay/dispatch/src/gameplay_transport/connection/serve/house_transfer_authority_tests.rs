@@ -2877,14 +2877,14 @@ fn house_boundary_held_after_refresh(command: RefreshCommand) -> Result<(), Stri
                 ))
                 .encode()
                 .ok_or("rotation request")?;
-                let disposition = if owner.busy_rotation {
-                    rotation_wire::UseDisposition::Rejected
+                // A rotation that only met the busy holder until its deadline says so.
+                let reply = if owner.busy_rotation {
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()
                 } else {
-                    rotation_wire::UseDisposition::Committed
+                    rotation_wire::Reply::Applied(rotation_wire::UseDisposition::Committed)
+                        .encode()
+                        .ok_or("rotation reply")?
                 };
-                let reply = rotation_wire::Reply::Applied(disposition)
-                    .encode()
-                    .ok_or("rotation reply")?;
                 (rotation_wire::COMMAND, request, reply)
             } else {
                 (podium_wire::COMMAND_PROJECTION, vec![7; 16], vec![0])
@@ -2906,7 +2906,12 @@ fn house_boundary_held_after_refresh(command: RefreshCommand) -> Result<(), Stri
                 (usize::from(!rotate), usize::from(rotate)),
                 "{actual:?}"
             );
-            assert_eq!(actual?, (3, CommandStatus::Accepted, expected));
+            let status = if owner.busy_rotation {
+                CommandStatus::Rejected
+            } else {
+                CommandStatus::Accepted
+            };
+            assert_eq!(actual?, (3, status, expected));
             Ok::<_, String>(())
         };
         let (_, result) = tokio::time::timeout(Duration::from_secs(5), async {

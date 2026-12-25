@@ -134,8 +134,10 @@ impl ChannelJournal {
                     shutdown.is_cancelled() == stop_by.is_some()
                         && stop_by.is_none_or(|by| Instant::now() < by)
                 };
+                // The values that a stop asked for were the last ones.
+                let collect = stop_by.is_none().then(|| last + self.timing.save);
                 let sent = self
-                    .save_round(store, owner, sequencer, streams, may_start)
+                    .save_round(store, owner, sequencer, (streams, collect), may_start)
                     .await;
                 if self.with(|list| list.is_lost()).unwrap_or(false) {
                     return RunEnd::LostRight;
@@ -204,6 +206,9 @@ impl ChannelJournal {
     /// with it. This ends when nothing is left that may be sent and every save has its answer: a
     /// save on its way is never given up. `false` when nothing was sent.
     ///
+    /// `collect`: when the owner is asked again for what nobody recorded yet. Early saves may keep
+    /// a round going for as long as somebody plays, and those values would never be saved.
+    ///
     /// `may_start`: whether another save may begin. A planned stop that begins or runs out of its
     /// time ends the round.
     async fn save_round<S: ChannelStore, O: ChannelOwner>(
@@ -211,10 +216,11 @@ impl ChannelJournal {
         store: &S,
         owner: &O,
         sequencer: &CharacterRevisionSequencer,
-        streams: u8,
+        (streams, mut collect): (u8, Option<Instant>),
         may_start: impl Fn() -> bool,
     ) -> bool {
         let (mut out, mut sent) = (Vec::new(), false);
+        let mut collecting = None;
         loop {
             // Nothing for one free stream is nothing for the next one either.
             let mut nothing_new = false;
@@ -243,11 +249,25 @@ impl ChannelJournal {
                 out.push((stream, Box::pin(send)));
                 sent = true;
             }
-            if out.is_empty() {
+            if out.is_empty() && collecting.is_none() {
                 return sent;
             }
+            let ask = collect.filter(|_| collecting.is_none() && may_start());
             tokio::select! {
-                () = first_ended(&mut out) => {}
+                () = first_ended(&mut out), if !out.is_empty() => {}
+                // Beside the saves: the owner may wait for something that one of them holds.
+                () = tokio::time::sleep_until(ask.unwrap_or_else(Instant::now)), if ask.is_some() => {
+                    collecting = Some(Box::pin(owner.collect(self)));
+                }
+                () = async {
+                    if let Some(values) = &mut collecting {
+                        values.await;
+                    }
+                }, if collecting.is_some() => {
+                    collecting = None;
+                    collect = Some(Instant::now() + self.timing.save);
+                    self.with(List::begin_round);
+                }
                 // Somebody waits for entries that came after the round began. They go out beside
                 // the saves that are under way.
                 () = self.wake.notified() => {

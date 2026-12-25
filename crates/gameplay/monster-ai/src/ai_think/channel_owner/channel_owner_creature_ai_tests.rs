@@ -89,6 +89,17 @@ fn abilities() -> BTreeMap<ProjectV2DefinitionRef, ProjectV2AbilityAuthoring> {
     .collect()
 }
 
+/// As [`abilities`], but a spell: the melee clock swings by itself and proposes nothing.
+fn spells() -> BTreeMap<ProjectV2DefinitionRef, ProjectV2AbilityAuthoring> {
+    [(
+        serde_json::from_value(reference("bite")).expect("reference"),
+        serde_json::from_value(json!({"details":{"kind":"Spell","range_tiles":1,"needs_target":true,"needs_direction":false}}))
+            .expect("ability profile"),
+    )]
+    .into_iter()
+    .collect()
+}
+
 /// The D116 rat: one melee entry, 2000 ms, {0, 8}; flees at 5 hp.
 fn rat(melee_entries: usize) -> ProjectV2BehaviorAuthoring {
     let bite = json!({"ability":reference("bite"),"interval_ms":2000,"chance_ppm":1_000_000,"magnitude":{"minimum":0,"maximum":8}});

@@ -59,6 +59,8 @@ fn enter(row: &str, creatures: &[(&str, i64)]) -> Result<Fight, CarrierError> {
         });
     }
     let (mut runtime, party) = arena(&named, &starts)?;
+    // The bare profiles of the arena carry no death scripts; the fight counts its own deaths.
+    runtime.use_classic_creature_deaths()?;
     let actors = encounter
         .monsters
         .iter()

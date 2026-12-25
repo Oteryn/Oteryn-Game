@@ -49,9 +49,9 @@ pub struct Endurance {
 
 fn valid_trial(name: &str) -> bool {
     (1..=64).contains(&name.len())
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_/".contains(&byte))
+        && name.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"-_/".contains(&byte)
+        })
 }
 
 impl Endurance {

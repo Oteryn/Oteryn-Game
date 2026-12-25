@@ -102,10 +102,15 @@ impl<'a> Index<'a> {
     }
 
     pub(super) fn at(&self, position: Position, shown: &[u16]) -> Vec<&'a StepHazard> {
-        let tile = self.tiles.get(&position).into_iter().flatten().filter(|row| {
-            row.appearance
-                .is_none_or(|appearance| shown.contains(&appearance))
-        });
+        let tile = self
+            .tiles
+            .get(&position)
+            .into_iter()
+            .flatten()
+            .filter(|row| {
+                row.appearance
+                    .is_none_or(|appearance| shown.contains(&appearance))
+            });
         let grounds = self
             .grounds
             .iter()
@@ -184,7 +189,10 @@ mod tests {
             ("one_in", json!(0)),
             ("sources", json!([])),
             ("positions", json!([{"x": 1, "y": 1, "floor": 7}])),
-            ("harm", json!({"element": "fire", "minimum": 2, "maximum": 1})),
+            (
+                "harm",
+                json!({"element": "fire", "minimum": 2, "maximum": 1}),
+            ),
             ("unknown", json!(1)),
         ] {
             let mut wrong = base.clone();

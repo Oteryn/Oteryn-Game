@@ -2238,7 +2238,7 @@ async fn scenario(
 #[path = "party_xp/support.rs"]
 mod support;
 
-pub(super) use support::{fixture_fist_damage, initialize_build};
+use super::character_build_fixtures::{fixture_fist_damage, initialize_build};
 
 use support::join_two;
 

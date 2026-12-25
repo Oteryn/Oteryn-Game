@@ -31,7 +31,7 @@ fn of_faction(
     });
     channel
         .table
-        .admit_creature(&channel.runtime, creature, Some(&behavior), &abilities(), 0)
+        .admit_creature(&channel.runtime, creature, Some(&behavior), &spells(), 0)
         .expect("admitted");
     creature
 }

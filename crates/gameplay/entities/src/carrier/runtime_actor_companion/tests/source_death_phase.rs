@@ -222,6 +222,8 @@ fn uncredited_source_corpse_has_one_sealed_pin_independent_of_all_ordinary_pins(
             .is_err(),
         "a completed old BEGIN cannot acquire a fresh source pin"
     );
+    // Its body lies on the Ground, so it goes after every death without one.
+    runtime.carrier.corpse_projections.limit_to(1);
     kill_rat(&mut runtime);
     assert!(!runtime.retains_corpse_projection(source));
     assert!(
@@ -541,6 +543,8 @@ fn srx3_source_registered_death_phase_includes_zero_health_before_completion_and
         key
     );
 
+    // The product's own limit takes far too many deaths to fill.
+    runtime.carrier.corpse_projections.limit_to(128);
     for _ in 0..129 {
         let rat = "oteryn:creature.rat";
         let policy = runtime.companion_policy(rat).unwrap();

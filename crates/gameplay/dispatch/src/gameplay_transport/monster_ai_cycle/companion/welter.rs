@@ -234,7 +234,7 @@ mod tests {
     #[test]
     fn an_egg_hatches_after_ten_seconds_and_a_welter_acts_every_two() {
         let (mut runtime, _, _) =
-            crate::gameplay_transport::actor_spell::tests::runtime_with_player(0x73);
+            crate::gameplay_transport::actor_spell::tests::runtime_with_capacity(0x73, 8);
         let mut creature = |x, key| {
             runtime
                 .admit_monster_lab_creature(MovementLocalPosition { x, y: 1, floor: -7 }, key, 800)

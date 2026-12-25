@@ -128,7 +128,7 @@ labels = {
                       'release_kill_rewards', 'release_list_save',
                       'release_familiar_save',
                       'release_offline_training', 'release_commit_holder',
-                      'release_retry_unfenced',
+                      'release_retry_unfenced', 'release_position_pending',
                       'resting_stamina_readback', 'retire', 'retire_session',
                       'soul_war_source_use', 'spell_reconcile', 'staff_release',
                       'stamina_character', 'stamina_session',

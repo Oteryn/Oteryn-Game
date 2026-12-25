@@ -224,6 +224,26 @@ fn x8n_a_writer_with_one_attempt_sees_a_queued_frame_as_flushed() -> TestResult 
     })
 }
 
+/// A viewer loses the right to watch while frames wait for its slow socket.
+#[test]
+fn x8n_frames_that_wait_are_dropped_with_a_writer_of_one_attempt() -> TestResult {
+    paused()?.block_on(async {
+        let (mut stream, task, mut client) = connect(4);
+        stream.flush_when_queued();
+        for body in [[1; 10], [2; 10], [3; 10]] {
+            queue_frame(&mut stream, &body).await?;
+        }
+        // The task fills the socket, and the rest of the first frame waits in it.
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        drop(stream);
+        task.closed().await;
+        let mut taken = Vec::new();
+        client.read_to_end(&mut taken).await?;
+        assert_eq!(taken.len(), 4, "what the socket had already");
+        Ok(())
+    })
+}
+
 #[test]
 fn x8n_a_peer_that_takes_nothing_loses_the_connection_at_the_write_bound() -> TestResult {
     paused()?.block_on(async {

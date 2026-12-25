@@ -35,9 +35,7 @@ impl Harm {
         self.minimum != 0
             && self.minimum <= self.maximum
             && self.maximum <= MAX_DAMAGE
-            && self
-                .effect
-                .is_none_or(|effect| (1..=255).contains(&effect))
+            && self.effect.is_none_or(|effect| (1..=255).contains(&effect))
     }
 }
 
@@ -65,7 +63,11 @@ impl ChanceBand {
     }
 
     const fn valid(&self) -> bool {
-        self.from != 0 && self.from <= self.to && self.to <= self.of && 1 < self.of && self.of <= MAX_BAND
+        self.from != 0
+            && self.from <= self.to
+            && self.to <= self.of
+            && 1 < self.of
+            && self.of <= MAX_BAND
     }
 }
 
@@ -82,8 +84,7 @@ pub(super) fn separate_bands(left: &Callback, right: &Callback) -> bool {
 
 pub(super) fn valid(callback: &Callback) -> bool {
     let effects = &callback.effects;
-    let player_use =
-        callback.actor_kind == ActorKind::Player && callback.trigger == Trigger::Use;
+    let player_use = callback.actor_kind == ActorKind::Player && callback.trigger == Trigger::Use;
     effects
         .chance_band
         .is_none_or(|band| player_use && band.valid() && effects.random_outcome.is_none())

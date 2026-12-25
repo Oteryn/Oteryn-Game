@@ -44,8 +44,7 @@ impl Lanes {
             let raise = occupied.then(|| {
                 let appearance = TARGETS[drawn(lane.session, lane.turn) % TARGETS.len()];
                 lane.turn += 1;
-                lane.next_us =
-                    now.saturating_add(u64::from(lane.rule.every_seconds) * 1_000_000);
+                lane.next_us = now.saturating_add(u64::from(lane.rule.every_seconds) * 1_000_000);
                 lane.shown = Some(appearance);
                 (appearance, lane.next_us)
             });
@@ -79,14 +78,16 @@ fn take_down(map: &BundleMap, target: TilePos) {
 
 impl PendingCallbacks {
     /// Drops the rows whose target is not up in the lane of this player.
-    pub(super) fn keep_raised_targets(&self, session: GameSessionId, selected: &mut Vec<&Callback>) {
+    pub(super) fn keep_raised_targets(
+        &self,
+        session: GameSessionId,
+        selected: &mut Vec<&Callback>,
+    ) {
         let lanes = self.target_lanes.lock();
         selected.retain(|row| {
-            row.effects.target_hit.is_none_or(|hit| {
-                lanes
-                    .as_ref()
-                    .is_ok_and(|lanes| lanes.raised(session, hit))
-            })
+            row.effects
+                .target_hit
+                .is_none_or(|hit| lanes.as_ref().is_ok_and(|lanes| lanes.raised(session, hit)))
         });
     }
 
@@ -252,7 +253,16 @@ mod tests {
     #[test]
     fn a_fresh_hit_takes_the_target_down() -> Result<(), Box<dyn std::error::Error>> {
         use crate::map::boot::BundleCollisionIndexExt;
-        let world = crate::map::boot::tests::door_world()?;
+        let world = crate::map::boot::tests::door_world_with(|key| {
+            if key != "oteryn:item.tibia.i15710" {
+                return crate::map::boot::tests::door_items(key);
+            }
+            let open = crate::map::boot::tests::door_items("oteryn:item.tibia.i1630")?;
+            Some(crate::map::boot::ItemDefinition {
+                reference: std::num::NonZeroU32::new(15711)?,
+                ..open
+            })
+        })?;
         let mut world_id = [1; 16];
         (world_id[6], world_id[8]) = (0x70, 0x80);
         let room = crate::content::qualify_native_entry_room(crate::foundation::WorldId::decode(
@@ -288,9 +298,7 @@ mod tests {
             map.facts
                 .movement_item_entries()
                 .iter()
-                .any(|(at, entry)| {
-                    *at == tile(position) && entry.facts.appearance_id == 15710
-                })
+                .any(|(at, entry)| *at == tile(position) && entry.facts.appearance_id == 15710)
         };
         assert!(up());
         assert!(!PendingCallbacks::default().publish_target_range(map, (actor, session), &row, 1));
