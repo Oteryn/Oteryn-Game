@@ -247,21 +247,17 @@ def client_objects(root):
 
 
 def market_facts(root):
-    """Map each Crystal market Item to whether it is its own ware.
+    """Map each market Item to whether it can be traded on the Market.
 
-    The Global client trades 18 variants under another Item id, so they are
-    known not to be wares themselves: the filled butterfly kits 4865 and 4866
-    (4863), the filled plant containers 4869 and 4870 (4867), the resonance
-    crystal 7315 (7242), the depth galea 14258 (13995), the chest 2480 (2472),
-    the enchanted staff 3321 (3289), the party trumpet 6573 (6572), the
-    rainbow shields 8078 to 8081 (8077), the dracoyle statue 9040 (9035), the
-    tools 9595, 9597 and 9599 (9594, 9596, 9598) and the bucket 12722 (12819).
+    The Global client's Cyclopedia decides. Only an Item that it was not
+    captured for follows the ware id of its appearance: the depth galea 14258
+    trades as 13995.
     """
     market = json.loads((root / CRYSTAL_MARKET).read_bytes())
     if market["donor"]["revision"] != CRYSTAL:
         raise ValueError("Crystal market evidence revision differs")
     objects = client_objects(root)
-    return {
+    facts = {
         f"{PREFIX}{identifier}": ware == identifier
         for identifier in market["crystal_market_ids"]
         if (
@@ -271,16 +267,22 @@ def market_facts(root):
         )
         is not None
     }
+    for identifier, entry in load_capture(root).items():
+        if entry["tradeable_in_market"]:
+            facts[f"{PREFIX}{identifier}"] = True
+    return facts
 
 
 def complete_marketability(records, facts):
-    """State the ware fact where a materializable profile does not know it."""
+    """State the Market fact where a materializable profile lacks or denies it."""
     for row in records:
         key = row["production_definition"]["production_key"]
         if key not in facts or not row["admission"]["materializable"]:
             continue
         current = fact(row, "trade_restrictions", "marketable")
-        if current not in (None, UNKNOWN):
+        if current not in (None, UNKNOWN) and not (
+            facts[key] and current == known(False)
+        ):
             continue
         semantics = row["semantics"]
         trade = semantics.get("trade_restrictions", {}).get("value", {})

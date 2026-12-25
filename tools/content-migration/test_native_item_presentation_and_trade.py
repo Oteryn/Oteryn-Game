@@ -48,16 +48,25 @@ class NativeItemConsumerFacts(unittest.TestCase):
             [],
         )
 
-    def test_filled_and_worn_variants_trade_under_another_item(self):
-        market = facts.market_facts(facts.ROOT)
-        for identifier in (
-            2480, 3321, 4865, 4866, 4869, 4870, 6573, 7315, 8078,
-            8079, 8080, 8081, 9040, 9595, 9597, 9599, 12722, 14258,
-        ):
-            with self.subTest(identifier=identifier):
-                key = f"{facts.PREFIX}{identifier}"
-                self.assertIs(market[key], False)
-                self.assertFalse(facts.marketable(self.profiles[key]))
+    def test_every_captured_market_item_follows_the_global_client(self):
+        capture = load_capture(facts.ROOT)
+        differing = [
+            key
+            for key, row in self.profiles.items()
+            if key.startswith(facts.PREFIX)
+            and row["admission"]["materializable"]
+            and (entry := capture.get(int(key.removeprefix(facts.PREFIX))))
+            and entry["tradeable_in_market"]
+            and not facts.marketable(row)
+        ]
+        self.assertEqual(differing, [])
+        for identifier in (3321, 8078, 54640):
+            self.assertTrue(facts.marketable(self.profiles[f"{facts.PREFIX}{identifier}"]))
+        # A worn ring shows the panel of the ring that can be traded.
+        for identifier in (3087, 3089, 39178):
+            self.assertFalse(facts.marketable(self.profiles[f"{facts.PREFIX}{identifier}"]))
+        # Not captured; its appearance trades as 13995.
+        self.assertFalse(facts.marketable(self.profiles[f"{facts.PREFIX}14258"]))
 
     def test_missing_market_fact_is_completed_and_a_known_one_is_kept(self):
         def row(key, semantics, materializable=True):
@@ -69,13 +78,17 @@ class NativeItemConsumerFacts(unittest.TestCase):
 
         kept = {"trade_restrictions": facts.known({"marketable": facts.known(True)})}
         rows = [row("ware", {}), row("variant", {}), row("kept", kept),
+                row("denied", {"trade_restrictions": facts.known(
+                    {"marketable": facts.known(False)})}),
                 row("scenery", {}, False), row("other", {})]
         facts.complete_marketability(
-            rows, {"ware": True, "variant": False, "kept": False, "scenery": True}
+            rows, {"ware": True, "variant": False, "kept": False, "denied": True,
+                   "scenery": True}
         )
         self.assertEqual(
             [facts.fact(entry, "trade_restrictions", "marketable") for entry in rows],
-            [facts.known(True), facts.known(False), facts.known(True), None, None],
+            [facts.known(True), facts.known(False), facts.known(True),
+             facts.known(True), None, None],
         )
 
     def test_published_reflection_cleave_and_mantra_follow_cyclopedia(self):
@@ -101,12 +114,13 @@ class NativeItemConsumerFacts(unittest.TestCase):
         }
         self.assertEqual(actual, self.qualified["display_names"])
 
-    def test_newly_admitted_noncontainers_use_the_global_ware_id(self):
+    def test_newly_admitted_noncontainers_follow_the_market_facts(self):
+        market = facts.market_facts(facts.ROOT)
         for key, eligible in self.qualified["newly_admitted_marketability"].items():
             profile = self.profiles[key]
             with self.subTest(key=key):
                 self.assertTrue(profile["admission"]["materializable"])
-                self.assertEqual(facts.marketable(profile), eligible)
+                self.assertEqual(facts.marketable(profile), market.get(key, eligible))
 
     def test_published_equipment_requirements_and_sockets_follow_cyclopedia(self):
         capture = load_capture(facts.ROOT)
