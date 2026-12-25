@@ -3,6 +3,9 @@ use super::*;
 use crate::chat::Heard;
 use oteryn_gameplay_items::novelty_items::{self, NoveltyEffects, NoveltyKind};
 
+/// The place of the user's name in a source text.
+const PLAYER_NAME: &str = "|PLAYERNAME|";
+
 fn item_listeners<K>(
     effects: &NoveltyEffects,
     origin: ChatPosition,
@@ -70,10 +73,9 @@ impl ChatRuntime {
         let Ok(house) = runtime.house_actor_state(actor, session) else {
             return;
         };
-        let (Some(generation), Ok(floor), Ok(text)) = (
+        let (Some(generation), Ok(floor)) = (
             NonZeroU64::new(actor.actor_local_generation()),
             u8::try_from(house.position.floor),
-            ChatText::parse(speech),
         ) else {
             return;
         };
@@ -106,6 +108,9 @@ impl ChatRuntime {
             return;
         };
         let name = speaker.name.clone();
+        let Ok(text) = ChatText::parse(&speech.replace(PLAYER_NAME, &name)) else {
+            return;
+        };
         let speaker_id = ChatSpeaker {
             identity: actor.placement_identity(),
             generation,
@@ -267,7 +272,10 @@ impl ChatRuntime {
         let speech = effects
             .dice_value
             .map(|value| format!("{name} rolled a {value}."))
-            .or_else(|| effects.speech.clone());
+            .or_else(|| {
+                let speech = effects.speech.as_deref()?;
+                Some(speech.replace(PLAYER_NAME, &name))
+            });
         let Some(speech) = speech else {
             return;
         };

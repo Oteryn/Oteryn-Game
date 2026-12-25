@@ -3186,6 +3186,8 @@ mod ground_requirement_tests;
 
 #[cfg(test)]
 mod timed_tests;
+#[cfg(test)]
+mod travel_rows_tests;
 
 mod reward_draw;
 mod rewards;

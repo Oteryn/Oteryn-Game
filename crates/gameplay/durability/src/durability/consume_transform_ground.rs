@@ -125,8 +125,7 @@ impl GroundActionContext {
         let house = match cells.house_tiles().house_at(cells.scope(), cell) {
             Ok(house) => house.map(|house| house.house().key.clone()),
             Err(_)
-                if novelty_items::house_transform_for_key(&source.definition.production_key)
-                    .is_none() =>
+                if !novelty_items::is_house_transform(&source.definition.production_key) =>
             {
                 None
             }

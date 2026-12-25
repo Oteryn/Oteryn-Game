@@ -737,12 +737,21 @@ async fn write<C: ItemLoopContent>(
         reward_bag_bounded_draw(session, command, request.source, 3, 98)
             .ok_or(DurabilityError::InvalidStoredState)?
     };
+    let mut repair = None;
     let conversion = if let Some(tool) = &secondary {
         let tool_definition = TypedDefinitionRef {
             family: tool.try_get("definition_family")?,
             production_key: tool.try_get("definition_production_key")?,
             revision_ref: tool.try_get("definition_revision_ref")?,
         };
+        repair = oteryn_gameplay_items::novelty_items::plan_repair(
+            native,
+            &tool_definition,
+            &definition,
+            |domain, upper| {
+                reward_bag_bounded_draw(session, command, request.source, domain, upper)
+            },
+        );
         oteryn_gameplay_items::event_planting::seed_conversion(
             native,
             &tool_definition,
@@ -770,6 +779,15 @@ async fn write<C: ItemLoopContent>(
         plan
     } else if let Some(plan) = targeted_plan {
         plan
+    } else if let Some(plan) = repair {
+        ActionPlan {
+            recipe: plan.recipe,
+            outputs: plan.outputs,
+            consume_source: plan.consume_source,
+            source_count: u32::from(plan.consume_source),
+            effects: plan.effects,
+            extra_inputs: Vec::new(),
+        }
     } else if let Some(conversion) = conversion {
         let effects = if conversion.recipe == "oteryn:planting.ice-flower" {
             oteryn_gameplay_items::event_planting::seed_effects(None)
@@ -926,6 +944,9 @@ async fn write<C: ItemLoopContent>(
     }
     let parent = parent.ok_or(DurabilityError::InvalidStoredState)?;
     let event_reward = conversion.recipe.starts_with("oteryn:event-container.");
+    // muck_remover.lua:2: one product is an empty container.
+    let fresh_container = event_reward
+        || (secondary.is_some() && conversion.recipe.starts_with("oteryn:novelty-item."));
     if event_reward {
         // A donor count can denote several nonstackable decorations. Each gets a fresh
         // identity and slot; never mint an illegal quantity on a nonstackable instance.
@@ -1027,7 +1048,7 @@ async fn write<C: ItemLoopContent>(
             let Some(weight) = facts.weight else {
                 return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
             };
-            if (facts.container_capacity.is_some() && !(event_reward && *count == 1))
+            if (facts.container_capacity.is_some() && !(fresh_container && *count == 1))
                 || *count
                     > stack_maximum(facts.stack)
                         .map(|(maximum, _)| maximum)
