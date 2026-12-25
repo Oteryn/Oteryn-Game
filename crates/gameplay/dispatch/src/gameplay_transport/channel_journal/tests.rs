@@ -2721,11 +2721,11 @@ async fn a_body_is_found_by_its_cell() {
     let journal = journal();
     load(&journal, A);
     leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
-    assert!(!journal.store_corpses_on(|cell| cell == [6]));
+    assert!(!journal.store_corpses_on(&[6]));
     assert!(lies_in_memory(&journal));
-    assert!(journal.store_corpses_on(|cell| cell == CELL));
+    assert!(journal.store_corpses_on(&CELL));
     assert!(!lies_in_memory(&journal));
-    assert!(!journal.store_corpses_on(|cell| cell == CELL));
+    assert!(!journal.store_corpses_on(&CELL));
 }
 
 /// The killer leaves and his bodies lie on. One with loot is saved before his session ends, and
@@ -2856,41 +2856,100 @@ async fn a_take_without_a_place_for_its_corpse_changes_nothing() {
     assert_eq!(journal.unsaved_corpses().len(), 1);
 }
 
-/// Memory keeps so many bodies and no more. The oldest one goes first, and one that was touched
-/// is an entry already.
+/// Body `number`, on a cell of its own for every four of them, with one item in it.
+fn lying(number: u16) -> ([u8; 16], [u8; 16], Vec<u8>, QueuedItem) {
+    let bytes = number.to_be_bytes();
+    let numbered = |kind: u8| {
+        let mut id = id(kind);
+        (id[13], id[14]) = (bytes[0], bytes[1]);
+        id
+    };
+    let (body, inside) = (numbered(CORPSE), numbered(81));
+    let cell = (number / 4).to_be_bytes().to_vec();
+    let mut killed = killed((1, A), CORPSE, &[81]);
+    killed.id = numbered(1);
+    killed.touches = vec![body, inside];
+    killed.keys = killed.touches.clone();
+    let mut copy = corpse(&[81]);
+    copy.corpse = body;
+    for entry in &mut copy.entries {
+        entry.item.item_instance_id = inside;
+    }
+    killed.corpse = Some(Arc::new(NewCorpse {
+        copy: Arc::new(copy),
+        cell: cell.clone(),
+    }));
+    (body, inside, cell, killed)
+}
+
+/// Ten thousand bodies lie in memory. A kill, a touch and a tick look only at the bodies that they
+/// are about.
 #[tokio::test(start_paused = true)]
-async fn so_many_bodies_lie_in_memory() {
+async fn what_is_done_with_one_body_does_not_look_at_the_others() {
     let journal = journal();
     load(&journal, A);
-    let lying = |number: u16| {
-        let [high, low] = number.to_be_bytes();
-        let numbered = |kind: u8| {
-            let mut id = id(kind);
-            (id[13], id[14]) = (high, low);
-            id
-        };
-        let mut killed = killed((1, A), CORPSE, &[]);
-        killed.id = numbered(1);
-        killed.touches = vec![numbered(CORPSE)];
-        killed.keys = killed.touches.clone();
-        let mut copy = corpse(&[]);
-        copy.corpse = numbered(CORPSE);
-        killed.corpse = Some(Arc::new(NewCorpse {
-            copy: Arc::new(copy),
-            cell: CELL.to_vec(),
-        }));
-        (numbered(CORPSE), killed)
-    };
-    let mut bodies = Vec::new();
-    for number in 1..=257 {
-        let (body, killed) = lying(number);
+    let visited = || journal.lock().expect("on").take_visited();
+    for number in 0..10_000 {
+        let (.., killed) = lying(number);
         journal
             .hold_kill_corpse(killed, stages(), 0)
             .expect("a kill");
-        bodies.push(body);
     }
-    assert_eq!(journal.corpses_in_memory(), bodies[1..]);
-    assert!(journal.corpse(bodies[0]).is_none());
+    assert_eq!(journal.corpses_in_memory().len(), 10_000);
+    visited();
+
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default());
+    assert_eq!(visited(), 0, "no stage is over");
+    seconds(5).await;
+    let (_, _, cell, killed) = lying(10_000);
+    assert_eq!(journal.held_on_cell(&cell), 0);
+    journal
+        .hold_kill_corpse(killed, stages(), 0)
+        .expect("a kill");
+    assert_eq!(journal.held_on_cell(&cell), 1);
+    assert!(visited() <= 2, "a kill");
+
+    let (body, inside, ..) = lying(7);
+    assert!(
+        !journal
+            .loot_saved(Corpses::These(&[inside]), Instant::now())
+            .await
+    );
+    assert_eq!(journal.unsaved_corpses().len(), 1);
+    assert!(visited() <= 4, "a touch");
+    let (_, _, cell, _) = lying(8);
+    assert!(journal.store_corpses_on(&cell));
+    assert_eq!(journal.unsaved_corpses().len(), 5);
+    assert!(visited() <= 20, "the four bodies of a cell");
+    assert!(journal.corpse(body).is_some());
+
+    seconds(5).await;
+    assert_eq!(journal.age_held_corpses().changed.len(), 9_995);
+    visited();
+    seconds(5).await;
+    assert_eq!(journal.age_held_corpses().changed.len(), 1);
+    assert!(visited() <= 2, "one body is due");
+}
+
+/// Memory keeps so many bodies and no more. Then a new one is left to the store, and no body that
+/// players see goes for it.
+#[tokio::test(start_paused = true)]
+async fn a_full_memory_forgets_no_body() {
+    let journal = journal();
+    load(&journal, A);
+    for number in 0..32_768 {
+        let (.., killed) = lying(number);
+        journal
+            .hold_kill_corpse(killed, stages(), 0)
+            .expect("a kill");
+    }
+    let (.., killed) = lying(32_768);
+    assert_eq!(
+        journal.hold_kill_corpse(killed, stages(), 0),
+        Err(NotRecorded::Full)
+    );
+    assert_eq!(journal.corpses_in_memory().len(), 32_768);
+    assert!(journal.corpse(lying(0).0).is_some());
 }
 
 /// The killer loots the corpse at once. The others wait, and their time runs from the save, as the

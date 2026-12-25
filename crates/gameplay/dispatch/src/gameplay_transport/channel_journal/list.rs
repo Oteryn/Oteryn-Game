@@ -16,6 +16,7 @@
 //! and with no older entry that waits. So of two entries that share something the later one is
 //! sent when the earlier one is committed, or with it, and it does not matter which of the saves
 //! ends first.
+use super::held::{Held, HeldCorpses};
 use super::{Change, Corpses, Ended, Figures, Kinds, NotRecorded, Play, SavedCredits, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
@@ -46,11 +47,13 @@ const MAX_LOOK: usize = 4 * MAX_RUN;
 pub(super) const MAX_WAITING: usize = 20_000;
 /// So many sends of one save without a result, and its item actions are sent in smaller groups.
 const SLOW_SENDS: u8 = 3;
-/// The most corpses that are known. The oldest one goes first.
-const MAX_CORPSES: usize = 1_024;
-/// The most corpses that lie in memory alone. The runtime shows fewer bodies of a Channel, so the
-/// oldest one, which goes first, is one that nobody can reach any more.
-const MAX_HELD: usize = 256;
+/// The most stored or unsaved corpses whose content is known: as many as the store may hold in one
+/// Channel. The oldest one goes first and is read again when somebody opens it.
+const MAX_CORPSES: usize = 8_192;
+/// The most corpses that lie in memory alone: 500 players kill about 150 monsters a second, and a
+/// body lies for up to some minutes. The runtime shows as many. A kill beyond that is stored at
+/// once, so no body on the screen goes for it.
+const MAX_HELD: usize = 32_768;
 /// So many corpses may be stored in the scope, unsaved ones included, when a touched one takes its
 /// place there. The rest up to the limit of the store (64) is for the writers that commit by
 /// themselves.
@@ -233,25 +236,9 @@ struct KnownCorpse {
     free: Option<Instant>,
 }
 
-/// The corpse of a kill that nobody touched. It has no row, no entry and no place in a save. The
-/// first touch makes the entry that saves it, see [`List::store_held`]. Until then its time ends in
-/// memory, and nothing is left of it.
-struct Held {
-    item: Arc<QueuedItem>,
-    corpse: Arc<NewCorpse>,
-    /// The creature died then.
-    since: Instant,
-    stages: Arc<[CorpseStage]>,
-    /// The stage that players see.
-    stage: usize,
-}
-
-impl Held {
-    fn is_over(&self, now: Instant) -> bool {
-        self.stages
-            .last()
-            .is_none_or(|last| now.saturating_duration_since(self.since) >= last.ends)
-    }
+/// Whether somebody may still take something from this body.
+fn is_lying_loot(held: &Held, now: Instant) -> bool {
+    !held.is_over(now) && !held.corpse.copy.entries.is_empty()
 }
 
 /// What the clock did to the corpses that lie in memory alone.
@@ -467,10 +454,10 @@ pub(super) struct List {
     writes: u64,
     /// The sessions whose command may write stored items now.
     commanded: BTreeSet<GameSessionId>,
-    /// The corpses that players loot from memory.
+    /// The corpses with an entry or a row that players loot from memory.
     corpses: BTreeMap<[u8; 16], KnownCorpse>,
-    /// Those of them that lie in memory alone.
-    held: BTreeMap<[u8; 16], Held>,
+    /// The corpses that lie in memory alone.
+    held: HeldCorpses,
     /// How many corpses the store has in this scope, as far as the last look and the saves since
     /// tell.
     stored_corpses: usize,
@@ -529,7 +516,7 @@ impl List {
             writes: 0,
             commanded: BTreeSet::new(),
             corpses: BTreeMap::new(),
-            held: BTreeMap::new(),
+            held: HeldCorpses::default(),
             stored_corpses: 0,
             corpse_reads: BTreeMap::new(),
             corpse_writes: 0,
@@ -788,9 +775,13 @@ impl List {
     /// Start of a planned stop: nothing new, then everything is saved.
     /// The bodies with loot go with that, so they lie there when the Channel is served again.
     pub(super) fn stop(&mut self, now: Instant) {
-        let mut left = self.lying_loot(|_| true, now);
-        left.reverse();
-        left.truncate(MOST_CORPSES_AT_STOP);
+        let left: Vec<_> = self
+            .held
+            .newest_first()
+            .filter(|(_, held)| is_lying_loot(held, now))
+            .map(|(corpse, _)| corpse)
+            .take(MOST_CORPSES_AT_STOP)
+            .collect();
         for corpse in left {
             if self.store_left(corpse, now).is_err() {
                 break;
@@ -896,7 +887,15 @@ impl List {
             return None;
         }
         if freeze == Freeze::All {
-            let left = self.lying_loot(|held| parties.contains(&held.item.session), now);
+            let left: Vec<_> = parties
+                .iter()
+                .flat_map(|party| self.held.of(*party))
+                .filter(|corpse| {
+                    self.held
+                        .get(*corpse)
+                        .is_some_and(|held| is_lying_loot(held, now))
+                })
+                .collect();
             let unsaved = self.entries().filter_map(Entry::corpse).count();
             let now_saved = MOST_LEFT_CORPSES.saturating_sub(unsaved);
             let waits = left.len() > now_saved;
@@ -1278,9 +1277,8 @@ impl List {
         let current = corpses.iter().all(|(planned, left)| {
             left.corpse == planned.corpse
                 && self
-                    .corpses
-                    .get(&planned.corpse)
-                    .is_some_and(|known| Arc::ptr_eq(&known.copy, planned))
+                    .corpse(planned.corpse)
+                    .is_some_and(|known| Arc::ptr_eq(&known, planned))
         });
         if !current {
             return Err(NotRecorded::Differs);
@@ -1303,13 +1301,16 @@ impl List {
         self.corpses
             .get(&corpse)
             .map(|known| Arc::clone(&known.copy))
+            .or_else(|| Some(Arc::clone(&self.held.get(corpse)?.corpse.copy)))
     }
 
     /// Whether everybody may loot this known corpse now.
     pub(super) fn is_free(&self, corpse: [u8; 16], now: Instant) -> bool {
         self.corpses
             .get(&corpse)
-            .is_some_and(|known| known.free.is_some_and(|free| free <= now))
+            .and_then(|known| known.free)
+            .or_else(|| Some(self.held.get(corpse)?.free))
+            .is_some_and(|free| free <= now)
     }
 
     /// Whether loot may be answered from memory now.
@@ -1354,7 +1355,7 @@ impl List {
         let oldest = self
             .corpses
             .keys()
-            .find(|known| !unsaved.contains(*known) && !self.held.contains_key(*known))
+            .find(|known| !unsaved.contains(*known))
             .copied();
         oldest.is_some_and(|oldest| self.corpses.remove(&oldest).is_some())
     }
@@ -1413,36 +1414,21 @@ impl List {
         let item = Arc::new(item);
         // A touch asks for the same later. What could not be saved now is not shown.
         self.may_push(&[session], &Change::Item(Arc::clone(&item)), now)?;
-        if self.held.contains_key(&id) || self.corpses.contains_key(&id) {
+        if self.is_held(id) || self.corpses.contains_key(&id) {
             return Err(NotRecorded::Differs);
         }
-        if self.held.len() >= MAX_HELD
-            && let Some(oldest) = self.held.keys().next().copied()
-        {
-            self.drop_held(|held| held.corpse.copy.corpse == oldest);
-        }
-        if !self.make_room_for_corpse(id) {
+        // No body on the screen goes for a new one. The new one is stored at once.
+        if self.held.len() >= MAX_HELD {
             return Err(NotRecorded::Full);
         }
         self.stored_corpses = stored;
-        let own = Duration::from_millis(CORPSE_EXCLUSIVE_WINDOW_MS.unsigned_abs());
-        self.corpses.insert(
-            id,
-            KnownCorpse {
-                copy: Arc::clone(&corpse.copy),
-                free: Some(now + own),
-            },
-        );
-        self.held.insert(
-            id,
-            Held {
-                item,
-                corpse,
-                since: now,
-                stages,
-                stage: 0,
-            },
-        );
+        self.held.insert(Held {
+            item,
+            corpse,
+            since: now,
+            free: now + Duration::from_millis(CORPSE_EXCLUSIVE_WINDOW_MS.unsigned_abs()),
+            stages,
+        });
         Ok(())
     }
 
@@ -1455,21 +1441,34 @@ impl List {
         items: &[[u8; 16]],
         now: Instant,
     ) -> Result<(), NotRecorded> {
-        let touched: Vec<_> = self
-            .held
-            .iter()
-            .filter(|(_, held)| held.item.touches.iter().any(|item| items.contains(item)))
-            .map(|(id, held)| (*id, Arc::clone(&held.item), held.is_over(now)))
-            .collect();
-        for (id, item, is_over) in touched {
-            if is_over {
+        for id in self.held.with_items(items) {
+            let Some(held) = self.held.get(id) else {
+                continue;
+            };
+            if held.is_over(now) {
                 return Err(NotRecorded::Differs);
             }
+            let (session, change) = (held.item.session, Change::Item(Arc::clone(&held.item)));
             if !self.may_store_corpse() {
                 return Err(NotRecorded::Full);
             }
-            self.push(vec![item.session], Change::Item(item), now)?;
-            self.held.remove(&id);
+            self.may_push(&[session], &change, now)?;
+            self.store_as_entry(id, now)?;
+        }
+        Ok(())
+    }
+
+    /// The body `id` stops to lie in memory alone and is an entry from now on. What it holds is
+    /// known as before. The caller asked whether the entry may join the others.
+    fn store_as_entry(&mut self, id: [u8; 16], now: Instant) -> Result<(), NotRecorded> {
+        if !self.make_room_for_corpse(id) {
+            return Err(NotRecorded::Full);
+        }
+        if let Some(held) = self.held.remove(id) {
+            let copy = Arc::clone(&held.corpse.copy);
+            let free = Some(held.free);
+            self.corpses.insert(id, KnownCorpse { copy, free });
+            self.add(vec![held.item.session], Change::Item(held.item), now);
         }
         Ok(())
     }
@@ -1481,49 +1480,31 @@ impl List {
         self.stored_corpses.saturating_add(unsaved) < MOST_STORED_CORPSES
     }
 
-    /// The bodies with loot that lie in memory alone and that `left` accepts, oldest first.
-    fn lying_loot(&self, left: impl Fn(&Held) -> bool, now: Instant) -> Vec<[u8; 16]> {
-        self.held
-            .iter()
-            .filter(|(_, held)| {
-                left(held) && !held.is_over(now) && !held.corpse.copy.entries.is_empty()
-            })
-            .map(|(id, _)| *id)
-            .collect()
-    }
-
     /// `corpse` becomes an entry because its session or the list ends. Nobody plays here, so the
     /// clock of the list is not asked.
     fn store_left(&mut self, corpse: [u8; 16], now: Instant) -> Result<(), NotRecorded> {
-        let Some(held) = self.held.get(&corpse) else {
+        let Some(held) = self.held.get(corpse) else {
             return Ok(());
         };
+        let (session, change) = (held.item.session, Change::Item(Arc::clone(&held.item)));
         if !self.may_store_corpse() {
             return Err(NotRecorded::Full);
         }
-        let (session, change) = (held.item.session, Change::Item(Arc::clone(&held.item)));
         self.may_join(&[session], &change)?;
-        self.add(vec![session], change, now);
-        self.held.remove(&corpse);
-        Ok(())
+        self.store_as_entry(corpse, now)
     }
 
     /// Whether `corpse` lies in memory alone and the session that could save it is over. It is
     /// shown until its time is over, and nobody can take from it.
     pub(super) fn is_left_behind(&self, corpse: [u8; 16]) -> bool {
         self.held
-            .get(&corpse)
+            .get(corpse)
             .is_some_and(|held| self.is_ended(held.item.session))
     }
 
-    /// As [`Self::store_held`] for the corpses on a cell that `on` accepts. Whether there was one.
-    pub(super) fn store_held_on(&mut self, on: &dyn Fn(&[u8]) -> bool, now: Instant) -> bool {
-        let there: Vec<_> = self
-            .held
-            .iter()
-            .filter(|(_, held)| on(&held.corpse.cell))
-            .map(|(id, _)| *id)
-            .collect();
+    /// As [`Self::store_held`] for the corpses on `cell`. Whether there was one.
+    pub(super) fn store_held_on(&mut self, cell: &[u8], now: Instant) -> bool {
+        let there: Vec<_> = self.held.on_cell(cell).into_iter().collect();
         // One that finds no place is not stored, and its caller sees that it still waits.
         let _ = self.store_held(&there, now);
         if !there.is_empty() {
@@ -1534,26 +1515,40 @@ impl List {
 
     /// Whether `item` is a corpse that lies in memory alone, or is in one.
     fn is_held(&self, item: [u8; 16]) -> bool {
-        self.held
-            .values()
-            .any(|held| held.item.touches.contains(&item))
+        self.held.has_item(item)
+    }
+
+    /// How many corpses lie on `cell` in memory alone.
+    pub(super) fn held_on_cell(&self, cell: &[u8]) -> usize {
+        self.held.count_on_cell(cell)
     }
 
     /// The corpses that lie in memory alone.
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn held_corpses(&self) -> Vec<Arc<NewCorpse>> {
-        self.held
-            .values()
-            .map(|held| Arc::clone(&held.corpse))
-            .collect()
+        let mut corpses: Vec<_> = self
+            .held
+            .newest_first()
+            .map(|(_, held)| Arc::clone(&held.corpse))
+            .collect();
+        corpses.reverse();
+        corpses
     }
 
-    /// Every corpse that players see and the store does not have.
+    /// Every corpse that players see and the store does not have. This walks all of them, so only
+    /// the comparison with the whole stored Ground asks for it.
     pub(super) fn corpses_in_memory(&self) -> Vec<[u8; 16]> {
         let unsaved = self.entries().filter_map(Entry::corpse);
         unsaved
             .map(|corpse| corpse.copy.corpse)
-            .chain(self.held.keys().copied())
+            .chain(self.held.newest_first().map(|(id, _)| id).rev())
             .collect()
+    }
+
+    /// How many bodies the functions of the list looked at since the last call.
+    #[cfg(test)]
+    pub(super) fn take_visited(&self) -> usize {
+        self.held.take_visited()
     }
 
     /// The store was asked how many corpses it has.
@@ -1561,41 +1556,9 @@ impl List {
         self.stored_corpses = stored;
     }
 
-    /// The clock ticked: what is over goes, and the others may look older.
+    /// The clock ticked: what is over goes, and others may look older.
     pub(super) fn age_held(&mut self, now: Instant) -> AgedCorpses {
-        let gone = self
-            .held
-            .iter()
-            .filter(|(_, held)| held.is_over(now))
-            .map(|(id, _)| *id)
-            .collect();
-        let mut aged = AgedCorpses {
-            gone,
-            changed: Vec::new(),
-        };
-        self.drop_held(|held| aged.gone.contains(&held.corpse.copy.corpse));
-        for (id, held) in &mut self.held {
-            let age = now.saturating_duration_since(held.since);
-            let stage = held.stages.iter().take_while(|one| one.ends <= age).count();
-            if stage != held.stage
-                && let Some(shown) = held.stages.get(stage)
-            {
-                held.stage = stage;
-                aged.changed.push((*id, shown.definition.clone()));
-            }
-        }
-        aged
-    }
-
-    fn drop_held(&mut self, gone: impl Fn(&Held) -> bool) {
-        let corpses = &mut self.corpses;
-        self.held.retain(|id, held| {
-            let gone = gone(held);
-            if gone {
-                corpses.remove(id);
-            }
-            !gone
-        });
+        self.held.age(now)
     }
 
     /// The corpses that players see and that are not saved.
@@ -1699,14 +1662,23 @@ impl List {
         self.corpse_reads.clear();
         match corpses {
             Corpses::Any => self.forget_stored_corpses(),
-            Corpses::These(ids) => self.corpses.retain(|corpse, known| {
-                !ids.contains(corpse)
-                    && !known
-                        .copy
-                        .entries
-                        .iter()
-                        .any(|entry| ids.contains(&entry.item.item_instance_id))
-            }),
+            Corpses::These(ids) => {
+                // Most writers name a corpse. Only an item in one has to be searched for.
+                let inside: Vec<_> = ids
+                    .iter()
+                    .filter(|id| self.corpses.remove(*id).is_none())
+                    .copied()
+                    .collect();
+                if !inside.is_empty() {
+                    self.corpses.retain(|_, known| {
+                        !known
+                            .copy
+                            .entries
+                            .iter()
+                            .any(|entry| inside.contains(&entry.item.item_instance_id))
+                    });
+                }
+            }
         }
         self.corpse_writes += 1;
         true
@@ -1716,10 +1688,9 @@ impl List {
         self.corpse_writes = self.corpse_writes.saturating_sub(1);
     }
 
-    /// No copy is what is stored any more. What lies in memory alone is known here only.
+    /// No copy is what is stored any more. What lies in memory alone is not among them.
     fn forget_stored_corpses(&mut self) {
-        let held = &self.held;
-        self.corpses.retain(|corpse, _| held.contains_key(corpse));
+        self.corpses.clear();
         self.corpse_reads.clear();
     }
 
@@ -2143,7 +2114,9 @@ impl List {
         }
         for session in sessions.into_values() {
             // The kill went back with the play of this session, and its body with it.
-            self.drop_held(|held| held.item.session == session);
+            for corpse in self.held.of(session) {
+                self.held.remove(corpse);
+            }
             self.end(session);
         }
         self.drops.push_back(now);

@@ -222,16 +222,12 @@ impl DurableKillSettle<'_, '_, '_, '_> {
 
 fn unsaved_roots(journal: &ChannelJournal, cell: &[u8]) -> UnsavedRoots {
     let corpses = journal.unsaved_corpses();
-    let held = journal.held_corpses();
     let drops = journal.unsaved_drops();
     UnsavedRoots {
         corpses: corpses.len(),
         // One that lies in memory alone takes no place of the scope, but one on its cell.
-        on_cell: corpses
-            .iter()
-            .chain(&held)
-            .filter(|corpse| corpse.cell == cell)
-            .count()
+        on_cell: corpses.iter().filter(|corpse| corpse.cell == cell).count()
+            + journal.held_on_cell(cell)
             + drops
                 .iter()
                 .filter(|drop| drop.item.ground.spatial_position == cell)

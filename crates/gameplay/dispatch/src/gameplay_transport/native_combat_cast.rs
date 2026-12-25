@@ -3332,11 +3332,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if animate
             && let SpellTarget::Position(at) = &intent.target
             && self.states.journal.get().is_some_and(|journal| {
-                journal.store_corpses_on(|cell| {
-                    crate::durability::spell_items_abi::decode_ground_cell(cell).is_ok_and(|cell| {
-                        cell.x == at.x && cell.y == at.y && cell.z == i32::from(at.floor)
-                    })
-                })
+                // The codec of `spell_items_abi::decode_ground_cell`.
+                let (x, y) = (at.x.to_be_bytes(), at.y.to_be_bytes());
+                journal.store_corpses_on(&[&x[..], &y[..], &at.floor.to_be_bytes()].concat())
             })
         {
             return retry_read();

@@ -24,6 +24,7 @@
 //! section of the node turns it off. Then the node makes no list, and the caller writes at once as
 //! it always did; a list that is off answers [`NotRecorded::Off`].
 mod figures;
+mod held;
 mod list;
 mod saver;
 
@@ -493,13 +494,21 @@ impl ChannelJournal {
     }
 
     /// The corpses that lie in memory alone.
+    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn held_corpses(&self) -> Vec<Arc<NewCorpse>> {
         self.lock()
             .map_or_else(Vec::new, |list| list.held_corpses())
     }
 
-    /// Every corpse that players see and the store does not have.
+    /// How many corpses lie on `cell` in memory alone.
+    #[must_use]
+    pub fn held_on_cell(&self, cell: &[u8]) -> usize {
+        self.lock().map_or(0, |list| list.held_on_cell(cell))
+    }
+
+    /// Every corpse that players see and the store does not have. For the comparison with the
+    /// whole stored Ground only: it walks all of them.
     #[must_use]
     pub fn corpses_in_memory(&self) -> Vec<[u8; 16]> {
         self.lock()
@@ -523,10 +532,10 @@ impl ChannelJournal {
 
     /// Before a writer that finds the corpse on a cell by itself: one that lies there in memory
     /// alone is saved. Whether there was one; then the writer tries again.
-    pub fn store_corpses_on(&self, on: impl Fn(&[u8]) -> bool) -> bool {
+    pub fn store_corpses_on(&self, cell: &[u8]) -> bool {
         let there = self
             .lock()
-            .is_some_and(|mut list| list.store_held_on(&on, Instant::now()));
+            .is_some_and(|mut list| list.store_held_on(cell, Instant::now()));
         if there {
             self.wake.notify_one();
         }
