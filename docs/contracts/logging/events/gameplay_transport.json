@@ -1152,6 +1152,16 @@
       "note": "PR3056 test-only (cfg(test)): finite native profile boundary observations for actual pinned Primal/Bakragore rooms. Phase and class are static source tokens only; no identifiers, numeric clocks, payloads or raw errors. No production logging or authority is added."
     },
     {
+      "event": "npc_trade_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "cause"
+      ],
+      "codes": [],
+      "note": "The durable owner of an NPC shop trade refused it and wrote nothing. Cause is the typed refusal. A trade refused before the durable owner logs nothing. No player identity, item or amount."
+    },
+    {
       "event": "owner_watch_replaced",
       "level": "warn",
       "span": false,

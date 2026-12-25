@@ -351,6 +351,58 @@ fn an_unbound_corpse_refuses_the_take_before_any_durable_call() {
     )));
 }
 
+/// A player corpse has no runtime projection. The take reads its cell from the loop Ground
+/// overlay, so the check in front of the TRANSFER must not ask the runtime for it.
+#[test]
+fn a_player_corpse_is_taken_from_without_a_runtime_projection() {
+    let controller = activated_with_item_keys(Some(PRODUCTION_KEYS));
+    let generation = controller.active().unwrap();
+    let (mut runtime, creature) = runtime_with_corpse(generation, true);
+    let ids = (CORPSE_ITEM, [9; 16]);
+    let (corpse, entry) = (ItemKey::Instance(ids.0), ItemKey::Instance(ids.1));
+    let at = ActorPosition {
+        x: 5,
+        y: 6,
+        floor: 7,
+    };
+    let rejected = |outcome| {
+        matches!(
+            outcome,
+            Err(CorpsePickupError::Transfer(
+                ItemTransferError::AuthorityRejected
+            ))
+        )
+    };
+    assert_eq!(
+        take_position(&runtime, false, corpse, entry, ids, Some(at)).unwrap(),
+        at
+    );
+    assert!(rejected(take_position(
+        &runtime,
+        true,
+        corpse,
+        entry,
+        ids,
+        Some(at)
+    )));
+    // A creature corpse still needs the binding of the running Channel.
+    assert!(rejected(take_position(
+        &runtime, false, corpse, entry, ids, None
+    )));
+    runtime
+        .bind_corpse_item(creature, CORPSE_ITEM, "Item", CORPSE_KEY, "definition-r1")
+        .unwrap();
+    assert!(take_position(&runtime, false, corpse, entry, ids, None).is_ok());
+    assert!(rejected(take_position(
+        &runtime,
+        false,
+        corpse,
+        entry,
+        ([8; 16], ids.1),
+        None
+    )));
+}
+
 /// Codex 4202915395: a corpse entry's facts are the pinned generation's canonical Item profile,
 /// so real creature loot (the rat's cheese) and the real backpack resolve, while a definition
 /// the generation does not profile, or names only by its authoring key, fails closed.

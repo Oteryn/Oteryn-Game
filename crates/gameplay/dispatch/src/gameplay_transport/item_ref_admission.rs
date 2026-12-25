@@ -452,6 +452,33 @@ fn corpse_for_take(
     Ok((corpse.item.item_instance_id, entry_id))
 }
 
+/// Where the corpse of the take lies now. The loop Ground overlay places a player corpse; the
+/// runtime has no projection of it, so only a creature corpse is read from the runtime again.
+fn take_position(
+    runtime: &ChannelRuntimeV1,
+    dead: bool,
+    corpse: ItemKey,
+    entry: ItemKey,
+    ids: ([u8; 16], [u8; 16]),
+    player_corpse: Option<ActorPosition>,
+) -> Result<ActorPosition, CorpsePickupError> {
+    let rejected = || CorpsePickupError::Transfer(ItemTransferError::AuthorityRejected);
+    if let Some(at) = player_corpse {
+        return if dead { Err(rejected()) } else { Ok(at) };
+    }
+    if corpse_for_take(runtime, dead, corpse, entry)? != ids {
+        return Err(rejected());
+    }
+    let at = bound_corpse_for_key(runtime, corpse)
+        .ok_or_else(rejected)?
+        .position;
+    Ok(ActorPosition {
+        x: at.x,
+        y: at.y,
+        floor: at.floor,
+    })
+}
+
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static CORPSE_PICKUP_LANE_BARRIER:
@@ -482,20 +509,16 @@ pub(super) async fn take_corpse_entry(
     // A runtime-projected corpse keeps the ordinary path; only a player corpse
     // placed by the loop Ground overlay takes this branch.
     let player_corpse = match corpse {
-        ItemKey::Instance(item)
-            if player_corpse_position(admission, actor, item)
-                .await
-                .is_some() =>
-        {
-            Some(item)
-        }
+        ItemKey::Instance(item) => player_corpse_position(admission, actor, item)
+            .await
+            .map(|at| (item, at)),
         _ => None,
     };
     let (corpse_id, entry_id, native) = {
         let runtime = admission.runtime.lock().await;
         let dead = admission.states.spell_states.lock().await.is_dead(actor);
         let (corpse, entry_id) = match (player_corpse, entry) {
-            (Some(corpse), ItemKey::Instance(entry)) if !dead => (corpse, entry),
+            (Some((corpse, _)), ItemKey::Instance(entry)) if !dead => (corpse, entry),
             _ => corpse_for_take(&runtime, dead, corpse, entry)?,
         };
         pinned_index(&runtime, admission.active_generation).ok_or_else(rejected)?;
@@ -557,8 +580,15 @@ pub(super) async fn take_corpse_entry(
     let session = command.game_session_id;
     let capture = |runtime: &ChannelRuntimeV1, states: &super::actor_spell::ChannelSpellStates| {
         let binding = runtime.binding();
-        if corpse_for_take(runtime, states.is_dead(actor), corpse, entry)? != (corpse_id, entry_id)
-            || pinned_index(runtime, admission.active_generation).is_none()
+        let target = take_position(
+            runtime,
+            states.is_dead(actor),
+            corpse,
+            entry,
+            (corpse_id, entry_id),
+            player_corpse.map(|(_, at)| at),
+        )?;
+        if pinned_index(runtime, admission.active_generation).is_none()
             || binding.runtime_scope() != fence.runtime_scope
             || binding.scope_generation() != fence.scope_ownership_generation
             || !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
@@ -573,9 +603,6 @@ pub(super) async fn take_corpse_entry(
         {
             return Err(rejected());
         }
-        let target = bound_corpse_for_key(runtime, corpse)
-            .ok_or_else(rejected)?
-            .position;
         let snapshot = runtime.read_actor_position(actor).map_err(|_| rejected())?;
         let own = snapshot.position();
         if !super::item_view::corpse_open::within_reach(
@@ -584,11 +611,7 @@ pub(super) async fn take_corpse_entry(
                 y: own.y,
                 floor: own.floor,
             },
-            ActorPosition {
-                x: target.x,
-                y: target.y,
-                floor: target.floor,
-            },
+            target,
         ) {
             return Err(CorpsePickupError::TooFar);
         }

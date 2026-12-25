@@ -2640,13 +2640,14 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             release: Notify::new(),
         });
         let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let candidate = Candidate(source_session);
         let admit = SAVED_HOUSE_JOIN_BARRIER.scope(
             Arc::clone(&barrier),
             admit_frame_by(
                 &mut server,
                 &frame,
                 &owner,
-                &Candidate(source_session),
+                &candidate,
                 tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
             ),
         );
