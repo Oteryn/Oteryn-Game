@@ -179,7 +179,8 @@ async fn mode_attack(
     });
     let own = own(client)?;
     let starting_hp = client.actor_vitals().ok_or("step=armor observed=no-vitals")?.health;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
+    let window = tokio::time::Instant::now();
+    let deadline = window + Duration::from_secs(35);
     let mut target_damage = false;
     let mut attributed: Option<u64> = None;
     let mut taken = 0_u64;
@@ -235,8 +236,18 @@ async fn mode_attack(
     }
     let ending_hp = client.actor_vitals().ok_or("step=armor observed=post-vitals-absent")?.health;
     let shown = u32::try_from(attributed.unwrap_or(0))?;
-    if starting_hp.checked_sub(u32::try_from(taken)?) != Some(ending_hp) {
-        return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken} need=matching-observed-delta").into());
+    // Natural regeneration heals without a shown event. The server completes one health tick per
+    // `FED_HEALTH_PERIOD_MS` at the fastest (gameplay progression `credit_second`), and one tick
+    // gives a character of this size at most one point (`credit_pool`). A window of that many
+    // periods holds one tick more than its whole periods. Nothing else may differ.
+    let elapsed_ms = window.elapsed().as_millis();
+    let regenerated = u32::try_from(
+        elapsed_ms / u128::from(oteryn_gameplay_progression::regeneration::FED_HEALTH_PERIOD_MS),
+    )? + 1;
+    let expected_hp = starting_hp.checked_sub(u32::try_from(taken)?);
+    if !expected_hp.is_some_and(|low| (low..=low.saturating_add(regenerated)).contains(&ending_hp))
+    {
+        return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{taken}/elapsed-ms-{elapsed_ms} need=matching-observed-delta-plus-at-most-{regenerated}-regenerated").into());
     }
     if let Err(error) = chase_or_stand(client, world, creature, modes.chase, &mut armor_block).await
     {

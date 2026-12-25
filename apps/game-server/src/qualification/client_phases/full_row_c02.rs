@@ -529,7 +529,19 @@ async fn consume_one_arrow(client: &mut DevClientSession, arrows: NonZeroU32) ->
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("arrow-drain-attack-reply={reply:?}").into());
     }
-    wait_count(client, arrows, before - 1).await?;
+    if let Err(error) = wait_count(client, arrows, before - 1).await {
+        // An accepted attack that never shoots: say which target it was and where it stands.
+        let target = client
+            .world_entities()
+            .and_then(|entities| entities.get(&victim))
+            .copied();
+        let here = client.world_spatial().actor_position;
+        return Err(format!(
+            "arrow-drain:{error}:before={before}:attack-reply={reply:?}:own-position={here:?}:target={target:?}:combat-state={:?}",
+            client.session_mut().combat_state()
+        )
+        .into());
+    }
     stop(client).await
 }
 async fn stop(client: &mut DevClientSession) -> TestResult {
