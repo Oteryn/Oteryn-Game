@@ -120,6 +120,9 @@ pub(super) struct PvpLocks {
     pub(super) revision: u64,
 }
 
+/// An entry, its quiver and its placement ordinal there.
+pub(super) type QuiverPlaces = std::collections::BTreeMap<[u8; 16], ([u8; 16], u64)>;
+
 /// The entries of the worn quivers.
 #[derive(Debug, Clone)]
 pub(super) struct QuiverCopy {
@@ -127,7 +130,7 @@ pub(super) struct QuiverCopy {
     /// The slots that hold a quiver. Another container there is not read.
     pub(super) slots: Vec<u8>,
     /// The quiver of each entry and its placement ordinal there. May name entries that are gone.
-    pub(super) places: Arc<std::collections::BTreeMap<[u8; 16], ([u8; 16], u64)>>,
+    pub(super) places: Arc<QuiverPlaces>,
 }
 
 impl QuiverCopy {

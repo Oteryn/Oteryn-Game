@@ -4172,7 +4172,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             } else if field_policy_is_current(&mut tx,owner.root,&authority,attempt.prepared.field_policy_revision.as_deref()).await?
                 && native_world_item_cast::carried_target_is_current(&mut tx,&authority,content,attempt.prepared.carried_target.as_ref()).await?
                 && let Ok(harm)=harm {
-                harmed=!harm.is_empty();
+                harmed = !harm.is_empty();
                 charge_writes=match super::super::pvp_live::write_spell_harm(
                     &mut tx,owner,&authority,command,&harm,&attempt.pvp_protection).await {
                     Ok(writes)=>Some(writes),
