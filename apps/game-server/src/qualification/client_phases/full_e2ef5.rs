@@ -1931,8 +1931,7 @@ async fn rune_use(
     // Any other refusal is the answer of this USE.
     let (reply, disposition) = loop {
         let reply = client.session_mut().world_context_use(&payload).await?;
-        if reply.status == CommandStatus::Rejected
-            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+        if character_prep::is_busy_refusal(reply.status, &reply.payload)
             && tokio::time::Instant::now() < deadline
         {
             evidence(&format!("busy rune USE repeated: definition={reference}"));
@@ -2696,11 +2695,12 @@ async fn player_spell(
     // Busy changed nothing: the same cast is sent again within the bound of
     // `command_unless_busy`. Any other refusal fails with its payload.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    let (before, result, reply) = loop {
+    let (before, result, reply, answered) = loop {
         let before = client
             .actor_vitals()
             .copied()
             .ok_or("caster vitals absent")?;
+        let sent = tokio::time::Instant::now();
         client.session_mut().capture_command_result();
         let result = client.cast_spell(index, target, aim).await?;
         let frame = client
@@ -2709,10 +2709,9 @@ async fn player_spell(
             .ok_or("cast result frame was not retained")?;
         let (_, reply) =
             oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
-        let busy = reply.status == CommandStatus::Rejected
-            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        let busy = character_prep::is_busy_refusal(reply.status, &reply.payload);
         if !busy || tokio::time::Instant::now() >= deadline {
-            break (before, result, reply);
+            break (before, result, reply, sent.elapsed());
         }
         evidence(&format!("PLAYER_SPELL busy words={words:?}, sent again"));
         client.service_liveness(Duration::from_millis(250)).await?;
@@ -2722,7 +2721,7 @@ async fn player_spell(
     };
     if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast
     {
-        return Err(format!("{words} native player cast refused: {:?} status={:?} payload={:?}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, reply.status, reply.payload, spell.level, before.mana, spell.vocations, spell.premium).into());
+        return Err(format!("{words} native player cast refused: {:?} status={:?} payload={:?} answered_ms={}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; the fixture grants level and vocation only; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, reply.status, reply.payload, answered.as_millis(), spell.level, before.mana, spell.vocations, spell.premium).into());
     }
     if result.actor_vitals_delta.as_ref().is_none_or(|delta| {
         delta.server_sequence == 0
@@ -3222,12 +3221,44 @@ pub(super) async fn unequip(
         let Some(&source) = held.first() else {
             return Ok(());
         };
-        let moved = client
-            .move_item(&ItemMoveIntent { source, destination: ItemMoveDestination::MainBackpack })
-            .await?;
-        if moved.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("worn item could not be put into the backpack: {moved:?}").into());
-        }
+        // The typed outcome folds a busy refusal into Rejected (session_commands.rs,
+        // `exchange_move`), so the raw reply tells them apart. Busy moved nothing: the same move
+        // is sent again. Any other refusal fails with its payload and the time it took; the server
+        // logs neither a save that is behind (routing/item_move.rs:258, after 600 ms) nor a
+        // refusal of the equipment owner (equipment_move.rs:751).
+        let until = tokio::time::Instant::now() + Duration::from_secs(15);
+        let moved = loop {
+            let sent = tokio::time::Instant::now();
+            client.session_mut().capture_command_result();
+            let moved = client
+                .move_item(&ItemMoveIntent {
+                    source,
+                    destination: ItemMoveDestination::MainBackpack,
+                })
+                .await?;
+            let frame = client
+                .session_mut()
+                .take_command_result_capture()
+                .ok_or("item move result frame was not retained")?;
+            let (_, reply) =
+                oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+            if character_prep::is_busy_refusal(reply.status, &reply.payload)
+                && tokio::time::Instant::now() < until
+            {
+                evidence(&format!("ITEM_MOVE busy source={source:?}, sent again"));
+                client.service_liveness(Duration::from_millis(250)).await?;
+                continue;
+            }
+            if moved.outcome != ItemMoveOutcome::Moved {
+                return Err(format!(
+                    "worn item could not be put into the backpack: {moved:?} payload={:?} answered_ms={}",
+                    reply.payload,
+                    sent.elapsed().as_millis()
+                )
+                .into());
+            }
+            break moved;
+        };
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while held_items(client, slots)?.len() >= held.len() {
             if tokio::time::Instant::now() >= deadline {
@@ -3270,10 +3301,12 @@ async fn aim_comparison(
     let spell = book.spoken(words).ok_or("compared spell absent")?.spell;
     let mut moves = 0;
     loop {
+        // The attack is held only from just before the cast to the end of its observation. Held
+        // through the cooldown as well, its bare hands kill the monster between two casts.
+        select_monster(client, None).await?;
         spell_ready(client, spell).await?;
         // A killed target is replaced through the same real spawn/player route.
         if dead_or_gone(client, *target) {
-            select_monster(client, None).await?;
             *target = rat(client, world).await?.entity;
         }
         let position = orient(client, world, *target, cast.toward).await?;
@@ -3424,7 +3457,7 @@ async fn directional_aim(
     )
     .await?;
     row.pass("facing-away-misses", missed);
-    // Hold the same selected target and wrong facing, changing the cast's
+    // Select the same target again and keep the wrong facing, changing the cast's
     // explicit target/aim. ACTOR_COMBAT_STATE proves the exact selection.
     let hit = aim_comparison(
         client,

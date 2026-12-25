@@ -667,8 +667,7 @@ pub(super) async fn party_skull_query(
             if reply.status == CommandStatus::Accepted {
                 return Ok(reply.payload);
             }
-            if reply.status != CommandStatus::Rejected
-                || reply.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            if !character_prep::is_busy_refusal(reply.status, &reply.payload)
             {
                 return Err(format!(
                     "party skull query payload={payload:?};reply={reply:?};source:crates/gameplay/dispatch/src/gameplay_transport/party_skull.rs:75"
@@ -705,8 +704,7 @@ pub(super) async fn party(
             .map_err(Into::into);
         let answer = bot.contextualize(&stage, result)?;
         // A typed Busy refusal changed nothing, so the same command is sent again.
-        if answer.1.status != CommandStatus::Rejected
-            || answer.1.operation != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+        if !character_prep::is_busy_refusal(answer.1.status, &answer.1.operation)
             || tokio::time::Instant::now() >= deadline
         {
             break answer;

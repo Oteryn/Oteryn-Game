@@ -133,6 +133,20 @@ pub(super) async fn await_state<T>(
     }
 }
 
+/// Whether a refused command met a busy owner, so that nothing happened and it may be sent again:
+/// the bare busy payload, or `RefusalDetail::Busy` in detail field 15 (capabilities 66 and 744).
+/// The bytes `[8, 10]` are no such answer. They are field 1, the outcome of the command itself:
+/// `SpellCastDisposition::Rejected`, `UseDisposition::NoTarget` or `ItemMoveOutcome::SlotMismatch`.
+pub(super) fn is_busy_refusal(status: CommandStatus, payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+    status == CommandStatus::Rejected
+        && (payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            || matches!(
+                split_command_refusal_detail(payload),
+                Ok((_, Some(RefusalDetail::Busy)))
+            ))
+}
+
 /// A typed Busy refusal changed nothing, so the same command is sent again, within the bound
 /// that fixture logout gives a Busy reply. Any other reply is returned as it came.
 pub(super) async fn command_unless_busy(
@@ -147,8 +161,7 @@ pub(super) async fn command_unless_busy(
             .session_mut()
             .gated_command(capability, command_type, payload)
             .await?;
-        let busy = reply.status == CommandStatus::Rejected
-            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        let busy = is_busy_refusal(reply.status, &reply.payload);
         if !busy || tokio::time::Instant::now() >= deadline {
             return Ok(reply);
         }
@@ -174,8 +187,7 @@ pub(super) async fn use_item_unless_busy(
     loop {
         let sent = tokio::time::Instant::now();
         let reply = client.session_mut().world_context_use(&payload).await?;
-        let busy = reply.status == CommandStatus::Rejected
-            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        let busy = is_busy_refusal(reply.status, &reply.payload);
         if busy && tokio::time::Instant::now() < deadline {
             evidence(&format!("ITEM_USE busy handle={handle}, sent again"));
             client.service_liveness(Duration::from_millis(50)).await?;
@@ -746,6 +758,18 @@ pub(super) fn item_id(key: &str) -> TestResult<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_two_busy_forms_are_a_busy_refusal() {
+        let refused = |payload: &[u8]| is_busy_refusal(CommandStatus::Rejected, payload);
+        assert!(refused(oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL));
+        assert!(refused(&[0x78, 10]));
+        assert!(refused(&[8, 6, 0x78, 10]));
+        assert!(!refused(&[8, 10]));
+        assert!(!refused(&[8, 6, 0x78, 9]));
+        assert!(!refused(&[]));
+        assert!(!is_busy_refusal(CommandStatus::Accepted, &[0x78, 10]));
+    }
 
     #[test]
     fn a_failed_restore_fails_the_row_without_hiding_the_journey_error() {

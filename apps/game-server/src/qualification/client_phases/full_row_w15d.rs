@@ -155,8 +155,7 @@ async fn use_shrine_unless_busy(
     let mut repeats = 0;
     loop {
         let reply = client.session_mut().world_context_use(&payload).await?;
-        let busy = reply.status == CommandStatus::Rejected
-            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        let busy = character_prep::is_busy_refusal(reply.status, &reply.payload);
         if busy && tokio::time::Instant::now() < deadline {
             repeats += 1;
             client.service_liveness(Duration::from_millis(250)).await?;
@@ -297,7 +296,7 @@ async fn journey(
     let (second, repeated, busy) = use_shrine_unless_busy(&mut client, &used_target).await?;
     if second.status != CommandStatus::Rejected
         || repeated != UseDisposition::Rejected
-        || second.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+        || character_prep::is_busy_refusal(second.status, &second.payload)
     {
         return Err(format!(
             "repeat USE status={:?} disposition={repeated:?} payload={:?} busy-repeats={busy}",
