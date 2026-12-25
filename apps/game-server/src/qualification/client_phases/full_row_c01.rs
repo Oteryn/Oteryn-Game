@@ -462,41 +462,51 @@ async fn chase_or_stand(
         tile(entry.position)
     };
     let gap = |a: TilePos, b: TilePos| if a.floor == b.floor { a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) } else { u16::MAX };
-    let here = tile(client.world_spatial().actor_position)?;
-    let target = at(client)?;
-    let away = route(world, here, |tile| gap(tile, target) >= 3).ok_or("step=chase observed=no-route-away-from-target")?;
-    walk_with_landing_budget(
-        client,
-        &away,
-        |at, direction| destination(world, at, direction),
-        None,
-        None,
-        None,
-        |event| armor_block.observe(event),
-    )
-    .await
-    .map_err(|error| {
-        verdict::record_error(verdict::IndexedError::as_error(&error));
-        verdict::context(format!("step=chase observed=step-away:{error}"), error)
-    })?;
-    let left = tile(client.world_spatial().actor_position)?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
-    let mut moved = false;
-    while tokio::time::Instant::now() < deadline {
-        client.service_liveness(Duration::from_millis(100)).await?;
-        for event in client.take_events() {
-            armor_block.observe(&event);
+    // A creature can come back to the player first. Then the server has nothing to chase, so the
+    // player steps away again; only a server step ever passes CHASE.
+    let mut closed_in = 0;
+    loop {
+        let here = tile(client.world_spatial().actor_position)?;
+        let target = at(client)?;
+        let away = route(world, here, |tile| gap(tile, target) >= 3).ok_or("step=chase observed=no-route-away-from-target")?;
+        walk_with_landing_budget(
+            client,
+            &away,
+            |at, direction| destination(world, at, direction),
+            None,
+            None,
+            None,
+            |event| armor_block.observe(event),
+        )
+        .await
+        .map_err(|error| {
+            verdict::record_error(verdict::IndexedError::as_error(&error));
+            verdict::context(format!("step=chase observed=step-away:{error}"), error)
+        })?;
+        let left = tile(client.world_spatial().actor_position)?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+        let mut moved = false;
+        while tokio::time::Instant::now() < deadline {
+            client.service_liveness(Duration::from_millis(100)).await?;
+            for event in client.take_events() {
+                armor_block.observe(&event);
+            }
+            let now = tile(client.world_spatial().actor_position)?;
+            moved |= now != left;
+            if chase == ChaseMode::Chase && moved && gap(now, at(client)?) <= 1 {
+                return Ok(());
+            }
         }
-        let now = tile(client.world_spatial().actor_position)?;
-        moved |= now != left;
-        if chase == ChaseMode::Chase && moved && gap(now, at(client)?) <= 1 {
-            return Ok(());
-        }
-    }
-    match chase {
-        ChaseMode::Stand if !moved => Ok(()),
-        ChaseMode::Stand => Err(format!("step=stand observed=player-moved-from-{left:?} need=no-server-step").into()),
-        _ => Err(format!("step=chase observed=moved-{moved}-from-{left:?} need=server-steps-back-next-to-target").into()),
+        let target = at(client)?;
+        return match chase {
+            ChaseMode::Stand if !moved => Ok(()),
+            ChaseMode::Stand => Err(format!("step=stand observed=player-moved-from-{left:?} need=no-server-step").into()),
+            _ if !moved && gap(left, target) <= 1 && closed_in < 4 => {
+                closed_in += 1;
+                continue;
+            }
+            _ => Err(format!("step=chase observed=moved-{moved}-from-{left:?} target={target:?} closed-in={closed_in} need=server-steps-back-next-to-target").into()),
+        };
     }
 }
 
