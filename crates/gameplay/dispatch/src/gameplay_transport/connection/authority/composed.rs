@@ -1301,6 +1301,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         view: &item_view::SessionItemView,
     ) -> Option<item_view::InventoryItems> {
+        if let Some(known) =
+            item_ref_admission::join_inventory_from_memory(self, actor, admitted, view).await
+        {
+            return Some(known);
+        }
         // A resumed session may have actions that are not saved yet.
         if !self.save_drops_near(admitted.game_session_id).await {
             return None;

@@ -80,7 +80,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // heartbeat below only discovers newly occupied scopes.
                     let task = Box::pin(async move {
                         let _ = super::first(
-                            view.run_scope_owner_cycles(&running),
+                            super::first(
+                                Box::pin(view.run_scope_owner_cycles(&running)),
+                                Box::pin(view.keep_ground_read()),
+                            ),
                             view.states.kill_source_owner.cancelled(),
                         )
                         .await;

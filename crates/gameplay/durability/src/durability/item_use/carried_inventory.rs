@@ -2,9 +2,10 @@
 
 use crate::durability::db::pass_locks::PassKeys;
 use super::super::character_equipment::{
-    EquipmentError, EquipmentSnapshot, lock_equipment_content,
+    EquipmentError, EquipmentSnapshot, lock_equipment_content, observe_channel_equipment,
     read_current_equipment_snapshot_in_transaction,
 };
+use super::super::character_progression::observe_item_only_fence;
 use super::super::db::{begin_semantic_transaction, commit_semantic_read};
 use super::super::item_loop_move::{ITEM_LOOP_DEPTH_MAX, ITEM_LOOP_TREE_ITEMS_MAX};
 use super::super::item_transfer::{CharacterBackpack, InventoryItem};
@@ -349,6 +350,60 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// What [`Self::checkout_initial_carried_view`] shows, as one snapshot on a read connection
+    /// and without a lock, for the picture of a session. No write may be decided by it. `None`
+    /// when the carried tree still has the layout of an old death: only the locked read repairs
+    /// that layout, and it would show the tree without the items in it.
+    pub async fn observe_carried_view(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        equipment_content: Option<[u8; 32]>,
+    ) -> Result<Option<(ItemUseInventory, Option<EquipmentSnapshot>)>> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ItemUseError::AuthorityRejected)?;
+        let node = node.clone();
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let root = match observe_item_only_fence(tx, &fence, &node).await? {
+                    Ok(root) => root,
+                    Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
+                    Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                };
+                if has_death_layout(tx, fence.character_id).await? {
+                    return Ok(Ok(None));
+                }
+                let revision = root.revision;
+                let inventory = match read_use_inventory(
+                    tx,
+                    &fence,
+                    root.content_revision,
+                    root.ruleset_revision,
+                )
+                .await
+                {
+                    Ok(inventory) => inventory,
+                    Err(ItemUseError::Unavailable(error)) => return Err(error),
+                    Err(error) => return Ok(Err(error)),
+                };
+                let equipment = match equipment_content {
+                    Some(digest) => {
+                        match observe_channel_equipment(tx, &fence, digest, revision).await {
+                            Ok(equipment) => Some(equipment),
+                            Err(EquipmentError::Durability(error)) => return Err(error),
+                            Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                        }
+                    }
+                    None => None,
+                };
+                Ok(Ok(Some((inventory, equipment))))
+            })
+        })
+        .await?
+    }
+
     /// Observe both domain-9 custody halves at the same committed Character cut.
     /// The equipment observer keeps its scope and Content checks in this transaction.
     pub async fn checkout_initial_carried_view(
@@ -597,6 +652,33 @@ pub(in crate::durability) async fn reconcile_carried_death_tree(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Whether an item below the main backpack that was in a death holds direct entries, the layout
+/// that [`reconcile_carried_death_tree`] rewrites. It is the same question, without its locks.
+async fn has_death_layout(
+    connection: &mut PgConnection,
+    character: crate::domain::CharacterId,
+) -> std::result::Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "WITH RECURSIVE tree(item, depth) AS ( \
+           SELECT item_instance_id, 0 FROM game_item_container_slots \
+             WHERE character_id = encode($1,'hex')::uuid \
+           UNION ALL \
+           SELECT e.item_instance_id, t.depth + 1 FROM tree t JOIN ( \
+             SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries \
+             UNION ALL \
+             SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries \
+           ) e ON e.parent_item_instance_id = t.item WHERE t.depth <= $2 \
+         ) SELECT EXISTS (SELECT 1 FROM tree t JOIN game_item_container_entries e \
+             ON e.parent_item_instance_id = t.item WHERE t.depth > 0 \
+               AND EXISTS (SELECT 1 FROM game_player_death_item_records d \
+                 WHERE d.item_instance_id = t.item AND d.operation = 1))",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(ITEM_LOOP_DEPTH_MAX)
+    .fetch_one(connection)
+    .await
 }
 
 pub(in crate::durability) async fn read_use_inventory(

@@ -256,6 +256,7 @@ mod tests {
 
         let pin = runtime.content_pin();
         let projection = Arc::new(LoopGroundOverlay {
+            rows: Arc::default(),
             seal_reset_at: None,
             drops_lost: 0,
             overlay: ChannelOverlay::for_scope(base.clone(), scope),
