@@ -1478,11 +1478,20 @@
       "fields": [
         "window_ms",
         "connections",
+        "socket_frames_in",
+        "socket_bytes_in",
+        "socket_bytes_out",
+        "socket_queue_full",
         "listener_poll_count",
         "listener_poll_p50_us",
         "listener_poll_p99_us",
         "listener_poll_max_us",
         "listener_poll_total_us",
+        "socket_written_count",
+        "socket_written_p50_us",
+        "socket_written_p99_us",
+        "socket_written_max_us",
+        "socket_written_total_us",
         "monsters_wait_count",
         "monsters_wait_p50_us",
         "monsters_wait_p99_us",
@@ -1555,7 +1564,7 @@
         "conditions_hold_total_us"
       ],
       "codes": [],
-      "note": "Where the time of one Channel went, about every ten seconds while the [metrics] endpoint is configured and the listener is polled: the whole polls of the gameplay listener, and by caller the wait for the Channel runtime lock and the time it was held. Each has the count, the p50, p99 and highest time and the sum of all times in microseconds; a percentile is at most 12.5 percent low. A step counts its wait at the start and the publication of its result. Callers that are not named are not measured. No player."
+      "note": "Where the time of one Channel went, about every ten seconds while the [metrics] endpoint is configured and the listener is polled: the whole polls of the gameplay listener, and by caller the wait for the Channel runtime lock and the time it was held. Each has the count, the p50, p99 and highest time and the sum of all times in microseconds; a percentile is at most 12.5 percent low. A step counts its wait at the start and the publication of its result. Callers that are not named are not measured. The socket figures are of the task of every connection: whole frames and bytes in, bytes out, frames that waited because the queue of their client was full, and the time from queueing a frame to the end of its socket write, whose count is the frames out. No player."
     },
     {
       "event": "serve_command_close",

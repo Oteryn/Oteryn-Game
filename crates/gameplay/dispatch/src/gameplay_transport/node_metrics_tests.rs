@@ -110,3 +110,37 @@ fn x7a_measure_one_window_is_reported_once_and_rendered() {
         assert!(body.lines().any(|found| found == line), "{line} in {body}");
     }
 }
+
+#[test]
+fn x8n_measure_counts_the_frames_of_the_socket_tasks() {
+    let load = load();
+    let queued = Instant::now();
+    load.socket_read(1, 10);
+    load.socket_written(10, &[queued]);
+    load.socket_queue_full();
+    assert_eq!(load.sockets.take(), Traffic::default(), "nothing while off");
+    load.enabled.store(true, Ordering::Relaxed);
+    assert_eq!(load.listener_polled(Duration::ZERO, 1, 5), None);
+    load.socket_read(2, 300);
+    // The first part of a large frame ends none.
+    load.socket_read(0, 8_192);
+    load.socket_written(5_000, &[queued, queued, queued]);
+    load.socket_queue_full();
+    let window = load
+        .listener_polled(Duration::ZERO, 1, 10_005)
+        .expect("window ended");
+    let sockets = window.sockets;
+    assert_eq!((sockets.frames_in, sockets.bytes_in), (2, 8_492));
+    assert_eq!((sockets.written.count, sockets.bytes_out), (3, 5_000));
+    assert_eq!(sockets.queue_full, 1);
+    let body = exposition(&window);
+    for line in [
+        "socket_frames_in 2",
+        "socket_bytes_out 5000",
+        "socket_queue_full 1",
+        "socket_written_count 3",
+    ] {
+        assert!(body.lines().any(|found| found == line), "{line} in {body}");
+    }
+    assert_eq!(load.sockets.take(), Traffic::default(), "a new window");
+}

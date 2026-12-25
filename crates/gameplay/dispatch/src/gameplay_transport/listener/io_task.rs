@@ -11,7 +11,7 @@
 //! - A write that the peer does not take within [`STALL`] loses the connection.
 //! - Dropping the [`IoStream`] lets the task write what is queued and then ends it.
 
-use crate::gameplay_transport::{connection, first, tcp_tls};
+use crate::gameplay_transport::{connection, first, node_metrics, tcp_tls};
 use std::collections::VecDeque;
 use std::future::Future;
 use std::io;
@@ -19,7 +19,7 @@ use std::mem::MaybeUninit;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker, ready};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::task::JoinHandle;
 
@@ -52,6 +52,7 @@ fn frame_size(bytes: &[u8]) -> Option<usize> {
 struct Outgoing {
     bytes: Vec<u8>,
     joining: bool,
+    queued: Option<Instant>,
 }
 
 /// What the game side and the task share. It is locked for a few moves, never over a wait.
@@ -106,6 +107,8 @@ pub(super) struct IoStream {
     flush_is_queued: bool,
     /// The reads since this side last waited for input.
     reads: usize,
+    /// The next frame waits for a place, which is counted once.
+    full: bool,
 }
 
 /// The end of the task, for the owner of the connection's place in the listener.
@@ -127,6 +130,7 @@ where
         partial: Vec::new(),
         flush_is_queued: false,
         reads: 0,
+        full: false,
     };
     (stream, IoTask(task))
 }
@@ -196,10 +200,15 @@ impl IoStream {
         let joining = connection::join_recovery::JOIN_RECOVERY
             .try_with(|join| !join.published())
             .unwrap_or(false);
+        let queued = node_metrics::socket_frame_queued();
         self.link.change(|state| {
             state.waiting_frames += 1;
             state.waiting_bytes += bytes.len();
-            state.output.push_back(Outgoing { bytes, joining });
+            state.output.push_back(Outgoing {
+                bytes,
+                joining,
+                queued,
+            });
             [state.on_task.take(), None, None]
         });
     }
@@ -287,7 +296,12 @@ impl AsyncWrite for IoStream {
             // and only this side adds frames.
             if this.partial.is_empty() {
                 let size = frame_size(rest).unwrap_or(OUTBOUND_BYTES);
-                match this.poll_room(context, size) {
+                let room = this.poll_room(context, size);
+                if room.is_pending() && !this.full {
+                    node_metrics::socket_queue_full();
+                }
+                this.full = room.is_pending();
+                match room {
                     Poll::Ready(Ok(())) => {}
                     _ if taken > 0 => break,
                     Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
@@ -438,6 +452,7 @@ impl TaskSide {
             written: 0,
             frames: 1,
             joining: first.joining,
+            queued: first.queued.into_iter().collect(),
         };
         while state
             .output
@@ -450,11 +465,13 @@ impl TaskSide {
             batch.bytes.extend_from_slice(&next.bytes);
             batch.frames += 1;
             batch.joining |= next.joining;
+            batch.queued.extend(next.queued);
         }
         Work::Write(batch)
     }
 
     fn written(&self, batch: &Batch) {
+        node_metrics::socket_written(batch.bytes.len(), &batch.queued);
         self.0.change(|state| {
             state.waiting_frames = state.waiting_frames.saturating_sub(batch.frames);
             state.waiting_bytes = state.waiting_bytes.saturating_sub(batch.bytes.len());
@@ -492,6 +509,8 @@ struct Batch {
     written: usize,
     frames: usize,
     joining: bool,
+    /// When its frames were queued, while the load is measured.
+    queued: Vec<Instant>,
 }
 
 /// Finds the frame boundaries in what the peer sends. It passes on whole frames and leaves
@@ -503,6 +522,8 @@ struct Boundaries {
     passing: usize,
     /// The reader refuses the last prefix, so nothing after it has a boundary.
     broken: bool,
+    /// The frames that ended since the last count.
+    frames: u64,
 }
 
 impl Boundaries {
@@ -522,6 +543,7 @@ impl Boundaries {
                 if self.passing > 0 {
                     break;
                 }
+                self.frames += 1;
                 continue;
             }
             let Some(prefix) = rest.first_chunk::<4>() else {
@@ -537,6 +559,7 @@ impl Boundaries {
                         break;
                     } else {
                         whole += size;
+                        self.frames += 1;
                     }
                 }
             }
@@ -610,7 +633,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Pump<S> {
             let end = match Pin::new(&mut self.stream).poll_read(context, &mut buffer) {
                 Poll::Pending => return,
                 Poll::Ready(Ok(())) if !buffer.filled().is_empty() => {
-                    self.link.received(self.input.push(buffer.filled()), None);
+                    let bytes = self.input.push(buffer.filled());
+                    let frames = std::mem::take(&mut self.input.frames);
+                    node_metrics::socket_read(frames, buffer.filled().len());
+                    self.link.received(bytes, None);
                     continue;
                 }
                 Poll::Ready(end) => end,

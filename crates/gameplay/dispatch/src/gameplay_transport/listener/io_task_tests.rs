@@ -462,6 +462,7 @@ fn x8n_boundaries_pass_every_byte_once_and_only_whole_small_frames() -> TestResu
             assert!(boundaries.held.len() < READ_AHEAD);
         }
         assert!(passed == sent, "step {step}");
+        assert_eq!(boundaries.frames, sizes.len() as u64);
         assert!(boundaries.end().is_empty());
     }
     let mut boundaries = Boundaries::default();
