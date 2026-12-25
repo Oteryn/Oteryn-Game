@@ -88,6 +88,16 @@ fn exchange_refusal(failure: CoinExchangeFailure) -> Option<UseOutcome> {
     Some(UseOutcome::rejected())
 }
 
+fn is_coin_converter(definition: &TypedDefinitionRef) -> bool {
+    matches!(
+        definition.production_key.as_str(),
+        GOLD_CONVERTER
+            | TEMPORARY_GOLD_CONVERTER
+            | MAGIC_CONVERTER_INACTIVE
+            | MAGIC_CONVERTER_ACTIVE
+    )
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Plain use of a coin converter. A gold converter needs a coin target and spends
     /// nothing here; a magic converter switches on or off (magic_gold_converter.lua L10-21).
@@ -101,15 +111,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let fence = command.item_fence?;
-        if super::use_admission::rules_out(command, Some(item), |definition| {
-            matches!(
-                definition.production_key.as_str(),
-                GOLD_CONVERTER
-                    | TEMPORARY_GOLD_CONVERTER
-                    | MAGIC_CONVERTER_INACTIVE
-                    | MAGIC_CONVERTER_ACTIVE
-            )
-        }) {
+        if super::use_admission::rules_out(command, Some(item), is_coin_converter) {
             return None;
         }
         let backpack = self
@@ -358,12 +360,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let fence = command.item_fence?;
+        if super::use_admission::rules_out(
+            command,
+            Some(ItemKey::Instance(converter)),
+            is_coin_converter,
+        ) {
+            return None;
+        }
         let native = self.active_generation?.native_gameplay()?;
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+        let inventory = self.use_inventory(fence).await.ok()?;
         let entries = inventory
             .backpack
             .iter()
@@ -697,11 +702,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.states.command_ingress.set_use_receipt(reference, None);
             return None;
         }
-        let inventory = match self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-        {
+        let inventory = match self.use_inventory(fence).await {
             Ok(inventory) => inventory,
             Err(ItemUseError::AuthorityRejected) => {
                 // A failed live fence is distinct from a known conversion refusal.
