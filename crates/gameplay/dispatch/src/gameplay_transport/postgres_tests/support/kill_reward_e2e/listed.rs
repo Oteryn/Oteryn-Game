@@ -1,16 +1,21 @@
 //! What a settled kill leaves behind while the background save is on.
 use super::super::{
     TestResult,
-    fixture::{Harness, debug},
+    fixture::{Harness, debug, id},
+    full_world_support::relogin_as,
+    unsaved_play_fixtures::assert_custody,
 };
 use super::{corpse_receipts, xp_receipts};
 use crate::domain::CharacterId;
 use crate::durability::experience_gate::ExperienceGate;
+use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 use crate::foundation::ExactActorRef;
-use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::channel_journal::RunEnd;
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::world_spatial::{ChannelEntity, VisibleKind};
+use crate::gameplay_transport::{
+    CastFactsLoad, ComposedFreshAdmission, canonical_uuid, load_character_cast_facts,
+};
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
 
@@ -23,6 +28,47 @@ pub(super) enum End {
     Crashed,
     /// The player leaves with the kill unsaved.
     Left,
+}
+
+/// The kills of this race that are paid, and the count that the player sees in the Bestiary.
+async fn stored_bestiary(harness: &Harness) -> TestResult<(i64, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_character_bestiary_kill_receipts), \
+                (SELECT coalesce(sum(kill_count),0)::bigint FROM game_character_bestiary_progress)",
+    )
+    .fetch_one(&harness.pool)
+    .await?)
+}
+
+/// The player logs in again, and finds the kill once.
+async fn relogin_sees_it_once(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    admitted: AdmittedSession,
+    (killer, experience): (CharacterId, i64),
+) -> TestResult {
+    let store = FreshAdmissionStore::from_root(harness.root.clone());
+    let current = store.current_session(admitted.game_session_id).await?;
+    let released = store
+        .release_logout_session(
+            admitted.game_session_id,
+            &canonical_uuid(&id(40)),
+            current.current_transport().ok_or("the transport")?,
+        )
+        .await?;
+    assert!(matches!(released, ExpiredLossReleaseV1::Released { .. }));
+    let next = relogin_as(harness, id(41), id(40), id(111)).await?;
+    assert_ne!(next, admitted.game_session_id);
+    let (CastFactsLoad::Ready { facts, .. } | CastFactsLoad::NoVocation { facts, .. }) =
+        load_character_cast_facts(owner.root, owner.character, killer).await
+    else {
+        return Err("the facts of the login".into());
+    };
+    assert_eq!(facts.level, 1);
+    assert_eq!(stored_experience(harness).await?, experience);
+    assert_eq!(xp_receipts(harness).await?, 1);
+    assert_eq!(stored_bestiary(harness).await?, (1, 1));
+    Ok(())
 }
 
 /// The stored experience of the killer, who has a progression row since the login.
@@ -71,11 +117,12 @@ pub(super) async fn qualify(
     assert_eq!(point.total, experience);
     assert_eq!(xp_receipts(harness).await?, 0);
     assert_eq!(stored_experience(harness).await?, 0);
+    assert_eq!(stored_bestiary(harness).await?, (0, 0));
     match end {
         End::Saved => corpse_is_saved_as_shown(owner, harness, body).await?,
         End::Crashed => {
             assert_eq!(corpse_receipts(harness).await?, 0);
-            return Ok(());
+            return assert_custody(&harness.pool).await;
         }
         End::Left => {
             let stop = CancellationToken::new();
@@ -96,7 +143,11 @@ pub(super) async fn qualify(
     assert_eq!(stored_experience(harness).await?, experience);
     assert_eq!(gate.unsaved_point(killer), None);
     assert_eq!(gate.point(killer), Some(point));
-    Ok(())
+    assert_eq!(stored_bestiary(harness).await?, (1, 1));
+    if matches!(end, End::Left) {
+        relogin_sees_it_once(owner, harness, admitted, (killer, experience)).await?;
+    }
+    assert_custody(&harness.pool).await
 }
 
 /// `dead` is what `actor` saw between the death and its settle: the body, and after the settle

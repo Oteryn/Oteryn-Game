@@ -449,3 +449,19 @@ fn shared_loot(plan: &PartyXpPlan, principal: CharacterId) -> Option<SharedLootR
             .collect(),
     })
 }
+
+#[cfg(test)]
+impl PendingKillSettlement {
+    /// The same death as a process meets it that has settled nothing of it.
+    pub(in crate::gameplay_transport) fn unsettled(&self) -> Self {
+        Self {
+            prepared_experience: Arc::default(),
+            experience_route: Arc::default(),
+            prepared_loot: Arc::default(),
+            recorded_corpse: Arc::default(),
+            task_board_recipients: Arc::default(),
+            talisman: Arc::default(),
+            ..self.clone()
+        }
+    }
+}

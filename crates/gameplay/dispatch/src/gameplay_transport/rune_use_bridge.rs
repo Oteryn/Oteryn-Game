@@ -21,6 +21,9 @@ use super::capabilities::SelectedCapabilities;
 use super::connection::{EarnedNotice, FreshAdmissionAuthority, UseCommand, UseOutcome};
 use super::item_view::{ItemKey, SessionItemView};
 use super::world_spatial::SessionVisibility;
+use crate::durability::DurabilityError;
+use crate::durability::item_transfer::ItemTransferError;
+use crate::durability::item_use::ItemUseError;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
 use crate::spell::SpellDefinition;
 use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{
@@ -314,6 +317,51 @@ const fn is_plain(intent: &UseIntent) -> bool {
     intent.use_with.is_none()
         && intent.use_with_map_item.is_none()
         && intent.use_with_position.is_none()
+}
+
+/// Repeats a read of a rune use while the holder is busy, within the deadline of the command.
+/// Each read keeps its own turn, so a busy one does not start the reads before it again. A busy
+/// holder that outlasts the deadline parks the command: nothing was issued, so no refusal of the
+/// rune is true. Any other failure is recorded as a failed read.
+pub(super) async fn read_while_busy<T, E>(
+    root: &crate::durability::DurabilityRoot,
+    failure: impl Fn(E) -> Option<DurabilityError>,
+    mut read: impl AsyncFnMut() -> Result<T, E>,
+) -> Option<T> {
+    let budget = super::AdmissionRetryBudget::for_item_command(root);
+    loop {
+        let busy = match read().await {
+            Ok(value) => return Some(value),
+            Err(error) => failure(error)
+                .as_ref()
+                .and_then(super::repeatable_read_refusal),
+        };
+        let Some(busy) = busy else {
+            super::command_write::record_read_failed();
+            return None;
+        };
+        if !budget
+            .retries_unavailable(super::AdmissionRefusal::Unavailable)
+            .await
+        {
+            super::park_command(busy);
+            return None;
+        }
+    }
+}
+
+fn backpack_failure(error: ItemTransferError) -> Option<DurabilityError> {
+    match error {
+        ItemTransferError::Unavailable(error) => Some(error),
+        _ => None,
+    }
+}
+
+fn inventory_failure(error: ItemUseError) -> Option<DurabilityError> {
+    match error {
+        ItemUseError::Unavailable(error) => Some(error),
+        _ => None,
+    }
 }
 
 /// The rune spell of a carried item that this bridge casts.
@@ -726,12 +774,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         field_runes: bool,
     ) -> Option<UseOutcome> {
         let intent = self.with_runtime_floor(intent);
-        let Ok((current, _)) =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(command.game_session_id)
-                .await
+        let sessions =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone());
+        let Some((current, _)) = read_while_busy(self.root, Some, async || {
+            sessions.current_session_at(command.game_session_id).await
+        })
+        .await
         else {
-            super::command_write::record_read_failed();
             return Some(UseOutcome::rejected());
         };
         if current.session_state() != crate::foundation::GameSessionState::Active
@@ -777,17 +826,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(ItemKey::Instance(instance)) = key else {
                     return Some(outcome(UseDisposition::StaleState));
                 };
-                let backpack = self
-                    .root
-                    .read_character_backpack(self.character, fence.character_id)
-                    .await;
-                let backpack = match backpack {
-                    Ok(Some(backpack)) => backpack,
-                    Ok(None) => return Some(UseOutcome::rejected()),
-                    Err(_) => {
-                        super::command_write::record_read_failed();
-                        return Some(UseOutcome::rejected());
-                    }
+                let backpack = read_while_busy(self.root, backpack_failure, async || {
+                    self.root
+                        .read_character_backpack(self.character, fence.character_id)
+                        .await
+                })
+                .await;
+                let Some(Some(backpack)) = backpack else {
+                    return Some(UseOutcome::rejected());
                 };
                 let entry = backpack
                     .entries
@@ -795,16 +841,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .find(|entry| entry.item.item_instance_id == instance);
                 (instance, entry.map(|entry| entry.item.definition.clone()))
             } else {
-                let inventory = self
-                    .root
-                    .read_item_use_inventory(self.character, self.holder, fence)
-                    .await;
-                let inventory = match inventory {
-                    Ok(inventory) => inventory,
-                    Err(_) => {
-                        super::command_write::record_read_failed();
-                        return Some(UseOutcome::rejected());
-                    }
+                let inventory = read_while_busy(self.root, inventory_failure, async || {
+                    self.root
+                        .read_item_use_inventory(self.character, self.holder, fence)
+                        .await
+                })
+                .await;
+                let Some(inventory) = inventory else {
+                    return Some(UseOutcome::rejected());
                 };
                 let instance = match (&intent.target, key) {
                     (UseTarget::Item(_), Some(ItemKey::Instance(instance))) => instance,

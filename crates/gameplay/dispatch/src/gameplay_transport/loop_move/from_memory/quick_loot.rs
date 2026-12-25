@@ -216,25 +216,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
+    /// The settings of the Character. The first command that needs them reads them.
+    pub(super) async fn known_loot_settings(
+        &self,
+        channel: crate::foundation::ChannelId,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<Arc<DurableQuickLootSettings>> {
+        let copies = &self.states.owner_copies;
+        if let Some(known) = copies.loot_settings(fence.game_session_id) {
+            return Some(known);
+        }
+        let (_, read) = self
+            .root
+            .read_quick_loot_settings(self.character, self.holder, fence, channel)
+            .await
+            .ok()?;
+        let read = Arc::new(read);
+        copies.keep_loot_settings(fence.game_session_id, Arc::clone(&read));
+        Some(read)
+    }
+
     /// The settings of the Character, when memory can follow them.
     async fn plain_loot_settings(
         &self,
         admitted: AdmittedSession,
         fence: CurrentCharacterItemFence,
     ) -> Option<Arc<DurableQuickLootSettings>> {
-        let copies = &self.states.owner_copies;
-        let settings = if let Some(known) = copies.loot_settings(fence.game_session_id) {
-            known
-        } else {
-            let (_, read) = self
-                .root
-                .read_quick_loot_settings(self.character, self.holder, fence, admitted.channel_id)
-                .await
-                .ok()?;
-            let read = Arc::new(read);
-            copies.keep_loot_settings(fence.game_session_id, Arc::clone(&read));
-            read
-        };
+        let settings = self.known_loot_settings(admitted.channel_id, fence).await?;
         (settings.category_targets.is_empty()
             && !matches!(settings.unassigned_target, Recipient::GoldPouch(_)))
         .then_some(settings)
