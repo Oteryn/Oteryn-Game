@@ -444,7 +444,7 @@ impl AnalyserStreams {
             }
             let item = AnalyserItemCount { item_type, count };
             let label = loot_notice::item_description(
-                notice.and_then(|(_, _, native)| native),
+                notice.and_then(|(_, _, native, _)| native),
                 definition,
                 *quantity,
             );

@@ -293,7 +293,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<
         (
             crate::durability::character_wheel::WheelAllocation,
-            Option<crate::durability::character_atelier::AtelierState>,
+            Option<oteryn_gameplay_progression::atelier::AtelierState>,
         ),
         WheelUnread,
     > {

@@ -1,10 +1,11 @@
 //! Life and mana effects of quest objects, through the existing player health owner.
 use super::*;
 use crate::content::ReferenceResistanceKind;
+use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::player_lethal::PlayerHitKind;
 use oteryn_gameplay_quests::quest::step_hazards::{self, StepHazard};
 use oteryn_simulation_determinism::{
-    DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros, deterministic_decision_u64,
+    DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
 use world_callbacks::{Callback, Harm, HarmElement, PlayerVitals};
@@ -174,7 +175,14 @@ fn strike(
             continue;
         }
         let harm = hazard.harm_for(vocation);
-        if hurt(states, runtime, (actor, session), harm, &occurrence, movement) {
+        if hurt(
+            states,
+            runtime,
+            (actor, session),
+            harm,
+            &occurrence,
+            movement,
+        ) {
             struck = true;
             if let Some(effect) = harm.effect {
                 map.facts.emit_movement_effect(at, effect);
