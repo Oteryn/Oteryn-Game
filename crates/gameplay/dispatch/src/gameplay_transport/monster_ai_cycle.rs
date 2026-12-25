@@ -6,6 +6,7 @@ use crate::movement::relocate::{accepted_entry_movement, cell_open, creature_cel
 
 use super::actor_spell::ChannelSpellStates;
 use super::attack::ChannelAttackStates;
+use super::node_metrics::{RuntimeUser, wait_runtime};
 use super::{
     ComposedFreshAdmission,
     source_death::{KillDrainError, KillOutcome},
@@ -381,7 +382,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Compare that retained generation without bulk hashing under the runtime lock.
         #[cfg(test)]
         trace.set("ai_arbiter");
-        let mut runtime = self.runtime.lock().await;
+        let wait = wait_runtime(RuntimeUser::Monsters);
+        let mut runtime = wait.held(self.runtime.lock().await);
         let (retained_work, source_due, facts_due) = {
             let Ok(mut states) = self.states.spell_states.try_lock() else {
                 return Ok(());
@@ -605,7 +607,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // owner locks before yielding; revalidate each exact actor afterwards.
                 for chunk in pending.chunks(32) {
                     tokio::task::yield_now().await;
-                    let runtime = self.runtime.lock().await;
+                    let wait = wait_runtime(RuntimeUser::Monsters);
+                    let runtime = wait.held(self.runtime.lock().await);
                     if runtime.owner_fence().is_err() {
                         return Ok(());
                     }
@@ -631,7 +634,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         );
                     }
                 }
-                runtime = self.runtime.lock().await;
+                let wait = wait_runtime(RuntimeUser::Monsters);
+                runtime = wait.held(self.runtime.lock().await);
                 states = self.states.spell_states.lock().await;
                 // Another caller may have completed the coalesced pass while this
                 // one yielded. Never repeat its sequence or use a retired owner.

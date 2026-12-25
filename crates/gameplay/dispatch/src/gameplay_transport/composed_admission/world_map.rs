@@ -55,7 +55,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
     ) -> Option<WorldSpatialObservation> {
-        let mut runtime = self.runtime.lock().await;
+        let wait = wait_runtime(RuntimeUser::View);
+        let mut runtime = wait.held(self.runtime.lock().await);
         if let Some((_, state)) = runtime.house_observer(actor).ok()? {
             return self.wire_observation(
                 &runtime,
@@ -111,7 +112,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             std::collections::BTreeSet::new()
         };
-        let runtime = self.runtime.lock().await;
+        let wait = wait_runtime(RuntimeUser::View);
+        let runtime = wait.held(self.runtime.lock().await);
         let states = self.states.spell_states.lock().await;
         let now = self.owner_now();
         if let Some(mut view) =

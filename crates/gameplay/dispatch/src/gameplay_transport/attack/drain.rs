@@ -24,6 +24,7 @@ use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::gameplay_transport::kill_reward::KillSettlementQueue;
 use crate::gameplay_transport::monster_reflection::MonsterReflection;
+use crate::gameplay_transport::node_metrics::{RuntimeGuard, RuntimeUser, wait_runtime};
 use crate::gameplay_transport::task_board::bounty_talisman;
 use crate::spell::cast::{CharacterCastFacts, SwingSkills};
 use crate::spell::combat_execution::actor_atom;
@@ -230,7 +231,7 @@ impl StarvedSwings {
 }
 
 type AttackOwners<'a> = (
-    tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+    RuntimeGuard<'a, ChannelRuntimeV1>,
     tokio::sync::MutexGuard<'a, ChannelSpellStates>,
     tokio::sync::MutexGuard<'a, LocalObjectRuntime>,
     tokio::sync::MutexGuard<'a, ChannelAttackStates>,
@@ -253,6 +254,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     // Preserve the owner order without blocking position readers behind a lower owner.
     pub(in crate::gameplay_transport) async fn lock_attack_owners(&self) -> AttackOwners<'_> {
+        let wait = wait_runtime(RuntimeUser::Attack);
         loop {
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
@@ -273,7 +275,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 drop(self.states.attack.lock().await);
                 continue;
             };
-            return (runtime, states, objects, attack);
+            return (wait.held(runtime), states, objects, attack);
         }
     }
 

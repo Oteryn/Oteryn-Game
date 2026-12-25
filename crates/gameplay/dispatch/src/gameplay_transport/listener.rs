@@ -272,6 +272,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
     let mut accept_pause: Option<Pin<Box<tokio::time::Sleep>>> = None;
     let listener = poll_fn(|context| {
         let poll_started = std::time::Instant::now();
+        let measured = node_metrics::listener_poll_started();
         if !stopped && stopping.as_mut().poll(context).is_ready() {
             stopped = true;
             if drain.and_then(|drain| drain.reset()).is_some() {
@@ -359,6 +360,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
                 lifecycles.len(),
             ));
         }
+        node_metrics::listener_polled(measured, connections.len());
         if stopped && connections.is_empty() && lifecycles.is_empty() {
             Poll::Ready(())
         } else {
