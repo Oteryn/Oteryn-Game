@@ -2251,6 +2251,9 @@ def _outputs(
     loot_admissions.update(
         cloot3_item_profiles.complete_records(root, items["records"], provider_order)
     )
+    import market_ware_item_profiles
+
+    market_ware_item_profiles.complete_records(root, items["records"], provider_order)
     existing_items = {
         "records": [
             row
