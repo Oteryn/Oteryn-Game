@@ -75,6 +75,10 @@ def source_qualified_item_references(reference, root):
     from w4_content import extend_corpses as w4_corpses
 
     w4_corpses(root, records)
+    from client_item_admissions import extend_records as extend_client_items
+    from import_cyclopedia_global import load_capture
+
+    extend_client_items(records, root, load_capture(root))
     return records
 
 

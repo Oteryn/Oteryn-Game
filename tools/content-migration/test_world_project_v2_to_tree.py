@@ -422,6 +422,13 @@ def test_package_tree_contract():
             # LF train: the initial Rootthing corpse stages.
             48402,
             48397,
+            # Global client Market wares in client-item-admissions.json.
+            53009,
+            *range(53174, 53193),
+            53287,
+            53288,
+            53423,
+            54755,
         )
     ], "only the exact source-qualified reference extensions are admitted"
     # Replaying an extension with a changed semantic fact must refuse, not normalize it.
