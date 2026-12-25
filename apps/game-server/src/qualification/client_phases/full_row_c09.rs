@@ -628,13 +628,22 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         (start.health, regenerated.0, start.mana, regenerated.1),
     );
     let durable_quantity = quantity(&client, meat)?;
+    let fed_before = food_remaining(&mut client, None).await?;
+    let left = tokio::time::Instant::now();
     let old_session = client.join_snapshot().game_session_id;
     full_row_s15b::retreat_and_logout(&mut client, world).await?;
     drop(client);
     let mut client = connect_world(clients, 0xd9).await?;
     let fed_after = food_remaining(&mut client, None).await?;
     if fed_after <= 0 {
-        return Err(format!("fresh admission lost timed food: remaining={fed_after}ms").into());
+        return Err(format!(
+            "fresh admission lost timed food: remaining={fed_before}ms->{fed_after}ms elapsed_ms={} first_remaining={fed}ms late_portions={late_portions} meat={durable_quantity}->{} session={old_session:?}->{:?} vitals={:?}",
+            left.elapsed().as_millis(),
+            quantity(&client, meat)?,
+            client.join_snapshot().game_session_id,
+            client.actor_vitals(),
+        )
+        .into());
     }
     spend_mana(&mut client).await?;
     let admitted = *client
