@@ -2244,7 +2244,8 @@ async fn storage(
     {
         // The reply names no cause: a busy server answers Rejected as a real refusal does.
         return Err(format!(
-            "stash stow: {:?} item={item:?} panel-units={before} panel-rows={} carried-changed={}",
+            "stash stow: status={:?} {:?} item={item:?} panel-units={before} panel-rows={} carried-changed={}",
+            reply.status,
             reply.reply,
             panel.rows.len(),
             inventory_units(client)? != carried
@@ -2542,17 +2543,30 @@ async fn sellable_item(
     Ok(None)
 }
 
+/// Where the S01 party forms: a protection zone a few steps from a sewer grate whose rats are
+/// next to its return ladder. A creature that reaches a member anywhere else puts him in a
+/// fight, and the server then refuses `/sharedxp` and a leave (`party_xp_command.rs`
+/// `shared_xp_refused_in_fight`).
+const PARTY_PLACE: TilePos = TilePos {
+    x: 32342,
+    y: 32223,
+    floor: -7,
+};
+
 /// Starts both members beside each other at the meeting place and returns the peer.
 async fn start_at_meeting_place(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
-    creature: &str,
 ) -> TestResult<DevClientSession> {
-    let spot = town_actions::quiet_meeting_place(world, spawns, creature)
-        .ok_or("S01 fixture: no open place beside an authored spawn under the town")?;
+    let spot = PARTY_PLACE;
     let beside = town_actions::offset(spot, 1, 0).ok_or("S01 fixture: no tile beside the place")?;
+    if ![spot, beside]
+        .into_iter()
+        .all(|at| super::is_logout_rest_tile(world, at))
+    {
+        return Err(format!("S01 fixture: {spot:?} is no protection zone for two").into());
+    }
     character_prep::declare_seeded(
         "S01",
         "placement",
@@ -2581,7 +2595,8 @@ async fn start_at_meeting_place(
     Ok(peer)
 }
 
-/// Leads both members to an open place beside an authored spawn.
+/// Leads both members to a place beside an authored spawn that is at least two tiles wide, so
+/// neither bars the other's way to the creature that comes to them.
 async fn meet_in_the_open(
     client: &mut DevClientSession,
     peer: &mut DevClientSession,
@@ -2598,7 +2613,19 @@ async fn meet_in_the_open(
     };
     let from = tile(peer.world_spatial().actor_position)?;
     let (spot, peer_path) = town_actions::nearest_town_goal(world, from, |at| {
-        town_actions::open_beside(world, &points, at).then_some(at)
+        (points
+            .iter()
+            .any(|(point, _)| at.floor == point.floor && town_actions::apart_from(at, *point) <= 3)
+            && [(-1, -1), (-1, 0), (0, -1), (0, 0)]
+                .into_iter()
+                .any(|(left, up)| {
+                    [(0, 0), (1, 0), (0, 1), (1, 1)]
+                        .into_iter()
+                        .all(|(dx, dy)| {
+                            town_actions::offset(at, left + dx, up + dy).is_some_and(free)
+                        })
+                }))
+        .then_some(at)
     })
     .ok_or("shared-xp-split: no open place beside an authored spawn")?;
     let from = tile(client.world_spatial().actor_position)?;
@@ -2732,7 +2759,7 @@ async fn party(
     }
     let journey = tokio::time::Instant::now();
     const RAT: &str = "oteryn:creature.rat";
-    let mut peer = start_at_meeting_place(client, clients, world, spawns, RAT).await?;
+    let mut peer = start_at_meeting_place(client, clients, world).await?;
     let result: TestResult = async {
         let position = tile(peer.world_spatial().actor_position)?;
         keep_alive(&mut peer, approach_position(client, position, world)).await?;
@@ -2758,7 +2785,9 @@ async fn party(
         if result.disposition != oteryn_dev_client::ChatDisposition::Ok
             || !send(client, None).await?.shared_xp_enabled
         {
-            return Err("shared XP toggle not reflected by party owner".into());
+            return Err(
+                format!("shared XP toggle not reflected by party owner: {result:?}").into(),
+            );
         }
         row.pass(
             "shared-xp-toggle",
@@ -2886,7 +2915,14 @@ async fn party(
         left
     }
     .await;
-    if result.is_err() {
+    if let Err(error) = &result {
+        // The leave and the way back can reach the journey's deadline, which would hide this.
+        evidence(&format!(
+            "E2EF4_OBSERVATION S01 journey-error={error} after={:?} leader={:?} peer={:?}",
+            journey.elapsed(),
+            client.actor_vitals(),
+            peer.actor_vitals()
+        ));
         let _ = keep_alive(&mut peer, send(client, Some(PartyIntent::Leave))).await;
     }
     // Log the peer out even when it could not get back; that error is reported after.
