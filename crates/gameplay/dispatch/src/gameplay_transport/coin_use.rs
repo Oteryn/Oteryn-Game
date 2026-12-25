@@ -322,6 +322,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         // An ambiguous result keeps its serial, so the next tick resumes the same receipt.
         if let Ok(Some(receipt)) = result {
+            if receipt.changed {
+                // No command answers for this tick, so the session shows the new coins itself.
+                self.states.tutorial_sessions.inventory_changed(session);
+            }
             let mut clocks = self.states.timed_items.magic_converters.lock().await;
             if let Some(clock) = clocks.get_mut(&session) {
                 clock.serial = clock.serial.wrapping_add(1);

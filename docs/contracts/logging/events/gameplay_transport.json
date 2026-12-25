@@ -188,7 +188,7 @@
         "armor_blocked"
       ],
       "codes": [],
-      "note": "Qualification evidence for a committed physical spell hit."
+      "note": "Qualification evidence for a committed spell hit; element is the element of the hit."
     },
     {
       "event": "channel_background_save",

@@ -456,6 +456,8 @@ fn condition_attributes(
 #[cfg(feature = "qualification-cast-evidence")]
 #[derive(Debug, Clone, Copy)]
 pub struct BaseDamageEvidence {
+    /// The element of the hit; an elemental bond replaces the authored one.
+    pub element: &'static str,
     pub before: i64,
     pub after: i64,
     pub critical: bool,
@@ -1626,8 +1628,7 @@ impl PreparedMagnitudeOwner {
             Ok(value)
         };
         #[cfg(feature = "qualification-cast-evidence")]
-        let base_damage = if element == Element::Physical
-            && secondary.is_none()
+        let base_damage = if secondary.is_none()
             && matches!(target.owner, TargetOwner::Creature(_))
             && self
                 .selected_spell
@@ -1638,6 +1639,7 @@ impl PreparedMagnitudeOwner {
                 .try_fold(0_u32, |bps, augment| bps.checked_add(augment.value))
                 .ok_or(Error::InvalidMagnitude)?;
             Some(BaseDamageEvidence {
+                element: element_key(element),
                 before: raw,
                 after: apply_item_bonus(raw, element)?,
                 critical,
