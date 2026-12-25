@@ -16,6 +16,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
 
+mod boss_room;
+pub(super) use boss_room::KillCharge;
+use boss_room::RoomFight;
 mod crackler_vortex;
 use crackler_vortex::CracklerRoom;
 mod cradle;
@@ -64,6 +67,7 @@ pub(super) struct ActivePhase {
 #[derive(Debug)]
 enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
+    BossRoom(Box<RoomFight>),
     CourtWarlock(Box<CourtWarlock>),
     CracklerVortex(Box<CracklerRoom>),
     GraveDanger(Box<Grave>),
@@ -89,6 +93,7 @@ impl Fight {
     fn is_current(&self, runtime: &ChannelRuntimeV1) -> bool {
         match self {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
+            Self::BossRoom(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cradle(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
@@ -123,6 +128,7 @@ impl Fight {
     fn contains(&self, actor: ExactActorRef) -> bool {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
+            Self::BossRoom(fight) => fight.contains(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cradle(fight) => fight.contains(actor),
             Self::CracklerVortex(fight) => fight.contains(actor),
@@ -145,6 +151,7 @@ impl Fight {
     fn contains_terminal(&self, actor: ExactActorRef) -> bool {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
+            Self::BossRoom(fight) => fight.is_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cradle(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
@@ -172,6 +179,10 @@ impl Fight {
     ) -> Result<bool, CarrierError> {
         match self {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
+            Self::BossRoom(fight) => {
+                let at = runtime.borrow_combat_death().projected_death(actor)?.1;
+                Ok(fight.projected_death(actor, at, now_us))
+            }
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cradle(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
@@ -205,6 +216,7 @@ impl Fight {
     ) -> Result<Option<&'a [(ExactActorRef, GameSessionId)]>, CarrierError> {
         match self {
             Self::Arbaziloth(fight) => fight.victors(runtime),
+            Self::BossRoom(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cradle(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
@@ -234,6 +246,8 @@ impl Fight {
 pub(super) struct Registry {
     pub(super) active: Mutex<Vec<ActivePhase>>,
     pub(super) shared_deaths: shared_deaths::SharedDeaths,
+    /// Boss cooldowns owed for a kill, until each player's own turn writes them.
+    kill_charges: Mutex<Vec<KillCharge>>,
 }
 
 impl Registry {
@@ -335,7 +349,8 @@ impl Registry {
             }
             if matches!(
                 phase.fight,
-                Fight::CourtWarlock(_)
+                Fight::BossRoom(_)
+                    | Fight::CourtWarlock(_)
                     | Fight::Cradle(_)
                     | Fight::KingZelos(_)
                     | Fight::Rebirth(_)
@@ -733,6 +748,16 @@ impl Registry {
                 }
                 return;
             }
+            if let Fight::BossRoom(fight) = &mut phase.fight {
+                // Quest credit stays with the native kill objectives of this creature.
+                let owed = fight.kill_charges(target, &entry.damage_shares);
+                if !owed.is_empty()
+                    && let Ok(mut charges) = self.kill_charges.lock()
+                {
+                    charges.extend(owed);
+                }
+                return;
+            }
             // Court Warlock uses the source room-player recipient rule already
             // captured by quest_batch3_c, including non-damaging participants.
             if matches!(
@@ -820,6 +845,26 @@ pub(super) fn bind(
             key,
             fight: Fight::Cradle(Box::new(cradle::MonsterFight::bind(
                 runtime, players, actors, &cells, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+            library_deadline: None,
+        });
+    }
+    if let Some(EncounterPhase::BossRoom(plan)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::BossRoom(Box::new(RoomFight::bind(
+                runtime,
+                encounter,
+                plan,
+                (actors, players),
+                now_us,
             )?)),
             room: encounter.clone(),
             participants: players.to_vec(),
@@ -1612,6 +1657,21 @@ fn tick_phases(
     let Ok(mut active) = states.encounter_phases.active.lock() else {
         return feedback;
     };
+    if active
+        .iter()
+        .any(|phase| matches!(phase.fight, Fight::BossRoom(_)))
+    {
+        let births = states.native_callbacks.take_script_births();
+        for phase in active.iter_mut() {
+            let Fight::BossRoom(fight) = &mut phase.fight else {
+                continue;
+            };
+            for birth in &births {
+                let inside = |at| super::quest_callbacks::room_contains(&phase.room, at);
+                fight.adopt(runtime, inside, birth.replaced, &birth.born);
+            }
+        }
+    }
     active.retain_mut(|phase| {
         if !periodic
             && phase
@@ -1700,6 +1760,17 @@ fn tick_phases(
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
+            Fight::BossRoom(fight) => {
+                let result = stage::drive(states, &phase.room, &phase.cells, |stage| {
+                    fight.advance(runtime, stage, now_us, &mut feedback)
+                });
+                let cues = std::mem::take(&mut fight.cues);
+                stage::publish(&phase.cells, runtime, phase.key, cues);
+                match result {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
             Fight::GraveDanger(fight) => {
                 let result = stage::drive(states, &phase.room, &phase.cells, |stage| {
                     fight.advance(runtime, stage, now_us, &mut feedback)

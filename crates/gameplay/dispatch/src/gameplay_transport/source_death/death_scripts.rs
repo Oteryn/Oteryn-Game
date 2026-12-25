@@ -70,9 +70,38 @@ pub(in crate::gameplay_transport) struct DeathScripts {
     returned_anomaly: Option<ExactActorRef>,
     /// Possessed trees waiting to grow again, by their due time.
     trees: Vec<(u64, MovementLocalPosition)>,
+    /// The latest births, for the boss fight whose room they stand in.
+    births: Vec<ScriptBirth>,
 }
 
+/// Creatures that one script brought, and the creature they stand for.
+#[derive(Debug)]
+pub(in crate::gameplay_transport) struct ScriptBirth {
+    pub(in crate::gameplay_transport) replaced: Option<ExactActorRef>,
+    pub(in crate::gameplay_transport) born: Vec<ExactActorRef>,
+}
+
+/// Without a boss fight nobody takes the births, so only the latest stay.
+const BIRTHS_MAX: usize = 64;
+
 impl DeathScripts {
+    fn note_birth(&mut self, replaced: Option<ExactActorRef>, born: &[ExactActorRef]) {
+        if born.is_empty() {
+            return;
+        }
+        if self.births.len() >= BIRTHS_MAX {
+            self.births.remove(0);
+        }
+        self.births.push(ScriptBirth {
+            replaced,
+            born: born.to_vec(),
+        });
+    }
+
+    pub(in crate::gameplay_transport) fn take_births(&mut self) -> Vec<ScriptBirth> {
+        std::mem::take(&mut self.births)
+    }
+
     /// Run the script of the dead `creature`. `fixed` holds its donor tiles on this map,
     /// empty outside its room, and `outburst_health` is the stored Outburst health while its
     /// restore is still due. A refused birth is passed, as the donor ignores a failed
@@ -173,6 +202,7 @@ impl DeathScripts {
             }
             _ => {}
         }
+        self.note_birth(None, &born);
         born
     }
 
@@ -226,7 +256,8 @@ impl DeathScripts {
             )
         });
         match born {
-            Ok(_) => {
+            Ok(born) => {
+                self.note_birth(Some(anomaly), &born);
                 self.anomaly_stage = stage + 1;
                 self.returned_anomaly = None;
             }
@@ -280,15 +311,20 @@ impl DeathScripts {
         runtime: &mut ChannelRuntimeV1,
         through: u64,
     ) {
+        let mut grown = Vec::new();
         self.trees.retain(|&(due, at)| {
             if due > through {
                 return true;
             }
-            spawn(runtime, "oteryn:creature.possessed_tree", at, |maximum| {
-                maximum
-            });
+            grown.extend(spawn(
+                runtime,
+                "oteryn:creature.possessed_tree",
+                at,
+                |maximum| maximum,
+            ));
             false
         });
+        self.note_birth(None, &grown);
     }
 }
 

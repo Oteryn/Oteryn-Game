@@ -279,6 +279,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 mod bindings;
+pub mod boss_room;
 #[cfg(test)]
 mod mammoth_tests;
 mod native;

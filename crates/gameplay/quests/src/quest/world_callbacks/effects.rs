@@ -952,12 +952,25 @@ pub struct Skirmish {
 }
 
 impl Encounter {
+    /// Whether the tile belongs to the room.
+    pub fn contains(&self, at: Position) -> bool {
+        self.areas().any(|[min, max]| {
+            at.floor == min.floor
+                && (min.x..=max.x).contains(&at.x)
+                && (min.y..=max.y).contains(&at.y)
+        })
+    }
+
     pub fn overlaps_room(&self, other: &Self) -> bool {
-        self.room_min.floor == other.room_min.floor
-            && self.room_min.x <= other.room_max.x
-            && other.room_min.x <= self.room_max.x
-            && self.room_min.y <= other.room_max.y
-            && other.room_min.y <= self.room_max.y
+        self.areas().any(|[min, max]| {
+            other.areas().any(|[low, high]| {
+                min.floor == low.floor
+                    && min.x <= high.x
+                    && low.x <= max.x
+                    && min.y <= high.y
+                    && low.y <= max.y
+            })
+        })
     }
 }
 
@@ -1059,6 +1072,8 @@ pub enum EncounterPhase {
     Cults,
     #[serde(rename = "rebirth")]
     Rebirth(RebirthPhase),
+    #[serde(rename = "boss_room")]
+    BossRoom(super::boss_room::BossRoom),
     #[serde(rename = "grave_danger")]
     GraveDanger(GraveDanger),
     #[serde(rename = "king_zelos")]
@@ -2760,6 +2775,18 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && callback.item_on_target.is_none()
             && callback.native_rule.is_none()
     });
+    // An object that only starts the fight of the room it stands in.
+    let open_room = effects.encounter.as_ref().is_some_and(|encounter| {
+        matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room)) if room.open)
+            && callback.trigger == Trigger::Use
+            && callback.selector.position.is_some_and(|at| encounter.contains(at))
+            && !callback.has_state()
+            && !callback.reversible
+            && callback.lever.is_none()
+            && callback.offerings.is_empty()
+            && callback.item_on_target.is_none()
+            && callback.native_rule.is_none()
+    });
     let sequence = effects
         .encounter
         .as_ref()
@@ -2806,6 +2833,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     .as_ref()
                     .is_some_and(|e| e.skirmish.is_some())
                 && !native_ward_lever
+                && !open_room
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
                 && !shared_offering
@@ -2907,11 +2935,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     if let Some(encounter) = &effects.encounter {
-        let in_room = |p: Position| {
-            p.floor == encounter.room_min.floor
-                && (encounter.room_min.x..=encounter.room_max.x).contains(&p.x)
-                && (encounter.room_min.y..=encounter.room_max.y).contains(&p.y)
-        };
+        let in_room = |p: Position| encounter.contains(p);
 
         let unique_from: BTreeSet<_> = encounter.players.iter().map(|p| p.from).collect();
         let unique_to: BTreeSet<_> = encounter.players.iter().map(|p| p.to).collect();
@@ -2919,7 +2943,15 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let tbi_lever = callback.key == TBI_TECHNOMANCER_LEVER;
         let source_party = encounter.phase.is_some();
         let court = encounter.phase == Some(EncounterPhase::CourtWarlock);
-        let delayed = court || (exact_library && callback.key.ends_with("/finale"));
+        // A weekday rotation keeps its monsters beside each fight.
+        let rotating = matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room))
+            if !room.rotation.is_empty());
+        let open = matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room)) if room.open);
+        if open && !open_room {
+            return false;
+        }
+        let delayed =
+            court || rotating || open || (exact_library && callback.key.ends_with("/finale"));
         if let Some(EncounterPhase::Rebirth(phase)) = &encounter.phase
             && (encounter
                 .monsters
@@ -3075,6 +3107,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
             }))
             || matches!(&encounter.phase, Some(EncounterPhase::WardWaves(waves))
             if callback.trigger != Trigger::Use || !waves.valid(encounter, in_room))
+            || matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room))
+            if callback.trigger != Trigger::Use
+                || callback.actor_kind != ActorKind::Player
+                || !room.valid(encounter, &in_room))
             || matches!(&encounter.phase, Some(EncounterPhase::GraveDanger(grave))
             if callback.trigger != Trigger::Use || !grave.valid(encounter, in_room))
             || matches!(&encounter.phase, Some(EncounterPhase::CracklerVortex(room))
@@ -3254,6 +3290,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || encounter.monsters.len() != 19
             } else {
                 deployment.is_none()
+                    && !open
                     && !(1..=if encounter.phase.is_some() { 16 } else { 8 })
                         .contains(&encounter.players.len())
             }

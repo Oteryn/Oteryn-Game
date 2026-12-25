@@ -3,10 +3,14 @@ use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{
     DurabilityError,
-    boss_encounter::{SourceBossAdmission, SourceBossLever, SourceBossReservation},
+    boss_encounter::{SourceBossAdmission, SourceBossLever, SourceBossReservation, SourceRoom},
 };
 use oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding;
-use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, court_warlock as source};
+use oteryn_gameplay_quests::quest::world_callbacks::{
+    Encounter, EncounterPhase,
+    boss_room::{BossCharge, interned},
+    court_warlock as source,
+};
 use std::sync::{
     Arc, OnceLock, Weak,
     atomic::{AtomicBool, Ordering},
@@ -1046,7 +1050,100 @@ pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> 
         "oteryn:quest-callback/questpc7-grave-scarlett-lever" => {
             Some(SourceBossLever::ScarlettEtzel)
         }
-        _ => None,
+        _ => room_lever(callback),
+    }
+}
+
+/// The lever of a fight that its content row describes.
+fn room_lever(callback: &Callback) -> Option<SourceBossLever> {
+    let encounter = callback.effects.encounter.as_ref()?;
+    let Some(EncounterPhase::BossRoom(room)) = &encounter.phase else {
+        return None;
+    };
+    if room.open {
+        return None;
+    }
+    let fight = room.current()?;
+    Some(SourceBossLever::Room(SourceRoom {
+        boss: interned(&fight.boss_key),
+        creature: interned(&fight.boss),
+        cooldown_s: match room.charge {
+            BossCharge::Entry => room.cooldown_s,
+            // The death writes it; the entry only checks an open one.
+            BossCharge::Kill => 0,
+        },
+        max_party: u8::try_from(encounter.players.len()).ok()?,
+        gate: room
+            .gate
+            .as_ref()
+            .map(|gate| (interned(&gate.quest), interned(&gate.track), gate.minimum)),
+    }))
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Today's boss of a lever with a weekday rotation (Crystal turns it at server save).
+    pub(super) fn boss_of_the_day(&self, callback: &Callback) -> Option<Callback> {
+        let now = self.states.npc_conversations.schedule_now()?;
+        callback.for_weekday(
+            oteryn_gameplay_entities::rashid_schedule::server_save_weekday_index(now),
+        )
+    }
+
+    /// Write the cooldowns this player owes for bosses that died. `false` keeps the
+    /// player's release waiting, because the database was too busy for one of them.
+    pub(in crate::gameplay_transport) async fn settle_kill_charges(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        let charges = {
+            let states = self.states.spell_states.lock().await;
+            states.encounter_phases.take_kill_charges(session)
+        };
+        let mut settled = true;
+        for charge in charges {
+            let written = match self.source_boss_fence(session).await {
+                Ok(fence) => {
+                    let admission = SourceBossReservation {
+                        id: super::super::npc_trade_command::derived(
+                            format!("boss-room-kill:{}", charge.boss).as_bytes(),
+                            session,
+                            charge.death,
+                        ),
+                        lever: SourceBossLever::Room(SourceRoom {
+                            boss: charge.boss,
+                            creature: charge.creature,
+                            cooldown_s: charge.cooldown_s,
+                            max_party: 1,
+                            gate: None,
+                        }),
+                        party: vec![fence.item_fence()],
+                    };
+                    super::super::AdmissionRetryBudget::for_command(self.root)
+                        .retry_durability("boss_kill_cooldown", || {
+                            self.source_boss_admission(&admission, SourceBossAdmission::Commit)
+                        })
+                        .await
+                }
+                Err(UseDisposition::Exhausted) => Err(DurabilityError::RootNotReady),
+                // The session no longer owns its character; nothing can be charged to it.
+                Err(_) => continue,
+            };
+            match written {
+                // `false` is an already written receipt of this same death.
+                Ok(_) => {}
+                Err(DurabilityError::InvalidStoredState) => {
+                    super::super::operator_event(
+                        "source_boss_admission_deferred reason=kill_cooldown_invalid",
+                    );
+                }
+                Err(_) => {
+                    settled = false;
+                    let states = self.states.spell_states.lock().await;
+                    states.encounter_phases.keep_kill_charge(charge);
+                }
+            }
+        }
+        settled
     }
 }
 
