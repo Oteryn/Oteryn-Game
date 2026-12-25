@@ -46,7 +46,7 @@ enum Turn {
     Frozen,
 }
 
-const fn turned(disposition: UseDisposition) -> Turn {
+fn turned(disposition: UseDisposition) -> Turn {
     Turn::Answered(outcome(disposition))
 }
 

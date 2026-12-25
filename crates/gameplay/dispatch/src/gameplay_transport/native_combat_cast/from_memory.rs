@@ -727,7 +727,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         // From here to the installation nothing waits and nothing can refuse the cast.
-        if let Some(mut rune) = rune
+        if let Some(rune) = rune
             && (counts_for_a_quest((runtime, attack), content, spell, &prepared) != Some(false)
                 || !(rune.pay)())
         {
