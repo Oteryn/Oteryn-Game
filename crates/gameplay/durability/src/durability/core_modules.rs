@@ -196,8 +196,8 @@ pub use db::{
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use db::{
-    note_refused_checkout_for_test, observe_passes, with_commit_transport_loss,
-    with_single_stalled_commit_response, with_stalled_commit_response,
+    note_read_pass_for_test, note_refused_checkout_for_test, observe_passes,
+    with_commit_transport_loss, with_single_stalled_commit_response, with_stalled_commit_response,
     with_stalled_food_mint_response, with_store_commit_ack_loss, with_store_write_commit_barrier,
 };
 pub use db::{

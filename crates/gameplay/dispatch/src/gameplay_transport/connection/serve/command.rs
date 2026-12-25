@@ -2813,8 +2813,11 @@ mod refused_route_tests {
             command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
             payload: &[],
         };
-        let attempt = || {
+        let attempt = |read: bool| {
             crate::durability::track_holder_use(async move {
+                if read {
+                    crate::durability::note_read_pass_for_test();
+                }
                 park_refused_route(
                     command,
                     &SelectedCapabilities::NONE,
@@ -2824,15 +2827,20 @@ mod refused_route_tests {
             })
         };
         assert!(matches!(
-            attempt().await,
+            attempt(true).await,
             Ok(Dispatch::Use(outcome)) if outcome == UseOutcome::rejected()
+        ));
+        // Without a single pass nothing is proven, so the outcome stays unknown.
+        assert!(matches!(
+            attempt(false).await,
+            Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_)))
         ));
         let sent = match perhaps_issued() {
             Ok(Dispatch::Interrupted(state)) => state,
             _ => WriteState::not_issued(),
         };
         assert!(matches!(
-            crate::gameplay_transport::with_command_write(sent, attempt())
+            crate::gameplay_transport::with_command_write(sent, attempt(true))
                 .await
                 .0,
             Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_)))
