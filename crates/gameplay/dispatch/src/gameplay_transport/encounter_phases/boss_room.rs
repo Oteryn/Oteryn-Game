@@ -731,6 +731,22 @@ impl RoomFight {
                     member.creature == creature
                         && holds_item(stage, &self.placed, member.at, *item)
                 }),
+            BossCondition::Near {
+                creature,
+                other,
+                tiles,
+            } => self
+                .members
+                .iter()
+                .filter(|member| member.creature == other)
+                .any(|other| {
+                    self.members.iter().any(|member| {
+                        member.creature == creature
+                            && member.at.floor == other.at.floor
+                            && member.at.x.abs_diff(other.at.x) <= u32::from(*tiles)
+                            && member.at.y.abs_diff(other.at.y) <= u32::from(*tiles)
+                    })
+                }),
             BossCondition::Health { creature, min, max } => self.members.iter().any(|member| {
                 member.creature == creature
                     && (i64::from(*min)..=i64::from(*max)).contains(&member.health)
@@ -807,8 +823,8 @@ impl RoomFight {
             }
             BossAction::Lower { creature, amount } => {
                 for actor in self.actors(creature) {
-                    let health = turn.runtime.companion_snapshot(actor)?.health;
-                    let left = health - i64::from(*amount);
+                    let lost = i64::from(self.roll(*amount));
+                    let left = turn.runtime.companion_snapshot(actor)?.health - lost;
                     self.set_health(turn.runtime, actor, left, turn.now_us)?;
                 }
             }
@@ -900,13 +916,32 @@ impl RoomFight {
                     }
                 }
             }
-            BossAction::Swap { at, from, to } => {
-                // Remember the first look, so the end of the fight restores it once.
-                match self.swapped.iter_mut().find(|entry| entry.0 == *at) {
-                    Some(entry) => entry.2 = *to,
-                    None => self.swapped.push((*at, *from, *to)),
+            BossAction::Swap { at, from, to, pick } => {
+                let mut tiles: Vec<_> = at
+                    .iter()
+                    .copied()
+                    .filter(|&at| match self.swapped.iter().find(|entry| entry.0 == at) {
+                        Some(entry) => entry.2 == *from,
+                        None => holds_item(
+                            turn.stage,
+                            &self.placed,
+                            super::opposed_forces::local(at),
+                            *from,
+                        ),
+                    })
+                    .collect();
+                if *pick > 0 {
+                    self.shuffle(&mut tiles);
+                    tiles.truncate(usize::from(*pick));
                 }
-                self.cues.push(swap(*at, *from, *to));
+                for at in tiles {
+                    // Remember the first look, so the end of the fight restores it once.
+                    match self.swapped.iter_mut().find(|entry| entry.0 == at) {
+                        Some(entry) => entry.2 = *to,
+                        None => self.swapped.push((at, *from, *to)),
+                    }
+                    self.cues.push(swap(at, *from, *to));
+                }
             }
         }
         Ok(())
@@ -1108,6 +1143,14 @@ impl RoomFight {
         }
     }
 
+    fn shuffle(&mut self, tiles: &mut [Position]) {
+        for last in (1..tiles.len()).rev() {
+            self.sequence = self.sequence.wrapping_add(1);
+            let other = mix(self.sequence) % (last as u64 + 1);
+            tiles.swap(last, usize::try_from(other).unwrap_or(0));
+        }
+    }
+
     fn roll(&mut self, [low, high]: [u32; 2]) -> u32 {
         self.sequence = self.sequence.wrapping_add(1);
         let span = u64::from(high.saturating_sub(low)) + 1;
@@ -1306,6 +1349,9 @@ impl Registry {
     }
 }
 
+#[cfg(test)]
+#[path = "boss_room_fights_tests.rs"]
+mod fights_tests;
 #[cfg(test)]
 #[path = "boss_room_tests.rs"]
 mod tests;

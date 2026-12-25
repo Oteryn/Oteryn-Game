@@ -152,7 +152,7 @@ fn lost_health_counts_steps_and_a_guard_returns_after_a_heal() -> Result<(), Car
         json!([{"when": {"lost": {"creature": BOSS, "percent": 15}}, "actions": [
             {"guard": {"creature": BOSS, "percent": 100}}, wave(ADD, 1)]},
             {"when": {"death": {"creature": ADD}}, "actions": [
-                {"lower": {"creature": BOSS, "amount": 7000}}]}]),
+                {"lower": {"creature": BOSS, "amount": [7000, 7000]}}]}]),
         json!({}),
     )?;
     let boss = fight.boss;
@@ -216,7 +216,7 @@ fn a_linked_death_opens_the_next_form_and_only_the_last_one_wins() -> Result<(),
 #[test]
 fn every_end_frees_the_room() -> Result<(), CarrierError> {
     let rules = json!([{"when": "start", "actions": [
-        wave(ADD, 2), {"swap": {"at": spot(105, 105), "from": 8911, "to": 8912}}]}]);
+        wave(ADD, 2), {"swap": {"at": [spot(105, 105)], "from": 8911, "to": 8912}}]}]);
     // The time limit.
     let mut late = start(rules.clone(), json!({}))?;
     assert!(late.tick(SECOND)?);

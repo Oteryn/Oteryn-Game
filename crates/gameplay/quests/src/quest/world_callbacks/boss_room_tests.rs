@@ -195,7 +195,7 @@ fn every_rule_part_refuses_its_wrong_value() {
         (only(json!({"on": {"creature": boss, "item": 9192}})), only(json!({"on": {"creature": boss, "item": 0}}))),
         (only(json!({"place": {"min": low, "max": high}})), only(json!({"place": {"min": high, "max": low}}))),
         (act(json!({"mark": {"mark": "fed", "for_ms": 1000}})), act(json!({"mark": {"mark": "fed", "for_ms": 999}}))),
-        (act(json!({"lower": {"creature": boss, "amount": 1}})), only(json!({"marked": {"mark": "never set", "on": true}}))),
+        (act(json!({"lower": {"creature": boss, "amount": [1, 1]}})), only(json!({"marked": {"mark": "never set", "on": true}}))),
         (act(json!({"effect": {"at": {"items": {"min": low, "max": high, "item": 9192}}, "effect": 12}})), act(json!({"effect": {"at": "here", "effect": 12}}))),
         (act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low}]}})), act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low, "item": 0}]}}))),
         (act(json!({"relocate": {"creature": boss, "to": low}})), act(json!({"match": {"creature": boss, "other": boss}}))),
@@ -203,4 +203,41 @@ fn every_rule_part_refuses_its_wrong_value() {
         assert!(right);
         assert!(!wrong);
     }
+}
+
+#[test]
+fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
+    #[derive(serde::Deserialize)]
+    struct File {
+        callbacks: Vec<Callback>,
+    }
+    // A plain room with levers inside, the weekday room, a staged fight, a linked fight in
+    // four rooms, two brothers and a boss whose death charges the cooldown.
+    let file: File = serde_json::from_str(include_str!("boss_room_fights.json"))?;
+    super::super::validate_callbacks(&file.callbacks)?;
+    let rooms: Vec<_> = file
+        .callbacks
+        .iter()
+        .filter_map(|row| match &row.effects.encounter.as_ref()?.phase {
+            Some(EncounterPhase::BossRoom(room)) => Some((
+                room.limit_ms / 1_000,
+                room.cooldown_s,
+                room.charge == super::BossCharge::Kill,
+                room.annexes.len(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        rooms,
+        [
+            (1_200, 172_800, false, 0),
+            (1_800, 72_000, false, 0),
+            (3_600, 72_000, false, 0),
+            (3_600, 604_800, false, 3),
+            (1_200, 72_000, false, 0),
+            (1_800, 158_400, true, 0),
+        ]
+    );
+    Ok(())
 }

@@ -189,6 +189,12 @@ pub enum BossCondition {
         other: String,
         points: u8,
     },
+    /// Both live, at most `tiles` tiles from each other.
+    Near {
+        creature: String,
+        other: String,
+        tiles: u8,
+    },
     /// A living one has between `min` and `max` health points.
     Health {
         creature: String,
@@ -289,7 +295,7 @@ pub enum BossAction {
     /// Lower the health, at most to one point, without a kill and without credit.
     Lower {
         creature: String,
-        amount: u32,
+        amount: [u32; 2],
     },
     /// Give the creature as many health points as `other` has now.
     Match {
@@ -356,11 +362,15 @@ pub enum BossAction {
         at: Vec<Position>,
         item: u16,
     },
-    /// Turn an object of the map into another one; the end of the fight turns it back.
+    /// Turn an object of the map on each tile into another one; the end of the fight turns
+    /// it back.
     Swap {
-        at: Position,
+        at: Vec<Position>,
         from: u16,
         to: u16,
+        /// Only so many random ones of the tiles; 0 takes them all.
+        #[serde(default)]
+        pick: u16,
     },
 }
 
@@ -603,6 +613,9 @@ impl BossRule {
                     named(creature) && in_room(*min) && in_room(*max) && rectangle(*min, *max)
                 }
                 BossCondition::Deaths { creature, min, max } => named(creature) && min <= max,
+                BossCondition::Near {
+                    creature, other, ..
+                } => named(creature) && named(other) && creature != other,
                 BossCondition::Health { creature, min, max } => {
                     named(creature) && *max > 0 && min <= max
                 }
@@ -685,8 +698,7 @@ impl BossAction {
                 here: only,
             } => named(from) && from != to && health(start) && (here || !only),
             Self::Remove { creature } => named(creature),
-            Self::Heal { creature, amount } => named(creature) && range(amount),
-            Self::Lower { creature, amount } => named(creature) && *amount > 0,
+            Self::Heal { creature, amount } | Self::Lower { creature, amount } => named(creature) && range(amount),
             Self::Match { creature, other } => {
                 named(creature) && named(other) && creature != other
             }
@@ -730,7 +742,13 @@ impl BossAction {
             Self::Place { at, item } | Self::Take { at, item } => {
                 spots(at, MAX_SPOTS, in_room) && *item > 0
             }
-            Self::Swap { at, from, to } => in_room(*at) && *from > 0 && *to > 0 && from != to,
+            Self::Swap { at, from, to, pick } => {
+                spots(at, MAX_SPOTS, in_room)
+                    && *from > 0
+                    && *to > 0
+                    && from != to
+                    && usize::from(*pick) < at.len()
+            }
         }
     }
 }
