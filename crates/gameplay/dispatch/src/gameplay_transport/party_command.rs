@@ -3,7 +3,7 @@ use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::{CommandId, CommandRef, PartyAction};
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
-use oteryn_protocol_oteryn::{party::*, refusal_detail::RefusalDetail};
+use oteryn_protocol_oteryn::{COMMAND_BUSY_REFUSAL, party::*, refusal_detail::RefusalDetail};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 mod list;
@@ -206,6 +206,14 @@ struct PartyAttempt {
     hunt_fence_released: bool,
 }
 
+/// What a look at the own party ended with.
+enum PartyLook {
+    Answer(Option<Vec<u8>>),
+    /// The sampled session is not the current one in memory or in the database. The fenced
+    /// attempt names the refusal.
+    NotCurrent,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn party_wire_command(
         &self,
@@ -215,6 +223,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         payload: &[u8],
         view: &mut SessionPartyView,
     ) -> Option<Vec<u8>> {
+        if command_type == COMMAND_TYPE_PARTY_QUERY
+            && payload.is_empty()
+            && view.hunt_request.is_none()
+            && let PartyLook::Answer(reply) = Box::pin(self.party_look(admitted, view)).await
+        {
+            return reply;
+        }
         let retry = super::AdmissionRetryBudget::for_command(self.root);
         let mut attempt = PartyAttempt::default();
         loop {
@@ -250,6 +265,211 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return unavailable("holder_busy_deadline");
             }
         }
+    }
+
+    /// A member who only looks at the own party. It takes no spell lane, no spell reservation
+    /// and no World lock, so the fights of the hunt never refuse it.
+    async fn party_look(
+        &self,
+        admitted: AdmittedSession,
+        view: &mut SessionPartyView,
+    ) -> PartyLook {
+        let selected = &admitted.continuity.selected_capabilities;
+        let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
+            return PartyLook::NotCurrent;
+        };
+        if !selected.contains(CAPABILITY_PARTY_V1)
+            || fence.game_session_id != admitted.game_session_id
+            || fence.connection_generation.get() != admitted.continuity.connection_generation
+        {
+            return PartyLook::NotCurrent;
+        }
+        let presence = {
+            let runtime = self.runtime.lock().await;
+            world_party::CurrentPartyPresence::qualify(&runtime, actor, admitted.game_session_id)
+        };
+        let Some(presence) = presence else {
+            return PartyLook::NotCurrent;
+        };
+        let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let source = loop {
+            let error = match self
+                .root
+                .look_at_own_party(self.character, self.holder, &presence)
+                .await
+            {
+                Ok(Some(source)) => break source,
+                Ok(None) => return PartyLook::NotCurrent,
+                Err(error) => error,
+            };
+            if !super::command_write::database_unreadable(&error) {
+                return PartyLook::Answer(unavailable("party_look"));
+            }
+            if retry
+                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .await
+            {
+                continue;
+            }
+            return PartyLook::Answer(
+                // The route repeats a request that the holder refused.
+                if crate::durability::checkout_refusal_ended_attempt(true).is_some() {
+                    unavailable("holder_busy_deadline")
+                } else {
+                    super::operator_event("event=party_refused step=party_look_busy");
+                    Some(COMMAND_BUSY_REFUSAL.to_vec())
+                },
+            );
+        };
+        let list_selected = selected.contains(CAPABILITY_PARTY_LIST_V1);
+        let projected = {
+            let mut runtime = self.runtime.lock().await;
+            if !presence.matches_current(&runtime)
+                || source.source.character != *fence.character_id.as_bytes()
+            {
+                return PartyLook::NotCurrent;
+            }
+            let states = self.states.spell_states.lock().await;
+            // A command may have installed a newer membership while the look was read.
+            let newest = runtime
+                .cached_world_party(actor, admitted.game_session_id)
+                .is_ok_and(|cached| {
+                    cached.is_none_or(|cached| {
+                        cached.observed_database_micros <= source.source.observed_database_micros
+                    })
+                });
+            if newest
+                && runtime
+                    .project_world_party(actor, admitted.game_session_id, source.source.clone())
+                    .is_ok()
+            {
+                self.states.kill_copies.forget_all();
+            }
+            let Some(effects) = self.party_member_effects(admitted, &runtime, &states, &source)
+            else {
+                return PartyLook::Answer(unavailable("member_effects_census"));
+            };
+            let mut lists = if list_selected {
+                list::project(&runtime, &states, actor, &source)
+            } else {
+                BTreeMap::new()
+            };
+            view.project(admitted, source, &effects, &mut lists)
+        };
+        let Some(mut projected) = projected else {
+            return PartyLook::Answer(unavailable("session_view_projection"));
+        };
+        if list_selected
+            && !self
+                .enrich_party_list(admitted, actor, &fence, &mut projected)
+                .await
+        {
+            return PartyLook::NotCurrent;
+        }
+        PartyLook::Answer(
+            encode_party_result_for_peer(&projected, list_selected)
+                .ok()
+                .or_else(|| unavailable("result_encoding")),
+        )
+    }
+
+    /// The party spell durations of the members present in this Channel, or `None` when the
+    /// Channel cannot name its players.
+    fn party_member_effects(
+        &self,
+        admitted: AdmittedSession,
+        runtime: &crate::foundation::ChannelRuntimeV1,
+        states: &super::actor_spell::ChannelSpellStates,
+        source: &world_party::ingress::PartyIngressView,
+    ) -> Option<BTreeMap<[u8; 16], [u32; 5]>> {
+        let mut effects = BTreeMap::new();
+        if !admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_PARTY_MEMBER_EFFECTS_V1)
+        {
+            return Some(effects);
+        }
+        let now = self.owner_now().get();
+        for (member_actor, _, member_session) in runtime.positioned_player_census().ok()? {
+            let Ok(lease) = runtime.bound_attacker_lease(member_actor, member_session) else {
+                continue;
+            };
+            let member_id = *lease.character_id().as_bytes();
+            if !source.members.iter().any(|(id, _)| *id == member_id) {
+                continue;
+            }
+            let Some(state) = states.get(runtime, member_actor, member_session) else {
+                continue;
+            };
+            effects.insert(member_id, member_party_spell_durations(state, now));
+        }
+        Some(effects)
+    }
+
+    /// Adds skulls and portraits to the rows of a party list. `false`: the session lost its
+    /// Character meanwhile and gets no answer from it.
+    async fn enrich_party_list(
+        &self,
+        admitted: AdmittedSession,
+        actor: crate::foundation::ExactActorRef,
+        fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+        projected: &mut PartyResult,
+    ) -> bool {
+        let entities = projected
+            .members
+            .iter()
+            .flat_map(|m| &m.list)
+            .map(|row| row.entity)
+            .collect();
+        let appearance = super::appearance_change::observation::observe(
+            self,
+            actor,
+            admitted.game_session_id,
+            true,
+            entities,
+        )
+        .await;
+        let icons = self.observe_party_skull(admitted).await.ok();
+        for row in projected.members.iter_mut().flat_map(|m| &mut m.list) {
+            if row.distance <= 30 {
+                row.skull = icons
+                    .as_ref()
+                    .and_then(|icons| icons.iter().find(|icon| icon.entity == row.entity))
+                    .map(|icon| icon.skull);
+            }
+            if let Some(observation) = &appearance
+                && let Some(binding) = observation
+                    .bindings
+                    .iter()
+                    .find(|binding| binding.entity == row.entity)
+            {
+                if let oteryn_protocol_oteryn::appearance::Look::Outfit { colours, .. } =
+                    binding.look
+                {
+                    let rgb = colours.map(|index| {
+                        observation
+                            .catalogue
+                            .palette
+                            .get(usize::from(index))
+                            .copied()
+                    });
+                    if let [Some(head), Some(body), Some(legs), Some(feet)] = rgb {
+                        row.portrait_colours = [head, body, legs, feet];
+                        row.portrait = Some(binding.clone());
+                    }
+                } else {
+                    row.portrait = Some(binding.clone());
+                }
+            }
+        }
+        let runtime = self.runtime.lock().await;
+        runtime
+            .bound_attacker_lease(actor, admitted.game_session_id)
+            .is_ok_and(|lease| {
+                lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && lease.generation() == fence.character_lease_generation
+            })
     }
 
     async fn party_wire_attempt(
@@ -676,31 +896,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 // The durable membership is authority. Resolve only its members through
                 // current exact actor/session leases under the same owning guards.
-                let mut effects = BTreeMap::new();
-                if admitted
-                    .continuity
-                    .selected_capabilities
-                    .contains(CAPABILITY_PARTY_MEMBER_EFFECTS_V1)
-                {
-                    let Ok(census) = runtime.positioned_player_census() else {
-                        return unavailable("member_effects_census");
-                    };
-                    let now = self.owner_now().get();
-                    for (member_actor, _, member_session) in census {
-                        let Ok(lease) = runtime.bound_attacker_lease(member_actor, member_session)
-                        else {
-                            continue;
-                        };
-                        let member_id = *lease.character_id().as_bytes();
-                        if !source.members.iter().any(|(id, _)| *id == member_id) {
-                            continue;
-                        }
-                        let Some(state) = states.get(&runtime, member_actor, member_session) else {
-                            continue;
-                        };
-                        effects.insert(member_id, member_party_spell_durations(state, now));
-                    }
-                }
+                let Some(effects) = self.party_member_effects(admitted, &runtime, &states, &source)
+                else {
+                    return unavailable("member_effects_census");
+                };
                 let list_selected = command_type == COMMAND_TYPE_PARTY_QUERY
                     && admitted
                         .continuity
@@ -743,64 +942,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 drop(permit);
                 if list_selected {
                     // Enrichment uses existing owners after releasing the runtime/spell guards.
-                    let entities = projected
-                        .members
-                        .iter()
-                        .flat_map(|m| &m.list)
-                        .map(|row| row.entity)
-                        .collect();
-                    let appearance = super::appearance_change::observation::observe(
-                        self,
-                        actor,
-                        admitted.game_session_id,
-                        true,
-                        entities,
-                    )
-                    .await;
-                    let icons = self.observe_party_skull(admitted).await.ok();
-                    for row in projected.members.iter_mut().flat_map(|m| &mut m.list) {
-                        if row.distance <= 30 {
-                            row.skull = icons
-                                .as_ref()
-                                .and_then(|icons| {
-                                    icons.iter().find(|icon| icon.entity == row.entity)
-                                })
-                                .map(|icon| icon.skull);
-                        }
-                        if let Some(observation) = &appearance
-                            && let Some(binding) = observation
-                                .bindings
-                                .iter()
-                                .find(|binding| binding.entity == row.entity)
-                        {
-                            if let oteryn_protocol_oteryn::appearance::Look::Outfit {
-                                colours,
-                                ..
-                            } = binding.look
-                            {
-                                let rgb = colours.map(|index| {
-                                    observation
-                                        .catalogue
-                                        .palette
-                                        .get(usize::from(index))
-                                        .copied()
-                                });
-                                if let [Some(head), Some(body), Some(legs), Some(feet)] = rgb {
-                                    row.portrait_colours = [head, body, legs, feet];
-                                    row.portrait = Some(binding.clone());
-                                }
-                            } else {
-                                row.portrait = Some(binding.clone());
-                            }
-                        }
-                    }
-                    let runtime = self.runtime.lock().await;
-                    if !runtime
-                        .bound_attacker_lease(actor, admitted.game_session_id)
-                        .is_ok_and(|lease| {
-                            lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                                && lease.generation() == fence.character_lease_generation
-                        })
+                    if !self
+                        .enrich_party_list(admitted, actor, &fence, &mut projected)
+                        .await
                     {
                         return bytes(PartyDisposition::Rejected);
                     }

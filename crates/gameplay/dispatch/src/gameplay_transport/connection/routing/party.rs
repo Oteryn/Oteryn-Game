@@ -3,7 +3,9 @@
 use super::super::super as transport;
 use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
-use oteryn_protocol_oteryn::{ClientCommandView, party::COMMAND_TYPE_PARTY_QUERY};
+use oteryn_protocol_oteryn::{
+    COMMAND_BUSY_REFUSAL, ClientCommandView, party::COMMAND_TYPE_PARTY_QUERY,
+};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -33,6 +35,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         return Dispatch::Retry(busy);
     }
     match reply {
+        // A look that the database could not serve in time.
+        Some(payload) if payload == COMMAND_BUSY_REFUSAL => {
+            Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload)
+        }
         Some(payload) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload),
         None => Dispatch::Unregistered,
     }

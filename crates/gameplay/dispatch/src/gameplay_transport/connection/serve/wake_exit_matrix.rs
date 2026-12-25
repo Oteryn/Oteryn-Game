@@ -2221,6 +2221,41 @@ fn a_parked_command_that_expired_unwritten_is_told_as_busy() -> TestResult {
     Ok(())
 }
 
+/// Every way a logout ends before its owner saw it tells the player to try again: the rate
+/// limit, late saves, a guard without an answer and a parked command whose time is over.
+#[test]
+fn an_unserved_logout_is_never_an_empty_refusal() -> TestResult {
+    use oteryn_protocol_oteryn::logout::{COMMAND_TYPE_LOGOUT_INTENT, LogoutResult};
+    let id = COMMAND_TYPE_LOGOUT_INTENT;
+    let selected = select_for_command(id).ok_or("selection")?;
+    let admitted = admitted_for_matrix(selected)?;
+    let command = ClientCommandView {
+        command_id: 1,
+        command_type: id,
+        payload: &[],
+    };
+    let expected = oteryn_protocol_oteryn::logout::encode_logout_result(LogoutResult::Busy)
+        .map_err(|error| format!("{error:?}"))?;
+    let unissued = WriteState::not_issued();
+    let limited = || integrity::refusal(&selected, id);
+    let resolved = |expired| {
+        wake_exit::resolve(&admitted, command, unissued, expired, None)
+            .map_err(|_| "a logout that was not issued has an answer")
+    };
+    for refused in [
+        limited(),
+        command::busy_after_expiry(selected, command, unissued, limited()),
+        resolved(false)?,
+        command::busy_after_expiry(selected, command, unissued, resolved(true)?),
+    ] {
+        let Dispatch::Reply(CommandStatus::Rejected, payload) = refused else {
+            return Err("a logout refusal is a rejected reply".into());
+        };
+        assert_eq!(payload, expected);
+    }
+    Ok(())
+}
+
 /// The table of the routes that turned a refused holder into an answer of their own.
 #[tokio::test]
 async fn a_route_repeats_after_a_refused_holder_and_tells_a_deadline_as_busy() {

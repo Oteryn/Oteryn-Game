@@ -160,6 +160,8 @@ pub struct ChannelSpellStates {
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
     pub(in crate::gameplay_transport) pending_hireling_lamps: Vec<super::hireling::PendingLampUse>,
     pub(super) prey: Vec<super::prey::LivePrey>,
+    /// Admitted sessions whose Prey a busy database could not load yet.
+    pub(super) prey_deferred: Vec<super::connection::AdmittedSession>,
     pub(in crate::gameplay_transport) elite_bounties:
         std::collections::BTreeMap<GameSessionId, (ExactActorRef, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
@@ -403,6 +405,7 @@ impl Default for ChannelSpellStates {
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
             prey: Vec::new(),
+            prey_deferred: Vec::new(),
             elite_bounties: std::collections::BTreeMap::new(),
             hunting_stamina: Vec::new(),
             analyser: Default::default(),

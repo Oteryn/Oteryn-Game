@@ -687,7 +687,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             budget = budget.for_post_entry();
         }
-        // Hazard, arrival, training and prey share the post-entry recovery window.
+        // Hazard, arrival and training share the post-entry recovery window.
         if matches!(
             admitted.first_entry,
             FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
@@ -727,10 +727,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 admitted.first_entry = trained;
             }
             if writes_after_progression(positioned, admitted.first_entry)
-                && self
-                    .admit_prey_with_budget(admitted, Some(&budget))
-                    .await
-                    .is_err()
+                && self.admit_prey_or_defer(admitted).await.is_err()
             {
                 admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
             }

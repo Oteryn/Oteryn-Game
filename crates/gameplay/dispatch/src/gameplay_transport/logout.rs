@@ -243,7 +243,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn logout_session(&self, admitted: AdmittedSession) -> LogoutReply {
         self.logout_session_as(admitted, false)
             .await
-            .unwrap_or(LogoutReply::Result(LogoutResult::Busy))
+            .unwrap_or_else(|_| {
+                operator_event("event=logout_busy stage=switch_lock");
+                LogoutReply::Result(LogoutResult::Busy)
+            })
     }
 
     /// `channel_switch`: the release is the safe exit of a voluntary Channel switch (chsw) and
@@ -312,6 +315,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(LogoutReply::Result(LogoutResult::Busy));
         };
         if zones.no_logout {
+            operator_event("event=logout_busy stage=no_logout_zone");
             return Err(LogoutReply::NoLogout);
         }
         if self.states.newhaven_travel.held(session) {
@@ -348,6 +352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(LogoutReply::Result(LogoutResult::Busy));
         };
         if zones.no_logout {
+            operator_event("event=logout_busy stage=no_logout_zone");
             return Err(LogoutReply::NoLogout);
         }
         if let Some(retry_after_ms) = self
@@ -486,6 +491,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let release = TerminalRelease::Logout(controller.transport);
         enter_logout_stage("paid_quest_callbacks");
         if !self.settle_paid_quest_callbacks(session).await {
+            operator_event("event=logout_busy stage=paid_quest_callbacks");
             return Ok(LogoutReply::Result(LogoutResult::Busy));
         }
         let started = tokio::time::Instant::now();
@@ -513,6 +519,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     break;
                 }
                 if self.has_pending_paid_quest_callback(session) {
+                    operator_event("event=logout_busy stage=paid_quest_pending");
                     return Ok(LogoutReply::Result(LogoutResult::Busy));
                 }
                 if channel_switch
