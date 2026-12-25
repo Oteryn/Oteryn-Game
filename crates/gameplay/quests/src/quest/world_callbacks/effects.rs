@@ -1782,7 +1782,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || callback.selector.native.is_none()
             || callback.teleport.is_some()
             || callback.remote_teleport.is_some()
-            || callback.has_state()
+            // A read-only phase may choose the home landing; it still writes nothing.
+            || (callback.has_state() && !callback.is_read_only())
             || !callback.passages.is_empty()
             || !callback.offerings.is_empty()
             || callback.item_on_target.is_some()
