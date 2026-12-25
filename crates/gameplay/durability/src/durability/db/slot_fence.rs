@@ -66,11 +66,20 @@ impl SlotFence {
             if !self.alone(holder).await? {
                 return Ok(false);
             }
-            // Without a row no process with members has had the slot.
-            sqlx::query("UPDATE game_writer_slot_epochs SET epoch = epoch + 1 WHERE slot = $1")
-                .bind(self.slot)
-                .execute(&mut *holder)
-                .await?;
+            // The offline executor calls its own functions only and may write no table of the
+            // nodes, so it raises nothing: its slot is no slot of a node.
+            let raises: bool = sqlx::query_scalar(
+                "SELECT pg_catalog.has_table_privilege('game_writer_slot_epochs', 'UPDATE')",
+            )
+            .fetch_one(&mut *holder)
+            .await?;
+            if raises {
+                // Without a row no process with members has had the slot.
+                sqlx::query("UPDATE game_writer_slot_epochs SET epoch = epoch + 1 WHERE slot = $1")
+                    .bind(self.slot)
+                    .execute(&mut *holder)
+                    .await?;
+            }
             self.not_alone(holder).await?;
             return Ok(true);
         }
