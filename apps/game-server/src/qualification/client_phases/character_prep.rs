@@ -172,8 +172,8 @@ pub(super) async fn command_unless_busy(
 /// One item move with its raw reply payload and the time the answer took. The typed outcome
 /// folds a busy refusal into Rejected (session_commands.rs, `exchange_move`), so the raw reply
 /// tells them apart. Busy moved nothing: the same move is sent again.
-pub(super) async fn move_item_unless_busy(
-    client: &mut DevClientSession,
+pub(in crate::qualification) async fn move_item_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
     intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
 ) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
@@ -201,7 +201,7 @@ pub(super) async fn move_item_unless_busy(
 
 /// The equipment toggle, repeated on a busy reply in the same way.
 pub(super) async fn equip_unless_busy(
-    client: &mut DevClientSession,
+    client: &mut oteryn_dev_client::DevClientSession,
     definition: std::num::NonZeroU32,
 ) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
     let until = tokio::time::Instant::now() + Duration::from_secs(15);

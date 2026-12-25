@@ -1,5 +1,5 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
-use super::client_world::{report_progress, verdict};
+use super::client_world::{move_item_unless_busy, report_progress, verdict};
 use super::*;
 use oteryn_dev_client::{EntityDetail, ItemHandle};
 
@@ -300,7 +300,7 @@ pub(super) async fn hunt_with_loot(
             .filter(|entry| entry.item_definition_ref == item.item_definition_ref)
             .map(|entry| u64::from(entry.count.get()))
             .sum::<u64>();
-        let (moved, payload, _) = character_prep::move_item_unless_busy(
+        let (moved, payload, _) = move_item_unless_busy(
             client,
             &oteryn_dev_client::ItemMoveIntent {
                 source: item.handle,
