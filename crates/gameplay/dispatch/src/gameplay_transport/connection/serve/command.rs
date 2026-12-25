@@ -723,6 +723,7 @@ fn park_refused_route(
             )
             | WriteState::IssuedUnknown(_),
         )) => command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        Ok(dispatch) if rejected_without_reason(dispatch) => true,
         // A STEP parks its own busy holder and carries a typed result for every other refusal.
         Ok(Dispatch::Unregistered) => command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         _ => false,
@@ -739,14 +740,33 @@ fn park_refused_route(
     }
 }
 
-/// An attempt without a result ends its session. Name the passes it made, so the owner that
-/// lost the result can be found.
+/// The plain refusal of a USE or an item move: it names no rule the player broke, so a read that
+/// gave up on the busy holder looks the same.
+fn rejected_without_reason(dispatch: &Dispatch) -> bool {
+    match dispatch {
+        Dispatch::ItemMove(outcome, deltas, None) => {
+            *outcome == wire::item_view::ItemMoveOutcome::Rejected && deltas.is_empty()
+        }
+        Dispatch::Use(outcome) => {
+            outcome.disposition == wire::world_object::UseDisposition::Rejected
+                && outcome.refusal_detail.is_none()
+                && outcome.committed.is_none()
+                && outcome.reward_granted.is_none()
+                && outcome.earned == EarnedNotice::NoneEarned
+        }
+        _ => false,
+    }
+}
+
+/// An attempt without a result ends its session, and a plain refusal tells the player nothing.
+/// Name the passes it made, so the owner that lost the result can be found.
 fn log_unresolved_attempt(command: ClientCommandView<'_>, dispatch: &Result<Dispatch, ServeEnd>) {
     let state = match dispatch {
         Err(ServeEnd::Disconnected) => "disconnected",
         Err(ServeEnd::CommandRecovery(_)) => "recovery",
         Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_))) => "issued_unknown",
         Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(_))) => "receipt_read_failed",
+        Ok(dispatch) if rejected_without_reason(dispatch) => "rejected",
         _ => return,
     };
     let Some(passes) = crate::durability::holder_use_fields() else {
@@ -2615,6 +2635,10 @@ mod refused_route_tests {
         Ok(Dispatch::Unregistered)
     }
 
+    fn moved(outcome: wire::item_view::ItemMoveOutcome) -> Dispatch {
+        Dispatch::ItemMove(outcome, Vec::new(), None)
+    }
+
     #[tokio::test]
     async fn a_busy_holder_parks_every_outcome_without_a_reason() {
         let query = wire::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_QUERY;
@@ -2653,6 +2677,13 @@ mod refused_route_tests {
                 .0
         );
         assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, unread).await);
+        // A USE or a move refused without a rule may only have met the busy holder.
+        let refused = || Ok(Dispatch::Use(UseOutcome::rejected()));
+        assert!(parks(item_use, refused).await);
+        let refused = || Ok(moved(wire::item_view::ItemMoveOutcome::Rejected));
+        assert!(parks(COMMAND_TYPE_ITEM_MOVE_INTENT, refused).await);
+        let too_far = || Ok(moved(wire::item_view::ItemMoveOutcome::TooFar));
+        assert!(!parks(COMMAND_TYPE_ITEM_MOVE_INTENT, too_far).await);
         // These owners park a busy holder themselves.
         assert!(!parks(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, unregistered).await);
         assert!(!parks(COMMAND_TYPE_CHAT_INTENT, unexplained).await);
