@@ -304,6 +304,30 @@ async fn scenario(admin: String, name: &str, case: Case) -> TestResult {
             Some(6)
         );
 
+        // Another player stands on the temple tile, and the store refuses the first run of the
+        // exit. Neither may keep the player on the exit tile.
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let other = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+            let reservation = runtime.reserve_fresh_session(other).map_err(debug)?;
+            let other = runtime.commit_fresh_session(reservation).map_err(debug)?;
+            runtime
+                .initialize_pinned_test_position(
+                    other,
+                    MovementLocalPosition {
+                        x: i32::from(CARLIN.x),
+                        y: i32::from(CARLIN.y),
+                        floor: 7,
+                    },
+                )
+                .map_err(debug)?;
+        }
+        owner
+            .states
+            .guild_stone_moves
+            .reject_once
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+
         // The next real STEP enters the action-4253 tile. The home town is Thais,
         // so getting to Carlin proves the handler read the durable Stone origin.
         let (returned, _) = owner

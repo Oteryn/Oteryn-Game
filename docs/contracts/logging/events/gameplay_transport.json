@@ -728,6 +728,17 @@
       "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
+      "event": "guild_stone_move_unfinished",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "An Adventurer's Stone or Guild exit travel left the player in place. stage is start, actor, landing, commit, install, home_landing or exit; cause is a closed token. exit with gave_up ends the bounded repeats. No player identifiers."
+    },
+    {
       "event": "hireling_food_receipt_failed",
       "level": "warn",
       "span": false,
