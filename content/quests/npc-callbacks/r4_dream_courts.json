@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/dream-courts/colourful-mushroom",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.vanys",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i30009",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/mush_room",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 2
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/dream-courts/supplies/colourful-mushroom",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/the_seven_keys/count",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30009",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Colourful Mushroom"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_colourful_mushroom.lua:1-13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:66-73,118-153",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:90-97",
+        "content/items/definitions/items-17000-17499.json:1"
+      ]
+    }
+  ]
+}
