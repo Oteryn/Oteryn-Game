@@ -1,6 +1,7 @@
 //! Native USE of a carried coin. The retained source distinguishes this from NPC exchange.
 use super::connection::{UseCommand, UseOutcome};
 use super::item_ref_admission::NativeItemWeights;
+use super::timed_item::ConverterUpgrade;
 use super::{ComposedFreshAdmission, item_view::ItemKey};
 use crate::domain::currency::Coin;
 use crate::domain::timed_item::TimedValues;
@@ -11,6 +12,7 @@ use crate::durability::coin_exchange::{
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_timed_state::TimedDefinitionFacts;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use oteryn_gameplay_economy::coin_exchange::CoinExchange;
@@ -213,6 +215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             nonce: transaction,
                             serial: 0,
                             refused: None,
+                            pending: None,
                         }
                     });
                 } else {
@@ -248,44 +251,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         };
         let fence = fence.item_fence();
-        let Ok(inventory) = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-        else {
-            return true;
+        let pending = {
+            let clocks = self.states.timed_items.magic_converters.lock().await;
+            clocks.get(&session).and_then(|clock| clock.pending.clone())
         };
-        let main = inventory.backpack.iter().flat_map(|bag| &bag.entries);
-        let Some(converter) = main
-            .clone()
-            .find(|entry| entry.item.definition.production_key == MAGIC_CONVERTER_ACTIVE)
-        else {
-            return false;
-        };
-        let Some(facts) = converter_facts(&converter.item.definition) else {
-            return false;
-        };
-        let source = main
-            .chain(inventory.nested.iter().map(|(_, entry)| entry))
-            .find_map(|entry| {
-                let exchange = match entry.item.definition.production_key.as_str() {
-                    GOLD_COIN => CoinExchange::GoldToPlatinum,
-                    PLATINUM_COIN => CoinExchange::PlatinumToCrystal,
-                    _ => return None,
-                };
-                (entry.item.quantity == 100).then_some((entry.item.item_instance_id, exchange))
-            });
-        let Some((source, exchange)) = source else {
-            return true;
+        let (upgrade, revision) = match pending {
+            Some(upgrade) => (upgrade, None),
+            None => match self.next_converter_upgrade(fence).await {
+                Ok(Some((upgrade, revision))) => (upgrade, Some(revision)),
+                Ok(None) => return true,
+                Err(()) => return false,
+            },
         };
         let (nonce, serial) = {
             let mut clocks = self.states.timed_items.magic_converters.lock().await;
             let Some(clock) = clocks.get_mut(&session) else {
                 return true;
             };
-            if clock.refused == Some((source, inventory_revision(&inventory))) {
+            if revision.is_some_and(|revision| clock.refused == Some((upgrade.source, revision))) {
                 return true;
             }
+            // Noted before the write: a lost answer leaves the request to resume.
+            clock.pending = Some(upgrade.clone());
             (clock.nonce, clock.serial)
         };
         let mut hash = Sha256::new();
@@ -309,6 +296,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return true;
         };
+        let ConverterUpgrade {
+            source,
+            exchange,
+            converter,
+            facts,
+        } = upgrade;
         let request = CoinExchangeRequest {
             exchange,
             amount: 1,
@@ -330,7 +323,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(source),
                 Some(&NativeItemWeights(native).for_admission(self)),
                 coins,
-                Some((CoinConverter::Magic(converter.item.item_instance_id), facts)),
+                Some((CoinConverter::Magic(converter), facts)),
             )
             .await;
         // An ambiguous result keeps its serial, so the next tick resumes the same receipt.
@@ -342,11 +335,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut clocks = self.states.timed_items.magic_converters.lock().await;
             if let Some(clock) = clocks.get_mut(&session) {
                 clock.serial = clock.serial.wrapping_add(1);
-                clock.refused =
-                    (!receipt.changed).then_some((source, inventory_revision(&inventory)));
+                clock.pending = None;
+                clock.refused = revision
+                    .filter(|_| !receipt.changed)
+                    .map(|revision| (source, revision));
             }
         }
         true
+    }
+
+    /// The first carried 100-stack a switched-on converter upgrades, with the inventory revision
+    /// it was found in. `Ok(None)` where there is none or the read failed, `Err` where the player
+    /// carries no active converter.
+    async fn next_converter_upgrade(
+        &self,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Option<(ConverterUpgrade, [u8; 16])>, ()> {
+        let Ok(inventory) = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, fence)
+            .await
+        else {
+            return Ok(None);
+        };
+        let main = inventory.backpack.iter().flat_map(|bag| &bag.entries);
+        let converter = main
+            .clone()
+            .find(|entry| entry.item.definition.production_key == MAGIC_CONVERTER_ACTIVE)
+            .ok_or(())?;
+        let facts = converter_facts(&converter.item.definition).ok_or(())?;
+        let source = main
+            .chain(inventory.nested.iter().map(|(_, entry)| entry))
+            .find_map(|entry| {
+                let exchange = match entry.item.definition.production_key.as_str() {
+                    GOLD_COIN => CoinExchange::GoldToPlatinum,
+                    PLATINUM_COIN => CoinExchange::PlatinumToCrystal,
+                    _ => return None,
+                };
+                (entry.item.quantity == 100).then_some((entry.item.item_instance_id, exchange))
+            });
+        Ok(source.map(|(source, exchange)| {
+            let upgrade = ConverterUpgrade {
+                source,
+                exchange,
+                converter: converter.item.item_instance_id,
+                facts,
+            };
+            (upgrade, inventory_revision(&inventory))
+        }))
     }
     pub(super) async fn use_gold_converter(
         &self,

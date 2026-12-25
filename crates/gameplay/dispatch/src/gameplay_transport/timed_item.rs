@@ -179,6 +179,18 @@ pub(super) struct MagicConverterClock {
     pub(super) nonce: [u8; 16],
     pub(super) serial: u64,
     pub(super) refused: Option<([u8; 16], [u8; 16])>,
+    /// The upgrade asked for under `serial` whose outcome is not known yet.
+    pub(super) pending: Option<ConverterUpgrade>,
+}
+
+/// One upgrade of the owner tick. Its receipt answers for exactly these items, so a tick that
+/// resumes it asks for the same ones, whatever the player carries by then.
+#[derive(Clone)]
+pub(super) struct ConverterUpgrade {
+    pub(super) source: [u8; 16],
+    pub(super) exchange: oteryn_gameplay_economy::coin_exchange::CoinExchange,
+    pub(super) converter: [u8; 16],
+    pub(super) facts: crate::durability::item_timed_state::TimedDefinitionFacts,
 }
 #[derive(Default)]
 pub(super) struct SessionClock {
