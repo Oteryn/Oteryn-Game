@@ -3328,6 +3328,19 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 caller.keep_pending("live_read", "owner_moved")
             }
         };
+        // One that lies on the tile in memory alone is saved first.
+        if animate
+            && let SpellTarget::Position(at) = &intent.target
+            && self.states.journal.get().is_some_and(|journal| {
+                journal.store_corpses_on(|cell| {
+                    crate::durability::spell_items_abi::decode_ground_cell(cell).is_ok_and(|cell| {
+                        cell.x == at.x && cell.y == at.y && cell.z == i32::from(at.floor)
+                    })
+                })
+            })
+        {
+            return retry_read();
+        }
         // Animate Dead takes a corpse with what is in it, and finds it in its transaction. The
         // caller may hold the lane, so it is retried after loot is saved.
         let corpse_write = animate.then(|| self.states.corpse_write(Corpses::Any));

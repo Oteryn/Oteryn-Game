@@ -1413,6 +1413,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             callback
         };
+        if plain_ground.is_none() && !self.states.corpse_is_stored(body).await {
+            return Ok(outcome(UseDisposition::Rejected));
+        }
         let ground = match plain_ground {
             Some(ground) => Some(ground),
             None => self

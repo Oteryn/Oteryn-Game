@@ -15,6 +15,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// every corpse that is due, so that a fast hunt leaves no backlog behind. The lane is free
     /// between two transactions, and each of these has its own turn for the database.
     pub(super) async fn drain_due_corpses(&self) {
+        self.age_corpses_in_memory().await;
         let started = tokio::time::Instant::now();
         while self
             .root
@@ -24,6 +25,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             && started.elapsed() < ROUND_TIME
         {}
+    }
+
+    /// The corpses that lie in memory alone look older, and leave at their time. This asks the
+    /// store nothing and needs no lane.
+    pub(super) async fn age_corpses_in_memory(&self) {
+        let Some(journal) = self.states.journal.get() else {
+            return;
+        };
+        let mut runtime = self.runtime.lock().await;
+        // The runtime first, so that a stage which is over never follows a newer one.
+        let aged = journal.age_held_corpses();
+        let mut shown = super::list_corpse::hide_due_corpses(&mut runtime, &aged.gone);
+        for (corpse, definition) in &aged.changed {
+            shown |= runtime
+                .refresh_corpse_item(
+                    *corpse,
+                    &definition.family,
+                    &definition.production_key,
+                    &definition.revision_ref,
+                )
+                .is_ok();
+        }
+        if shown {
+            self.states
+                .item_deadline_epoch
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
     }
 
     /// One corpse, for the tests that follow a single retirement.
@@ -169,8 +197,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Players see these corpses already. Their save and their record both need the lane that is
         // held here, so nothing is between the schedule and this list.
         if let Some(journal) = self.states.journal.get() {
-            let unsaved = journal.unsaved_corpses();
-            live.extend(unsaved.iter().map(|corpse| corpse.copy.corpse));
+            // A page that is not complete does not count them, so nothing more finds a place.
+            journal.stored_corpses(if schedule.complete {
+                live.len()
+            } else {
+                usize::MAX
+            });
+            live.extend(journal.corpses_in_memory());
         }
         let mut due: Vec<_> = schedule
             .corpses

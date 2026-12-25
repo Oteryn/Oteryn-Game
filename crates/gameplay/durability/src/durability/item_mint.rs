@@ -563,6 +563,9 @@ struct FrozenMint {
     envelope: Vec<u8>,
     envelope_sha256: [u8; 32],
     intent_binding: [u8; 33],
+    /// A corpse that lay on the Ground since `occurred_at_unix_ms`, before it was written. Its
+    /// time runs from there (migration 5271).
+    shown_from_memory: bool,
 }
 
 impl FrozenMint {
@@ -576,6 +579,7 @@ impl FrozenMint {
             envelope: candidate.envelope.clone(),
             envelope_sha256: candidate.envelope_sha256,
             intent_binding: candidate.intent_binding,
+            shown_from_memory: false,
         }
     }
 }
@@ -2910,12 +2914,12 @@ async fn insert_receipt(
            transaction_id, event_id, item_instance_id, occurred_at, envelope_sha256, \
            committed_at, corpse_top_damage_character_id, \
            destination_parent_item_instance_id, destination_ordinal, death_instance_id, \
-           death_scope_kind, death_scope_key) \
+           death_scope_kind, death_scope_key, shown_from_memory) \
          VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3::text::numeric(20,0), $4, \
            $5::text::numeric(20,0), $6, $7, $8, $9, $10, $11, encode($12,'hex')::uuid, \
            encode($13,'hex')::uuid, encode($14,'hex')::uuid, $15, $16, \
            floor(extract(epoch FROM statement_timestamp())*1000)::bigint, \
-           encode($17,'hex')::uuid, encode($18,'hex')::uuid, $19::text::numeric(20,0), encode($20,'hex')::uuid, $21, $22)",
+           encode($17,'hex')::uuid, encode($18,'hex')::uuid, $19::text::numeric(20,0), encode($20,'hex')::uuid, $21, $22, $23)",
     )
     .bind(death.world_id.as_bytes().as_slice())
     .bind(death.channel_bytes())
@@ -2939,6 +2943,7 @@ async fn insert_receipt(
     .bind(death.instance_bytes())
     .bind(death.scope_kind())
     .bind(assignment_scope_key(death.runtime_scope).as_slice())
+    .bind(frozen.shown_from_memory)
     .execute(&mut **tx)
     .await?;
     if let Some(race) = &request.cause.corpse_race {

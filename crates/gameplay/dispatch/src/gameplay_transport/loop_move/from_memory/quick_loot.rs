@@ -17,6 +17,7 @@ use crate::durability::item_loop_move::queued::quick_loot::{
     QuickLootAsk, QuickLootFacts, plan_quick_loot,
 };
 use crate::durability::item_transfer::queued::CorpseCopy;
+use crate::gameplay_transport::channel_journal::Corpses;
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::item_use::from_memory::QuickLooted;
 use crate::gameplay_transport::item_view::SessionItemView;
@@ -214,6 +215,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             corpses,
             cell,
         })
+    }
+
+    /// Before the stored corpses beside `actor` are looted: one that lies in memory alone is saved,
+    /// and loot from them too. `false` when it is not in time. The caller holds no lane.
+    pub(in crate::gameplay_transport) async fn near_corpses_are_stored(
+        &self,
+        actor: ExactActorRef,
+    ) -> bool {
+        let Some(journal) = self.states.journal.get() else {
+            return true;
+        };
+        let near = corpses_in_reach(&*self.runtime.lock().await, actor).unwrap_or_default();
+        let deadline = Instant::now() + SAVED_BEFORE_COMMAND;
+        near.is_empty() || journal.loot_saved(Corpses::These(&near), deadline).await
     }
 
     /// The settings of the Character. The first command that needs them reads them.

@@ -28,6 +28,7 @@ mod list;
 mod saver;
 
 pub use figures::{Figures, Spread};
+pub use list::AgedCorpses;
 pub use saver::{ChannelOwner, RunEnd, SaveReport};
 
 use super::SecureIdentifiers;
@@ -39,6 +40,7 @@ use crate::durability::channel_batch::{
 use crate::durability::character_progression::ExperienceRewardOccurrence;
 use crate::durability::experience_gate::{ExperienceGate, Hold};
 use crate::durability::item_loop_move::LoopGroundItem;
+use crate::durability::item_mint::queued::CorpseStage;
 use crate::durability::item_queue::{NewCorpse, QueuedItem};
 use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
@@ -473,6 +475,64 @@ impl ChannelJournal {
             .push_kill_corpse(corpse, Instant::now())
     }
 
+    /// The corpse of a kill that decays by its time alone. Everybody sees it from now on, and it
+    /// is never saved unless somebody touches it. `stored`: the corpses that the store has in this
+    /// scope, as the caller has just read them.
+    pub fn hold_kill_corpse(
+        &self,
+        corpse: QueuedItem,
+        stages: Arc<[CorpseStage]>,
+        stored: usize,
+    ) -> Result<(), NotRecorded> {
+        self.lock().ok_or(NotRecorded::Off)?.hold_kill_corpse(
+            corpse,
+            stages,
+            stored,
+            Instant::now(),
+        )
+    }
+
+    /// The corpses that lie in memory alone.
+    #[must_use]
+    pub fn held_corpses(&self) -> Vec<Arc<NewCorpse>> {
+        self.lock()
+            .map_or_else(Vec::new, |list| list.held_corpses())
+    }
+
+    /// Every corpse that players see and the store does not have.
+    #[must_use]
+    pub fn corpses_in_memory(&self) -> Vec<[u8; 16]> {
+        self.lock()
+            .map_or_else(Vec::new, |list| list.corpses_in_memory())
+    }
+
+    /// The store has so many corpses in this scope. The caller holds the spell lane.
+    pub fn stored_corpses(&self, stored: usize) {
+        if let Some(mut list) = self.lock() {
+            list.stored_corpses(stored);
+        }
+    }
+
+    /// What the time did to the corpses that lie in memory alone. The caller shows it.
+    #[must_use]
+    pub fn age_held_corpses(&self) -> AgedCorpses {
+        self.lock().map_or_else(AgedCorpses::default, |mut list| {
+            list.age_held(Instant::now())
+        })
+    }
+
+    /// Before a writer that finds the corpse on a cell by itself: one that lies there in memory
+    /// alone is saved. Whether there was one; then the writer tries again.
+    pub fn store_corpses_on(&self, on: impl Fn(&[u8]) -> bool) -> bool {
+        let there = self
+            .lock()
+            .is_some_and(|mut list| list.store_held_on(&on, Instant::now()));
+        if there {
+            self.wake.notify_one();
+        }
+        there
+    }
+
     /// The corpses that are not saved. The stored rows do not have them, so whoever compares the
     /// runtime with the stored Ground, or counts what lies there, adds them.
     #[must_use]
@@ -539,13 +599,22 @@ impl ChannelJournal {
     /// `deadline`. The caller holds no lane: the save of loot needs it.
     pub async fn loot_saved(&self, corpses: Corpses<'_>, deadline: Instant) -> bool {
         let Some(until) = self.lock().map(|mut list| {
+            // A corpse that lies in memory alone is stored first.
+            if let Corpses::These(ids) = corpses
+                && list.store_held(ids, Instant::now()).is_err()
+            {
+                return None;
+            }
             let until = list.last_loot(corpses);
             if until > 0 {
                 list.save_early();
             }
-            until
+            Some(until)
         }) else {
             return true;
+        };
+        let Some(until) = until else {
+            return false;
         };
         self.wake.notify_one();
         let reached = self.until(|list| match corpses {

@@ -9,8 +9,8 @@ use super::{corpse_receipts, xp_receipts};
 use crate::domain::CharacterId;
 use crate::durability::experience_gate::ExperienceGate;
 use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
-use crate::foundation::ExactActorRef;
-use crate::gameplay_transport::channel_journal::RunEnd;
+use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::gameplay_transport::channel_journal::{Corpses, RunEnd};
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::world_spatial::{ChannelEntity, VisibleKind};
 use crate::gameplay_transport::{
@@ -119,7 +119,9 @@ pub(super) async fn qualify(
     assert_eq!(stored_experience(harness).await?, 0);
     assert_eq!(stored_bestiary(harness).await?, (0, 0));
     match end {
-        End::Saved => corpse_is_saved_as_shown(owner, harness, body).await?,
+        End::Saved => {
+            corpse_is_saved_as_shown(owner, harness, body, admitted.game_session_id).await?;
+        }
         End::Crashed => {
             assert_eq!(corpse_receipts(harness).await?, 0);
             return assert_custody(&harness.pool).await;
@@ -152,18 +154,21 @@ pub(super) async fn qualify(
 
 /// `dead` is what `actor` saw between the death and its settle: the body, and after the settle
 /// the same one. The kill is settled and its corpse lies there, and nothing of it is stored. A
-/// decay pass, which finds no row for it, leaves it. Then the saver stores exactly the corpse that
-/// was shown.
+/// decay pass, which finds no row for it, leaves it. No save takes it while nobody touches it.
+/// Then somebody does, and the saver stores exactly the corpse that was shown, with the time of
+/// the death.
 async fn corpse_is_saved_as_shown(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     (actor, dead): (ExactActorRef, Vec<ChannelEntity>),
+    killer: GameSessionId,
 ) -> TestResult {
     assert_eq!(dead.len(), 1, "the body lies there at once");
     assert_eq!(bodies(owner, actor).await?, dead, "it can be opened now");
     let journal = owner.states.journal.get().ok_or("the list is on")?;
-    let made = journal.unsaved_corpses();
-    assert_eq!(made.len(), 1, "one kill, one corpse");
+    let made = journal.held_corpses();
+    assert_eq!(made.len(), 1, "one kill, one corpse, in memory alone");
+    assert!(journal.unsaved_corpses().is_empty());
     let made = made.first().ok_or("the corpse")?;
     let corpse = made.copy.corpse;
     assert!(!made.copy.entries.is_empty(), "the Rat has loot");
@@ -182,16 +187,29 @@ async fn corpse_is_saved_as_shown(
 
     let stop = CancellationToken::new();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let killer = journal.session_of(killer).ok_or("the killer")?;
     let (end, saved) = tokio::join!(owner.run_list_saver(&stop), async {
-        let saved = journal
-            .drops_saved(|cell| cell == made.cell, deadline)
+        let kill = journal.items_saved(&[killer], &[], deadline).await;
+        let untouched = corpse_receipts(harness).await;
+        let corpse = journal
+            .loot_saved(Corpses::These(&[corpse]), deadline)
             .await;
         stop.cancel();
-        saved
+        (kill, untouched, corpse)
     });
+    let (kill, untouched, saved) = saved;
+    assert!(kill, "the kill is saved");
+    assert_eq!(untouched?, 0, "nobody has touched the corpse yet");
     assert!(saved, "the corpse is saved");
     assert_eq!(end, RunEnd::Saved);
-    assert!(journal.unsaved_corpses().is_empty());
+    assert!(journal.corpses_in_memory().is_empty());
+    let from_the_death: bool = sqlx::query_scalar(
+        "SELECT shown_from_memory AND materialized_at = occurred_at \
+           FROM game_item_mint_receipts WHERE loot_purpose_key = 'CORPSE_MATERIALIZATION'",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    assert!(from_the_death, "its time does not begin again");
     assert_eq!(corpse_receipts(harness).await?, 1);
     let stored: Vec<(String, String, String, i64)> = sqlx::query_as(
         "SELECT replace(e.parent_item_instance_id::text,'-',''), \

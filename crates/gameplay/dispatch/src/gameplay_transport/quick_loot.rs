@@ -418,6 +418,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if stored == StoredItems::Saved {
             self.quick_loot_is_stored(actor, command).await;
         }
+        if input.takes_loot() && !Box::pin(self.near_corpses_are_stored(actor)).await {
+            return refused(Refusal::Busy);
+        }
         // The transaction finds the corpses itself, so none may be looted from memory meanwhile.
         let Some(_corpse_write) = self.states.corpse_write_when_saved(Corpses::Any).await else {
             return unavailable(&crate::durability::DurabilityError::RootNotReady);
