@@ -559,7 +559,10 @@ async fn journey(
                 fear_source = Some(creature);
                 break;
             }
-            Err(error) => blocked.push(format!("{creature}:{error}")),
+            Err(error) => blocked.push(format!(
+                "{creature}:authored-spawn-points={}:{error}",
+                super::full_row_p05::spawn_points(spawns, creature).len()
+            )),
         }
     }
     let fear_source = fear_source.ok_or_else(|| {
