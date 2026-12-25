@@ -1355,6 +1355,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(error) => return Err(FamiliarLoginError::equipment("equipment_speed", error)),
             }
         };
+        // Both are stored rows: a stored cast begins once the gear is saved.
         if read.fence() != &item_fence || read.equipment() != owned.equipment() {
             return Err(FamiliarLoginError::Refused("equipment_speed"));
         }

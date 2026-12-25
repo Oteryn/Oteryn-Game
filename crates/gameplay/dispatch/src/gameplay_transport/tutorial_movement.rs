@@ -126,6 +126,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // for its equipment mutation; admission retries a temporarily refused grant.
                 // A step writes worn items only here, so the command's own drop does not cover it.
                 let _ = self.save_before_stored_items(&fence.item_fence()).await;
+                if self.states.owes_worn(session) {
+                    return outcome;
+                }
                 let _writing = self.states.server_item_write(
                     session,
                     super::owner_copy::Part::Worn,

@@ -150,6 +150,12 @@ pub fn stamped_quiver_entry(stamp: &str) -> Option<([u8; 16], u64)> {
     Some((*item.as_bytes(), parts.next()?.parse().ok()?))
 }
 
+/// The revision of the equipment that a [`MovementEquipmentSnapshot::watch_stamp`] names.
+#[must_use]
+pub fn stamped_equipment_revision(stamp: &str) -> Option<u64> {
+    stamp.split(':').next()?.parse().ok()
+}
+
 /// Every write of a track stores a later Character revision, and no track is deleted.
 #[must_use]
 pub fn proficiency_stamp(tracks: &[StoredProficiencyTrack]) -> String {

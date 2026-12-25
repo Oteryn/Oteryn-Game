@@ -769,6 +769,20 @@ impl List {
         self.has_unsaved(game_session, |change| matches!(change, Change::Training(_)))
     }
 
+    /// Whether an action of `game_session` that is not saved moves the revision of its gear.
+    pub(super) fn has_unsaved_gear(&self, game_session: GameSessionId) -> bool {
+        self.entries().any(|entry| {
+            matches!(&entry.change, Change::Item(item)
+                if item.session.game_session == game_session
+                    && item.keys.contains(item.session.character.as_bytes()))
+        })
+    }
+
+    /// Whether experience of `game_session` is not saved.
+    pub(super) fn has_unsaved_experience(&self, game_session: GameSessionId) -> bool {
+        self.has_unsaved(game_session, |change| matches!(change, Change::Kill { .. }))
+    }
+
     fn has_unsaved(&self, game_session: GameSessionId, kind: fn(&Change) -> bool) -> bool {
         self.entries().any(|entry| {
             kind(&entry.change)

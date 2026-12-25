@@ -250,6 +250,11 @@ impl ChannelSessionStates {
         part: Part,
         unsaved: Unsaved<'_>,
     ) -> Option<ServerItemWrite<'_>> {
+        // The rows still show the gear from before an equip. Only the clock of the imbuements
+        // may write now: no equip in memory moves an imbued item, and its write moves none.
+        if !matches!(unsaved, Unsaved::Overtake) && self.owes_worn(session) {
+            return None;
+        }
         let carried = match self.journal.get() {
             Some(journal) => Some(journal.write_carried(session, unsaved)?),
             None => None,
@@ -258,6 +263,15 @@ impl ChannelSessionStates {
             worn: self.owner_copies.writing(Whose::Session(session), part),
             carried,
         })
+    }
+
+    /// Whether the store does not have yet what `session` wears. Asks for the save.
+    pub(super) fn owes_worn(&self, session: GameSessionId) -> bool {
+        self.owner_copies.owes_worn(session)
+            && self
+                .journal
+                .get()
+                .is_some_and(|journal| journal.owes_items(session))
     }
 
     /// Arm before a write of corpses that is not in the list, for the copies that players loot

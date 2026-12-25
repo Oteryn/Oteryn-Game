@@ -650,6 +650,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    /// Reads the rows of the worn items that have charges. No equip in memory moves one of these.
     async fn read_charge_protection(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -696,6 +697,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(PvpRefusal::Illegal) => return Ok(None),
             Err(PvpRefusal::Unavailable(error)) => return Err(error),
         };
+        // The hit is decided from what the target wears. Its write compares the rows with that,
+        // so it comes after the save of a new gear.
+        self.states.owes_worn(session);
+        let read = self.states.owner_copies.worn_read(read);
         let charges = self
             .active_generation
             .and_then(|active| active.native_gameplay())

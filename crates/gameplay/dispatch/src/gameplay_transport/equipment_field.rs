@@ -44,6 +44,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| unavailable())?;
+        let session = read.fence().game_session_id;
+        let equipment = self.states.owner_copies.wears(session, equipment);
         let element = match element {
             DotElement::Fire => ReferenceResistanceKind::Fire,
             DotElement::Energy => ReferenceResistanceKind::Energy,
@@ -182,6 +184,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         for (item, definition, target, expected_revision, percent) in charged {
             if apply_protection(damage, percent).is_none_or(|after| after >= damage) {
                 continue;
+            }
+            // A last charge changes the worn rows, so it waits for the save of new gear.
+            if self.states.owes_worn(session) {
+                return Err(unavailable());
             }
             let (transaction, event, occurred): (Vec<u8>, Vec<u8>, i64) = sqlx::query_as("SELECT uuid_send(game_character_uuid_v7()),uuid_send(game_character_uuid_v7()),floor(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut ***tx).await?;
             let request = TimedRequest {

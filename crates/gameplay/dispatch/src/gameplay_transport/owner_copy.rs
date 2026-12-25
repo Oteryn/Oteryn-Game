@@ -15,12 +15,15 @@
 //! - A new value without a read is taken only from its exact predecessor.
 //! - The held swing weapon outlives a dropped copy. [`OwnerCopies::gear_state`] says whether the
 //!   worn equipment and the quiver it was taken from have moved.
+//! - What a Character wears has one owner here, [`unsaved_worn`]. An equip that memory answered
+//!   is worn at once and saved later, so every reader of the stored worn rows of a live
+//!   Character settles its read there first.
 use super::ComposedFreshAdmission;
 use super::spell_access_facts::OwnedCastRead;
 use crate::durability::DurabilityError;
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
 use crate::durability::character_equipment::{
-    EquippedItem, MovementEquipmentSnapshot, RawLifecycleDurableFacts,
+    EquippedItem, MovementEquipmentSnapshot, RawLifecycleDurableFacts, WearFacts,
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_quick_loot::DurableQuickLootSettings;
@@ -30,7 +33,7 @@ use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryC
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use oteryn_simulation_determinism::SemanticTimeMicros;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -121,7 +124,7 @@ pub(super) struct PvpLocks {
 }
 
 /// An entry, its quiver and its placement ordinal there.
-pub(super) type QuiverPlaces = std::collections::BTreeMap<[u8; 16], ([u8; 16], u64)>;
+pub(super) type QuiverPlaces = BTreeMap<[u8; 16], ([u8; 16], u64)>;
 
 /// The entries of the worn quivers.
 #[derive(Debug, Clone)]
@@ -246,6 +249,10 @@ struct Entry {
     gear: Option<Gear>,
     worn: Option<Worn>,
     quiver: Option<QuiverCopy>,
+    /// Changes of gear that are not saved yet. A dropped copy leaves them.
+    worn_moves: unsaved_worn::UnsavedWorn,
+    /// Plain items that an equip in memory took off, as long as the worn copy stands.
+    taken_off: BTreeMap<[u8; 16], WearFacts>,
     /// Shots whose use is not saved yet. A dropped copy leaves them.
     shots: shots::UnsavedShots,
     /// The stamp of the stored tracks; `states.proficiencies` holds their live values.
@@ -274,6 +281,8 @@ impl Entry {
             gear: None,
             worn: None,
             quiver: None,
+            worn_moves: unsaved_worn::UnsavedWorn::default(),
+            taken_off: BTreeMap::new(),
             shots: shots::UnsavedShots::default(),
             proficiency: None,
             talisman: None,
@@ -313,6 +322,7 @@ impl Entry {
                 self.worn = None;
                 self.quiver = None;
                 self.talisman = None;
+                self.taken_off.clear();
             }
             Part::Quiver => self.quiver = None,
             Part::Proficiency => self.proficiency = None,
@@ -482,7 +492,7 @@ impl Drop for Writing<'_> {
 }
 
 /// A leaf lock, never held across an await. Only the list of the Channel is locked under it, by
-/// [`OwnerCopies::shoot`].
+/// [`OwnerCopies::shoot`] and [`OwnerCopies::equip`].
 #[derive(Default)]
 pub(super) struct OwnerCopies(Mutex<Copies>);
 
@@ -965,7 +975,9 @@ fn compare(
     } else {
         0
     };
-    // Memory is ahead of the store by the shots that are not saved.
+    // Memory is ahead of the store by the gear and the shots that are not saved. No other write
+    // of the worn rows runs until that gear is saved.
+    let worn_behind = entry.worn_moves.await_save(found.worn.as_deref());
     let quiver = entry.shots.settled_stamps(&found.quiver);
     if found.identity == entry.identity {
         entry.shots.forget_saved(&found.quiver, started);
@@ -977,7 +989,7 @@ fn compare(
         .as_ref()
         .filter(|gear| gear.since < started && found.identity == entry.identity)
         .and_then(|gear| {
-            if found.worn.as_deref() != Some(gear.worn.as_str()) {
+            if !worn_behind && found.worn.as_deref() != Some(gear.worn.as_str()) {
                 Some(Part::Worn)
             } else {
                 (!gear.quiver.matches(&quiver)).then_some(Part::Quiver)
@@ -1014,10 +1026,11 @@ fn compare(
     }
     let differs = [
         (
-            entry
-                .worn
-                .as_ref()
-                .is_some_and(|worn| found.worn.as_deref() != Some(worn.stamp.as_str())),
+            !worn_behind
+                && entry
+                    .worn
+                    .as_ref()
+                    .is_some_and(|worn| found.worn.as_deref() != Some(worn.stamp.as_str())),
             Part::Worn,
         ),
         (
@@ -1148,6 +1161,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 mod shots;
 #[path = "owner_copy/timer_facts.rs"]
 mod timer_facts;
+#[path = "owner_copy/unsaved_worn.rs"]
+mod unsaved_worn;
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "owner_copy/tests.rs"]

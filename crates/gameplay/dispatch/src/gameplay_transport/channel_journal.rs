@@ -672,6 +672,18 @@ impl ChannelJournal {
         owes
     }
 
+    /// Whether an unsaved action of `session` moves the revision of what it wears.
+    pub fn changes_gear(&self, session: GameSessionId) -> bool {
+        self.lock()
+            .is_some_and(|list| list.has_unsaved_gear(session))
+    }
+
+    /// Whether experience of `session` is unsaved. A save writes its item actions first.
+    pub fn owes_experience(&self, session: GameSessionId) -> bool {
+        self.lock()
+            .is_some_and(|list| list.has_unsaved_experience(session))
+    }
+
     /// The server changed carried items and does not know whose.
     pub fn forget_all_carried(&self) {
         if let Some(mut list) = self.lock() {

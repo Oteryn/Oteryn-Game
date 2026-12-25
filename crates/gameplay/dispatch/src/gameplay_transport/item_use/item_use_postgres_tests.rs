@@ -187,6 +187,14 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<super::super::item_move::LoopMoveResult> {
         self.0.move_from_memory(actor, command, request).await
     }
+    async fn equip_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: super::super::item_move::EquipmentMove,
+    ) -> Option<super::super::item_move::LoopMoveResult> {
+        self.0.equip_from_memory(actor, command, request).await
+    }
     async fn loot_from_memory(
         &self,
         actor: ExactActorRef,

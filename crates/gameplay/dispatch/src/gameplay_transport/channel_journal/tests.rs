@@ -1332,6 +1332,31 @@ async fn unsaved_training_is_known_until_it_is_saved() {
     assert_eq!(owner.dropped(), []);
 }
 
+/// An equip is planned from the revision of the gear and from the level that its save will find. A
+/// save writes its item actions first, so unsaved experience is not there yet.
+#[tokio::test(start_paused = true)]
+async fn unsaved_gear_and_experience_are_known_until_they_are_saved() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let gear = |actor| journal.changes_gear(session(actor).game_session);
+    let level = |actor| journal.owes_experience(session(actor).game_session);
+    for actor in [A, B] {
+        load(&journal, actor);
+        act(&journal, actor, actor, &[50 + actor]).expect("potion");
+    }
+    assert!(!gear(A), "a potion changes no gear");
+    let from = journal.carried(session(A)).expect("carried");
+    journal
+        .record_item(item(9, A, &[60]).changing_equipment(), &from, inventory(9))
+        .expect("helmet");
+    assert!(gear(A) && !gear(B));
+    assert!(!level(A));
+    Memory::new().kill(&journal, &[B], 1).expect("kill");
+    assert!(level(B) && !level(A));
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert!(!gear(A) && !level(B));
+    assert_eq!(owner.dropped(), []);
+}
+
 /// One member of a group is refused. What came before it and what shares nothing with it is saved.
 #[tokio::test(start_paused = true)]
 async fn a_refused_member_drops_only_what_depends_on_it() {

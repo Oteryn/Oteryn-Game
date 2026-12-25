@@ -8,9 +8,9 @@
 //! carried item on a plain tile. A drop is shown to everybody by [`loop_ground`] while it waits.
 //! While it does, a player beside it may pick it up from memory too: the pickup is saved right
 //! behind the drop. A pickup of a stored item is not answered: a monster, a raid, a sweep or
-//! another player may take it between the answer and the save, so it commits by itself. Worn
-//! equipment, a depot, a House, an Inbox and corpses stay with their owners, and so does every
-//! move of a Character whose items could complete a collect quest: the transaction decides that.
+//! another player may take it between the answer and the save, so it commits by itself. Plain gear
+//! goes on and off in [`equip`]. A depot, a House and an Inbox stay with their owners, and so does
+//! every move of a Character whose items could complete a collect quest: the transaction decides that.
 use super::super::channel_journal::{ChannelJournal, NotRecorded};
 use super::super::item_use::from_memory::{PLANS, SAVED_BEFORE_COMMAND, SAVED_WITHIN};
 use super::super::quest_collections;
@@ -25,6 +25,7 @@ use crate::durability::item_transfer::{ItemWeightLookup, ItemWeightRefused};
 use crate::durability::item_use::ItemUseInventory;
 use tokio::time::Instant;
 
+mod equip;
 mod loot;
 mod quick_loot;
 

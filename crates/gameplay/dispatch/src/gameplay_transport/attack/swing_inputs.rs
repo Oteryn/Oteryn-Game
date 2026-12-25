@@ -127,7 +127,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             read().await
         }
         .ok()?;
-        let worn = Arc::new(read.worn);
+        let worn = Arc::new(copies.worn_read(read.worn));
         if worn.equipment().content_digest != digest {
             return None;
         }

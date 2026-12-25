@@ -17,7 +17,7 @@ use crate::gameplay_transport::channel_journal::{ChannelJournal, NotRecorded};
 use crate::gameplay_transport::item_view::{
     InventoryItems, SessionItemView, ViewItem, appearance_of, inventory_from_backpack,
 };
-use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use oteryn_protocol_oteryn::item_view::{EquipmentSlot, wire_slot};
 use oteryn_protocol_oteryn::world_object::PotionUtterance;
 use std::sync::{Mutex, PoisonError};
 use tokio::time::Instant;
@@ -590,6 +590,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             class
         };
+        if equipped && self.states.owner_copies.owes_worn(session) {
+            // Its save and that of an equip would both move the revision that memory gave the
+            // gear. The owner saves the equip first.
+            return Turn::NotFromMemory;
+        }
 
         // This use is answered here from now on.
         if states.is_dead(actor) || !states.spell_idle(&runtime, actor, session) {
@@ -816,8 +821,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    /// Domain 9 from memory. The copy has no equipment slots, so the worn items keep the slots
-    /// that `view` shows; when the two do not hold the same items the stored rows decide.
+    /// Domain 9 from memory. The copy has no equipment slots, so the worn items have those of the
+    /// worn copy, and without one they keep the slots that `view` shows; when the two do not hold the same items the stored rows decide.
     pub(in crate::gameplay_transport) async fn inventory_from_memory(
         &self,
         game_session: GameSessionId,
@@ -832,7 +837,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let runtime = self.runtime.lock().await;
             super::super::item_ref_admission::pinned_index(&runtime, self.active_generation)
         };
-        let shown = index.and_then(|index| shown_inventory(&copy, index, view));
+        // An equip in memory is newer than the view.
+        let worn = self.states.owner_copies.worn(game_session);
+        let slot = |item: [u8; 16]| match &worn {
+            Some(worn) => {
+                let mut items = worn.equipment().items.iter();
+                let worn = items.find(|worn| worn.item_instance_id == item)?;
+                wire_slot(worn.slot)
+            }
+            None => view.equipped_slot(&ItemKey::Instance(item)),
+        };
+        let holds = worn.as_ref().map(|worn| worn.equipment().items.len());
+        let shown = index.and_then(|index| shown_inventory(&copy, index, view, (&slot, holds)));
         if let Some(shown) = shown {
             return Remembered::Known(shown);
         }
@@ -900,6 +916,8 @@ fn shown_inventory(
     copy: &ItemUseInventory,
     index: &crate::content::item_ref::ItemDefinitionIndex,
     view: &SessionItemView,
+    // The slot of a worn item, and how many are worn. `None`: as many as `view` shows.
+    (slot, holds): (&dyn Fn([u8; 16]) -> Option<EquipmentSlot>, Option<usize>),
 ) -> Option<InventoryItems> {
     let definition = |definition: &TypedDefinitionRef| {
         super::super::item_ref_admission::definition_ref(index, definition)
@@ -912,7 +930,7 @@ fn shown_inventory(
     if view.equip_drop() {
         for item in &copy.equipment {
             let key = ItemKey::Instance(item.item_instance_id);
-            let slot = view.equipped_slot(&key)?;
+            let slot = slot(item.item_instance_id)?;
             shown.equipment.push((
                 slot,
                 ViewItem {
@@ -928,10 +946,12 @@ fn shown_inventory(
                 },
             ));
         }
-        let worn = EquipmentSlot::ALL
-            .iter()
-            .filter(|slot| view.equipped_item(**slot).is_some())
-            .count();
+        let worn = holds.unwrap_or_else(|| {
+            EquipmentSlot::ALL
+                .iter()
+                .filter(|slot| view.equipped_item(**slot).is_some())
+                .count()
+        });
         if worn != shown.equipment.len() {
             return None;
         }

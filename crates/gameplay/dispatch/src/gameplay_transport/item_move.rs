@@ -754,6 +754,28 @@ fn carried_move(
     })
 }
 
+/// The item that `intent` puts into a slot or takes off, if `view` shows it there. As
+/// [`execute_move`] reads it.
+fn worn_move(
+    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+    count: Option<u32>,
+    view: &SessionItemView,
+) -> Option<EquipmentMove> {
+    let item = view.resolve(intent.source)?;
+    if count.is_some() || !view.equip_drop() || view.is_main_backpack(&item) {
+        return None;
+    }
+    match intent.destination {
+        ItemMoveDestination::Equipment(to) => view
+            .is_backpack_entry(&item)
+            .then_some(EquipmentMove::Equip { item, to }),
+        ItemMoveDestination::MainBackpack => view
+            .equipped_slot(&item)
+            .map(|from| EquipmentMove::Unequip { item, from }),
+        ItemMoveDestination::Container(..) | ItemMoveDestination::Ground(_) => None,
+    }
+}
+
 /// The corpse and its entry that `intent` takes whole into the main backpack, if the open corpse
 /// of `view` shows that entry.
 fn corpse_loot(
@@ -793,6 +815,8 @@ pub(super) async fn move_from_memory<A: FreshAdmissionAuthority>(
         authority
             .loot_from_memory(actor, command, corpse, entry)
             .await?
+    } else if let Some(request) = worn_move(intent, count, view) {
+        authority.equip_from_memory(actor, command, request).await?
     } else {
         let request = carried_move(intent, count, view)?;
         authority.move_from_memory(actor, command, request).await?

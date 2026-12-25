@@ -126,8 +126,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.worn_copy_for(&runtime, &states, actor, session)
     }
 
-    /// The worn equipment for a caller that has changed none of it: the proven copy, else the
-    /// stored rows. A caller that reads after its own write must read the rows, because the
+    /// The worn equipment for a caller that has changed none of it: the proven copy, else a read
+    /// of the stored rows. A caller that reads after its own write must read the rows, because the
     /// copy is dropped when that command ends.
     pub(in crate::gameplay_transport) async fn worn_equipment(
         &self,
@@ -211,6 +211,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .observe_movement_equipment(self.character, self.holder, session, digest)
                 .await
                 .ok()?;
+            let read = copies.worn_read(read);
             let delta = self.equipment_delta(&read, source)?;
             return Some(MovementEquipmentRead {
                 actor,
@@ -297,7 +298,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !copies.unmoved(note) {
                     return Err(Unavailable);
                 }
-                let read = Arc::new(read);
+                let read = Arc::new(copies.worn_read(read));
                 copies.install_worn(note, &read);
                 let delta = self.equipment_delta(&read, source).ok_or(Rejected)?;
                 Ok((read, delta))
