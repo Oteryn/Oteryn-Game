@@ -31,35 +31,6 @@ impl WheelUnread {
     }
 }
 
-#[cfg(test)]
-mod unread_tests {
-    use super::WheelUnread;
-    use crate::durability::{
-        DurabilityError, character_progression::CharacterProgressionError as Error,
-    };
-
-    #[test]
-    fn only_a_busy_database_is_asked_again_at_once() {
-        for (error, unread) in [
-            (
-                Error::Unavailable(DurabilityError::RootNotReady),
-                WheelUnread::Busy,
-            ),
-            (
-                Error::Unavailable(DurabilityError::RootPassDeadlineExceeded),
-                WheelUnread::Busy,
-            ),
-            (
-                Error::Unavailable(DurabilityError::InvalidStoredState),
-                WheelUnread::Refused,
-            ),
-            (Error::AuthorityRejected, WheelUnread::Refused),
-        ] {
-            assert_eq!(WheelUnread::of(&error), unread);
-        }
-    }
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Installs the current Wheel maxima in the live vitals owner. Re-reading current actor
     /// eligibility makes allocation, Premium and level/promotion transitions converge here.
@@ -450,5 +421,34 @@ mod tests {
         assert_eq!(effects.revelation_stages.get("gift_of_life"), Some(&3));
         assert!(effects.life_leech_hundredths_percent > 0);
         assert!(effects.sockets.gem_vessel_nodes > 0);
+    }
+}
+
+#[cfg(test)]
+mod unread_tests {
+    use super::WheelUnread;
+    use crate::durability::{
+        DurabilityError, character_progression::CharacterProgressionError as Error,
+    };
+
+    #[test]
+    fn only_a_busy_database_is_asked_again_at_once() {
+        for (error, unread) in [
+            (
+                Error::Unavailable(DurabilityError::RootNotReady),
+                WheelUnread::Busy,
+            ),
+            (
+                Error::Unavailable(DurabilityError::RootPassDeadlineExceeded),
+                WheelUnread::Busy,
+            ),
+            (
+                Error::Unavailable(DurabilityError::InvalidStoredState),
+                WheelUnread::Refused,
+            ),
+            (Error::AuthorityRejected, WheelUnread::Refused),
+        ] {
+            assert_eq!(WheelUnread::of(&error), unread);
+        }
     }
 }
