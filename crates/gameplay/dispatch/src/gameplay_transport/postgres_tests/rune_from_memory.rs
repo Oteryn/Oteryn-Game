@@ -2,14 +2,16 @@
 //! charge is saved once, with the list.
 use super::death_ml_loss_composed_fixtures::current_fence;
 use super::full_world_support::*;
+use super::house_transfer_fixtures::hold_holder;
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::memory_cast_fixtures::{Owner, prove, read_ground, receipts, store_druid};
 use crate::durability::channel_batch::SaveSession;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::observe_passes;
+use crate::durability::{DurabilityError, HolderBusy, observe_passes};
 use crate::gameplay_transport::channel_journal::RunEnd;
 use crate::gameplay_transport::connection::{UseCommand, UseOutcome};
-use crate::gameplay_transport::rune_use_bridge::CarriedRuneSource;
+use crate::gameplay_transport::rune_use_bridge::{CarriedRuneSource, read_while_busy};
+use crate::gameplay_transport::{SQL_RETRY_UNTIL, detect_parked_command};
 use crate::spell::Vocation;
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_foundation::CancellationToken;
@@ -178,6 +180,80 @@ async fn health(
         .health)
 }
 
+/// The stored rune reads the session, then what is carried. A busy holder on one of these reads
+/// is waited for, and is never the answer that the rune was refused.
+async fn behind_a_busy_holder(
+    h: &Harness,
+    owner: &Owner<'_, '_, '_>,
+    (actor, session, fence): (ExactActorRef, GameSessionId, CurrentCharacterItemFence),
+    caster: EntityRef,
+) -> TestResult {
+    let rune = async || -> TestResult<Option<UseOutcome>> {
+        let intent = UseIntent {
+            target: UseTarget::Item(NonZeroU64::new(1).ok_or("handle")?),
+            use_with: Some(caster),
+            use_with_map_item: None,
+            use_with_position: None,
+        };
+        let command = UseCommand {
+            game_session_id: session,
+            command_id: 3,
+            item_fence: Some(fence),
+        };
+        Ok(owner
+            .use_rune(
+                actor,
+                command,
+                intent,
+                Some(ItemKey::Instance(RUNES)),
+                true,
+                false,
+            )
+            .await)
+    };
+    let casts = receipts(h).await?;
+    let held = hold_holder(&h.root, Duration::from_millis(500))?;
+    // A command without time left is parked, so that its session repeats it.
+    let parked = SQL_RETRY_UNTIL
+        .scope(
+            tokio::time::Instant::now() + Duration::from_millis(50),
+            detect_parked_command(rune()),
+        )
+        .await;
+    assert!(parked.is_err(), "the busy holder became an answer");
+    assert_eq!((stored(h).await?.0, receipts(h).await?), (3, casts));
+    // The same command with its time waits for the holder and is cast.
+    let used = rune().await?.ok_or("the rune has no answer")?;
+    held.await??;
+    assert_eq!(used.disposition, UseDisposition::Committed);
+    assert_eq!((stored(h).await?.0, receipts(h).await?), (2, casts + 1));
+
+    // Each read keeps its own turn, and only a busy holder is repeated.
+    let mut attempts = 0;
+    let read = read_while_busy(&h.root, Some, async || {
+        attempts += 1;
+        if attempts == 1 {
+            Err(DurabilityError::HolderBusy(HolderBusy::for_test()))
+        } else {
+            Ok(attempts)
+        }
+    })
+    .await;
+    assert_eq!(read, Some(2));
+    let mut attempts = 0;
+    let failed = detect_parked_command(read_while_busy(&h.root, Some, async || {
+        attempts += 1;
+        Err::<(), _>(DurabilityError::InvalidStoredState)
+    }))
+    .await;
+    assert!(
+        matches!(failed, Ok(None)),
+        "a real failure is no busy holder"
+    );
+    assert_eq!(attempts, 1);
+    Ok(())
+}
+
 async fn exercise(
     h: &Harness,
     owner: &mut Owner<'_, '_, '_>,
@@ -256,7 +332,7 @@ async fn exercise(
     if !list {
         assert!(rune(owner, 3, item).await?.0.is_none(), "as before");
         assert_eq!(stored(h).await?, (3, 0));
-        return Ok(());
+        return behind_a_busy_holder(h, owner, (actor, session, fence), caster).await;
     }
     let journal = std::sync::Arc::clone(owner.states.journal.get().ok_or("the list is on")?);
     owner.record_positions(&journal).await;
