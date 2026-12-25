@@ -3,8 +3,8 @@
 //! (migration 2858) and whether the target is a current Channel of the same World. The guard
 //! itself only advances inside the fresh admission receipt insert.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::assert_session_fence;
-use super::db::{begin_semantic_transaction, lock_admission_relations};
+use super::character_progression::{assert_session_fence, observe_session_fence};
+use super::db::begin_semantic_transaction;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
@@ -112,35 +112,29 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &record).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
-                        return Ok(None);
-                    }
-                    let row = sqlx::query(PREFLIGHT_SQL)
-                        .bind(fence.character_id.as_bytes().as_slice())
-                        .bind(world.as_slice())
-                        .bind(target.as_ref().map(|t| t.as_slice()))
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    let lock: Option<String> = row.try_get("lock_reason")?;
-                    let status = preflight_status(
-                        row.try_get("cooldown_left_ms")?,
-                        lock.as_deref(),
-                        row.try_get("destination")?,
-                        target.is_some(),
-                    )
-                    .ok_or(DurabilityError::InvalidStoredState)?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Some(status))
-                })
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                if observe_session_fence(tx, &fence, &node).await?.is_err() {
+                    return Ok(None);
+                }
+                let row = sqlx::query(PREFLIGHT_SQL)
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(world.as_slice())
+                    .bind(target.as_ref().map(|t| t.as_slice()))
+                    .fetch_one(&mut **tx)
+                    .await?;
+                let lock: Option<String> = row.try_get("lock_reason")?;
+                let status = preflight_status(
+                    row.try_get("cooldown_left_ms")?,
+                    lock.as_deref(),
+                    row.try_get("destination")?,
+                    target.is_some(),
+                )
+                .ok_or(DurabilityError::InvalidStoredState)?;
+                Ok(Some(status))
             })
-            .await
+        })
+        .await
     }
 
     /// Command 6251: the online count of each current Channel of `world`. `Ok(None)` when the
