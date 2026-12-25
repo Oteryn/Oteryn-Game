@@ -2589,3 +2589,6 @@ async fn lock_equipment_character(
         Some((locked.revision, uuid(account)?))
     })
 }
+#[path = "character_equipment/worn_moves.rs"]
+mod worn_moves;
+pub use worn_moves::WornMoves;

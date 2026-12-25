@@ -347,6 +347,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // A stored cast reads the gear from the rows.
+        if self.states.owes_worn(game_session_id) {
+            self.save_items_of(game_session_id).await;
+            if self.states.owes_worn(game_session_id) {
+                return Some(actor_spell::SpellCastOutcome::rejected());
+            }
+        }
         // Both steps below can wait for a lane that another writer holds. Like the cast's own
         // lane wait, theirs ends with the command's holder window.
         let lane_deadline = crate::gameplay_transport::operation_deadline(

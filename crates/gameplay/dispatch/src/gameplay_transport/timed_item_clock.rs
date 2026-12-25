@@ -538,13 +538,11 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
         let equipment = equipment?;
         let now = clock_ms(self);
-        let Some(mut active_mana_shield) =
-            super::equipment_move::equipment_effects_owner::equipped_mana_shield(
-                &equipment, native,
-            )
-        else {
+        if super::equipment_move::equipment_effects_owner::equipped_mana_shield(&equipment, native)
+            .is_none()
+        {
             return Err(ClockCheckpointError::rejected("equipped mana shield"));
-        };
+        }
         let mut clocks = self.states.timed_items.sessions.lock().await;
         let clock = clocks.entry(session).or_default();
         let held: HashSet<_> = equipment
@@ -782,7 +780,17 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 let clock = clocks
                     .get_mut(&session)
                     .ok_or_else(|| ClockCheckpointError::rejected("worn session"))?;
-                let mut regeneration = regeneration;
+                // An equip from memory may have come since the read.
+                let mut regeneration = if house {
+                    regeneration
+                } else {
+                    let worn = &self.states.owner_copies;
+                    super::equipment_move::equipment_effects_owner::equipped_regeneration(
+                        &worn.wears(session, proficiency_equipment.clone()),
+                        native,
+                    )
+                    .ok_or_else(|| ClockCheckpointError::rejected("worn regeneration"))?
+                };
                 for (id, source) in &retired {
                     let Some(source) = source else {
                         continue;
@@ -859,15 +867,21 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(error) => return Err(error),
             }
-            let Some(active) = super::equipment_move::equipment_effects_owner::equipped_mana_shield(
-                &proficiency_equipment,
-                native,
-            ) else {
-                return Err(ClockCheckpointError::rejected("retired equipment shield"));
-            };
-            active_mana_shield = active;
         }
         let runtime = self.runtime.lock().await;
+        // An equip from memory may have come since the read. It waits for this lock to show.
+        let proficiency_equipment = self
+            .states
+            .owner_copies
+            .wears(session, proficiency_equipment);
+        let Some(active_mana_shield) =
+            super::equipment_move::equipment_effects_owner::equipped_mana_shield(
+                &proficiency_equipment,
+                native,
+            )
+        else {
+            return Err(ClockCheckpointError::rejected("equipped mana shield"));
+        };
         if self
             .install_proficiency_equipment(&runtime, actor, session, &proficiency_equipment)
             .await
@@ -961,7 +975,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .read_movement_equipment(self.character, self.holder, &fence, digest)
             .await?;
         (read.fence() == &fence && read.equipment().content_digest == digest)
-            .then(|| read.equipment().clone())
+            .then(|| {
+                let worn = &self.states.owner_copies;
+                worn.wears(fence.game_session_id, read.equipment().clone())
+            })
             .ok_or_else(|| ClockCheckpointError::rejected("equipment fence changed"))
     }
 

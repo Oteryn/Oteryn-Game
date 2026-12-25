@@ -991,7 +991,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Further use during either write belongs to the next owner pass.
             let mut attempts = 0;
             while let Some(request) = pending {
-                // Imbued items are worn, and no action in memory touches worn items.
+                // Imbued items are worn, and no action in memory touches an imbued item.
                 let writing = self
                     .states
                     .server_item_write(session, Part::Worn, Unsaved::Overtake);

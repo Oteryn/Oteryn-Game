@@ -606,6 +606,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             window.attempt_mut().fence = fresh;
         }
+        if self.states.owes_worn(a.session) {
+            window.park();
+            return;
+        }
         let writing = self.states.server_item_write(
             a.session,
             super::super::owner_copy::Part::Worn,

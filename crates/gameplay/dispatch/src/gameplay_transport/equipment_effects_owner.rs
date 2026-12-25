@@ -952,6 +952,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 if *read.fence() != expected.item_fence() {
                     return Err(());
                 }
+                let read = self.states.owner_copies.worn_read(read);
                 (read.equipment().clone(), expected)
             }
             None => {
@@ -1202,6 +1203,23 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         Some((TimedEquipment(Arc::new(projection)), live))
     }
 
+    /// `effects`, or those of the gear that an equip from memory has put on since their read. The
+    /// caller holds the runtime, and such an equip shows its own effects under it.
+    fn of_worn_now(
+        &self,
+        session: crate::foundation::GameSessionId,
+        effects: AdmissionEffects,
+    ) -> Option<AdmissionEffects> {
+        let worn = &self.states.owner_copies;
+        let now = worn.wears(session, effects.5.clone());
+        if now == effects.5 {
+            return Some(effects);
+        }
+        let native = self.active_generation?.native_gameplay()?;
+        self.project_equipment_effects(session, now, native, effects.6)
+            .ok()
+    }
+
     /// The caller holds the spell lane and runtime; publish equipment before its effects.
     pub(in crate::gameplay_transport) async fn install_admission_suppressions(
         &self,
@@ -1210,6 +1228,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         effects: Option<AdmissionEffects>,
     ) -> Option<()> {
+        let effects = match effects {
+            Some(effects) => Some(self.of_worn_now(session, effects)?),
+            None => None,
+        };
         if let Some((effects, armor, defence, mana_shield, offence, equipment, imbuements)) =
             effects
         {

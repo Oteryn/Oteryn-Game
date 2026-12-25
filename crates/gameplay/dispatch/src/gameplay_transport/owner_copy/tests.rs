@@ -15,6 +15,8 @@ use oteryn_protocol_oteryn::guild_emblem::Emblem;
 
 #[path = "shots_tests.rs"]
 mod shots_tests;
+#[path = "unsaved_worn_tests.rs"]
+mod unsaved_worn_tests;
 
 const OCCURRENCE: [u8; 16] = [3; 16];
 const ITEM: [u8; 16] = [4; 16];
