@@ -47,6 +47,13 @@ where
         return Ok(false);
     }
     let due = tokio::time::Instant::now() + delay.saturating_sub(queued_for);
+    // Nor what memory answered: its receipt comes with the save.
+    if authority
+        .moved_from_memory(session.actor, use_command(session, command.command_id))
+        .await
+    {
+        return Ok(false);
+    }
     // A recovered command may already have committed. Never replace durable truth.
     if !matches!(
         authority

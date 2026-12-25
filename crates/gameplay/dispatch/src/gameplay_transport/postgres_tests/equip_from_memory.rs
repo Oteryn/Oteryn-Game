@@ -3,6 +3,7 @@
 use super::full_world_support::*;
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::memory_cast_fixtures::{Owner, prove};
+use super::worn_gear_fixtures::*;
 use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{observe_passes, with_single_stalled_commit_response};
@@ -11,10 +12,6 @@ use crate::gameplay_transport::item_move::{EquipmentMove, LoopMoveResult};
 use crate::gameplay_transport::owner_copy::Part;
 use oteryn_foundation::CancellationToken;
 use oteryn_protocol_oteryn::item_view::EquipmentSlot;
-
-const STEEL: (u8, &str, i64) = (90, "oteryn:item.tibia.i3351", 20);
-const BRASS: (u8, &str, i64) = (92, "oteryn:item.tibia.i3354", 30);
-const HEAD: i16 = 1;
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -75,94 +72,6 @@ fn scenario(case: Case) -> TestResult {
             cleanup
         }
     )
-}
-
-/// Test-only custody: both helmets in the main backpack.
-async fn seed_helmets(h: &Harness) -> TestResult {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    for (seed, key, ordinal) in [STEEL, BRASS] {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(
-            crate::durability::item_fee_burn::test_support::item(seed, key, "definition-r1", 1),
-        ))
-        .execute(&mut *tx)
-        .await?;
-        let placed = sqlx::query(
-            "INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,\
-             item_instance_id,placement_ordinal,placed_transaction_id) \
-             SELECT character_id,world_id,item_instance_id,encode($2,'hex')::uuid,$3::bigint,\
-             encode($2,'hex')::uuid FROM game_item_container_slots \
-             WHERE character_id=encode($1,'hex')::uuid",
-        )
-        .bind(id(41).as_slice())
-        .bind(id(seed).as_slice())
-        .bind(ordinal)
-        .execute(&mut *tx)
-        .await?;
-        assert_eq!(placed.rows_affected(), 1);
-    }
-    tx.commit().await?;
-    Ok(())
-}
-
-/// Where a stored item is, and its state revision. The place is a slot or a backpack ordinal.
-#[derive(Debug, PartialEq, sqlx::FromRow)]
-struct Stored {
-    slot: Option<i16>,
-    ordinal: Option<i64>,
-    state_revision: i64,
-}
-
-async fn stored(h: &Harness, seed: u8) -> TestResult<Stored> {
-    Ok(sqlx::query_as(
-        "SELECT s.slot, e.placement_ordinal::bigint AS ordinal, \
-                i.state_revision::bigint AS state_revision \
-           FROM game_item_instances i \
-           LEFT JOIN game_character_equipment_slots s USING (item_instance_id) \
-           LEFT JOIN game_item_container_entries e USING (item_instance_id) \
-          WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.lifecycle=1",
-    )
-    .bind(id(seed).as_slice())
-    .fetch_one(&h.pool)
-    .await?)
-}
-
-/// The stored moves of gear and the stored revision of the gear.
-async fn saved(h: &Harness) -> TestResult<(i64, i64)> {
-    Ok(sqlx::query_as(
-        "SELECT (SELECT count(*) FROM game_character_equipment_receipts), revision::bigint \
-           FROM game_character_equipment_state WHERE character_id=encode($1,'hex')::uuid",
-    )
-    .bind(id(41).as_slice())
-    .fetch_one(&h.pool)
-    .await?)
-}
-
-/// What the player has on the head, with its state revision.
-async fn on_head(
-    owner: &Owner<'_, '_, '_>,
-    (actor, session): (ExactActorRef, GameSessionId),
-) -> TestResult<Option<([u8; 16], u64)>> {
-    let worn = owner
-        .worn_equipment(actor, session)
-        .await
-        .ok_or("worn equipment")?;
-    Ok(worn
-        .items
-        .iter()
-        .find(|item| item.slot == 1)
-        .map(|item| (item.item_instance_id, item.state_revision)))
-}
-
-/// The list is on, and what `session` wears may be kept.
-async fn remember(owner: &Owner<'_, '_, '_>, session: GameSessionId) -> TestResult {
-    owner.open_list(true).await.ok_or("a new list")?;
-    prove(owner).await?;
-    // The first sight of the session comes before its copies are read, or it drops them.
-    let _ = owner.states.owner_copies.note(session);
-    prove(owner).await
 }
 
 /// The store draws what a death costs out of the gear that it knows, so the death waits for the

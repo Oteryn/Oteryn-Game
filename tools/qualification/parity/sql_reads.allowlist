@@ -6,7 +6,7 @@ sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/admin_value/staf
 sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:850 game_durability_admission_signing_trust_guards | Admission uses the configured signing trust policy.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier.rs:449 game_atelier_decision_root | Atelier decisions use the configured decision root.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier/actions.rs:51 game_atelier_decision_root | Atelier decisions use the configured decision root.
-sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2475 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
+sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/character_equipment.rs:2483 game_floor_transform_recipes | Floor transforms and expiry use admitted recipes.
 sql-read-20 C1-STATIC crates/gameplay/durability/src/durability/character_proficiency_modification.rs:1140 game_proficiency_shaping_decision_root | Proficiency decisions use the configured decision root.
 sql-read-06 C1-STATIC crates/gameplay/durability/src/durability/character_services/placement.rs:89 game_character_placement_reservations | Placement uses the recorded character reservation.
 sql-read-26 C1-STATIC crates/gameplay/durability/src/durability/character_wheel.rs:1063 game_wheel_ruleset_slot_capacities | Wheel actions use the ruleset slot capacity.

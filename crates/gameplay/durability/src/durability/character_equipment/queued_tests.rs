@@ -316,3 +316,88 @@ fn the_save_refuses_other_places_than_memory_showed() {
         assert!(prepared.ids(ordinal, replaced).is_err());
     }
 }
+
+fn press(key: &str, upgrade_tier: Option<u8>) -> HotkeyPress {
+    HotkeyPress {
+        definition: definition(key),
+        slot: 5,
+        upgrade_tier,
+        carried: true,
+    }
+}
+
+#[test]
+fn a_press_takes_off_the_worn_copy_and_never_the_copy_of_another_tier() {
+    // A spare in the bag changes nothing.
+    let (_, worn) = character(&[(1, "sword")], &[(5, 3, "sword")]);
+    assert_eq!(press("sword", None).worn_match(&worn), Some([3; 16]));
+    assert_eq!(press("sword", Some(0)).worn_match(&worn), Some([3; 16]));
+    assert_eq!(press("sword", Some(2)).worn_match(&worn), None);
+    assert_eq!(press("axe", None).worn_match(&worn), None);
+    let other_hand = character(&[], &[(6, 3, "sword")]).1;
+    assert_eq!(press("sword", None).worn_match(&other_hand), None);
+}
+
+#[test]
+fn a_press_that_chooses_an_item_in_a_bag_has_no_plan() {
+    // The newest entry is the bag, and what lies in it comes before the older sword.
+    let mut before = character(&[(1, "sword"), (6, "bag")], &[]);
+    let nested = BackpackEntry {
+        item: item(7, "sword"),
+        placement_ordinal: 1,
+    };
+    before.0.nested.push(([6; 16], nested));
+    let sword = press("sword", None);
+    assert_eq!(sword.carried_matches(&before.0), [[7; 16], [1; 16]]);
+    assert!(plan(&before, on(7, 5)).is_none());
+    before.0.nested.clear();
+    assert_eq!(sword.carried_matches(&before.0), [[1; 16]]);
+    assert!(plan(&before, on(1, 5)).is_some());
+}
+
+#[test]
+fn only_a_carried_press_uses_the_container_that_the_player_chose() {
+    use super::super::super::character_quick_loot::DurableQuickLootSettings;
+    use oteryn_gameplay_items::quick_loot::{LootCategory, Recipient};
+    let sword = press("sword", None);
+    let mut settings = DurableQuickLootSettings::default();
+    assert!(sword.returns_to(&settings, BAG));
+    settings.unassigned_target = Recipient::Container([6; 16]);
+    assert!(!sword.returns_to(&settings, BAG));
+    let direct = HotkeyPress {
+        carried: false,
+        ..press("sword", None)
+    };
+    assert!(direct.returns_to(&settings, BAG));
+    // The category of equipment comes first, and the main backpack is no other container.
+    let main = Recipient::Container(BAG);
+    settings
+        .category_targets
+        .insert(LootCategory::Equipment, main);
+    assert!(sword.returns_to(&settings, BAG));
+}
+
+#[test]
+fn the_receipt_keeps_the_words_of_a_press() {
+    let resolved = on(1, 5);
+    assert_eq!(
+        press("sword", Some(2)).intent(resolved),
+        EquipmentIntent::Hotkey {
+            definition: definition("sword"),
+            slot: 5,
+            upgrade_tier: Some(2),
+        }
+    );
+    let direct = HotkeyPress {
+        carried: false,
+        ..press("sword", None)
+    };
+    assert_eq!(
+        direct.intent(resolved),
+        EquipmentIntent::HotkeyMove {
+            item: [1; 16],
+            from_slot: None,
+            to_slot: Some(5),
+        }
+    );
+}
