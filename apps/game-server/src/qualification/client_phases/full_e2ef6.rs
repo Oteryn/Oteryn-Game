@@ -33,8 +33,8 @@ const VOCATION: &[&str] = &[
     "underlevel-choice-refused",
     "earned-level-eight",
     "declined-choice-unchanged",
-    "confirmed-first-choice",
-    "second-choice-refused",
+    "tutorial-choice-refused",
+    "level-eight-choice-refused",
     "relog-vocation-xp-level",
 ];
 
@@ -1436,6 +1436,41 @@ async fn earn_level_eight(
     Ok(before)
 }
 
+/// Outside the Newhaven tutorial the vocation cards are not offered and a card is refused.
+async fn tutorial_choice_refused(client: &mut DevClientSession, card: u8) -> TestResult {
+    use oteryn_protocol_oteryn::tutorial_vocation as wire;
+    let offer = character_prep::command_unless_busy(
+        client,
+        wire::CAPABILITY_TUTORIAL_VOCATION_V1,
+        wire::COMMAND_TYPE_TUTORIAL_VOCATION,
+        &[],
+    )
+    .await?;
+    if offer.status != CommandStatus::Accepted
+        || wire::Observation::decode(&offer.payload) != Some(wire::Observation::default())
+    {
+        return Err(format!("vocation cards offered outside the tutorial: {offer:?}").into());
+    }
+    let choice = character_prep::command_unless_busy(
+        client,
+        wire::CAPABILITY_TUTORIAL_VOCATION_V1,
+        wire::COMMAND_TYPE_TUTORIAL_VOCATION,
+        &[card],
+    )
+    .await?;
+    if choice.status != CommandStatus::Rejected
+        || choice.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+    {
+        return Err(format!("vocation card {card} not refused by its rule: {choice:?}").into());
+    }
+    Ok(())
+}
+
+/// The vocation is a required input of character creation (`docs/contracts/
+/// CHARACTER_AUTHORITY_PLATFORM_BOUNDARY.md`), so an admitted character always has one and no
+/// later choice may replace it, below level 8 or at it. The accepted first choice of a character
+/// without a vocation has no client path; the PostgreSQL case
+/// `oressa_confirmed_choice_relog_postgres` covers it.
 async fn first_vocation(
     row: &mut Row,
     clients: &SeamClients<'_>,
@@ -1444,52 +1479,63 @@ async fn first_vocation(
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult {
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::{Ok as Accepted, Rejected};
+    use oteryn_protocol_oteryn::tutorial_vocation::VOCATIONS;
     let mut client = connect_world(clients, 0xe5).await?;
     let result: TestResult = async {
         let initial = progress(&mut client).await?;
-        assert_build(&mut client, initial, "no vocation").await?;
         if initial.1 >= 8 {
             return Err(format!("underlevel refusal prerequisite blocked: ordinary character already level {}; no level reset permitted", initial.1).into());
         }
+        let look = self_look(&mut client).await?;
+        let vocation = VOCATIONS
+            .into_iter()
+            .find(|name| look == format!("You see yourself (Level {}, {name}).", initial.1))
+            .ok_or_else(|| format!("created character has no base vocation: {look}"))?;
+        // Any other vocation: a choice that took effect would show in the next look.
+        let (card, other) = (1_u8..)
+            .zip(VOCATIONS)
+            .find(|(_, name)| *name != vocation)
+            .ok_or("no other vocation")?;
+        let question = format!("Do you wish to become a {other}? Say yes to confirm, or no to reconsider.");
         let npc = approach_oressa(&mut client, world, npcs).await?;
         oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
         row.pass("oressa-reachable", npc);
         oressa_talk(&mut client, npc, "yes", Rejected, "Choose a vocation before confirming.").await?;
-        assert_build(&mut client, initial, "no vocation").await?;
+        assert_build(&mut client, initial, vocation).await?;
         row.pass("unquoted-confirmation-refused", initial);
-        oressa_talk(&mut client, npc, "knight", Accepted, "Do you wish to become a knight? Say yes to confirm, or no to reconsider.").await?;
+        oressa_talk(&mut client, npc, other, Accepted, &question).await?;
         oressa_talk(&mut client, npc, "yes", Rejected, "Reach level 8 before making your first vocation choice.").await?;
-        assert_build(&mut client, initial, "no vocation").await?;
+        assert_build(&mut client, initial, vocation).await?;
         row.pass("underlevel-choice-refused", initial);
 
         // A refused confirmed choice remains in the per-session conversation.
         // Fresh admission clears it and also verifies the refusal was durable.
         relog(&mut client, clients, 0xe6).await?;
-        assert_build(&mut client, initial, "no vocation").await?;
+        assert_build(&mut client, initial, vocation).await?;
 
         let earned = earn_level_eight(&mut client, world, spawns).await?;
-        assert_build(&mut client, earned, "no vocation").await?;
+        assert_build(&mut client, earned, vocation).await?;
         row.pass("earned-level-eight", earned);
         let npc = approach_oressa(&mut client, world, npcs).await?;
         oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
-        oressa_talk(&mut client, npc, "knight", Accepted, "Do you wish to become a knight? Say yes to confirm, or no to reconsider.").await?;
-        assert_build(&mut client, earned, "no vocation").await?;
+        oressa_talk(&mut client, npc, other, Accepted, &question).await?;
+        assert_build(&mut client, earned, vocation).await?;
         oressa_talk(&mut client, npc, "no", Accepted, "Take your time before choosing your vocation.").await?;
         oressa_talk(&mut client, npc, "yes", Rejected, "Choose a vocation before confirming.").await?;
-        assert_build(&mut client, earned, "no vocation").await?;
+        assert_build(&mut client, earned, vocation).await?;
         row.pass("declined-choice-unchanged", earned);
-        oressa_talk(&mut client, npc, "knight", Accepted, "Do you wish to become a knight? Say yes to confirm, or no to reconsider.").await?;
-        oressa_talk(&mut client, npc, "yes", Accepted, "Your vocation is now knight.").await?;
-        assert_build(&mut client, earned, "knight").await?;
-        row.pass("confirmed-first-choice", earned);
-        oressa_talk(&mut client, npc, "hi", Accepted, "Welcome. Ask about a vocation when you are ready to choose.").await?;
-        oressa_talk(&mut client, npc, "druid", Accepted, "Do you wish to become a druid? Say yes to confirm, or no to reconsider.").await?;
+        tutorial_choice_refused(&mut client, card).await?;
+        assert_build(&mut client, earned, vocation).await?;
+        row.pass("tutorial-choice-refused", (card, other));
+        // The level is reached, so only the vocation that the character already has refuses this.
+        // The server answers both causes with the same line.
+        oressa_talk(&mut client, npc, other, Accepted, &question).await?;
         oressa_talk(&mut client, npc, "yes", Rejected, "Reach level 8 before making your first vocation choice.").await?;
-        assert_build(&mut client, earned, "knight").await?;
-        row.pass("second-choice-refused", earned);
+        assert_build(&mut client, earned, vocation).await?;
+        row.pass("level-eight-choice-refused", earned);
         relog(&mut client, clients, 0xe7).await?;
-        assert_build(&mut client, earned, "knight").await?;
-        row.pass("relog-vocation-xp-level", earned);
+        assert_build(&mut client, earned, vocation).await?;
+        row.pass("relog-vocation-xp-level", (vocation, earned));
         Ok(())
     }.await;
     let cleanup = return_and_release(&mut client, Slot::shared(clients, "S16a"), world).await;
@@ -2522,7 +2568,7 @@ async fn item_loss(
         let bag = dropped.ok_or_else(|| format!("lost original backpack is in no container on the death tile: {ground:?}"))?;
         // A bag inside a corpse opens only after it is taken out.
         let taken = client.move_item(&items::ItemMoveIntent { source: bag.handle, destination: items::ItemMoveDestination::MainBackpack }).await?;
-        if taken.outcome != items::ItemMoveOutcome::Moved { return Err(format!("lost bag was not taken from the corpse: {taken:?}").into()); }
+        if taken.outcome != items::ItemMoveOutcome::Moved { return Err(format!("lost bag was not taken from the corpse: {taken:?} bag={bag:?} own_position={:?} corpse_position={encounter:?} carried={:?}", client.world_spatial().actor_position, client.inventory()).into()); }
         let recovered = wait_inventory(&mut client, |view| view.entries.iter().any(|item| item.item_definition_ref == bag.item_definition_ref), "lost bag did not reach the inventory").await?;
         let bag = recovered.entries.iter().find(|item| item.item_definition_ref == bag.item_definition_ref).ok_or("recovered bag disappeared")?;
         let entries = opened_container(&mut client, bag.handle).await?.ok_or("lost bag native open refused")?;
