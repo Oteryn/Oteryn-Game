@@ -8314,13 +8314,22 @@ type StoredForge = Vec<(Option<String>, serde_json::Value, Option<i16>)>;
 
 impl ForgeClient {
     async fn experience(&mut self) -> TestResult<u64> {
-        let reply = self
-            .gated_command(
-                199,
-                character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-                &[character::CharacterTab::GeneralStats as u8, 0, 0, 50],
-            )
-            .await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let reply = loop {
+            let reply = self
+                .gated_command(
+                    199,
+                    character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+                    &[character::CharacterTab::GeneralStats as u8, 0, 0, 50],
+                )
+                .await?;
+            if !character_prep::is_busy_refusal(reply.status, &reply.payload)
+                || tokio::time::Instant::now() >= deadline
+            {
+                break reply;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        };
         if reply.status != CommandStatus::Accepted
             || reply.payload.first() != Some(&(character::CharacterTab::GeneralStats as u8))
         {
