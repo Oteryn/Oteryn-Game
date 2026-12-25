@@ -6,6 +6,10 @@ name: PR PostgreSQL harness
 # Archive-affine partitions can start as soon as their archive is ready.
 # heavy-gate verifies the full inventory and worker matrix before passing.
 #
+# A PR into staging runs none of this by default. The test-pg label runs the
+# PostgreSQL harness on it and test-node runs Node boot and Server Seam, on every
+# push while the label is set (owner 2026-12-25). heavy-gate is only for main.
+#
 # OTERYN_SELF_HOSTED_PG=on runs all selected partitions on Molehill; split runs
 # partitions 1-4 on Molehill and the rest on ubuntu-24.04. Off or unset runs all
 # partitions hosted. auto and auto-split act as on and split only while the
@@ -21,6 +25,7 @@ on:
   pull_request:
     branches:
       - main
+      - staging
     # Drafts are still being authored; the harness runs once the PR is ready.
     # `edited` covers a retarget into main (staging -> main); other edits only
     # mirror the latest heavy-gate of the head.
@@ -39,7 +44,9 @@ concurrency:
 jobs:
   unlabelled_scope:
     name: Check whether PostgreSQL coverage is required
-    if: github.event.pull_request.draft || !contains(github.event.pull_request.labels.*.name, 'heavy-tests')
+    if: >-
+      github.event.pull_request.base.ref == 'main'
+      && (github.event.pull_request.draft || !contains(github.event.pull_request.labels.*.name, 'heavy-tests'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -75,8 +82,11 @@ jobs:
     # Ready, labelled heads run the harness on pushes, retargets and label addition.
     if: >-
       github.event.pull_request.draft == false
-      && contains(github.event.pull_request.labels.*.name, 'heavy-tests')
-      && github.event.action != 'unlabeled' && (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests')
+      && ((github.event.pull_request.base.ref == 'main' && contains(github.event.pull_request.labels.*.name, 'heavy-tests')
+      && (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests'))
+      || (github.event.pull_request.base.ref == 'staging' && contains(github.event.pull_request.labels.*.name, 'test-pg')
+      && (github.event.action != 'labeled' || github.event.label.name == 'test-pg')))
+      && github.event.action != 'unlabeled'
       && (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -375,6 +385,7 @@ jobs:
   # the same journeys and rows as one run.sh, split over hosted machines.
   physical_scope:
     name: PR heavy / Physical server qualification scope
+    if: github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -421,9 +432,14 @@ jobs:
     # Only real events qualify the head. Other label events and title/body edits
     # reuse the exact-head verdict in heavy-gate: a second qualification would
     # outlast the real run's reconcile wait and turn the head red.
+    # On a PR into staging the test-node label asks for it instead of the paths.
     if: >-
-      needs.physical_scope.outputs.required == 'true'
-      && (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests')
+      !cancelled()
+      && ((needs.physical_scope.outputs.required == 'true'
+      && (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests'))
+      || (github.event.pull_request.base.ref == 'staging' && github.event.pull_request.draft == false
+      && contains(github.event.pull_request.labels.*.name, 'test-node')
+      && github.event.action != 'unlabeled' && (github.event.action != 'labeled' || github.event.label.name == 'test-node')))
       && (github.event.action != 'edited' || github.event.changes.base != null)
     uses: ./.github/workflows/node-boot-qualification.yml
     permissions:
@@ -807,10 +823,12 @@ jobs:
   # If this head already has a passing non-heavy heavy-gate, that stale success
   # stays visible until the real run finishes. Do not enable auto-merge in that
   # window; wait for the real run or push after labelling.
+  # On a PR into staging both gate jobs skip under another name: a skipped check
+  # named heavy-gate would satisfy the rule of main for a head shared with such a PR.
   heavy_gate:
-    name: heavy-gate
+    name: ${{ github.event.pull_request.base.ref == 'main' && 'heavy-gate' || 'heavy tests (staging, no gate)' }}
     needs: [prepare, archive_lanes, legacy_harness, unlabelled_scope, physical_scope, physical_qualification]
-    if: always()
+    if: always() && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1051,9 +1069,9 @@ jobs:
   # waits until every other run of this workflow on the head has finished.
   # It always runs: a skipped heavy-gate check must never follow a failed one.
   heavy_gate_reconcile:
-    name: heavy-gate
+    name: ${{ github.event.pull_request.base.ref == 'main' && 'heavy-gate' || 'heavy tests (staging, no gate)' }}
     needs: [prepare, heavy_gate]
-    if: always()
+    if: always() && github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
