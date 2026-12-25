@@ -17,7 +17,8 @@ use crate::gameplay_transport::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-/// Run the production worker until Platform holds this many receipts.
+/// Run the production worker until Platform holds this many receipts and every one is
+/// acknowledged. A worker stopped between the two legally sends the receipt again.
 async fn outbox(
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -28,13 +29,23 @@ async fn outbox(
         while platform.receipts().len() < receipts {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+        while sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM game_store_service_receipts
+             WHERE acknowledged_at IS NULL)",
+        )
+        .fetch_one(&h.pool)
+        .await?
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        TestResult::Ok(())
     };
     tokio::select! {
         () = run_store_receipt_outbox(&h.root, authority, platform.client()) => {
             Err("Store worker exited".into())
         }
         result = tokio::time::timeout(Duration::from_secs(20), published) => {
-            Ok(result.map_err(|_| format!("Store worker: {:?}", platform.receipts()))?)
+            result.map_err(|_| format!("Store worker: {:?}", platform.receipts()))?
         }
     }
 }

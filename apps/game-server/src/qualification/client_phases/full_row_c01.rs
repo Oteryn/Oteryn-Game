@@ -151,6 +151,36 @@ fn target_died(client: &DevClientSession, creature: EntityRef) -> bool {
     })
 }
 
+/// Where the player, the held creature and every other adjacent creature stand. It tells a held
+/// creature that left the player's side from an adjacent one that does not fight.
+fn surroundings(client: &DevClientSession, creature: EntityRef) -> String {
+    let here = client.world_spatial().actor_position;
+    let mut held = "absent".to_owned();
+    let mut others = Vec::new();
+    for entry in client.world_entities().into_iter().flat_map(|view| view.iter()) {
+        let at = entry.position;
+        let gap = at.x.abs_diff(here.x).max(at.y.abs_diff(here.y));
+        let shown = format!(
+            "{:032x}/{}@{},{},{} {:?}",
+            u128::from_be_bytes(entry.entity.identity),
+            entry.entity.generation,
+            at.x,
+            at.y,
+            at.floor,
+            entry.detail
+        );
+        if entry.entity == creature {
+            held = format!("{shown} gap={gap}");
+        } else if entry.kind == EntityKind::Creature && at.floor == here.floor && gap <= 1 {
+            others.push(shown);
+        }
+    }
+    format!(
+        "player={},{},{} held=[{held}] other-adjacent={others:?}",
+        here.x, here.y, here.floor
+    )
+}
+
 /// `None`: the creature died before the mode was proven, so the player needs another one.
 /// The first value is the damage the creature dealt; zero when the armor blocked every bite.
 async fn mode_attack(
@@ -231,7 +261,7 @@ async fn mode_attack(
             return Err("step=attack observed=no-target-delta need=accepted-target-delta".into());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step=damage observed=target:{target_damage}/incoming:{attributed:?}/blocked:{} left_hand_ref_and_count={:?} right_hand_ref_and_count={:?} need=both-damage-deltas", armor_block.seen, swing_hands[0], swing_hands[1]).into());
+            return Err(format!("step=damage observed=target:{target_damage}/incoming:{attributed:?}/blocked:{} attack-sent:{}/targeted:{targeted} {} left_hand_ref_and_count={:?} right_hand_ref_and_count={:?} need=both-damage-deltas", armor_block.seen, attacking.is_some(), surroundings(client, creature), swing_hands[0], swing_hands[1]).into());
         }
     }
     let ending_hp = client.actor_vitals().ok_or("step=armor observed=post-vitals-absent")?.health;

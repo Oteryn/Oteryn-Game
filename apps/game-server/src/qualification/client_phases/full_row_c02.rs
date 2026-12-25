@@ -654,6 +654,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let wand_xp = finish_kill(&mut client, wand_xp_before, "wand").await?;
     row.pass(3, (wand_hit, wand_xp));
     let old = client.join_snapshot().game_session_id;
+    let wand_xp = retreat_with_final_xp(&mut client, world, wand_xp).await?;
     full_row_s15b::retreat_and_logout(&mut client, world).await?;
     let expected_mana = client.actor_vitals().ok_or("logout-vitals-absent")?.mana;
     drop(client);
@@ -697,6 +698,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let rod_xp = finish_kill(&mut client, rod_xp_before, "rod").await?;
     row.pass(4, (rod_hit, rod_xp));
     let old = client.join_snapshot().game_session_id;
+    let rod_xp = retreat_with_final_xp(&mut client, world, rod_xp).await?;
     full_row_s15b::retreat_and_logout(&mut client, world).await?;
     let expected_mana = client
         .actor_vitals()
@@ -765,6 +767,21 @@ async fn require_eligible_druid(client: &mut DevClientSession) -> TestResult {
 async fn experience(client: &mut DevClientSession) -> TestResult<u64> {
     let (stats, _) = general_stats(client).await?;
     Ok(stats.experience)
+}
+
+/// Walks to the protection zone and reads the XP the logout must store. The way out may kill
+/// a rat that blocks it, so the XP of the proven kill is only a lower bound here.
+async fn retreat_with_final_xp(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    kill_xp: u64,
+) -> TestResult<u64> {
+    full_row_s15b::retreat_to_protection_zone(client, world).await?;
+    let xp = experience(client).await?;
+    if xp < kill_xp {
+        return Err(format!("xp-lost-before-logout:xp={kill_xp}->{xp}").into());
+    }
+    Ok(xp)
 }
 
 async fn finish_kill(client: &mut DevClientSession, before: u64, weapon: &str) -> TestResult<u64> {
