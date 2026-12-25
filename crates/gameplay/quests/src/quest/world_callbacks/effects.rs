@@ -375,6 +375,24 @@ pub struct CallbackEffects {
     /// Alternative Use rows of one source, told apart by disjoint stored values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub storage_branch: bool,
+    /// Starts the endurance trial of the entered room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endurance: Option<super::Endurance>,
+    /// The player must have passed this endurance trial in the current session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_endurance: Option<String>,
+    /// Starts the shooting lane of the entered tile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_range: Option<super::TargetRange>,
+    /// Needs this target in the user's own lane and takes it down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_hit: Option<super::TargetHit>,
+    /// This row is one drawn outcome of its source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chance_band: Option<super::ChanceBand>,
+    /// Life and mana the committed Use gives to or takes from its player.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vitals: Option<super::PlayerVitals>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timed_swap: Option<super::TimedSwap>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

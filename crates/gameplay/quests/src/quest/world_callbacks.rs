@@ -84,6 +84,10 @@ pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
+mod endurance;
+pub use endurance::{BEAT_SECONDS, Endurance, EnduranceArea, EnduranceMessage};
+#[cfg(test)]
+mod endurance_tests;
 pub mod escort;
 pub mod event_minigames;
 mod feaster_routes;
@@ -91,6 +95,10 @@ pub mod ground;
 pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
+mod harm;
+pub use harm::{ChanceBand, Harm, HarmElement, PlayerVitals};
+#[cfg(test)]
+mod harm_tests;
 #[cfg(test)]
 mod ice_islands_tests;
 mod imported_explore;
@@ -138,6 +146,10 @@ pub mod survey;
 pub mod timira_chest;
 pub mod timira_group;
 pub mod timira_water;
+mod target_range;
+pub use target_range::{TARGETS, TargetHit, TargetRange};
+#[cfg(test)]
+mod target_range_tests;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
@@ -1759,6 +1771,8 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     }
     let mut keys = BTreeSet::new();
     validate_definition_targets(callbacks)?;
+    endurance::check_registry(callbacks)?;
+    target_range::check_registry(callbacks)?;
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
     let mut startup_targets = BTreeSet::new();
     for callback in callbacks {
@@ -1879,6 +1893,8 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     && !separate_mounds
                     && !distinct_live_appearances
                     && !random_outcome::paired(peer, callback)
+                    && !harm::separate_bands(peer, callback)
+                    && !target_range::separate_targets(peer, callback)
                     && !phase::exclusive(peer, callback)
                     && !civic_alternatives(peer, callback)
                     && !phase::disjoint(peer, callback)
@@ -2244,6 +2260,9 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !endurance::valid(callback)
+            || !harm::valid(callback)
+            || !target_range::valid(callback)
             || !puzzle::valid(callback)
             || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
             || !state_operations::valid(callback)

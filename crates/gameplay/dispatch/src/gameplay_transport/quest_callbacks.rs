@@ -29,6 +29,7 @@ mod dreamer_carrot;
 mod dreamer_puzzles;
 mod effects;
 mod encounter;
+mod endurance;
 pub(super) use encounter::room_contains;
 pub(super) mod erayo;
 mod execute;
@@ -70,6 +71,7 @@ mod soul_war_reward;
 mod source_transforms;
 pub(super) mod startup_transforms;
 mod survey;
+mod target_range;
 pub(super) mod temporary_portal;
 pub(super) mod threatened_dreams;
 mod timed_encounter;
@@ -77,6 +79,7 @@ mod timed_passages;
 pub(super) mod timira;
 mod timira_bonus;
 mod vintage;
+pub(super) mod vitals;
 mod wave;
 
 use super::paced_movement::underwater_drown::underwater;
@@ -191,6 +194,8 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
+    endurance: std::sync::Mutex<endurance::Trials>,
+    target_lanes: std::sync::Mutex<target_range::Lanes>,
     shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     gong: std::sync::Mutex<make_believe::GongPulses>,
     source_boss_parties: std::sync::Arc<court_warlock::PublishingParties>,
@@ -2517,6 +2522,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some_and(|range| range.contains(&sample))
             });
             if selected.len() != 1 {
+                return Some(UseOutcome::rejected());
+            }
+        }
+        if selected
+            .iter()
+            .any(|callback| callback.effects.target_hit.is_some())
+        {
+            self.states
+                .quest_callbacks
+                .keep_raised_targets(command.game_session_id, &mut selected);
+            if selected.is_empty() {
+                return Some(UseOutcome::rejected());
+            }
+        }
+        if selected
+            .iter()
+            .any(|callback| callback.effects.chance_band.is_some())
+        {
+            let runtime = self.runtime.lock().await;
+            vitals::choose_band(
+                &runtime,
+                &mut selected,
+                (command.game_session_id, command.command_id),
+                resolved.placement_key,
+            );
+            if selected.is_empty() {
                 return Some(UseOutcome::rejected());
             }
         }
