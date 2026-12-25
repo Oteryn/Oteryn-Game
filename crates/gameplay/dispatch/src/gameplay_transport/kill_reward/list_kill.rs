@@ -82,7 +82,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             entry.facts.death.runtime_scope(),
             crate::foundation::RuntimeScopeRefV1::Channel { .. }
         );
-        let own = principal.character == self.fence.character_id
+        let own = principal.character.as_bytes() == self.fence.character_id.as_bytes()
             && principal.session == self.fence.game_session_id
             && principal.lease_generation == self.fence.character_lease_generation
             && entry.facts.top_damage_character == principal.character;

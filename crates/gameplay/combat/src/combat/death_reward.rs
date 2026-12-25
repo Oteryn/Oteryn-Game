@@ -411,7 +411,9 @@ impl KillCorpse<'_> {
         let plan = plan_creature_loot(loot_plan_seed(death), table_ref, table)
             .map_err(CombatDeathRewardLootError::Plan)?;
         check_plan(&plan, inflight_before_this_death)?;
-        let owner = self.facts.top_damage_character;
+        let owner =
+            crate::domain::CharacterId::from_bytes(*self.facts.top_damage_character.as_bytes())
+                .map_err(|_| CombatDeathRewardLootError::Corpse(ItemMintError::InvalidInput))?;
         let mut planned = PlannedKillCorpse::new(self.request()?, owner, room, new_id)
             .map_err(CombatDeathRewardLootError::Corpse)?;
         let corpse = planned.corpse();
