@@ -1508,7 +1508,7 @@ async fn tutorial_choice_refused(client: &mut DevClientSession, card: u8) -> Tes
     )
     .await?;
     if choice.status != CommandStatus::Rejected
-        || choice.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+        || character_prep::is_busy_refusal(choice.status, &choice.payload)
     {
         return Err(format!("vocation card {card} not refused by its rule: {choice:?}").into());
     }
@@ -1787,9 +1787,32 @@ async fn place(
     logout(client).await?;
     character_prep::place_released_character(slot.clients, slot.index, slot.row, at, purpose)
         .await?;
+    // The state that the logout ended with: a monster can kill the character until then.
+    let left = client.actor_vitals().copied();
+    let died =
+        left.is_some_and(|vitals| vitals.health == 0 || vitals.death_occurrence_id.is_some());
     *client = connect_character(slot.clients, 0xd5, slot.index).await?;
-    if tile(client.world_spatial().actor_position)? != at {
-        return Err(format!("{} admission did not restore fixture tile {at:?}", slot.row).into());
+    let mut entered = tile(client.world_spatial().actor_position)?;
+    if entered != at && died {
+        // Server rule: a character that left dead respawns at its home temple at the next login,
+        // whatever its saved tile (composed_admission/first_entry.rs, `AdmissionPosition::Respawn`).
+        // That login has used up the respawn, so the placement counts from here.
+        evidence(&format!(
+            "FIXTURE_PLACEMENT row={} purpose={purpose} died-before-logout respawned={entered:?}, placed again",
+            slot.row
+        ));
+        logout(client).await?;
+        character_prep::place_released_character(slot.clients, slot.index, slot.row, at, purpose)
+            .await?;
+        *client = connect_character(slot.clients, 0xd5, slot.index).await?;
+        entered = tile(client.world_spatial().actor_position)?;
+    }
+    if entered != at {
+        return Err(format!(
+            "{} admission did not restore fixture tile {at:?}: entered={entered:?} purpose={purpose} vitals-at-logout={left:?}",
+            slot.row
+        )
+        .into());
     }
     Ok(())
 }

@@ -608,9 +608,7 @@ async fn use_rune(
         let reply = client.session_mut().world_context_use(&payload).await?;
         // A busy server refuses the USE without spending the rune: press it again, as a player
         // does. Any other refusal is returned as it came.
-        if reply.status == CommandStatus::Rejected
-            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
-        {
+        if character_prep::is_busy_refusal(reply.status, &reply.payload) {
             if tokio::time::Instant::now() >= deadline {
                 return Err(format!("rune USE still busy after 10 s: {reply:?}").into());
             }

@@ -254,8 +254,7 @@ pub(super) async fn use_unless_busy(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         let reply = client.session_mut().world_context_use(payload).await?;
-        let busy = reply.status == CommandStatus::Rejected
-            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        let busy = character_prep::is_busy_refusal(reply.status, &reply.payload);
         if !busy {
             let disposition = crate::qualification::decode_use_reply(&reply.payload)
                 .map_err(|error| format!("USE reply {reply:?}: {error}"))?;

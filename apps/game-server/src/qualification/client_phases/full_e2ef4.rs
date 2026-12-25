@@ -2710,8 +2710,7 @@ async fn party(
         let started = tokio::time::Instant::now();
         let reply = loop {
             let reply = runtime::send(client.session_mut(), &command).await?;
-            let busy = reply.status == CommandStatus::Rejected
-                && reply.operation == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+            let busy = character_prep::is_busy_refusal(reply.status, &reply.operation);
             if !busy || started.elapsed() >= Duration::from_secs(15) {
                 let operation = runtime::party::decode_party_result(&reply.operation)
                     .map_err(|e| format!("party operation: {:?} {e:?}", reply.status))?;
@@ -3157,7 +3156,7 @@ async fn war_act(
             Ok(Some(result.war))
         }
         CommandStatus::Rejected
-            if reply.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL =>
+            if !character_prep::is_busy_refusal(reply.status, &reply.payload) =>
         {
             Ok(None)
         }

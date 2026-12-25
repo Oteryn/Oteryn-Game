@@ -213,8 +213,7 @@ async fn tab(client: &mut DevClientSession, tab: CharacterTab) -> TestResult<com
             .session_mut()
             .gated_command(command.capability, command.kind, &command.payload)
             .await?;
-        if response.status != CommandStatus::Rejected
-            || response.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+        if !character_prep::is_busy_refusal(response.status, &response.payload)
             || tokio::time::Instant::now() >= deadline
         {
             break response;
@@ -500,9 +499,7 @@ async fn press_equip(
         )
         .await?;
     // A busy durable owner refuses the press before dispatch; the caller sends it again.
-    if reply.status == CommandStatus::Rejected
-        && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
-    {
+    if character_prep::is_busy_refusal(reply.status, &reply.payload) {
         return Ok((reply.status, items::ItemMoveOutcome::Rejected));
     }
     let detailed = client
