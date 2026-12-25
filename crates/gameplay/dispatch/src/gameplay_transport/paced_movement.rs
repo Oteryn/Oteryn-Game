@@ -658,6 +658,19 @@ pub(super) fn unmoved_step_at_deadline() -> (StepOutcome, Option<Duration>) {
     step_at_deadline(None)
 }
 
+/// Whether a step whose read another owner overtook reads again: at once the first time, and
+/// behind the backoff when owners keep overtaking it.
+async fn repeats_overtaken_read(
+    retry: &AdmissionRetryBudget<'_>,
+    overtaken_before: &mut bool,
+) -> bool {
+    if std::mem::replace(overtaken_before, true) {
+        retry.retries_changed_snapshot().await
+    } else {
+        retry.repeats_changed_snapshot_at_once()
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn ordinary_paced_step(
         &self,
@@ -671,6 +684,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut moved = None;
         let result = within_operation(deadline, async {
             let mut retry = None;
+            let mut overtaken = false;
             let mut expected = expected;
             let mut expected_generation = None;
             loop {
@@ -695,7 +709,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if moved.is_some() {
                     return result;
                 }
-                if !retry.retries_changed_snapshot().await {
+                if !repeats_overtaken_read(retry, &mut overtaken).await {
                     // Other owners overtook every read: the tile itself refused nothing.
                     return step_at_deadline(None);
                 }
@@ -2382,4 +2396,21 @@ async fn a_step_out_of_time_is_parked_so_an_autowalk_repeats_it() {
         ),
         "a committed step must never repeat"
     );
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn the_first_overtaken_read_repeats_at_once_and_later_ones_back_off() {
+    let retry = AdmissionRetryBudget::for_command_with_optional_root(None);
+    let started = tokio::time::Instant::now();
+    let mut overtaken = false;
+    assert!(repeats_overtaken_read(&retry, &mut overtaken).await);
+    assert_eq!(started.elapsed(), Duration::ZERO, "nothing to wait for");
+    assert!(repeats_overtaken_read(&retry, &mut overtaken).await);
+    assert_eq!(started.elapsed(), retry.backoff);
+    // The window of the step still ends it, the first repeat included.
+    while repeats_overtaken_read(&retry, &mut overtaken).await {}
+    assert!(started.elapsed() <= super::COMMAND_HOLDER_WINDOW);
+    tokio::time::sleep(super::COMMAND_HOLDER_WINDOW).await;
+    assert!(!repeats_overtaken_read(&retry, &mut false).await);
 }

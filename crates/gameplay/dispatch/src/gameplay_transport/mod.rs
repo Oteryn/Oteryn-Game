@@ -2399,6 +2399,18 @@ impl<'r> AdmissionRetryBudget<'r> {
         self.retries_observation().await
     }
 
+    /// [`Self::retries_changed_snapshot`] without the backoff, for the first fresh read. The
+    /// change it lost to is complete, so there is nothing to wait for yet.
+    fn repeats_changed_snapshot_at_once(&self) -> bool {
+        if crate::durability::holder_wait_forbidden() {
+            return false;
+        }
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        tokio::time::Instant::now() < self.deadline
+    }
+
     async fn retries_observation(&self) -> bool {
         if let Some(Some(waiter)) = self.waiter.get() {
             waiter.stop_waiting();
