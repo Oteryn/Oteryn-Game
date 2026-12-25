@@ -678,16 +678,25 @@ QUEST_SHOP_REGISTRIES = (
 
 
 # Capture merchants left without a plain gold shop, each with its reason.
-_ORDER = "order NPC: whether it trades only with members is unverified"
-_MAIL = "mail shop: parcel and letter have two capture prices, only the label would sell"
+# BR Parcel 433364 and Letter 433362 confirm both Postman tiers. The shop
+# registry admits one price per item and direction (quest_shops.rs:122).
+_MAIL = "Postman completion changes parcel 15 to 10 and letter 8 to 5; no tiered price support"
 CAPTURE_SHOP_HELD = {
-    "gerib": _MAIL,
-    "jondrin": "the necrometer is quest gated (qengine_rewards.py, dark_offer)",
+    "ash_sentry": "no NPC declaration or Blood Cinder balance; four pillars unlock stock (BR 451699)",
+    "cillia": "Sunday exhibition only (BR 386433); D13 excludes an always-open replica shop",
+    "gerib": _MAIL + "; Paradise Lost access also required (BR 398199)",
+    "grizzly_adams": "Paw and Fur ranks own stock; no rank for trophies at items.jsonl:4834-4836,4872",
+    "hireling": "house trader upgrade uses the Hireling catalogue, no static NPC (BR 429305)",
+    "jondrin": "Dark Trails grants the necrometer; replacement gate unknown (qengine_rewards.py:2057-2080)",
+    "jorge": "questpc7 tokens programme gates souvenir exchanges; plain token trade bypasses it",
     "kaya": _MAIL,
     "lokur": _MAIL,
-    "smaralda": "the scum bag is a quest delivery (authored-pirate-torch)",
-    "the_bone_master": _ORDER,
-    "the_dream_master": _ORDER,
+    "minzy": "Favour is a balance, not an item currency (BR 408078, items.jsonl:45-50)",
+    "proprietor_piers": "Event Points have no settlement item (items.jsonl:6238-6296)",
+    "ruprecht": "Christmas token exchanges use token_exchanges.py; no profile for 55891",
+    "smaralda": "event quest grants the scum bag; replacement eligibility unknown (BR 427271)",
+    "theodora": "Theons have no settlement item (items.jsonl:4441-4462)",
+    "tik_hi_tak_he": "trust points are a quest balance (BR 454017, items.jsonl:4243,4255-4260)",
 }
 
 
@@ -718,6 +727,22 @@ def shop_held_npcs(root):
         keys += [s["npc"] for s in json.loads((root / relative).read_bytes())["shops"]]
     held.update(npc_name(key.removeprefix("oteryn:npc.")) for key in keys)
     return held
+
+
+def add_trade_service(declarations, npc, key):
+    identity = {"key": key, "revision": "definition-r1"}
+    service = {"kind": "Service", "identity": identity, "offers": [], "fields": []}
+    after = [
+        index
+        for index, record in enumerate(declarations)
+        if record["kind"] == "Service" and record["identity"]["key"] < key
+    ]
+    declarations.insert(after[-1] + 1 if after else len(declarations), service)
+    npc["services"] = sorted(
+        [*npc.get("services", []), {"family": "Service", **identity}],
+        key=lambda ref: (ref["family"], ref["key"], ref["revision"]),
+    )
+    return service
 
 
 def add_capture_shops(declarations, rows, identities, held):
@@ -754,18 +779,7 @@ def add_capture_shops(declarations, rows, identities, held):
             ref["key"].startswith(TRADE_PREFIX) for ref in npc.get("services", [])
         ):
             continue
-        identity = {"key": key, "revision": "definition-r1"}
-        service = {"kind": "Service", "identity": identity, "offers": [], "fields": []}
-        after = [
-            index
-            for index, record in enumerate(declarations)
-            if record["kind"] == "Service" and record["identity"]["key"] < key
-        ]
-        declarations.insert(after[-1] + 1 if after else len(declarations), service)
-        npc["services"] = sorted(
-            [*npc.get("services", []), {"family": "Service", **identity}],
-            key=lambda ref: (ref["family"], ref["key"], ref["revision"]),
-        )
+        service = add_trade_service(declarations, npc, key)
         added[key] = npc, service
     return added
 
@@ -773,9 +787,7 @@ def add_capture_shops(declarations, rows, identities, held):
 def apply_trades(declarations, rows, identities, counts, held=None):
     """Apply capture quotes; with `held`, also create the other missing gold shops."""
     added = (
-        {}
-        if held is None
-        else add_capture_shops(declarations, rows, identities, held)
+        {} if held is None else add_capture_shops(declarations, rows, identities, held)
     )
     services = {
         d["identity"]["key"]: d
@@ -960,6 +972,63 @@ def project_item_authoring(root, definitions, legacy_authoring, *, rows=None):
     return effective
 
 
+def apply_qualified_shops(declarations, rows, identities):
+    """Install reviewed capture rows that need subtype, currency or shift evidence."""
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "tools/content-schema/npc-authoring/qualified-shops.json"
+    )
+    records = {
+        r["identity"]["key"]: r for r in declarations if r["kind"] in ("NPC", "Service")
+    }
+    for shop in json.loads(source.read_bytes())["shops"]:
+        npc = records.get("oteryn:npc." + shop["npc"])
+        if npc is None:
+            continue
+        name = npc_name(shop.get("capture_name", shop["npc"]))
+        for row in shop["offers"]:
+            item, direction = row["item"], row["direction"]
+            key = row.get("service", TRADE_PREFIX + shop["npc"])
+            if not any(
+                npc_name(q["npc"]) == name
+                and q["price"] == row["unit_price"]
+                and "currency" not in q
+                and q.get("currency_object_type_id") == row.get("currency")
+                for field, side in TRADE_DIRECTIONS.items()
+                if side == direction
+                for q in rows[item].get(field, [])
+            ):
+                raise ValueError(f"{key}: missing Global quote for {item}")
+            if key not in records:
+                records[key] = add_trade_service(declarations, npc, key)
+            if not any(ref["key"] == key for ref in npc.get("services", [])):
+                raise ValueError(f"{key}: wrong shop owner")
+            offer = {
+                "item": identities[item],
+                "direction": direction,
+                "unit_price": row["unit_price"],
+            }
+            if "currency" in row:
+                offer["currency"] = identities[row["currency"]]
+            if "sub_type" in row:
+                offer.update(count=1, sub_type=row["sub_type"])
+            # A second fluid with the same container belongs to a variant service.
+            service = records[key]
+            if "offers" not in service:
+                # Preserve the native wire order when activating a held service.
+                fields = service.pop("fields")
+                service.update(offers=[], fields=fields)
+            offers = service["offers"]
+            offers[:] = [
+                o
+                for o in offers
+                if o["direction"] != direction
+                or item_id(o["item"]) not in (item, row.get("replaces_item", item))
+            ]
+            offers.append(offer)
+            offers.sort(key=trade_identity)
+
+
 def apply_trade_source(package_root, rows, reference, counts):
     identities = {
         item_id(record["identity"]): record["identity"]
@@ -972,6 +1041,7 @@ def apply_trade_source(package_root, rows, reference, counts):
     document = json.loads(raw)
     held = shop_held_npcs(Path(__file__).resolve().parents[2])
     apply_trades(document["records"], rows, identities, counts, held)
+    apply_qualified_shops(document["records"], rows, identities)
     updated = (
         json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n"
     ).encode()
