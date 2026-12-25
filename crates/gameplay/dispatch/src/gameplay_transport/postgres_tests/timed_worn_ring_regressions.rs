@@ -14,6 +14,7 @@ use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
 use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 const STEALTH_RING: u32 = 3049;
@@ -374,6 +375,9 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
         assert_eq!(ring_effects(&owner, &deps).await?.2, 27);
         return Ok(());
     }
+    // Five seconds on the first ring must stay below its six-second pulse, however long the
+    // runner takes between the two moves.
+    let _clock = (case == Case::Replacement).then(|| owner.freeze_owner_clock_for_test());
     let moved = move_equipment(&owner, actor, command(admitted, 1), equip).await;
     if moved != EquipmentMoveResult::Committed {
         return Err(format!("equip {base} through the durable equipment policy: {moved:?}").into());
@@ -682,6 +686,11 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
                 move_equipment(&owner, actor, command(admitted, 2), replacement).await,
                 EquipmentMoveResult::Committed
             );
+            assert_eq!(
+                ring_effects(&owner, &deps).await?.2,
+                25,
+                "the first ring was taken off before its pulse"
+            );
             tick_one_second(&mut owner, &deps).await;
             let (_, _, health, mana) = ring_effects(&owner, &deps).await?;
             assert_eq!(
@@ -918,6 +927,10 @@ async fn exercise_ring(h: &Harness, base: u32, case: Case) -> TestResult {
 
 async fn tick_one_second(owner: &mut ComposedFreshAdmission<'_, '_, '_>, deps: &Dependencies) {
     owner.clock_origin -= Duration::from_secs(1);
+    let frozen = &owner.states.test_owner_time;
+    if frozen.load(Ordering::Relaxed) != 0 {
+        frozen.fetch_add(1_000_000, Ordering::Relaxed);
+    }
     owner.tick_timed_items().await;
     let _ = owner
         .tick_spell_periodic(deps.actor, deps.admitted.game_session_id)

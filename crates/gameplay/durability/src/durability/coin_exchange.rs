@@ -238,7 +238,15 @@ impl DurabilityRoot {
                 ($transaction:expr, $phase:literal) => {{
                     #[cfg(any(test, feature = "test-support"))]
                     let probe = audit_commit_probe::CommitProbe::start(diagnostic_root, command, $phase, deadline);
-                    let commit = $transaction.commit(deadline);
+                    // The retained lookup issued nothing, so its pass counts as a proven read and a
+                    // holder refused later in the same USE can still be repeated.
+                    let commit = async {
+                        if $phase == "retained_read" {
+                            $transaction.commit_read(deadline).await
+                        } else {
+                            $transaction.commit(deadline).await
+                        }
+                    };
                     #[cfg(any(test, feature = "test-support"))]
                     let commit = async {
                         if $phase == "finalization"

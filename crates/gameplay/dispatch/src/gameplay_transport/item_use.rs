@@ -1778,15 +1778,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 });
             }
-            self.root
-                .commit_item_use_from(self.character, self.holder, fence, request, wire, equipped)
-                .await
-                .map(|outcome| {
-                    (
-                        UseDisposition::Committed,
-                        matches!(outcome, ItemUseOutcome::Written { .. }),
+            // A refused checkout issued nothing: the same prepared plan waits for the holder.
+            let retry = super::AdmissionRetryBudget::for_command(self.root);
+            super::item_craft::retry_item_use_holder(&retry, async || {
+                self.root
+                    .commit_item_use_from(
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        wire.clone(),
+                        equipped,
                     )
-                })
+                    .await
+            })
+            .await
+            .map(|outcome| {
+                (
+                    UseDisposition::Committed,
+                    matches!(outcome, ItemUseOutcome::Written { .. }),
+                )
+            })
         };
         #[cfg(test)]
         let commit = async {

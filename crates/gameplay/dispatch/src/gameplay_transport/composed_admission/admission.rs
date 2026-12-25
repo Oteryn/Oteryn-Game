@@ -533,7 +533,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let restored_house = match restore.await {
                 Ok(restored) => restored,
-                Err(_) if crate::durability::holder_deadline().is_some() => {
+                Err(refusal) if crate::durability::holder_deadline().is_some() => {
+                    operator_event(&format!(
+                        "event=join_preparation_refused cause=restore_house_{}",
+                        match refusal {
+                            AdmissionRefusal::Unavailable => "unavailable",
+                            AdmissionRefusal::Rejected => "rejected",
+                            _ => "refused",
+                        }
+                    ));
                     connection::join_recovery::require_join_recovery();
                     return Ok(source);
                 }
