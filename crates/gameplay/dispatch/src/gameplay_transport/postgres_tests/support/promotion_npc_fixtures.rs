@@ -535,6 +535,7 @@ fn run_promotion(npc_stem: &'static str, check: Check) -> TestResult {
                 // The holder stays busy past the whole command window. The purchase waits for
                 // it without the Channel's lane and still completes.
                 let gate = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let at_commit = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
                 let busy = async {
                     gate.0.notified().await;
                     let held = crate::gameplay_transport::fixture_checkout(
@@ -544,11 +545,24 @@ fn run_promotion(npc_stem: &'static str, check: Check) -> TestResult {
                     tokio::time::sleep(std::time::Duration::from_millis(2_000)).await;
                     assert!(owner.spell_lane.try_acquire().is_some());
                     held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    // Another owner has the holder when the write starts. The purchase queues
+                    // for it, again without the lane, instead of ending after one short try.
+                    at_commit.0.notified().await;
+                    let held = crate::gameplay_transport::fixture_checkout(
+                        h.root.checkout_semantic_pass(),
+                    )?;
+                    at_commit.1.notify_one();
+                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    assert!(owner.spell_lane.try_acquire().is_some());
+                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                     TestResult::Ok(())
                 };
                 let (outcome, held) = tokio::join!(
-                    crate::gameplay_transport::npc_command::PREMIUM_PURCHASE_READS
-                        .scope(Arc::clone(&gate), talk),
+                    crate::gameplay_transport::npc_command::PREMIUM_PURCHASE_COMMIT.scope(
+                        Arc::clone(&at_commit),
+                        crate::gameplay_transport::npc_command::PREMIUM_PURCHASE_READS
+                            .scope(Arc::clone(&gate), talk)
+                    ),
                     busy
                 );
                 held?;
