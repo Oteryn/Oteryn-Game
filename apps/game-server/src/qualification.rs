@@ -2154,6 +2154,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             certificates: vec![certificate.clone()],
             private_key: key.into(),
             max_connections: 256,
+            max_players: None,
             max_handshake_units: 64,
             entry_deadline: Duration::from_secs(20),
             handshake_deadline: Duration::from_secs(5),

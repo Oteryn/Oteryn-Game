@@ -182,6 +182,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+/// Writes the effective limits of the Channel once at boot.
+fn report_channel_limits(players: ChannelPlayerLimit, limits: ListenerLimits) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let count = |value: usize| FieldValue::U64(u64::try_from(value).unwrap_or(u64::MAX));
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(Level::Info, "gameplay_transport", "channel_limits")
+            .field("players", count(players.get()))
+            .field("notice_recipients", count(players.get()))
+            .field("retained_casts", count(players.get()))
+            .field(
+                "tracked_sessions",
+                count(last_position::MAX_TRACKED_SESSIONS),
+            )
+            .field("entering_connections", count(limits.connections))
+            .field(
+                "open_connections",
+                count(ListenerLimits::open_for(limits.connections)),
+            )
+            .field("handshake_units", count(limits.handshake_units)),
+    );
+}
+
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
 /// bounded FND-02 framing and fresh admission through the composed owners,
 /// served on `listener` until `shutdown`.
@@ -204,6 +227,13 @@ pub async fn serve_gameplay(
     )
     .and_then(|limits| limits.with_handshake_deadline(config.handshake_deadline))
     .ok_or(GameplayServeError::InvalidLimits)?;
+    let players = match config.max_players {
+        Some(players) => ChannelPlayerLimit::new(players)
+            .filter(|limit| limit.fits_listener(config.max_connections))
+            .ok_or(GameplayServeError::InvalidLimits)?,
+        None => ChannelPlayerLimit::DEFAULT,
+    };
+    report_channel_limits(players, limits);
     let tls = tcp_tls::tls_config(config.certificates, config.private_key)
         .map_err(GameplayServeError::InvalidTls)?;
     let casts = std::sync::OnceLock::new();
@@ -307,6 +337,10 @@ pub async fn serve_gameplay(
             bulletin_source: config.bulletin_source,
             game_reconnect_key,
             gameplay_idle_policy: owners.gameplay_idle_policy,
+            server_messages: std::sync::Arc::new(raid_notices::ServerMessageHub::for_players(
+                players,
+            )),
+            spell_states: tokio::sync::Mutex::new(ChannelSpellStates::for_players(players)),
             ..Default::default()
         }),
         revision_sequencer: owners.revision_sequencer,

@@ -201,6 +201,22 @@
       "note": "Once when a Channel starts to serve: state is on or off, as [database] background_save says."
     },
     {
+      "event": "channel_limits",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "players",
+        "notice_recipients",
+        "retained_casts",
+        "tracked_sessions",
+        "entering_connections",
+        "open_connections",
+        "handshake_units"
+      ],
+      "codes": [],
+      "note": "The effective limits of one Channel, once when its listener starts: scope.max_players or its default, the limits taken from it, the fixed number of sessions with a tracked position, and the budgets of the listener."
+    },
+    {
       "event": "channel_play_dropped",
       "level": "warn",
       "span": false,

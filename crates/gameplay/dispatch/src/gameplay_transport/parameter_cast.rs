@@ -39,8 +39,6 @@ use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use tokio::sync::MutexGuard;
 
-const MAX_PENDING_PARAMETERS: usize = 256;
-
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static FIND_FIEND_RETRY_BARRIER:
@@ -1433,7 +1431,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             None => {
-                if states.pending_parameters.len() >= MAX_PENDING_PARAMETERS
+                if states.retained_casts_full(states.pending_parameters.len())
                     || states.pending_parameters.try_reserve(1).is_err()
                 {
                     return rejected();

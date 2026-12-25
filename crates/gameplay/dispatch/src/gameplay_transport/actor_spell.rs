@@ -134,6 +134,8 @@ use crate::spell::cast::{CastContext, CharacterCastFacts, PlayerSpellState, cast
 #[derive(Debug)]
 pub struct ChannelSpellStates {
     pub(super) pale_count_access: Option<super::raid_live_world::PaleCountAccess>,
+    /// A player keeps at most one cast of each kind with an unknown durable outcome.
+    pub(super) player_limit: super::ChannelPlayerLimit,
     #[cfg(test)]
     pub(super) drunk_seed_fixture: Option<[u8; 32]>,
     pub(super) encounter_phases: super::encounter_phases::Registry,
@@ -364,10 +366,26 @@ impl<I, T> PendingSpellMarker<I, T> {
     }
 }
 
+impl ChannelSpellStates {
+    pub(super) fn for_players(player_limit: super::ChannelPlayerLimit) -> Self {
+        Self {
+            player_limit,
+            ..Self::default()
+        }
+    }
+
+    /// Whether `retained` casts of one kind with an unknown durable outcome leave no place for
+    /// a new one. They remain obligations, so a full list refuses the new cast.
+    pub(super) fn retained_casts_full(&self, retained: usize) -> bool {
+        retained >= self.player_limit.get()
+    }
+}
+
 impl Default for ChannelSpellStates {
     fn default() -> Self {
         Self {
             pale_count_access: None,
+            player_limit: Default::default(),
             #[cfg(test)]
             drunk_seed_fixture: None,
             encounter_phases: Default::default(),

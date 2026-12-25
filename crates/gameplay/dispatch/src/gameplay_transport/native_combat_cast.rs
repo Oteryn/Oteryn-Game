@@ -227,8 +227,6 @@ mod wheel_consumer_tests {
 /// Candidate work budget: exceeding it refuses the whole cast, never clips its area/chain.
 const MAX_WORLD_TILES: usize = 4096;
 const MAX_SIGHT_DISTANCE: u32 = 64;
-/// Retained unknown durable outcomes remain obligations; saturation refuses a new cast.
-const MAX_PENDING_NATIVE: usize = 256;
 /// The guarded S verdict refused a new write; only this error proves the refusal.
 const NATIVE_NEW_WRITE_REFUSED: &str = "native new-write source eligibility changed";
 
@@ -3600,7 +3598,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     return NativeCastDispatch::RuneRefused(disposition);
                 }
                 if reconcile_only
-                    || states.pending_native.len() >= MAX_PENDING_NATIVE
+                    || states.retained_casts_full(states.pending_native.len())
                     || states.pending_native.try_reserve(1).is_err()
                 {
                     return rejected();
