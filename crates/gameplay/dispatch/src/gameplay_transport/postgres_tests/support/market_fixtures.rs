@@ -2107,7 +2107,7 @@ async fn market_memory(
     let look = async |request: MarketRequest| -> TestResult<MarketReply> {
         let payload = encode_request(request).map_err(debug)?;
         let reply = owner.market_command(admitted, 1, &payload).await.ok_or("Market reply")?;
-        Ok(decode_reply(&reply).map_err(debug)?)
+        decode_reply(&reply).map_err(debug)
     };
     let empty = MarketRequest {
         action: 1,

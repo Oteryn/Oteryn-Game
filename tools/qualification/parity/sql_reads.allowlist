@@ -3,6 +3,7 @@ sql-read-01 C1-STATIC crates/gameplay/durability/src/adm_g18_migrations/maintena
 sql-read-01 C1-STATIC crates/gameplay/durability/src/adm_g18_migrations/maintenance.rs:69 admin_g18_maintenance_windows | Maintenance checks use the configured window.
 sql-read-03 C1-STATIC crates/gameplay/durability/src/durability/admin_value/staff_grant.rs:61 game_adm_g10_staff_enrollment | Staff grants use the recorded enrollment.
 sql-read-23 C1-STATIC crates/gameplay/durability/src/durability/admin_value/staff_grant.rs:77 game_staff_rosters | Staff tools use the recorded roster.
+sql-read-31 C1-STATIC crates/gameplay/durability/src/durability/bazaar/audit.rs:13 game_bazaar_audit_legal_holds | Audit expiry keeps rows under a recorded legal hold.
 sql-read-11 C1-STATIC crates/gameplay/durability/src/durability/bazaar/characters.rs:850 game_durability_admission_signing_trust_guards | Admission uses the configured signing trust policy.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier.rs:449 game_atelier_decision_root | Atelier decisions use the configured decision root.
 sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/character_atelier/actions.rs:51 game_atelier_decision_root | Atelier decisions use the configured decision root.
@@ -22,19 +23,20 @@ sql-read-12 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/f
 sql-read-17 C1-STATIC crates/gameplay/durability/src/durability/item_loop_move/monster_item_push.rs:97 game_monster_item_push_stack_profiles | Monster movement uses the admitted stack profile.
 sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/item_mint_audit.rs:143 game_type2_audit_activation | Audit producers use the configured activation.
 sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/capture.rs:10 game_journal_export_settings | Journal delivery uses the configured export settings.
-sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:33 game_journal_export_settings | Journal delivery uses the configured export settings.
+sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:32 game_journal_export_settings | Journal delivery uses the configured export settings.
+sql-read-15 C1-STATIC crates/gameplay/durability/src/durability/journal/delivery.rs:45 game_journal_export_settings | Journal delivery uses the configured export settings.
 sql-read-16 C1-STATIC crates/gameplay/durability/src/durability/journal/ownership.rs:53 game_journal_items_baselines | Journal ownership uses the recorded starting state.
 sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement.rs:324 game_platform_enforcement_configuration | Enforcement uses the configured platform policy.
 sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/admin.rs:190 game_platform_enforcement_configuration | Enforcement uses the configured platform policy.
 sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:179 game_platform_enforcement_jail_worlds | JAIL uses the configured jail worlds.
 sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement/jail.rs:37 game_platform_enforcement_jail_worlds | JAIL uses the configured jail worlds.
 sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement_transport.rs:73 game_platform_enforcement_configuration | Enforcement uses the configured platform policy.
-sql-read-19 C1-STATIC crates/gameplay/durability/src/durability/prey/command.rs:504 game_prey_decision_root | Prey decisions use the configured decision root.
+sql-read-19 C1-STATIC crates/gameplay/durability/src/durability/prey/command.rs:505 game_prey_decision_root | Prey decisions use the configured decision root.
 sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/quest_state/npc_program/postman_olrik.rs:61 game_type2_audit_activation | Audit producers use the configured activation.
-sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:42 game_quest_timer_rules | Quest timers follow admitted rules.
-sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:72 game_quest_timer_rules | Quest timers follow admitted rules.
+sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:40 game_quest_timer_rules | Quest timers follow admitted rules.
+sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:69 game_quest_timer_rules | Quest timers follow admitted rules.
 sql-read-05 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/carried_step.rs:136 game_carried_step_recipes | Carried step actions use admitted recipes.
-sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_count.rs:149 game_shared_switch_recipes | Shared switches use admitted recipes.
+sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_count.rs:150 game_shared_switch_recipes | Shared switches use admitted recipes.
 sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_switch.rs:115 game_shared_switch_recipes | Shared switches use admitted recipes.
 sql-read-30 C1-STATIC crates/gameplay/durability/src/durability/receipt_random.rs:21 game_receipt_random_root | Receipt randomness uses the configured random root.
 sql-read-09 C1-STATIC crates/gameplay/durability/src/durability/runtime_scope_assignment.rs:1486 game_control_activity_scope_grants | Activity scope checks use the recorded grants.
