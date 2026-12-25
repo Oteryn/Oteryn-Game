@@ -63,6 +63,22 @@ const GUILD_WEST_EXIT: TilePos = TilePos {
 // Global reference for both item expectations:
 // https://tibia.fandom.com/wiki/Fists_of_Enlightenment
 pub(super) const AUGMENT_BPS: u64 = 800;
+/// Fists proficiency levels 1 and 3 each add four percent to the same spell, on top of the item.
+pub(super) const PERK_BPS: u64 = 400;
+pub(super) const SELECTED_BPS: u64 = AUGMENT_BPS + 2 * PERK_BPS;
+
+/// The server applies the item augment and then each perk, and truncates every step.
+fn with_augments(before: u64, bps: u64) -> Option<u64> {
+    let item = bps.min(AUGMENT_BPS);
+    let mut value = before.checked_add(before.checked_mul(item)? / 10_000)?;
+    let mut perks = bps - item;
+    while perks > 0 {
+        let perk = perks.min(PERK_BPS);
+        value = value.checked_add(value.checked_mul(perk)? / 10_000)?;
+        perks -= perk;
+    }
+    Some(value)
+}
 const PEMA_PRICE: u64 = 20_000;
 const PREREQUISITES: &str = "level-80-monk,premium,purchase-gold,mana-potions,magma-crystal,adventurers-stone,greater-proficiency-catalyst";
 const FIXTURE_TARGET: &str = "oteryn:creature.magma_crystal";
@@ -777,14 +793,11 @@ fn read_damage_evidence(
         critical,
         committed,
     } = damage;
-    let increase = before
-        .checked_mul(bps)
-        .ok_or("C12 augment arithmetic overflow")?
-        / 10_000;
+    let expected_after = with_augments(before, bps).ok_or("C12 augment arithmetic overflow")?;
     if before == 0
         || committed == 0
-        || (bps != 0 && increase == 0)
-        || before.checked_add(increase) != Some(after)
+        || (bps != 0 && expected_after == before)
+        || expected_after != after
     {
         return Err(format!(
             "C12 exact base damage comparison failed: before={before} after={after} bps={bps}"
@@ -2593,7 +2606,7 @@ pub(super) async fn prepare_client_capture(
     select_fists_damage_perks(&mut client, dedicated_clients, definition).await?;
     equip_right(&mut client, definition).await?;
 
-    prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, false).await?;
+    prove_authored_hunt(&mut client, world, &metadata.spawns, SELECTED_BPS, false).await?;
     eat_logout_food(&mut client).await?;
     let purchased_instance = durable_purchase(dedicated_clients, purchase_balance).await?;
     let previous = client.join_snapshot().game_session_id;
@@ -2894,7 +2907,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("need=augment-off-baseline;item-50271-already-equipped".into());
     }
     equip_right(&mut client, definition).await?;
-    prove_authored_hunt(&mut client, world, &metadata.spawns, AUGMENT_BPS, true).await?;
+    prove_authored_hunt(&mut client, world, &metadata.spawns, SELECTED_BPS, true).await?;
     unequip_fists(&mut client, definition).await?;
     if let Some(baseline_weapon) = baseline_weapon {
         equip_right(&mut client, baseline_weapon).await?;
@@ -2903,7 +2916,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     require_current_premium(client.session_mut()).await?;
     let spell_index = spell(&mut client)?;
-    let augment = content_augment()?;
+    let augment = content_augment()? + 2 * PERK_BPS;
     let hunt = prepare_fixture_hunt(&mut client, world).await?;
 
     let baseline =
@@ -3337,6 +3350,14 @@ mod tests {
             row.pass(step, "ok");
         }
         assert_eq!(row.passed.len(), STEPS.len());
+    }
+
+    #[test]
+    fn c12_item_and_perks_apply_one_after_another() {
+        assert_eq!(with_augments(42, 0), Some(42));
+        assert_eq!(with_augments(42, AUGMENT_BPS), Some(45));
+        assert_eq!(with_augments(42, SELECTED_BPS), Some(47));
+        assert_eq!(with_augments(100, SELECTED_BPS), Some(116));
     }
 
     #[test]
