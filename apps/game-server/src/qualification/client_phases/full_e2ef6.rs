@@ -1807,6 +1807,25 @@ async fn approach_service(
         format!("player prerequisite blocked: compiled world has no {key} placement")
     })?;
     let start = character_prep::npc_fixture_tile(world, npc);
+    if start.is_none() {
+        for place in &npc.placements {
+            let near: Vec<_> = (-4..=4)
+                .flat_map(|dy| (-4..=4).map(move |dx| (dx, dy)))
+                .filter(|&(dx, dy)| {
+                    let at = TilePos {
+                        x: place.x,
+                        y: place.y,
+                        floor: place.floor,
+                    };
+                    town_actions::offset(at, dx, dy).is_some_and(|at| world.enterable(at))
+                })
+                .collect();
+            evidence(&format!(
+                "E2EF6_SERVICE no start tile for {key} at=({},{},{}) enterable-offsets={near:?}",
+                place.x, place.y, place.floor
+            ));
+        }
+    }
     reach(client, slot, world, start, key, |at| {
         npc.placements.iter().any(|place| {
             place.floor == at.floor && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3

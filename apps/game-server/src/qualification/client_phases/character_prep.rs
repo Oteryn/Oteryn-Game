@@ -488,16 +488,20 @@ pub(super) fn npc_fixture_tile(
     world: &BundleWorld,
     npc: &oteryn_world_bundle::npc::Npc,
 ) -> Option<TilePos> {
-    npc.placements.iter().find_map(|p| {
-        interaction_start(
-            world,
-            TilePos {
-                x: p.x,
-                y: p.y,
-                floor: p.floor,
-            },
-            3,
-        )
+    // An NPC in a room no wider than the talking range has no walkable tile outside that range:
+    // the start then lies inside it, still with a way that leads closer to the NPC.
+    [3, 2, 1].into_iter().find_map(|range| {
+        npc.placements.iter().find_map(|p| {
+            interaction_start(
+                world,
+                TilePos {
+                    x: p.x,
+                    y: p.y,
+                    floor: p.floor,
+                },
+                range,
+            )
+        })
     })
 }
 

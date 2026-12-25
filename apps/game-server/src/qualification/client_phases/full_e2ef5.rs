@@ -2867,6 +2867,69 @@ fn damage_frames(
         .unwrap_or(0)
 }
 
+/// The monsters whose attributed damage to `victim` arrived since the last read, one entry per
+/// frame. `shown` keeps every damage number on the victim, so a hit by a monster outside
+/// `sources` is not mistaken for a swing that dealt nothing.
+fn hits_by(
+    client: &mut DevClientSession,
+    sources: &[oteryn_dev_client::EntityRef],
+    victim: oteryn_dev_client::EntityRef,
+    started: tokio::time::Instant,
+    shown: &mut Vec<String>,
+) -> Vec<(oteryn_dev_client::EntityRef, u64)> {
+    use oteryn_protocol_oteryn::presentation::PresentationEventKind;
+    let mut hits = Vec::new();
+    for event in client.take_events() {
+        let SessionEvent::Presentation(delta) = event else {
+            continue;
+        };
+        for event in &delta.value {
+            if let PresentationEventKind::ValueText {
+                target,
+                attacker,
+                primary,
+                ..
+            } = event.kind
+                && target == victim
+                && shown.len() < 16
+            {
+                shown.push(format!(
+                    "{}ms value={} attacker={attacker:?}",
+                    started.elapsed().as_millis(),
+                    primary.value
+                ));
+            }
+        }
+        hits.extend(
+            sources
+                .iter()
+                .filter(|source| {
+                    delta
+                        .value
+                        .iter()
+                        .any(|event| attributed_damage(&event.kind, **source, victim))
+                })
+                .map(|source| (*source, delta.server_sequence)),
+        );
+    }
+    hits
+}
+
+/// The monsters one Challenge forced: the chosen one, and each other one that stood beside the
+/// caster both before the cast and after its reply. The spell takes every monster around him.
+fn challenged_monsters(
+    client: &DevClientSession,
+    chosen: oteryn_dev_client::EntityRef,
+    before: &[oteryn_dev_client::WorldSpatialEntity],
+) -> TestResult<Vec<oteryn_dev_client::EntityRef>> {
+    let after = adjacent_creatures(client)?;
+    let others = before
+        .iter()
+        .map(|entry| entry.entity)
+        .filter(|entity| *entity != chosen && after.iter().any(|entry| entry.entity == *entity));
+    Ok(std::iter::once(chosen).chain(others).collect())
+}
+
 async fn select_monster(
     client: &mut DevClientSession,
     target: Option<oteryn_dev_client::EntityRef>,
@@ -3612,12 +3675,16 @@ async fn challenge(
         }
         client.take_events();
         peer.take_events();
+        let beside = adjacent_creatures(client)?;
         let started = tokio::time::Instant::now();
         let cast = with_observer_liveness(
             &mut peer,
             player_spell(client, book, words, SpellTarget::None, false),
         )
         .await?;
+        let mut challenged = challenged_monsters(client, monster, &beside)?;
+        // A free monster may have hit the competing player until this cast was accepted.
+        peer.take_events();
         row.pass("challenge-cast-and-cost", cast.result_server_sequence);
         let before = client
             .actor_vitals()
@@ -3646,42 +3713,46 @@ async fn challenge(
         // Repeated, attributed attacks while both players remain present prove the forced
         // interval; a successful cast alone proves none of this. A swing that deals nothing shows
         // no damage, so a caster without two hits in one interval casts again. The two hits always
-        // belong to one cast, and a hit on the competing player in any interval still fails.
+        // belong to one cast and one monster, and a hit on the competing player by any challenged
+        // monster in any interval still fails.
         loop {
-            let mut hits = std::collections::BTreeSet::new();
+            let mut hits = Vec::new();
+            let (mut shown, mut peer_shown) = (Vec::new(), Vec::new());
+            let interval = tokio::time::Instant::now();
             let mut hurt = false;
             let health = client.actor_vitals().ok_or("challenger vitals absent")?.health;
             while tokio::time::Instant::now() < until {
                 client.service_liveness(Duration::from_millis(20)).await?;
                 peer.service_liveness(Duration::from_millis(20)).await?;
-                if damage_frames(&mut peer, monster, peer_identity) != 0 {
-                    return Err(
-                        "C17d challenged monster hit the competing player during its forced interval"
-                            .into(),
-                    );
+                let stray = hits_by(&mut peer, &challenged, peer_identity, interval, &mut peer_shown);
+                if !stray.is_empty() {
+                    return Err(format!(
+                        "C17d challenged monster hit the competing player during its forced interval: cast={casts} hits={stray:?} challenged={challenged:?} shown={peer_shown:?}"
+                    )
+                    .into());
                 }
-                let hit = damage_frames(client, monster, own);
-                if hit != 0 {
-                    hits.insert(hit);
-                }
+                hits.extend(hits_by(client, &challenged, own, interval, &mut shown));
                 hurt |= client.actor_vitals().is_some_and(|v| v.health < health);
             }
-            if let Some(first) = hits.first()
+            if let Some((_, first)) = hits.first()
                 && hurt
                 && !forced
             {
                 forced = true;
                 row.pass("forced-caster-attacked", *first);
             }
-            if hits.len() > 1
-                && hurt
-                && let Some(last) = hits.last()
-            {
-                row.pass("challenge-holds", *last);
+            let twice = hits.iter().rev().find(|(source, last)| {
+                hits.iter().any(|(other, earlier)| other == source && earlier < last)
+            });
+            if hurt && let Some(&(source, last)) = twice {
+                // The expiry below has to be shown by the monster that was held.
+                monster = source;
+                row.pass("challenge-holds", last);
                 break;
             }
             evidence(&format!(
-                "C17d forced interval cast={casts} hits={hits:?} hurt={hurt} caster={:?} monster={:?} peer={:?}",
+                "C17d forced interval cast={casts} watched={:?} hits={hits:?} hurt={hurt} challenged={challenged:?} shown={shown:?} caster={:?} monster={:?} peer={:?}",
+                interval.elapsed(),
                 client.world_spatial().actor_position,
                 creature(client, monster).map(|entry| entry.position).ok(),
                 peer.world_spatial().actor_position,
@@ -3691,12 +3762,14 @@ async fn challenge(
             }
             casts += 1;
             with_idle_observer(&mut peer, spell_ready(client, spell)).await?;
+            let beside = adjacent_creatures(client)?;
             until = tokio::time::Instant::now() + duration;
             with_observer_liveness(
                 &mut peer,
                 player_spell(client, book, words, SpellTarget::None, false),
             )
             .await?;
+            challenged = challenged_monsters(client, monster, &beside)?;
             // A free monster may have hit either player until this cast was accepted.
             client.take_events();
             peer.take_events();
