@@ -795,9 +795,9 @@ fn park_refused_route(
             )
             | WriteState::IssuedUnknown(_),
         )) => item_use,
+        Ok(dispatch) if rejected_without_reason(dispatch) => true,
         // The serve loop would replace this answer of an owner that could not read.
         Ok(Dispatch::Use(_)) => item_use && read_failed_here,
-        Ok(dispatch) if rejected_without_reason(dispatch) => true,
         // A STEP parks its own busy holder and carries a typed result for every other refusal.
         Ok(Dispatch::Unregistered) => command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         _ => false,
