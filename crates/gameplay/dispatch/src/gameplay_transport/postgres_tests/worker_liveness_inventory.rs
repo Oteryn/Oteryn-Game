@@ -170,7 +170,7 @@ const INVENTORY: &[Worker] = &[
         name: "kill and task rewards",
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
-        line: 3933,
+        line: 3968,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
             "task_reward_worker_discards_stale_lease_and_settles_current_death",
@@ -233,7 +233,7 @@ const INVENTORY: &[Worker] = &[
         name: "world event corrections",
         owner: "correct_one",
         source: "crates/gameplay/durability/src/durability/world_event_outcomes/season.rs",
-        line: 322,
+        line: 345,
         case: Some((
             "apps/game-server/tests/support/authority_cases/t94_producer.rs",
             "world_event_correction_worker_receipts_refusal_and_applies_successor",
@@ -244,7 +244,7 @@ const INVENTORY: &[Worker] = &[
         name: "world event publication",
         owner: "t94_produce",
         source: "crates/gameplay/durability/src/durability/world_event_outcomes.rs",
-        line: 296,
+        line: 297,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/world_event_worker_liveness.rs",
             "world_event_worker_liveness_parks_refused_binding_and_publishes_successor",
@@ -367,7 +367,7 @@ const INVENTORY: &[Worker] = &[
         name: "Channel list saver",
         owner: "run_list_saver",
         source: "crates/gameplay/dispatch/src/gameplay_transport/list_saver.rs",
-        line: 58,
+        line: 62,
         case: None,
         finding: "",
     },

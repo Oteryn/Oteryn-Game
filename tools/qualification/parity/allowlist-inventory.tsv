@@ -60,7 +60,7 @@ sql_reads	sql-read-25 C1-STATIC crates/gameplay/durability/src/durability/charac
 sql_reads	sql-read-02 C1-STATIC crates/gameplay/durability/src/durability/house_ownership/eligibility.rs:19 game_account_house_bans
 sql_reads	sql-read-14 C1-STATIC crates/gameplay/durability/src/durability/house_ownership/settlement.rs:99 game_house_tiles
 sql_reads	sql-read-28 C1-STATIC crates/gameplay/durability/src/durability/house_scope_handoff.rs:714 game_control_house_scope_grants
-sql_reads	sql-read-08 C1-STATIC crates/gameplay/durability/src/durability/hunting_xp.rs:120 game_character_store_xp_boosts
+sql_reads	sql-read-08 C1-STATIC crates/gameplay/durability/src/durability/hunting_xp.rs:131 game_character_store_xp_boosts
 sql_reads	sql-read-04 C1-STATIC crates/gameplay/durability/src/durability/item_craft/crusher.rs:287 game_atelier_decision_root
 sql_reads	sql-read-13 C1-STATIC crates/gameplay/durability/src/durability/item_forge_live/storage.rs:288 game_forge_decision_root
 sql_reads	sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/item_imbuement.rs:615 game_type2_audit_activation
