@@ -77,6 +77,7 @@ mod timed_passages;
 pub(super) mod timira;
 mod timira_bonus;
 mod vintage;
+pub(super) mod vitals;
 mod wave;
 
 use super::paced_movement::underwater_drown::underwater;
@@ -2517,6 +2518,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some_and(|range| range.contains(&sample))
             });
             if selected.len() != 1 {
+                return Some(UseOutcome::rejected());
+            }
+        }
+        if selected
+            .iter()
+            .any(|callback| callback.effects.chance_band.is_some())
+        {
+            let runtime = self.runtime.lock().await;
+            vitals::choose_band(
+                &runtime,
+                &mut selected,
+                (command.game_session_id, command.command_id),
+                resolved.placement_key,
+            );
+            if selected.is_empty() {
                 return Some(UseOutcome::rejected());
             }
         }

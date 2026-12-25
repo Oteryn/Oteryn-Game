@@ -375,6 +375,12 @@ pub struct CallbackEffects {
     /// Alternative Use rows of one source, told apart by disjoint stored values.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub storage_branch: bool,
+    /// This row is one drawn outcome of its source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chance_band: Option<super::ChanceBand>,
+    /// Life and mana the committed Use gives to or takes from its player.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vitals: Option<super::PlayerVitals>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timed_swap: Option<super::TimedSwap>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

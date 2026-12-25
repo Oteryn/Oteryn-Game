@@ -91,6 +91,10 @@ pub mod ground;
 pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
+mod harm;
+pub use harm::{ChanceBand, Harm, HarmElement, PlayerVitals};
+#[cfg(test)]
+mod harm_tests;
 #[cfg(test)]
 mod ice_islands_tests;
 mod imported_explore;
@@ -1879,6 +1883,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                     && !separate_mounds
                     && !distinct_live_appearances
                     && !random_outcome::paired(peer, callback)
+                    && !harm::separate_bands(peer, callback)
                     && !phase::exclusive(peer, callback)
                     && !civic_alternatives(peer, callback)
                     && !phase::disjoint(peer, callback)
@@ -2244,6 +2249,7 @@ fn validate_document(
             || !effects::valid(callback)
             || !condition::valid(callback)
             || !creature_removal::valid(callback)
+            || !harm::valid(callback)
             || !puzzle::valid(callback)
             || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
             || !state_operations::valid(callback)

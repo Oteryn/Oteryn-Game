@@ -3809,6 +3809,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 creature_removal::publish(runtime, removal);
             }
+            if let QuestCause::Use(command) = cause {
+                super::vitals::publish(
+                    map,
+                    runtime,
+                    states,
+                    (actor, session),
+                    callback,
+                    (command.command_id(), self.owner_now().get()),
+                );
+            }
             if super::puzzle::publish(
                 map,
                 runtime,

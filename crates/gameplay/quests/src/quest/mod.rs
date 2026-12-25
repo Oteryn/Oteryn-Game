@@ -111,6 +111,7 @@ pub mod soul_war_dialogue;
 pub mod source_deaths;
 pub mod source_world_objects;
 pub mod spike_visits;
+pub mod step_hazards;
 mod targuna_arrival;
 pub mod targuna_ram;
 pub mod task_board;
