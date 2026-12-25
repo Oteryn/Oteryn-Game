@@ -342,7 +342,11 @@ async fn clear_bow_offhand(client: &mut DevClientSession) -> TestResult {
     .await
 }
 
-async fn equip(client: &mut DevClientSession, key: NonZeroU32, slot: EquipmentSlot) -> TestResult {
+pub(super) async fn equip(
+    client: &mut DevClientSession,
+    key: NonZeroU32,
+    slot: EquipmentSlot,
+) -> TestResult {
     let source = carried(client, key)?;
     client.take_events();
     let reply = client
