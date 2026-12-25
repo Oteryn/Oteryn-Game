@@ -726,8 +726,8 @@ pub(super) async fn party(
             None => "Query",
         };
         return Err(format!(
-            "party operation={operation};command_type={};command_id={command_id};status={:?}",
-            command.kind, reply.status,
+            "party operation={operation};command_type={};command_id={command_id};status={:?};payload={:?}",
+            command.kind, reply.status, reply.operation,
         )
         .into());
     }
