@@ -183,7 +183,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<Opened> {
         let runtime = self.runtime.lock().await;
         let own = runtime.read_actor_position(actor).ok()?.position();
-        let near = corpses_in_reach(&runtime, actor)?;
+        let mut near = corpses_in_reach(&runtime, actor)?;
+        if let Some(journal) = self.states.journal.get() {
+            near.retain(|corpse| !journal.is_left_behind(*corpse));
+        }
         let selected = match request.corpse {
             Some(identity) if command_type != wire::COMMAND_TYPE_QUICK_LOOT_V2 => {
                 Some(runtime.bound_corpse(identity)?.item.item_instance_id)
@@ -218,7 +221,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Before the stored corpses beside `actor` are looted: one that lies in memory alone is saved,
-    /// and loot from them too. `false` when it is not in time. The caller holds no lane.
+    /// and loot from them too. `false` when it is not in time. A body that nobody can save any more
+    /// does not keep the others back. The caller holds no lane.
     pub(in crate::gameplay_transport) async fn near_corpses_are_stored(
         &self,
         actor: ExactActorRef,
@@ -226,9 +230,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(journal) = self.states.journal.get() else {
             return true;
         };
-        let near = corpses_in_reach(&*self.runtime.lock().await, actor).unwrap_or_default();
+        let mut near = corpses_in_reach(&*self.runtime.lock().await, actor).unwrap_or_default();
+        let shown = near.len();
+        near.retain(|corpse| !journal.is_left_behind(*corpse));
+        if near.is_empty() {
+            return shown == 0;
+        }
         let deadline = Instant::now() + SAVED_BEFORE_COMMAND;
-        near.is_empty() || journal.loot_saved(Corpses::These(&near), deadline).await
+        journal.loot_saved(Corpses::These(&near), deadline).await
     }
 
     /// The settings of the Character. The first command that needs them reads them.

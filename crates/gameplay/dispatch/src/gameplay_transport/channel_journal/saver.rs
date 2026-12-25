@@ -158,7 +158,7 @@ impl ChannelJournal {
             return false;
         }
         let by = *stop_by.get_or_insert_with(|| {
-            self.with(List::stop);
+            self.with(|list| list.stop(Instant::now()));
             Instant::now() + self.timing.stop
         });
         Instant::now() >= by

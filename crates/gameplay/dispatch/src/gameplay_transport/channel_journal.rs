@@ -533,6 +533,13 @@ impl ChannelJournal {
         there
     }
 
+    /// Whether `corpse` lies in memory alone after its killer left. It cannot be saved any more, so
+    /// nobody takes from it until it is gone.
+    #[must_use]
+    pub fn is_left_behind(&self, corpse: [u8; 16]) -> bool {
+        self.lock().is_some_and(|list| list.is_left_behind(corpse))
+    }
+
     /// The corpses that are not saved. The stored rows do not have them, so whoever compares the
     /// runtime with the stored Ground, or counts what lies there, adds them.
     #[must_use]
@@ -947,7 +954,8 @@ impl ChannelJournal {
     }
 
     /// Prepare the end of a session (logout, Channel change, or an end asked for by others):
-    /// nothing more enters the list, and what is there is saved. After the release is committed
+    /// nothing more enters the list, and what is there is saved, the bodies with loot that lay in
+    /// memory alone included: others may still loot them. After the release is committed
     /// call [`CommitFirst::released`]. This also works in a hold, and after a dropped entry.
     pub async fn leave(
         &self,
@@ -970,13 +978,17 @@ impl ChannelJournal {
     ) -> Result<CommitFirst<'_>, NotReady> {
         let until = match self.lock() {
             Some(mut list) => {
-                let until = list.freeze(parties, items, freeze).ok_or(NotReady::Busy)?;
-                list.save_early();
+                let until = list.freeze(parties, items, freeze, Instant::now());
+                if until.is_some() {
+                    list.save_early();
+                }
+                drop(list);
                 until
             }
-            None => 0,
+            None => Some(0),
         };
         self.wake.notify_one();
+        let until = until.ok_or(NotReady::Busy)?;
         Ok(CommitFirst {
             journal: self,
             parties: parties.to_vec(),

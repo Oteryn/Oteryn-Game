@@ -55,6 +55,13 @@ const MAX_HELD: usize = 256;
 /// place there. The rest up to the limit of the store (64) is for the writers that commit by
 /// themselves.
 const MOST_STORED_CORPSES: usize = 48;
+/// So many unsaved corpses may wait when a session that ends adds the bodies that it leaves. A MINT
+/// takes a few milliseconds, so these are saved long before the clock of the list stops play. When a
+/// whole Channel leaves at once, the others end after them.
+const MOST_LEFT_CORPSES: usize = 512;
+/// So many bodies go into the last saves of a planned stop, the newest first: the time of a stop is
+/// short, and the oldest ones are nearly over.
+const MOST_CORPSES_AT_STOP: usize = 2_048;
 /// So long no loot is answered from memory after a writer of all corpses had to wait for some.
 /// Without it a Channel full of looters could keep that writer out for ever.
 const LOOT_PAUSE: Duration = Duration::from_secs(1);
@@ -571,6 +578,12 @@ impl List {
         now: Instant,
     ) -> Result<(), NotRecorded> {
         self.may_push(&sessions, &change, now)?;
+        self.add(sessions, change, now);
+        Ok(())
+    }
+
+    /// Add what [`Self::may_push`] or [`Self::may_join`] accepted.
+    fn add(&mut self, sessions: Vec<SaveSession>, change: Change, now: Instant) {
         // A newer value of the same kind takes the place of the one that still waits. It goes
         // to the end, so that no save holds a value from after its last entry.
         let mut born = now;
@@ -617,7 +630,6 @@ impl List {
             sessions,
             change,
         });
-        Ok(())
     }
 
     pub(super) fn may_push(
@@ -634,6 +646,11 @@ impl List {
             Play::Brake if matches!(change, Change::Item(_)) => return Err(NotRecorded::Brake),
             Play::Brake | Play::Normal => {}
         }
+        self.may_join(sessions, change)
+    }
+
+    /// Whether the entry may stand behind all others, whatever the clock of the list says.
+    fn may_join(&self, sessions: &[SaveSession], change: &Change) -> Result<(), NotRecorded> {
         if self.unsaved() >= MAX_WAITING {
             return Err(NotRecorded::Full);
         }
@@ -749,11 +766,10 @@ impl List {
             })
     }
 
-    /// `session` is over. A newer one of the same Character is not.
+    /// `session` is over. A newer one of the same Character is not. The bodies that it left in
+    /// memory lie on until their time is over.
     fn end(&mut self, session: SaveSession) {
         self.forget_carried(session.character);
-        // Only its session can save such a corpse, so nobody can take from it any more.
-        self.drop_held(|held| held.item.session == session);
         if !self.is_ended(session) {
             self.newest.insert(
                 session.character,
@@ -770,7 +786,16 @@ impl List {
     }
 
     /// Start of a planned stop: nothing new, then everything is saved.
-    pub(super) const fn stop(&mut self) {
+    /// The bodies with loot go with that, so they lie there when the Channel is served again.
+    pub(super) fn stop(&mut self, now: Instant) {
+        let mut left = self.lying_loot(|_| true, now);
+        left.reverse();
+        left.truncate(MOST_CORPSES_AT_STOP);
+        for corpse in left {
+            if self.store_left(corpse, now).is_err() {
+                break;
+            }
+        }
         self.stopping = true;
     }
 
@@ -855,14 +880,36 @@ impl List {
     /// touches any of them, or any of `items`. [`Self::reached`] waits until no entry up to it is
     /// left that touches them. An entry is saved behind everything it depends on, so then all is
     /// saved that these Characters could have from anybody else.
+    ///
+    /// Only the session of a kill can save its corpse. So before a session ends, every body of it
+    /// that still holds loot becomes an entry, and others may loot it later. An empty body stays in
+    /// memory, and so does one that finds no place in the store: they lie there until their time is
+    /// over, and nobody can take from them.
     pub(super) fn freeze(
         &mut self,
         parties: &[SaveSession],
         items: &[[u8; 16]],
         freeze: Freeze,
+        now: Instant,
     ) -> Option<u64> {
         if self.lost || self.is_frozen(parties) {
             return None;
+        }
+        if freeze == Freeze::All {
+            let left = self.lying_loot(|held| parties.contains(&held.item.session), now);
+            let unsaved = self.entries().filter_map(Entry::corpse).count();
+            let now_saved = MOST_LEFT_CORPSES.saturating_sub(unsaved);
+            let waits = left.len() > now_saved;
+            for corpse in left.into_iter().take(now_saved) {
+                if self.store_left(corpse, now).is_err() {
+                    break;
+                }
+            }
+            // The rest goes when the session tries to end again, unless the store is full.
+            if waits && self.may_store_corpse() {
+                self.save_early();
+                return None;
+            }
         }
         self.frozen
             .extend(parties.iter().map(|party| (party.character, freeze)));
@@ -1418,16 +1465,55 @@ impl List {
             if is_over {
                 return Err(NotRecorded::Differs);
             }
-            // The MINT counts the stored corpses again. It must find room, or the play of the
-            // killer would go back.
-            let unsaved = self.entries().filter_map(Entry::corpse).count();
-            if self.stored_corpses.saturating_add(unsaved) >= MOST_STORED_CORPSES {
+            if !self.may_store_corpse() {
                 return Err(NotRecorded::Full);
             }
             self.push(vec![item.session], Change::Item(item), now)?;
             self.held.remove(&id);
         }
         Ok(())
+    }
+
+    /// Whether the store has a place for one more corpse. Its MINT counts them again and must find
+    /// room, or the play of the killer would go back.
+    fn may_store_corpse(&self) -> bool {
+        let unsaved = self.entries().filter_map(Entry::corpse).count();
+        self.stored_corpses.saturating_add(unsaved) < MOST_STORED_CORPSES
+    }
+
+    /// The bodies with loot that lie in memory alone and that `left` accepts, oldest first.
+    fn lying_loot(&self, left: impl Fn(&Held) -> bool, now: Instant) -> Vec<[u8; 16]> {
+        self.held
+            .iter()
+            .filter(|(_, held)| {
+                left(held) && !held.is_over(now) && !held.corpse.copy.entries.is_empty()
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// `corpse` becomes an entry because its session or the list ends. Nobody plays here, so the
+    /// clock of the list is not asked.
+    fn store_left(&mut self, corpse: [u8; 16], now: Instant) -> Result<(), NotRecorded> {
+        let Some(held) = self.held.get(&corpse) else {
+            return Ok(());
+        };
+        if !self.may_store_corpse() {
+            return Err(NotRecorded::Full);
+        }
+        let (session, change) = (held.item.session, Change::Item(Arc::clone(&held.item)));
+        self.may_join(&[session], &change)?;
+        self.add(vec![session], change, now);
+        self.held.remove(&corpse);
+        Ok(())
+    }
+
+    /// Whether `corpse` lies in memory alone and the session that could save it is over. It is
+    /// shown until its time is over, and nobody can take from it.
+    pub(super) fn is_left_behind(&self, corpse: [u8; 16]) -> bool {
+        self.held
+            .get(&corpse)
+            .is_some_and(|held| self.is_ended(held.item.session))
     }
 
     /// As [`Self::store_held`] for the corpses on a cell that `on` accepts. Whether there was one.
@@ -1480,7 +1566,7 @@ impl List {
         let gone = self
             .held
             .iter()
-            .filter(|(_, held)| held.is_over(now) || self.is_ended(held.item.session))
+            .filter(|(_, held)| held.is_over(now))
             .map(|(id, _)| *id)
             .collect();
         let mut aged = AgedCorpses {
@@ -2056,6 +2142,8 @@ impl List {
             self.forget_carried(*character);
         }
         for session in sessions.into_values() {
+            // The kill went back with the play of this session, and its body with it.
+            self.drop_held(|held| held.item.session == session);
             self.end(session);
         }
         self.drops.push_back(now);

@@ -180,6 +180,9 @@ pub(super) async fn qualify(
             return assert_custody(&harness.pool).await;
         }
         End::Left => {
+            let journal = owner.states.journal.get().ok_or("the list is on")?;
+            let corpse = journal.held_corpses().first().map(|made| made.copy.corpse);
+            let corpse = corpse.ok_or("the corpse in memory")?;
             let stop = CancellationToken::new();
             let (end, left) = tokio::join!(owner.run_list_saver(&stop), async {
                 let left = owner.leave_list([fence], Duration::from_secs(20)).await;
@@ -192,6 +195,13 @@ pub(super) async fn qualify(
                 experience
             );
             assert_eq!(end, RunEnd::Saved);
+            // The body lies there for the others, with a row that they can loot from.
+            assert!(journal.corpses_in_memory().is_empty());
+            assert_eq!(corpse_receipts(harness).await?, 1);
+            owner.drain_due_corpses().await;
+            let runtime = owner.runtime.lock().await;
+            assert!(runtime.has_corpse_item_binding(corpse));
+            assert_eq!(runtime.visible_corpses().len(), 1);
         }
     }
     assert_eq!(xp_receipts(harness).await?, 1);
