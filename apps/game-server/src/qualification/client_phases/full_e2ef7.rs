@@ -5368,27 +5368,30 @@ async fn imbue_request(
     item: ItemHandle,
     action: imbues::ImbuementAction,
 ) -> TestResult<imbues::ImbuementReply> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    // A busy server refuses the command and changes nothing: ask the shrine again.
-    let response = loop {
-        let response = oteryn_dev_client::client_runtime::imbue::send(
-            client.session_mut(),
-            &oteryn_dev_client::client_runtime::imbue::ImbueCommand(imbues::ImbuementRequest {
-                item,
-                action,
-            }),
+    use oteryn_dev_client::client_runtime::imbue;
+    let request = imbues::ImbuementRequest { item, action };
+    let payload = imbues::encode_imbuement_request(&request)
+        .map_err(|error| format!("imbuement request {action:?}:{error:?}"))?;
+    // Only the busy refusal, which changed nothing, is sent again.
+    let result = character_prep::command_unless_busy(
+        client,
+        imbues::CAPABILITY_IMBUE_V1,
+        imbues::COMMAND_TYPE_IMBUEMENT,
+        &payload,
+    )
+    .await?;
+    if result.status != CommandStatus::Accepted {
+        return Err(format!(
+            "imbuement command refused:{action:?}:status={:?}:payload={:?}",
+            result.status, result.payload
         )
-        .await?;
-        if response.status != CommandStatus::Rejected || tokio::time::Instant::now() >= deadline {
-            break response;
-        }
-        evidence(&format!("E2EF7_IMBUE refused {action:?} repeated"));
-        client.service_liveness(Duration::from_millis(250)).await?;
-    };
-    if response.status != CommandStatus::Accepted {
-        return Err(format!("imbuement command refused:{response:?}").into());
+        .into());
     }
-    response
+    let success = client
+        .selected_capabilities()
+        .contains(&imbues::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
+    imbue::decode_reply(&request, &result, success)
+        .map_err(|error| format!("imbuement reply {action:?}:{error:?}:{result:?}"))?
         .reply
         .ok_or_else(|| "imbuement command has no native reply".into())
 }
@@ -6521,11 +6524,21 @@ async fn wait_recipe_consumption(
     materials: &[(&str, u32)],
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let first_sequence = client.last_server_sequence();
     loop {
         let result =
             verify_recipe_consumption(definitions, before, &inventory_counts(client)?, materials);
-        if result.is_ok() || tokio::time::Instant::now() >= deadline {
-            return result;
+        if result.is_ok() {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            // Gold that left while the materials still show means the write is committed and
+            // only the inventory view is late.
+            let sequence = client.last_server_sequence();
+            let gold = player_gold(client).await;
+            return result.map_err(|error| {
+                format!("{error};waited=5s;server-sequence={first_sequence}->{sequence};gold-now={gold:?}").into()
+            });
         }
         client.service_liveness(Duration::from_millis(25)).await?;
         client.take_events();
