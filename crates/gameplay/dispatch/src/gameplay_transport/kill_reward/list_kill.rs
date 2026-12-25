@@ -100,8 +100,15 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             || entry.activity_death.is_some()
             || entry.death_outfit.is_some()
             || entry.death_outfit_grant.is_some();
-        let quest = entry.objectives.is_some()
-            || entry.grizzly.is_some()
+        // Both are captured for every death, with nothing in them when no quest asks for it.
+        let quest = entry
+            .objectives
+            .as_ref()
+            .is_some_and(|objectives| !objectives.is_empty())
+            || entry
+                .grizzly
+                .as_ref()
+                .is_some_and(|captured| captured.has_credit())
             || entry.source_death_pending
             || entry.source_completion.is_some()
             || entry.source_callback_loot.is_some()

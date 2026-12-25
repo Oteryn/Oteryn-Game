@@ -893,6 +893,13 @@ impl ChannelJournal {
             moved.await;
         }
     }
+
+    /// Until nothing waits and no save is under way: a saver may be dropped now without a stop,
+    /// which would close the list.
+    #[cfg(test)]
+    pub(super) async fn all_saved(&self) {
+        let _ = self.until(|list| (list.unsaved() == 0).then_some(())).await;
+    }
 }
 
 /// What a writer of the server does about recorded actions that are not saved yet.

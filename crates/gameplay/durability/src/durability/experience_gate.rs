@@ -213,6 +213,8 @@ mod tests {
     use super::*;
     use crate::foundation::NodeId;
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
     const LOW: ExperiencePoint = ExperiencePoint {
         level: 8,
         total: 4_200,
@@ -223,7 +225,7 @@ mod tests {
     };
 
     /// Every case has an owner of its own, because all tests of a process share the map.
-    fn gate(seed: u8) -> (ExperienceGate, CharacterId) {
+    fn gate(seed: u8) -> Result<(ExperienceGate, CharacterId), Box<dyn std::error::Error>> {
         let id = |last| {
             let mut bytes = [seed; 16];
             bytes[6] = 0x70;
@@ -231,16 +233,16 @@ mod tests {
             bytes[15] = last;
             bytes
         };
-        let node = NodeId::decode(&id(1)).expect("a node id");
-        (
+        let node = NodeId::decode(&id(1))?;
+        Ok((
             ExperienceGate::of_owner(NodeRegistrationFact::new(node, 1)),
-            CharacterId::from_bytes(id(2)).expect("a Character id"),
-        )
+            CharacterId::from_bytes(id(2))?,
+        ))
     }
 
     #[test]
-    fn a_read_counts_only_when_nobody_wrote_since_it_began() {
-        let (gate, character) = gate(0xa1);
+    fn a_read_counts_only_when_nobody_wrote_since_it_began() -> TestResult {
+        let (gate, character) = gate(0xa1)?;
         assert_eq!(gate.point(character), None);
         let old = gate.begin_read(character);
         assert!(direct_write(None, character.as_bytes()).is_ok());
@@ -249,16 +251,17 @@ mod tests {
         assert!(gate.begin_read(character).keep(HIGH));
         assert_eq!(gate.point(character), Some(HIGH));
         assert_eq!(gate.unsaved_point(character), None);
+        Ok(())
     }
 
     #[test]
-    fn an_unsaved_kill_keeps_every_other_writer_out() {
-        let (gate, character) = gate(0xa2);
+    fn an_unsaved_kill_keeps_every_other_writer_out() -> TestResult {
+        let (gate, character) = gate(0xa2)?;
         assert!(gate.take_step(character, LOW, HIGH).is_none());
         let read = gate.begin_read(character);
         assert!(read.keep(LOW));
         assert!(gate.take_step(character, HIGH, LOW).is_none());
-        let hold = gate.take_step(character, LOW, HIGH).expect("a step");
+        let hold = gate.take_step(character, LOW, HIGH).ok_or("a step")?;
         assert_eq!(gate.unsaved_point(character), Some(HIGH));
         assert!(matches!(
             direct_write(None, character.as_bytes()),
@@ -276,24 +279,27 @@ mod tests {
         // The end of a saved kill changes nothing twice.
         drop(hold);
         assert!(gate.begin_read(character).keep(LOW));
+        Ok(())
     }
 
     #[test]
-    fn a_lost_kill_makes_memory_read_again() {
-        let (gate, character) = gate(0xa3);
+    fn a_lost_kill_makes_memory_read_again() -> TestResult {
+        let (gate, character) = gate(0xa3)?;
         assert!(gate.begin_read(character).keep(LOW));
-        let first = gate.take_step(character, LOW, HIGH).expect("a step");
-        let second = gate.take_step(character, HIGH, HIGH).expect("a step");
+        let first = gate.take_step(character, LOW, HIGH).ok_or("a step")?;
+        let second = gate.take_step(character, HIGH, HIGH).ok_or("a step")?;
         first.saved();
         drop(second);
         assert_eq!(gate.point(character), None);
         assert!(direct_write(None, character.as_bytes()).is_ok());
+        Ok(())
     }
 
     #[test]
-    fn two_owners_do_not_share_a_value() {
-        let ((one, character), (other, _)) = (gate(0xa4), gate(0xa5));
+    fn two_owners_do_not_share_a_value() -> TestResult {
+        let ((one, character), (other, _)) = (gate(0xa4)?, gate(0xa5)?);
         assert!(one.begin_read(character).keep(LOW));
         assert_eq!(other.point(character), None);
+        Ok(())
     }
 }

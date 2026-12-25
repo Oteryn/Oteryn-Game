@@ -19,7 +19,10 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::num::{NonZeroU32, NonZeroU64};
 
 const RUNE: &str = "oteryn:item.tibia.i3160";
-const RUNES: [u8; 16] = [0xA5; 16];
+/// Stored item identities are UUIDv7.
+const RUNES: [u8; 16] = [
+    0xA5, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 0xA5,
+];
 
 #[test]
 fn a_rune_out_of_a_bag_makes_no_pass_postgres() -> TestResult {

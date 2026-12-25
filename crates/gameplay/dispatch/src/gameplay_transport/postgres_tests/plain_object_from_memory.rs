@@ -41,7 +41,7 @@ fn plain_object_rope_waits_for_no_connection_postgres() -> TestResult {
     run_async_with_stack(LARGE_STACK_BYTES, async |admin| {
         super::vertical_move_fixtures::rope_client_scenario(
             admin,
-            async |_, owner, admitted, rope| Some(rope_spot(owner, admitted, rope).await),
+            async |h, owner, admitted, rope| Some(rope_spot(h, owner, admitted, rope).await),
         )
         .await
     })
@@ -72,6 +72,14 @@ async fn remember(
             .map_err(debug)?
     );
     let session = command.game_session_id;
+    // A step reads the policy of the World for every later command, a USE only for itself.
+    assert_eq!(
+        owner
+            .observe_special_movement_policy(actor, session)
+            .await
+            .map_err(debug)?,
+        Some(false)
+    );
     let (read, passes) =
         observe_passes(owner.command_special_movement_policy(actor, session, true)).await;
     assert!(read.is_some() && passes > 0, "the cold control");
@@ -342,10 +350,12 @@ fn stand_at_a_door(
 }
 
 async fn rope_spot(
+    h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: super::AdmittedSession,
     rope: std::num::NonZeroU32,
 ) -> TestResult {
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     let session = admitted.game_session_id;
     let actor = admitted.runtime_actor.ok_or("rope actor")?;
     let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, session)

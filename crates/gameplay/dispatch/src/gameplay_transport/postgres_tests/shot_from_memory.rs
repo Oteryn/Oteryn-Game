@@ -97,7 +97,7 @@ fn scenario() -> TestResult {
     )
 }
 
-/// Runs `play` while the saver of the Channel works.
+/// Runs `play` while the saver of the Channel works, and then stops the saver and the list.
 async fn while_saving<T>(owner: &Owner<'_, '_, '_>, play: impl Future<Output = T>) -> T {
     let stop = CancellationToken::new();
     let (end, result) = tokio::join!(owner.run_list_saver(&stop), async {
@@ -173,8 +173,17 @@ async fn shoot(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> Test
     assert!(!write(Unsaved::RefuseAny));
     assert!(!write(Unsaved::OvertakeAllBut(&[id(74)])));
 
-    // A stored command finds every shot saved, and no shot comes under it: it is paid first.
-    let stored = while_saving(owner, owner.save_before_stored_items(&fight.fence)).await;
+    // A stored command finds every shot saved, and no shot comes under it: it is paid first. The
+    // saver is not stopped here, because a planned stop closes the list for the rest of the play.
+    let never = CancellationToken::new();
+    let stored = tokio::select! {
+        end = owner.run_list_saver(&never) => return Err(format!("the saver ended: {end:?}").into()),
+        stored = async {
+            let stored = owner.save_before_stored_items(&fight.fence).await;
+            journal.all_saved().await;
+            stored
+        } => stored,
+    };
     assert_eq!(stored, StoredItems::Saved);
     assert_eq!(stored_arrows(h).await?, left, "each shot is saved once");
     assert_eq!(receipts(h).await?, 100 - left);

@@ -158,7 +158,13 @@ fn scenario(extra_actors: usize) -> TestResult {
                     .test_owner_time
                     .store(now + 1, Ordering::Relaxed);
                 tokio::task::yield_now().await;
-                let mut tick = std::pin::pin!(owner.tick_actor_combat(actor, session));
+                // The connection runs its combat tick as background work, which never waits for
+                // a busy holder (`connection/serve/inbound.rs`, `receive`).
+                let mut tick =
+                    std::pin::pin!(crate::durability::DurabilityRoot::with_background_holder(
+                        h.root
+                            .with_background_operation(owner.tick_actor_combat(actor, session)),
+                    ));
                 // Work budget is one poll with zero external waits, even with
                 // every ready holder checked out. Check that a real swing ran.
                 let result = poll_fn(|cx| Poll::Ready(tick.as_mut().poll(cx))).await;

@@ -451,6 +451,16 @@ impl retained::ProfilePassOwner {
     #[cfg(test)]
     pub(in crate::gameplay_transport) fn set_memory_turn(&mut self, enabled: bool) {
         self.memory.enabled = Some(enabled);
+        if !enabled {
+            // The switch is fixed for the process: with it off no copy is ever read.
+            self.memory.facts = None;
+        }
+    }
+
+    /// The copy held serves the next turn once more, as one just read does.
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn serve_turn_facts_again(&mut self) {
+        self.memory.fresh = true;
     }
 
     #[cfg(test)]

@@ -188,10 +188,16 @@ fn run_case_then(
             };
             let corpse_key = "oteryn:item.tibia.i5973";
             let cause = |purpose: &str, ordinal: u32| {
-                let source = TypedDefinitionRef {
-                    family: "LootTable".into(),
-                    production_key: "fixture:loot.quick".into(),
-                    revision_ref: "definition-r1".into(),
+                // A killed creature's corpse names itself as its source; only such a corpse
+                // belongs to the next Channel owner too (`game_ordinary_corpse_drag_source`).
+                let source = if restart && purpose == CORPSE_MATERIALIZATION_PURPOSE_KEY {
+                    typed(corpse_key)
+                } else {
+                    TypedDefinitionRef {
+                        family: "LootTable".into(),
+                        production_key: "fixture:loot.quick".into(),
+                        revision_ref: "definition-r1".into(),
+                    }
                 };
                 ItemMintCause::for_test(
                     world,
@@ -763,6 +769,38 @@ async fn assert_each_drop_exists_once(
     Ok(())
 }
 
+/// Gives the corpse the ground row that a kill on a bundle map writes. The fixture mints it on
+/// a room without one, and a Channel without a bundle map loots only what it dropped itself.
+async fn place_on_bundle_map(
+    pool: &sqlx::PgPool,
+    corpse: [u8; 16],
+    bundle: &crate::map::boot::BundleWorld,
+    server_artifact: [u8; 32],
+) -> TestResult {
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let placed = sqlx::query(
+        "UPDATE game_item_ground_locations
+         SET map_revision=$2, native_room_placement_context=$3,
+             content_revision='sha256:'||encode($4,'hex')
+         WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(corpse.as_slice())
+    .bind(crate::durability::map_item_mint_audit::map_revision_of(
+        &bundle.map_revision_digest(),
+    ))
+    .bind(bundle.frame_binding_digest(world).as_slice())
+    .bind(server_artifact.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(placed.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
 /// A restarted Channel owns the same Items: the drop left in the corpse can be looted, the one
 /// taken before the restart cannot be taken again.
 async fn successor_keeps_each_drop_once(
@@ -778,14 +816,20 @@ async fn successor_keeps_each_drop_once(
     let [taken, left] = items else {
         return Err("two drops".into());
     };
+    let generation = owner.active_generation.ok_or("active content")?;
+    let native = generation.native_gameplay().ok_or("native content")?;
+    let bundle = super::qn1_elemental_world_pin_fixtures::world(native, false)?;
+    place_on_bundle_map(
+        &harness.pool,
+        corpse,
+        &bundle,
+        generation.identity().server_artifact_digest(),
+    )
+    .await?;
     let (_, fence) =
         super::corpse_decay_fixtures::restart_rat_session(owner, harness, session).await?;
     super::journal_inventory::runtime_role(owner.root).await?;
     assert_each_drop_exists_once(&harness.pool, corpse, items).await?;
-    let native = owner
-        .active_generation
-        .and_then(|generation| generation.native_gameplay())
-        .ok_or("native content")?;
     let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
     for (command_id, item, expected) in [
         (90_000, left, true),
@@ -807,9 +851,7 @@ async fn successor_keeps_each_drop_once(
                     )
                     .try_into()
                     .map_err(|_| "corpse cell")?,
-                    loop_map_revision: owner
-                        .bundle_map()
-                        .map(|map| crate::map::overlay::map_revision(map.overlay.base())),
+                    loop_map_revision: Some(bundle.map_revision().into()),
                     premium: true,
                     input: QuickLootInput::Legacy(QuickLootRequest {
                         corpse: Some(*item),

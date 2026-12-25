@@ -6,7 +6,9 @@ use crate::content::{
 };
 use crate::durability::creature_source_items::ScheduledCreatureSourceItems;
 use crate::durability::native_world_items::SpellGroundTarget;
-use crate::durability::{with_commit_transport_loss, with_single_stalled_commit_response};
+use crate::durability::{
+    DurabilityRoot, with_commit_transport_loss, with_single_stalled_commit_response,
+};
 use crate::foundation::{ChannelContentPin, MovementLocalPosition};
 use crate::gameplay_transport::{fixture_checkout, monster_profile_cycle::source_items};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -327,6 +329,9 @@ async fn exercise(harness: &Harness, cast: Cast) -> TestResult {
             states.native_profile_pass.has_source_casts()
         };
         let flush = || owner.flush_source_casts(&permit, &deps.room, native);
+        // The game reopens the write connection outside a turn. The spell lane that this test
+        // keeps for its flushes forbids a wait to its own owner, so another owner waits.
+        let ready = || DurabilityRoot::with_holder_owner(owner.root.await_ready());
         let nothing = (0, Vec::new());
         let once = (1, expected);
         queue(casts).await;
@@ -337,14 +342,14 @@ async fn exercise(harness: &Harness, cast: Cast) -> TestResult {
                 assert!(!armed.load(Ordering::Relaxed), "the cast reached COMMIT");
                 assert_eq!(placed().await?, nothing);
                 assert!(waiting().await, "an unknown cast stays queued");
-                owner.root.await_ready().await?;
+                ready().await?;
             }
             Cast::CommitAnswerLost => {
                 let ((), stalled) = with_single_stalled_commit_response(0, flush()).await;
                 assert!(stalled, "the cast reached COMMIT");
                 assert_eq!(placed().await?, once);
                 assert!(waiting().await, "an unknown cast stays queued");
-                owner.root.await_ready().await?;
+                ready().await?;
             }
             _ => {
                 let held = fixture_checkout(owner.root.checkout_semantic_pass())?;

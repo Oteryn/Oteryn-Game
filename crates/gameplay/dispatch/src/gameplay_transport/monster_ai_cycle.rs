@@ -837,12 +837,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .ghulosh_profile_return_pause
                         .take();
                     drop((attack, states, runtime, permit));
+                    // A turn from memory has no pass to return; the owners are free here all the same.
+                    #[cfg(test)]
+                    if let Some((entered, resume)) = pause {
+                        entered.notify_one();
+                        resume.notified().await;
+                    }
                     if let Some(returning) = returning {
-                        #[cfg(test)]
-                        if let Some((entered, resume)) = pause {
-                            entered.notify_one();
-                            resume.notified().await;
-                        }
                         if returning.finish().await.is_err() {
                             return Ok(());
                         }

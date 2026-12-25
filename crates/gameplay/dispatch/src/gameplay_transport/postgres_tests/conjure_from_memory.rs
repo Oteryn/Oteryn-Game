@@ -17,7 +17,10 @@ use std::num::NonZeroU32;
 
 const BLANK: &str = "oteryn:item.tibia.i3147";
 const HEALING_RUNE: &str = "oteryn:item.tibia.i3152";
-const BLANKS: [u8; 16] = [0xA6; 16];
+/// Stored item identities are UUIDv7.
+const BLANKS: [u8; 16] = [
+    0xA6, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 0xA6,
+];
 
 #[test]
 fn a_conjured_rune_makes_no_pass_postgres() -> TestResult {

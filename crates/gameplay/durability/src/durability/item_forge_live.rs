@@ -127,9 +127,11 @@ async fn after_forge_commit(phase: ForgeCommitPhase) -> NativeResult<()> {
             false
         }
     }) == Ok(true) {
-        if let Ok(Some(committed)) = FORGE_COMMITTED.try_with(std::cell::Cell::take)
-            && let Some(cutoff) = crate::durability::db::holder_deadline()
-        {
+        if let Ok(Some(committed)) = FORGE_COMMITTED.try_with(std::cell::Cell::take) {
+            // A live command waits its turn for the holder and carries no holder deadline.
+            // One second is its whole window, so the acknowledgement is late in either route.
+            let cutoff = crate::durability::db::holder_deadline()
+                .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(1));
             let _ = committed.send(cutoff);
             tokio::time::sleep_until(cutoff).await;
         }

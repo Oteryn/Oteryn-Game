@@ -94,23 +94,31 @@ pub(super) async fn sweep_progress<F: Future>(priority: &Arc<HolderPriority>, fu
 }
 
 /// Observe acquisition, rather than a helper's result: even an empty successful
-/// discovery consumed its turn and must advance the scheduler's cursor.
+/// discovery consumed its turn and must advance the scheduler's cursor. A step in a turn of
+/// its own ([`own_operation`]) counts too, because its unit reached the holder.
 pub(super) async fn operation_progress<F: Future>(
     priority: &Arc<HolderPriority>,
     future: F,
 ) -> (F::Output, bool) {
+    let progress = Arc::new(AtomicBool::new(false));
+    let mut observers = BACKGROUND_PROGRESS
+        .try_with(Clone::clone)
+        .unwrap_or_default();
+    observers.push((Arc::clone(priority), Arc::clone(&progress)));
+    let future = BACKGROUND_PROGRESS.scope(observers, future);
     if let Some(granted) = BACKGROUND_OPERATION.try_with(|operation| {
         operation.as_ref().and_then(|(current, granted)|
             (Arc::ptr_eq(current, priority) && granted.strong_count() > 0).then(|| granted.clone()))
     }).ok().flatten() {
         let output = future.await;
-        return (output, granted.upgrade().is_some_and(|grant| grant.get().is_some()));
+        let acquired = granted.upgrade().is_some_and(|grant| grant.get().is_some());
+        return (output, acquired || progress.load(Ordering::Relaxed));
     }
     let granted = Arc::new(OnceLock::new());
     let output = BACKGROUND_OPERATION
         .scope(Some((Arc::clone(priority), Arc::downgrade(&granted))), future)
         .await;
-    (output, granted.get().is_some())
+    (output, granted.get().is_some() || progress.load(Ordering::Relaxed))
 }
 
 pub(super) fn inherit_operation<F: Future>(future: F) -> impl Future<Output = F::Output> {
@@ -514,6 +522,16 @@ mod tests {
                 assert_eq!(priority.background(now + WINDOW, WINDOW, || Some(())), None);
             }).await;
             assert!(!acquired);
+            // A unit whose step takes a turn of its own has reached the holder as well.
+            let now = Instant::now() + Duration::from_secs(60);
+            let (_, acquired) = operation_progress(&priority, async {
+                own_operation(&priority, async {
+                    assert_eq!(priority.background(now, WINDOW, || Some(())), Some(()));
+                })
+                .await;
+            })
+            .await;
+            assert!(acquired);
         });
         Ok(())
     }
