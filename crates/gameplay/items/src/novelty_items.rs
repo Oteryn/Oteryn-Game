@@ -10,8 +10,10 @@ use std::sync::OnceLock;
 mod feroxa_trap;
 mod item_uses;
 mod party_animal;
+mod personal;
 mod repairs;
 
+pub use personal::{PersonalChange, PersonalCooldown, PersonalUse, WornUse};
 pub use repairs::{is_repair_tool, plan_repair};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -129,6 +131,8 @@ pub struct NoveltyEffects {
     /// Storage key of the blessing that the use grants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blessing: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub personal: Option<PersonalUse>,
 }
 
 impl NoveltyEffects {
@@ -347,6 +351,7 @@ pub fn select(
             .collect(),
         timed_output: None,
         blessing: None,
+        personal: None,
     };
     let output = match rule.kind {
         NoveltyKind::Reward | NoveltyKind::Cosmetic | NoveltyKind::HouseTransform => return None,
@@ -676,6 +681,7 @@ pub fn plan_ground(
                     achievement_progress: Vec::new(),
                     timed_output: None,
                     blessing: None,
+                    personal: None,
                 },
             },
             format!("oteryn:house-item.i{id}.v1"),

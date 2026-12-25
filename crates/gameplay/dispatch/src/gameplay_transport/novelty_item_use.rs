@@ -516,6 +516,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ConsumeTransformRequest,
         receipt: ConsumeTransformResult,
     ) -> Result<UseOutcome, ()> {
+        if receipt.disposition != UseDisposition::Committed
+            && let Some(text) = receipt
+                .effects
+                .get("refusal")
+                .and_then(serde_json::Value::as_str)
+        {
+            self.states
+                .chat
+                .push_quest_feedback(request.command.game_session_id(), text);
+        }
         let (runtime, mut states) =
             super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
         let clue = states.pending_item_effects.iter().find_map(|memo| {
@@ -533,6 +543,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request.command.game_session_id(),
                 &effects,
             );
+            if let Some(notice) = effects
+                .personal
+                .as_ref()
+                .and_then(|personal| personal.notice.as_deref())
+            {
+                self.states
+                    .chat
+                    .push_quest_feedback(request.command.game_session_id(), notice);
+            }
             if let Some(clue) = clue {
                 self.states
                     .chat

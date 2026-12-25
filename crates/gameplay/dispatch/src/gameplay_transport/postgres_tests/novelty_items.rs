@@ -32,6 +32,11 @@ enum Case {
     Charm,
     CharmHeld,
     GroundCharm,
+    ChristmasCard,
+    Blackjack,
+    Amulet,
+    AmuletInBag,
+    Claw,
     DefinitionWatch(u32),
     DefinitionWatchReadFailure,
     DefinitionLanternBusyWrite,
@@ -81,7 +86,21 @@ impl Case {
             | Self::GroundVoodoo => "oteryn:item.tibia.i3002",
             Self::Present | Self::GroundPresent => "oteryn:item.tibia.i906",
             Self::Charm | Self::CharmHeld | Self::GroundCharm => "oteryn:item.tibia.i10345",
+            Self::ChristmasCard => "oteryn:item.tibia.i6387",
+            Self::Blackjack => "oteryn:item.tibia.i11586",
+            Self::Amulet | Self::AmuletInBag => "oteryn:item.tibia.i22767",
+            Self::Claw => "oteryn:item.tibia.i9392",
             Self::FeroxaTrap | Self::FeroxaTrapOutside => "oteryn:item.tibia.i22074",
+        }
+    }
+    /// The equipment slot from which the item is used.
+    fn slot(self) -> Option<i16> {
+        match self {
+            Self::Hat => Some(1),
+            Self::Amulet => Some(2),
+            Self::Claw => Some(9),
+            Self::EquippedLantern => Some(10),
+            _ => None,
         }
     }
     fn ground(self) -> bool {
@@ -128,7 +147,7 @@ impl Case {
     fn refused(self) -> bool {
         matches!(
             self,
-            Self::HatInBag | Self::VoodooWithoutTarget | Self::VoodooFarTarget | Self::FeroxaTrapOutside
+            Self::HatInBag | Self::AmuletInBag | Self::VoodooWithoutTarget | Self::VoodooFarTarget | Self::FeroxaTrapOutside
         )
     }
 }
@@ -178,6 +197,26 @@ fn novelty_equipped_hat_preserves_item_and_retains_donor_cues_once() -> TestResu
 #[test]
 fn novelty_hat_in_backpack_refuses_without_progress_or_effect() -> TestResult {
     run_case(Case::HatInBag)
+}
+#[test]
+fn novelty_christmas_card_is_kept() -> TestResult {
+    run_case(Case::ChristmasCard)
+}
+#[test]
+fn novelty_pot_of_blackjack_is_eaten_once_and_fills_for_ten_minutes() -> TestResult {
+    run_case(Case::Blackjack)
+}
+#[test]
+fn novelty_worn_amulet_works_once_and_then_recharges() -> TestResult {
+    run_case(Case::Amulet)
+}
+#[test]
+fn novelty_amulet_in_backpack_refuses_without_receipt() -> TestResult {
+    run_case(Case::AmuletInBag)
+}
+#[test]
+fn novelty_worn_claw_works_once_and_then_rests() -> TestResult {
+    run_case(Case::Claw)
 }
 #[test]
 fn novelty_voodoo_success_targets_player_without_consumption() -> TestResult {

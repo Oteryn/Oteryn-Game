@@ -475,6 +475,11 @@ pub(super) async fn write<C: ItemLoopContent>(
             }
         }
     };
+    if let Some(refused) =
+        super::personal::refusal(tx, fence, request.source, &plan, None).await?
+    {
+        return Ok(refused);
+    }
     let source_ordinal = source
         .location
         .get("stack_ordinal")

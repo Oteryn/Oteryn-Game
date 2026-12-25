@@ -5,7 +5,9 @@ use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTrans
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::novelty_item_use::PendingItemEffect;
-use oteryn_gameplay_items::novelty_items::{GHOSTSILVER_LANTERN_UNLIT, NoveltyEffects};
+use oteryn_gameplay_items::novelty_items::{
+    GHOSTSILVER_LANTERN_UNLIT, NoveltyEffects, PersonalChange,
+};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 /// Inputs of one retained effect successor, bound to its original item command.
@@ -141,6 +143,12 @@ impl ChannelSpellStates {
                     .map_err(|_| UseDisposition::NotPossible)?
                     .0,
             )
+        } else if let Some(change) = effects
+            .personal
+            .as_ref()
+            .and_then(|personal| personal.change)
+        {
+            personal_successor(current, change, request, now_us)?
         } else {
             None
         };
@@ -291,6 +299,39 @@ impl ChannelSpellStates {
         }
         self.owner_wake.notify_one();
         Ok(Some((held.unwrap_or(memo.effects), memo.cue_position)))
+    }
+}
+
+/// The successor of a use that changes only its user; None when nothing changes.
+fn personal_successor(
+    current: &crate::spell::cast::PlayerSpellState,
+    change: PersonalChange,
+    request: &ConsumeTransformRequest,
+    now_us: u64,
+) -> Result<Option<crate::spell::cast::PlayerSpellState>, UseDisposition> {
+    use crate::spell::actor_conditions::{stage_item_curse, stage_item_poison_cure};
+    let gained = |next: Option<(crate::spell::cast::PlayerSpellState, u32)>| {
+        next.map(|(next, gained)| (gained != 0).then_some(next))
+            .ok_or(UseDisposition::NotPossible)
+    };
+    match change {
+        PersonalChange::Health(amount) => gained(current.after_health_gain(u64::from(amount))),
+        PersonalChange::Mana(amount) => gained(current.after_mana_gain(u64::from(amount))),
+        PersonalChange::Curse => {
+            let digest = Sha256::new()
+                .chain_update(b"oteryn:noxious-claw:v1")
+                .chain_update(request.command.game_session_id().as_bytes())
+                .chain_update(request.command.command_id().get().to_be_bytes())
+                .finalize();
+            let mut occurrence = [0; 16];
+            occurrence.copy_from_slice(&digest[..16]);
+            stage_item_curse(current, occurrence, now_us)
+                .map(Some)
+                .map_err(|_| UseDisposition::NotPossible)
+        }
+        PersonalChange::CurePoison => {
+            stage_item_poison_cure(current).map_err(|_| UseDisposition::NotPossible)
+        }
     }
 }
 

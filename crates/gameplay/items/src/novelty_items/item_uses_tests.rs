@@ -63,7 +63,7 @@ fn every_doll_line_fits_a_chat_line_and_has_the_same_chance() -> Result<(), Stri
             lines += 1;
         }
     }
-    assert_eq!(lines, 65);
+    assert_eq!(lines, 71);
     Ok(())
 }
 
@@ -78,10 +78,87 @@ fn only_known_items_enter_the_novelty_owner() {
             item.id
         );
     }
-    // The burning dragon keeps its own decay deadline, a card may carry a written text.
-    for id in [6566, 6387, 10_425, 2996] {
+    for id in [10_425, 2996] {
         assert!(!is_novelty(&key(id)), "{id}");
     }
+}
+
+#[test]
+fn the_burning_dragon_coughs_burns_and_bites() {
+    let seen = (0..5)
+        .filter_map(|roll| at(6566, roll))
+        .map(|outcome| (outcome.cue.map(|cue| cue.1), outcome.damage, outcome.fate))
+        .collect::<Vec<_>>();
+    let kept = Fate::Kept;
+    assert_eq!(
+        seen,
+        [
+            (None, None, kept),
+            (None, None, kept),
+            (Some(3), None, kept),
+            (Some(7), None, kept),
+            (Some(6), Some(1), kept),
+        ]
+    );
+}
+
+#[test]
+fn a_worn_item_works_only_from_its_slot_and_then_rests() {
+    let personal = |id, roll| at(id, roll).and_then(|outcome| outcome.personal());
+    for (roll, change) in [
+        (0, PersonalChange::Health(1000)),
+        (1, PersonalChange::Mana(1000)),
+    ] {
+        let amulet = personal(22_767, roll).unwrap_or_default();
+        assert_eq!(amulet.change, Some(change));
+        assert_eq!(amulet.refused_at(Some(2)), None);
+        for elsewhere in [None, Some(9)] {
+            assert_eq!(
+                amulet.refused_at(elsewhere),
+                Some(Some("You need to equip the amulet to try use it."))
+            );
+        }
+        assert!(
+            amulet
+                .cooldown
+                .is_some_and(|rest| rest.duration_ms == DAY_MS)
+        );
+    }
+    let rests = (0..100)
+        .filter_map(|roll| {
+            let claw = personal(9392, roll)?;
+            assert_eq!(claw.refused_at(Some(9)), None);
+            assert_eq!(claw.refused_at(None), Some(None), "the donor says nothing");
+            Some((claw.change?, claw.cooldown?.duration_ms))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rests.len(), 100);
+    assert!(
+        rests[..5]
+            .iter()
+            .all(|rest| *rest == (PersonalChange::Curse, DAY_MS))
+    );
+    assert!(
+        rests[5..]
+            .iter()
+            .all(|rest| *rest == (PersonalChange::CurePoison, 10_000))
+    );
+    assert!((0..100).all(|roll| {
+        at(9392, roll).is_some_and(|claw| claw.achievement.is_some() == (roll < 5))
+    }));
+}
+
+#[test]
+fn a_pot_of_blackjack_is_eaten_and_fills_for_ten_minutes() {
+    let pot = at(11_586, 0);
+    assert_eq!(pot.map(|pot| pot.fate), Some(Fate::Removed));
+    let personal = pot.and_then(|pot| pot.personal()).unwrap_or_default();
+    assert_eq!(personal.change, Some(PersonalChange::Health(5000)));
+    assert_eq!(personal.refused_at(None), None);
+    assert!(personal.cooldown.is_some_and(|rest| {
+        rest.duration_ms == 600_000
+            && rest.waiting.as_deref() == Some("You need to wait before using it again.")
+    }));
 }
 
 #[test]

@@ -56,6 +56,7 @@ pub fn effects(key: &str, source_position: Option<GroundEffect>) -> Option<Novel
         achievement_progress: Vec::new(),
         timed_output: None,
         blessing: None,
+        personal: None,
     })
 }
 
