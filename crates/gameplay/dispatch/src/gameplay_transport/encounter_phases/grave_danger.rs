@@ -57,6 +57,7 @@ struct Hit {
 /// Scarlett Etzel's armor, mirrors and damage lock.
 #[derive(Debug, Default)]
 struct Scarlett {
+    counted_hits: u64,
     armor_ready: u64,
     window_until: Option<u64>,
     shuffle_at: Option<u64>,
@@ -132,6 +133,7 @@ impl Grave {
             reduction_percent, ..
         } = plan.fight
         {
+            runtime.track_encounter_hits_near(boss, snapshot.position, u8::MAX)?;
             runtime.set_encounter_damage_rule(
                 boss,
                 EncounterDamageRule::Reduction {
@@ -672,12 +674,15 @@ impl Grave {
                 // her and carries the credit.
                 if burst >= boss.health {
                     self.lower(runtime, boss.health - 1, now_us)?;
+                    self.scarlett.counted_hits = runtime.encounter_health_and_hits(self.boss)?.2;
                     self.scarlett.locked_until = None;
                     runtime.set_encounter_movement_locked(self.boss, false)?;
                     return Ok(());
                 }
                 self.lower(runtime, burst, now_us)?;
             }
+            // Neither the triggering attack nor the scripted burst heals her.
+            self.scarlett.counted_hits = runtime.encounter_health_and_hits(self.boss)?.2;
             self.scarlett.locked_until = None;
             runtime.set_encounter_movement_locked(self.boss, false)?;
             runtime.set_encounter_damage_rule(
@@ -687,6 +692,20 @@ impl Grave {
                 },
             )?;
             return Ok(());
+        }
+        // Count committed hits, including multiple attacks between phase ticks.
+        let (_, maximum, hits) = runtime.encounter_health_and_hits(self.boss)?;
+        let incoming = hits.saturating_sub(self.scarlett.counted_hits);
+        if incoming > 0 {
+            let maximum =
+                u64::try_from(maximum).map_err(|_| CarrierError::InvalidCreatureHealth)?;
+            // BL-scarlett. GraveFight has no wrong-hit healing field.
+            let heal = incoming.saturating_mul(5_000).min(maximum);
+            runtime.commit_source_creature_heal_batch(
+                runtime.content_pin().server_artifact_digest(),
+                &[(self.boss, self.boss_creature.clone(), maximum, heal)],
+            )?;
+            self.scarlett.counted_hits = hits;
         }
         if self
             .scarlett
@@ -706,7 +725,7 @@ impl Grave {
         if solved {
             self.say(SAY, GALTHEN);
             self.scarlett.window_until = None;
-            self.scarlett.locked_health = boss.health;
+            self.scarlett.locked_health = boss_health(runtime, self.boss)?;
             self.scarlett.locked_until = Some(now_us + u64::from(lock_ms) * 1_000);
             runtime.set_encounter_movement_locked(self.boss, true)?;
             runtime.set_encounter_damage_rule(self.boss, FREE)?;

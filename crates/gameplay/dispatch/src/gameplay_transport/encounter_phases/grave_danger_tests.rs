@@ -249,9 +249,9 @@ const MIRRORS: [u16; 4] = [31474, 31475, 31476, 31477];
 fn scarlett() -> serde_json::Value {
     serde_json::json!({"scarlett_etzel": {
         "armor": {"x": 120, "y": 101, "floor": -13}, "armor_item": 31482,
-        "armor_cooldown_ms": 20000, "window_ms": 2000, "shuffle_after_ms": 10000,
+        "armor_cooldown_ms": 30000, "window_ms": 2000, "shuffle_after_ms": 10000,
         "squares_min": {"x": 110, "y": 110, "floor": -13}, "square_size": 4, "squares": 3,
-        "mirrors": MIRRORS, "reduction_percent": 99, "lock_ms": 4000,
+        "mirrors": MIRRORS, "reduction_percent": 99, "lock_ms": 8000,
         "burst_health_percent": 25, "blast_damage": 7500}})
 }
 
@@ -286,15 +286,20 @@ fn scarlett_takes_full_damage_and_the_burst_only_while_locked() -> Result<(), Ca
     solve(&mut fight, SECOND, 1);
     assert!(fight.tick(2 * SECOND)?);
     assert!(fight.grave.scarlett.locked_until.is_none(), "wrong mirrors");
-    solve(&mut fight, 30 * SECOND, 0);
+    assert_eq!(
+        health(&fight.runtime, fight.boss),
+        30_000,
+        "heal caps at maximum"
+    );
+    solve(&mut fight, 31 * SECOND, 0);
     assert!(fight.tick(31 * SECOND)?);
     assert!(fight.grave.scarlett.locked_until.is_some());
     fight.hit(1_000, 2)?;
-    assert_eq!(health(&fight.runtime, fight.boss), 28_990);
+    assert_eq!(health(&fight.runtime, fight.boss), 29_000);
     assert!(fight.tick(32 * SECOND)?);
     assert_eq!(
         health(&fight.runtime, fight.boss),
-        21_490,
+        21_500,
         "a quarter of her health"
     );
     assert_eq!(
@@ -303,7 +308,51 @@ fn scarlett_takes_full_damage_and_the_burst_only_while_locked() -> Result<(), Ca
         "two blasts on the player beside her"
     );
     fight.hit(1_000, 3)?;
-    assert_eq!(health(&fight.runtime, fight.boss), 21_480, "reduced again");
+    assert_eq!(health(&fight.runtime, fight.boss), 21_490, "reduced again");
+    assert!(fight.tick(33 * SECOND)?);
+    assert_eq!(health(&fight.runtime, fight.boss), 26_490);
+    assert!(fight.tick(34 * SECOND)?);
+    assert_eq!(
+        health(&fight.runtime, fight.boss),
+        26_490,
+        "no duplicate heal"
+    );
+    Ok(())
+}
+
+#[test]
+fn scarlett_heals_for_each_wrong_hit_between_ticks() -> Result<(), CarrierError> {
+    let mut fight = start(scarlett(), 30_000, &[at(112, 113)], at(112, 112))?;
+    solve(&mut fight, SECOND, 0);
+    assert!(fight.tick(SECOND)?);
+    fight.hit(5_000, 1)?;
+    assert!(fight.tick(2 * SECOND)?);
+    assert_eq!(health(&fight.runtime, fight.boss), 17_500);
+    fight.hit(1_000, 2)?;
+    fight.hit(1_000, 3)?;
+    assert!(fight.tick(3 * SECOND)?);
+    assert_eq!(health(&fight.runtime, fight.boss), 27_480);
+    Ok(())
+}
+
+#[test]
+fn scarlett_lock_and_chestplate_expire_at_their_deadlines() -> Result<(), CarrierError> {
+    let mut fight = start(scarlett(), 30_000, &[at(112, 113)], at(112, 112))?;
+    solve(&mut fight, SECOND, 0);
+    assert!(fight.tick(SECOND)?);
+    assert!(fight.tick(9 * SECOND - 1)?);
+    assert_eq!(fight.runtime.encounter_damage_rule(fight.boss), Some(FREE));
+    assert!(fight.tick(9 * SECOND)?);
+    assert_eq!(
+        fight.runtime.encounter_damage_rule(fight.boss),
+        Some(EncounterDamageRule::Reduction { percent: 99 })
+    );
+    solve(&mut fight, 31 * SECOND - 1, 0);
+    assert!(fight.tick(31 * SECOND - 1)?);
+    assert!(fight.grave.scarlett.locked_until.is_none());
+    solve(&mut fight, 31 * SECOND, 0);
+    assert!(fight.tick(31 * SECOND)?);
+    assert_eq!(fight.grave.scarlett.locked_until, Some(39 * SECOND));
     Ok(())
 }
 
