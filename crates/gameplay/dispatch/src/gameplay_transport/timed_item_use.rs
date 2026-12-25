@@ -16,7 +16,7 @@ pub(super) fn standard_use_transaction(command: UseCommand) -> [u8; 16] {
 
 /// An ordinary USE of `definition` spends a charge of its timed state.
 fn timed_by_use(
-    native: &crate::content::NativeGameplayState,
+    native: &crate::content::native_gameplay::NativeGameplayState,
     definition: &crate::durability::item_mint::TypedDefinitionRef,
 ) -> bool {
     let Some(tibia_id) = definition

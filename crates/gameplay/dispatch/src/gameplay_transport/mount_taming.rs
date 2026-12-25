@@ -958,8 +958,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             item: ItemUseRequest {
                 kind: ItemUseKind::MountTaming,
                 command_id: command.command_id,
-                content_revision: inventory.content_revision,
-                ruleset_revision: inventory.ruleset_revision,
+                content_revision: inventory.content_revision.clone(),
+                ruleset_revision: inventory.ruleset_revision.clone(),
                 sim_revision: PROVENANCE.into(),
                 transaction_id,
                 event_id: crate::operator_files::uuid_v7().map_err(|_| reject)?,

@@ -263,8 +263,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some((
             entry,
             qualified,
-            inventory.content_revision,
-            inventory.ruleset_revision,
+            inventory.content_revision.clone(),
+            inventory.ruleset_revision.clone(),
         ))
     }
 }

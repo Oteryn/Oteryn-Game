@@ -52,7 +52,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
         let lantern_key = if source.definition().production_key == "oteryn:item.tibia.i23734" {
-            carries_lantern_key(&self.use_inventory(fence).await.map_err(|_| ())?)
+            let carried = self.use_inventory(fence).await.map_err(|_| ())?;
+            carries_lantern_key(&carried)
         } else {
             false
         };

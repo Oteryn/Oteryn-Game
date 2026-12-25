@@ -150,7 +150,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         let (planned, recorded) = kill
             .plan(table, inflight_before, room.clone(), new_id)
             .ok()?;
-        let unsaved = unsaved_roots(journal, &entry.ground.spatial_position);
+        let unsaved = unsaved_roots(journal, &kill.request().ok()?.ground.spatial_position);
         let is_rare = has_rare_loot(table.1, &recorded);
         let stages = room.from_memory(unsaved.on_cell).filter(|_| !is_rare);
         let queued = |planned: PlannedKillCorpse| {
