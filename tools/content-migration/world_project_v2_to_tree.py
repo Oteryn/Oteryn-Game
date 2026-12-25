@@ -647,6 +647,9 @@ def materialize_item_tree(
     from client_item_admissions import extend_records as extend_client_items
 
     extend_client_items(item_records, ROOT, capture)
+    from market_ware_item_profiles import extend_definitions as extend_market_wares
+
+    extend_market_wares(ROOT, item_records, authoring_by_target, capture)
     from lower_global_item_admissions import apply_admissions as apply_global_admissions
 
     if unlowered_candidates is not None:
