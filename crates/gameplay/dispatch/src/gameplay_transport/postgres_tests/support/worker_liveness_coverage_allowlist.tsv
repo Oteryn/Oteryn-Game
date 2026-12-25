@@ -22,7 +22,7 @@ grizzly boss pass	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/c
 grizzly entry units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:97	Needs two entry attempts with retained native and durable entry proofs.
 grizzly return units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:49	Needs two return attempts and distinct successor placement receipts.
 market projection by	crates/gameplay/durability/src/durability/market/projection.rs:36	Reads a request-scoped market projection. Needs a composed pagination case.
-monster turn facts	crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs:142	Refreshes one copy for one room and takes no queued rows. Needs a failed refresh followed by a successful one.
+monster turn facts	crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs:143	Refreshes one copy for one room and takes no queued rows. Needs a failed refresh followed by a successful one.
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:846	Needs a scripted signed Platform stream spanning a refusal and a later page.
 produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:541	Builds a single Forge output plan. No separate queued consumer drives this function.
 publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:226	Needs two activity owners and a durable publication observer.
@@ -41,7 +41,7 @@ retained activity returns	crates/gameplay/dispatch/src/gameplay_transport/native
 retire registered activity units	crates/gameplay/dispatch/src/gameplay_transport/activity_lifecycle.rs:178	Needs one permanently ineligible room and an independently retireable room.
 return shared soulpit	crates/gameplay/dispatch/src/gameplay_transport/soulpit/handoff_owner.rs:476	Needs two participants in one Instance with separate Channel return outcomes.
 run	apps/game-server/src/node/recovery_locator.rs:119	Needs two independently recoverable Characters under the node recovery locator.
-run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:924	Needs scripted clock ticks over two separately acknowledged raid firings.
+run raid effects with clock	crates/gameplay/dispatch/src/gameplay_transport/raid_live.rs:930	Needs scripted clock ticks over two separately acknowledged raid firings.
 Store purchase answer recovery	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:393	Needs retained purchase and Platform answer fixtures crossing a page boundary.
 Store receipts	crates/gameplay/dispatch/src/gameplay_transport/store/receipt_outbox.rs:32	Needs a peer that returns distinct terminal answers for two retained receipt publications.
 Store reopened services	crates/gameplay/dispatch/src/gameplay_transport/store/service_worker.rs:748	Reads the reopened services for the operator restore tool and decides nothing. No scheduled worker calls it.
