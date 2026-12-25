@@ -2312,7 +2312,7 @@ impl channel_states::ChannelSessionStates {
     ) -> bool {
         use crate::map::door::DoorEntryRequirement;
         match requirement {
-            DoorEntryRequirement::MissingAction => false,
+            DoorEntryRequirement::MissingAction | DoorEntryRequirement::WalkBack => false,
             DoorEntryRequirement::Level(required) => level.is_some_and(|level| level >= required),
             DoorEntryRequirement::Storage(action) => self.door_storage_met(session, action),
         }

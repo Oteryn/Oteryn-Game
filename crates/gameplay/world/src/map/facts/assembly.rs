@@ -397,6 +397,30 @@ impl BundleFacts {
                             });
                     }
                 }
+                let quest_bound = |appearance| {
+                    item.attrs.unique.is_some_and(|unique| unique > 0)
+                        || (tile.house == 0
+                            && u8::try_from(ordinal).is_ok_and(|ordinal| {
+                                let cell = BoundCell {
+                                    x: pos.x,
+                                    y: pos.y,
+                                    floor: pos.floor,
+                                };
+                                is_fixed_native_reward_fixture(cell, ordinal, appearance)
+                            }))
+                };
+                if let Some(appearance) = palette.map(|entry| entry.facts.appearance_id)
+                    && door::walks_back(appearance, action, || quest_bound(appearance))
+                {
+                    self.door_entry
+                        .entry(pos)
+                        .or_default()
+                        .push(PlacedDoorEntry {
+                            key,
+                            tracked: false,
+                            requirement: door::DoorEntryRequirement::WalkBack,
+                        });
+                }
                 match door {
                     PaletteDoor::Pair {
                         open,
