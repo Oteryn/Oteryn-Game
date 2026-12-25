@@ -12,6 +12,7 @@ use crate::durability::channel_batch::{
     SaveOutcome, SaveRefusal, SaveRefusalReason, SaveSession, SavedTraining, ShorterSaves,
 };
 use crate::durability::character_progression::ExperienceRewardOccurrence;
+use crate::durability::experience_gate::Hold;
 use crate::durability::item_loop_move::LoopGroundItem;
 use crate::durability::item_queue::{GroupKeys, NewCorpse, QueuedItem};
 use crate::durability::item_transfer::CORPSE_EXCLUSIVE_WINDOW_MS;
@@ -231,7 +232,7 @@ fn fold<'e>(
             .first()
             .and_then(|session| characters.get_mut(&session.character));
         match &entry.change {
-            Change::Kill { facts, steps } => {
+            Change::Kill { facts, steps, .. } => {
                 for step in steps {
                     let save = characters.get_mut(&step.character)?;
                     if let Some(group) = &mut save.experience {
@@ -478,7 +479,7 @@ impl List {
         Ok(())
     }
 
-    fn may_push(
+    pub(super) fn may_push(
         &mut self,
         sessions: &[SaveSession],
         change: &Change,
@@ -512,7 +513,7 @@ impl List {
                 return Err(NotRecorded::Differs);
             }
         }
-        if let Change::Kill { facts, steps } = change
+        if let Change::Kill { facts, steps, .. } = change
             && (steps.iter().any(|step| {
                 self.tails
                     .get(&step.character)
@@ -560,6 +561,18 @@ impl List {
             return Err(NotRecorded::Differs);
         }
         Ok(())
+    }
+
+    pub(super) fn rules_like(
+        &mut self,
+        offered: &Arc<dyn ExperienceRules>,
+    ) -> Option<Arc<dyn ExperienceRules>> {
+        let known = self.rules.get_or_insert_with(|| Arc::clone(offered));
+        (Arc::ptr_eq(known, offered)
+            || (known.context() == offered.context()
+                && known.policy_revision() == offered.policy_revision()
+                && known.reward_revision() == offered.reward_revision()))
+        .then(|| Arc::clone(known))
     }
 
     pub(super) fn award(
@@ -778,9 +791,23 @@ impl List {
         })
     }
 
-    /// Whether experience of `game_session` is not saved.
-    pub(super) fn has_unsaved_experience(&self, game_session: GameSessionId) -> bool {
-        self.has_unsaved(game_session, |change| matches!(change, Change::Kill { .. }))
+    /// Whether a level that `game_session` gained is not saved. Later kills do not count, so a
+    /// Character that never stops to hunt still sees its level installed.
+    pub(super) fn has_unsaved_level(&self, game_session: GameSessionId) -> bool {
+        self.entries().any(|entry| {
+            let Change::Kill { steps, .. } = &entry.change else {
+                return false;
+            };
+            entry
+                .sessions
+                .iter()
+                .filter(|own| own.game_session == game_session)
+                .any(|own| {
+                    steps.iter().any(|step| {
+                        step.character == own.character && step.after.level > step.before.level
+                    })
+                })
+        })
     }
 
     fn has_unsaved(&self, game_session: GameSessionId, kind: fn(&Change) -> bool) -> bool {
@@ -980,8 +1007,9 @@ impl List {
         self.commanded.insert(game_session);
     }
 
-    pub(super) fn end_command(&mut self, game_session: GameSessionId) {
-        self.commanded.remove(&game_session);
+    /// Whether a command had begun.
+    pub(super) fn end_command(&mut self, game_session: GameSessionId) -> bool {
+        self.commanded.remove(&game_session)
     }
 
     /// Add one action on items that the carried copy does not name. A shot is no command of its
@@ -1434,6 +1462,11 @@ impl List {
                     .flat_map(|entry| &entry.sessions)
                     .map(|session| session.character)
                     .collect();
+                for entry in written() {
+                    if let Change::Kill { holds, .. } = &entry.change {
+                        holds.iter().for_each(Hold::saved);
+                    }
+                }
                 for corpse in written().filter_map(Entry::corpse) {
                     if let Some(known) = self.corpses.get_mut(&corpse.copy.corpse) {
                         let own = CORPSE_EXCLUSIVE_WINDOW_MS.unsigned_abs();

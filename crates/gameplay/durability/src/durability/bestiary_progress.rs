@@ -78,8 +78,8 @@ pub struct BestiaryKillRequest {
 }
 
 /// A read-qualified lethal-event projection, never a client-supplied bonus.
-/// Only `capture_bestiary_talisman` constructs it under current Character/root
-/// authority. A pending death retains it across rollback and party task credit.
+/// Constructed by `capture_bestiary_talisman` under current Character/root or from a kill picture;
+/// a pending death retains it across rollback and party task credit.
 #[derive(Debug, Clone)]
 pub struct CapturedBountyTalismanKill {
     fence: CurrentCharacterGameplayFence,
@@ -90,6 +90,24 @@ pub struct CapturedBountyTalismanKill {
 }
 
 impl CapturedBountyTalismanKill {
+    /// The capture of a kill whose picture was read for `fence.character_id` a moment ago. The
+    /// writer still admits its current fence, as for a capture out of the store.
+    #[must_use]
+    pub fn from_picture(
+        fence: CurrentCharacterGameplayFence,
+        occurrence: BestiaryKillOccurrence,
+        race: &BestiaryRace,
+        projection: &super::task_board::BountyTalismanSnapshot,
+    ) -> Self {
+        Self {
+            fence,
+            occurrence,
+            race: race.key().to_owned(),
+            increment: talisman_bestiary_increment(occurrence, projection.bonuses(race.key())[3]),
+            projection: projection.clone(),
+        }
+    }
+
     #[must_use]
     pub fn bonuses(&self, race: &str) -> [i64; 4] {
         self.projection.bonuses(race)

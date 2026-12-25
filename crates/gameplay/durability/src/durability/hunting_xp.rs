@@ -116,6 +116,17 @@ async fn load_boost_lines(
     world: &[u8],
     include_hunting: bool,
 ) -> Result<XpBoostLines, DurabilityError> {
+    let (daily, store) = read_boost_grants(connection, character, world, include_hunting).await?;
+    Ok(active_xp_boost_lines(&daily, &store, 0))
+}
+
+/// The Daily Reward grants, newest first, and the Store grants, both on the clock of this read.
+pub(super) async fn read_boost_grants(
+    connection: &mut PgConnection,
+    character: &[u8],
+    world: &[u8],
+    include_hunting: bool,
+) -> Result<(Vec<XpBoostGrant>, Vec<XpBoostGrant>), DurabilityError> {
     let rows = sqlx::query(
         "WITH instant AS MATERIALIZED (SELECT public.game_daily_effect_now() AS at) \
          SELECT source,rank,percent,started_ms,expires_ms FROM ( \
@@ -160,5 +171,5 @@ async fn load_boost_lines(
             _ => return Err(DurabilityError::InvalidStoredState),
         }
     }
-    Ok(active_xp_boost_lines(&daily, &store, 0))
+    Ok((daily, store))
 }

@@ -249,6 +249,41 @@ pub async fn reconcile_in_transaction(
     Ok(Some(result))
 }
 
+/// What a member gains from its share and the share without the scheduled event.
+pub fn member_experience(
+    [raw, neutral]: [i64; 2],
+    world_bonus: i64,
+    event_xp_rate: u32,
+    modifiers: &hunting_xp::HuntingXpModifiers,
+    premium: bool,
+) -> Result<i64> {
+    use oteryn_gameplay_characters::hunting_experience::{
+        hunting_experience, hunting_experience_for_shares,
+    };
+    if event_xp_rate == oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE {
+        hunting_experience(
+            raw.checked_add(world_bonus)
+                .ok_or(CharacterProgressionError::InvalidInput)?,
+            modifiers.prey_percent,
+            modifiers.xp_boost_percent,
+            modifiers.stamina_minutes,
+            premium,
+            modifiers.level,
+        )
+    } else {
+        hunting_experience_for_shares(
+            raw,
+            (neutral, world_bonus),
+            modifiers.prey_percent,
+            modifiers.xp_boost_percent,
+            modifiers.stamina_minutes,
+            premium,
+            modifiers.level,
+        )
+    }
+    .map_err(|_| CharacterProgressionError::InvalidInput)
+}
+
 /// Called only inside the consuming owner's fenced transaction with all native slots held.
 /// No partial award or audit can escape a failed member. The caller commits once on success.
 pub async fn commit_in_transaction<const N: usize>(
@@ -439,9 +474,6 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
         // Crystal world_bonus.lua:5-9 rounds the bonus on the incoming share.
         // During a scheduled event the independent world bonus uses the neutral share.
         let cake_applied = cake_bonus && member.premium;
-        use oteryn_gameplay_characters::hunting_experience::{
-            hunting_experience, hunting_experience_for_shares,
-        };
         let colours_percent = colours_xp_percent(colours, member.shared, &input.creature);
         let colours_bonus = neutral
             .checked_mul(colours_percent)
@@ -462,28 +494,13 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             .and_then(|bonus| bonus.checked_add(lightbearer))
             .and_then(|bonus| bonus.checked_add(bewitched))
             .ok_or(CharacterProgressionError::InvalidInput)?;
-        let amount = if event_xp_rate == NEUTRAL_RATE {
-            hunting_experience(
-                raw.checked_add(world_bonus)
-                    .ok_or(CharacterProgressionError::InvalidInput)?,
-                modifiers.prey_percent,
-                modifiers.xp_boost_percent,
-                modifiers.stamina_minutes,
-                member.premium,
-                modifiers.level,
-            )
-        } else {
-            hunting_experience_for_shares(
-                raw,
-                (neutral, world_bonus),
-                modifiers.prey_percent,
-                modifiers.xp_boost_percent,
-                modifiers.stamina_minutes,
-                member.premium,
-                modifiers.level,
-            )
-        }
-        .map_err(|_| CharacterProgressionError::InvalidInput)?;
+        let amount = member_experience(
+            [raw, neutral],
+            world_bonus,
+            event_xp_rate,
+            &modifiers,
+            member.premium,
+        )?;
         let mut request = member.request;
         request.amount = oteryn_simulation_determinism::ExactI64::new(amount);
         let xp = if amount > 0 {

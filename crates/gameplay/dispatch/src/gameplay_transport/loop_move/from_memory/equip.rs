@@ -212,8 +212,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Turn::NotFromMemory;
         }
         let level = || {
-            // The save would still find the level from before.
-            if journal.owes_experience(session) {
+            // The save finds the level from before a level that is not saved. Other unsaved
+            // experience changes nothing: the level is the one that the store has.
+            if journal.owes_level(session) {
                 return None;
             }
             let facts = states.get(&runtime, actor, session)?.character_facts();

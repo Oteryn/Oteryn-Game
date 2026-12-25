@@ -514,6 +514,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         if commit.replayed || commit.transition.is_some() {
+            // The step may have used or ended what a kill reads: the bounty and its dust.
+            self.states.kill_copies.forget(session);
             self.refresh_quest_session(session, false).await;
         } else {
             // XP and other owners can advance the character before a no-op credit.

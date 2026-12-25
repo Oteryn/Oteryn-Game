@@ -66,6 +66,9 @@ pub struct ChannelSessionStates {
     /// RAIDS-GLOBAL: copies of the idle owner's facts, removed with the session.
     pub(super) gameplay_idle_presence: super::gameplay_idle_presence::GameplayIdlePresence,
     pub(super) grizzly_boss: super::grizzly_boss::GrizzlyBossSessions,
+    /// What the experience of ordinary kills depends on, read at most every three seconds for a
+    /// Character that hunts. A leaf lock.
+    pub(super) kill_copies: crate::durability::kill_picture::KillCopies,
     /// Held by the one connection that waits for the holder on behalf of the kill queue. The
     /// place belongs to the Channel's queue, not to one refresh, and stays until it was served.
     pub(super) kill_reward_turn: Mutex<Option<crate::durability::HolderPlace>>,
@@ -274,6 +277,13 @@ impl ChannelSessionStates {
                 .is_some_and(|journal| journal.owes_items(session))
     }
 
+    /// Whether the store does not have the newest level of `session` yet.
+    pub(super) fn owes_level(&self, session: GameSessionId) -> bool {
+        self.journal
+            .get()
+            .is_some_and(|journal| journal.owes_level(session))
+    }
+
     /// Arm before a write of corpses that is not in the list, for the copies that players loot
     /// from. `None`: write nothing now. See [`ChannelJournal::write_corpses`].
     ///
@@ -398,6 +408,8 @@ impl ChannelSessionStates {
         self.npc_conversations.forget(session);
         self.death_handovers.forget(session);
         self.owner_copies.forget(session);
+        // It may have stood in the hunting group of others.
+        self.kill_copies.forget_all();
         self.take_rune_cast(session);
         self.grizzly_boss.forget(session);
         self.quest_callbacks.forget(session);

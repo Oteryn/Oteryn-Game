@@ -1,12 +1,38 @@
 //! What a settled kill leaves behind while the background save is on.
-use super::super::{TestResult, fixture::Harness};
-use super::corpse_receipts;
+use super::super::{
+    TestResult,
+    fixture::{Harness, debug},
+};
+use super::{corpse_receipts, xp_receipts};
+use crate::domain::CharacterId;
+use crate::durability::experience_gate::ExperienceGate;
 use crate::foundation::ExactActorRef;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::channel_journal::RunEnd;
+use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::world_spatial::{ChannelEntity, VisibleKind};
 use oteryn_foundation::CancellationToken;
 use std::time::Duration;
+
+/// How the play of the killer goes on after the kill.
+#[derive(Clone, Copy)]
+pub(super) enum End {
+    /// The saver has the time that it needs.
+    Saved,
+    /// The process ends before the save.
+    Crashed,
+    /// The player leaves with the kill unsaved.
+    Left,
+}
+
+/// The stored experience of the killer, who has a progression row since the login.
+async fn stored_experience(harness: &Harness) -> TestResult<i64> {
+    Ok(
+        sqlx::query_scalar("SELECT total_experience FROM game_character_progression_state")
+            .fetch_one(&harness.pool)
+            .await?,
+    )
+}
 
 fn hex(id: [u8; 16]) -> String {
     id.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -28,11 +54,56 @@ pub(super) async fn bodies(
         .collect())
 }
 
+/// The kill is settled. Its `experience` counts in memory, and nothing of it is stored until the
+/// save, which stores exactly that. Without a save the whole kill is lost.
+pub(super) async fn qualify(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    body: (ExactActorRef, Vec<ChannelEntity>),
+    experience: i64,
+    admitted: AdmittedSession,
+    end: End,
+) -> TestResult {
+    let fence = admitted.item_fence.ok_or("the fence of the killer")?;
+    let killer = CharacterId::from_bytes(*fence.character_id.as_bytes()).map_err(debug)?;
+    let gate = ExperienceGate::of(owner.holder);
+    let point = gate.unsaved_point(killer).ok_or("experience in memory")?;
+    assert_eq!(point.total, experience);
+    assert_eq!(xp_receipts(harness).await?, 0);
+    assert_eq!(stored_experience(harness).await?, 0);
+    match end {
+        End::Saved => corpse_is_saved_as_shown(owner, harness, body).await?,
+        End::Crashed => {
+            assert_eq!(corpse_receipts(harness).await?, 0);
+            return Ok(());
+        }
+        End::Left => {
+            let stop = CancellationToken::new();
+            let (end, left) = tokio::join!(owner.run_list_saver(&stop), async {
+                let left = owner.leave_list([fence], Duration::from_secs(20)).await;
+                let at_the_end = stored_experience(harness).await;
+                stop.cancel();
+                left.is_some().then_some(at_the_end)
+            });
+            assert_eq!(
+                left.ok_or("saved before the end of the session")??,
+                experience
+            );
+            assert_eq!(end, RunEnd::Saved);
+        }
+    }
+    assert_eq!(xp_receipts(harness).await?, 1);
+    assert_eq!(stored_experience(harness).await?, experience);
+    assert_eq!(gate.unsaved_point(killer), None);
+    assert_eq!(gate.point(killer), Some(point));
+    Ok(())
+}
+
 /// `dead` is what `actor` saw between the death and its settle: the body, and after the settle
 /// the same one. The kill is settled and its corpse lies there, and nothing of it is stored. A
 /// decay pass, which finds no row for it, leaves it. Then the saver stores exactly the corpse that
 /// was shown.
-pub(super) async fn qualify(
+async fn corpse_is_saved_as_shown(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     (actor, dead): (ExactActorRef, Vec<ChannelEntity>),

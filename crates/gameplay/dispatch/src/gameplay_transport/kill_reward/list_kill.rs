@@ -74,7 +74,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
 
     /// The list, for an ordinary kill of this session. Quests, bosses, world events and everything
     /// else that writes in or behind the transaction of the corpse keep that transaction.
-    fn early_journal(&self, entry: &PendingKillSettlement) -> Option<&ChannelJournal> {
+    pub(super) fn early_journal(&self, entry: &PendingKillSettlement) -> Option<&ChannelJournal> {
         let journal: &ChannelJournal = self.admission.states.journal.get()?;
         let principal = &entry.facts.principal;
         // As every item action from memory.

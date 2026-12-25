@@ -211,8 +211,8 @@ pub(super) fn scenario_with_client_decay(drive: CorpseClientDriver) -> TestResul
 
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
-    /// The background save is on. The corpse is in memory first.
-    Listed,
+    /// The background save is on. The experience and the corpse are in memory first.
+    Listed(listed::End),
     LiveConditionTick,
     LogoutBlock {
         loot_corpse: bool,
@@ -244,8 +244,16 @@ pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
     )
 }
 
-pub(super) fn scenario_with_listed_corpse() -> TestResult {
-    scenario_with_rat_check(CorpseDecayCheck::Listed)
+pub(super) fn scenario_with_listed_kill() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Saved))
+}
+
+pub(super) fn scenario_with_lost_kill() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Crashed))
+}
+
+pub(super) fn scenario_with_kill_before_logout() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Left))
 }
 
 #[path = "kill_reward_e2e/listed.rs"]
@@ -1724,9 +1732,12 @@ fn scenario_with_creature_observed(
         } else {
             None
         };
-        let listed = matches!(decay_check, Some(CorpseDecayCheck::Listed));
+        let listed = match decay_check {
+            Some(CorpseDecayCheck::Listed(end)) => Some(end),
+            _ => None,
+        };
         let mut bodies = Vec::new();
-        if listed {
+        if listed.is_some() {
             owner
                 .open_list(true)
                 .await
@@ -1762,6 +1773,14 @@ fn scenario_with_creature_observed(
             return harness.cleanup().await;
         }
 
+        if let Some(end) = listed {
+            let body = (actor, bodies);
+            listed::qualify(&owner, &harness, body, expected_xp, admitted, end).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // XP: exactly one committed receipt for the native amount on the fenced Character.
         assert_eq!(xp_receipts(&harness).await?, 1);
         let experience: i64 =
@@ -1769,13 +1788,6 @@ fn scenario_with_creature_observed(
                 .fetch_one(&harness.pool)
                 .await?;
         assert_eq!(experience, expected_xp);
-        if listed {
-            listed::qualify(&owner, &harness, (actor, bodies)).await?;
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            return harness.cleanup().await;
-        }
         if matches!(
             super::w22a_loot_fixtures::CASE.get(),
             Some(super::w22a_loot_fixtures::Case::FlatExhausted)
@@ -2053,7 +2065,7 @@ fn scenario_with_creature_observed(
                     .map_err(|error| format!("corpse decay qualification: {error}").into())
             }
             // It ended above.
-            Some(CorpseDecayCheck::Listed) | None => Ok(()),
+            Some(CorpseDecayCheck::Listed(_)) | None => Ok(()),
         };
 
         drop(owner);

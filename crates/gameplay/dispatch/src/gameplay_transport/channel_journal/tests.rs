@@ -118,7 +118,7 @@ impl Memory {
             .iter()
             .map(|seed| (session(*seed).character, self.points[seed]))
             .collect();
-        let steps = journal.record_kill(facts, &starts)?;
+        let steps = journal.record_kill(facts, &starts, None)?;
         for (seed, step) in members.iter().zip(steps) {
             self.points.insert(*seed, step.after);
         }
@@ -1333,12 +1333,12 @@ async fn unsaved_training_is_known_until_it_is_saved() {
 }
 
 /// An equip is planned from the revision of the gear and from the level that its save will find. A
-/// save writes its item actions first, so unsaved experience is not there yet.
+/// save writes its item actions first, so an unsaved level is not there yet.
 #[tokio::test(start_paused = true)]
-async fn unsaved_gear_and_experience_are_known_until_they_are_saved() {
+async fn an_unsaved_gear_and_an_unsaved_level_are_known_until_they_are_saved() {
     let (journal, store, owner) = (journal(), Store::default(), Owner::default());
     let gear = |actor| journal.changes_gear(session(actor).game_session);
-    let level = |actor| journal.owes_experience(session(actor).game_session);
+    let level = |actor| journal.owes_level(session(actor).game_session);
     for actor in [A, B] {
         load(&journal, actor);
         act(&journal, actor, actor, &[50 + actor]).expect("potion");
@@ -1350,7 +1350,10 @@ async fn unsaved_gear_and_experience_are_known_until_they_are_saved() {
         .expect("helmet");
     assert!(gear(A) && !gear(B));
     assert!(!level(A));
-    Memory::new().kill(&journal, &[B], 1).expect("kill");
+    let mut memory = Memory::new();
+    memory.kill(&journal, &[A, B], 999).expect("kill");
+    assert!(!level(A) && !level(B), "no level gained");
+    memory.kill(&journal, &[B], 1).expect("kill");
     assert!(level(B) && !level(A));
     beside(&journal, &store, &owner, seconds(6)).await;
     assert!(!gear(A) && !level(B));
@@ -1406,6 +1409,105 @@ async fn a_refused_kill_leaves_the_items_before_it() {
     );
     assert_eq!(store.total(A), 10);
     assert_eq!(owner.dropped(), [(vec![session(A).character], 1)]);
+}
+
+/// The gate of this test's own owner, because all tests of a process share the map.
+fn gate(seed: u8) -> ExperienceGate {
+    let node = crate::foundation::NodeId::decode(&id(seed)).expect("node");
+    ExperienceGate::of_owner(
+        crate::durability::runtime_scope_assignment::NodeRegistrationFact::new(node, 1),
+    )
+}
+
+const fn point(level: u32, total: i64) -> ExperiencePoint {
+    ExperiencePoint { level, total }
+}
+
+/// The level and total in memory go on from kill to kill, hold until the save, and are read again
+/// from the store after a refused save.
+#[tokio::test(start_paused = true)]
+async fn the_experience_in_memory_is_that_of_the_save_or_none() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let gate = gate(0xb1);
+    let characters = [A, B].map(|seed| session(seed).character);
+    let slay = |sequence, members: &[u8], amount, from: ExperiencePoint| {
+        let starts: Vec<_> = members
+            .iter()
+            .map(|seed| (session(*seed).character, from))
+            .collect();
+        journal.record_kill(kill(sequence, members, amount), &starts, Some(gate))
+    };
+    let start = point(1, 0);
+    assert!(slay(1, &[A, B], 600, start).is_err(), "nobody read it yet");
+    assert_eq!(journal.lock().expect("on").unsaved(), 0);
+    for character in characters {
+        assert!(gate.begin_read(character).keep(start));
+    }
+    slay(1, &[A, B], 600, start).expect("kill");
+    // Only one of the two members starts from what memory has. Nothing is taken from either.
+    slay(2, &[B], 100, point(1, 600)).expect("kill");
+    assert!(slay(3, &[A, B], 1, point(1, 600)).is_err());
+    assert_eq!(gate.unsaved_point(characters[0]), Some(point(1, 600)));
+    assert_eq!(gate.unsaved_point(characters[1]), Some(point(1, 700)));
+    slay(4, &[A], 400, point(1, 600)).expect("a level");
+    assert_eq!(gate.point(characters[0]), Some(point(2, 1_000)));
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!((store.total(A), store.total(B)), (1_000, 700));
+    assert_eq!(gate.unsaved_point(characters[0]), None);
+    assert_eq!(gate.point(characters[0]), Some(point(2, 1_000)));
+
+    store.with(|durable| durable.bad_kill = Some(5));
+    slay(5, &[B], 9, point(1, 700)).expect("kill");
+    beside(&journal, &store, &owner, seconds(6)).await;
+    assert_eq!(gate.point(characters[1]), None, "read it again");
+    assert_eq!(gate.point(characters[0]), Some(point(2, 1_000)));
+}
+
+/// A list has one set of rules. The first kill brings it, and a kill with others is written at
+/// once.
+#[test]
+fn a_list_keeps_the_rules_of_its_first_kill() {
+    let journal = ChannelJournal::new(true, scope(), generation(), None, Timing::default());
+    let first = rules().expect("rules");
+    let known = journal.rules_like(&first).expect("the first rules");
+    let again = journal
+        .rules_like(&rules().expect("rules"))
+        .expect("the same content for another session");
+    assert!(Arc::ptr_eq(&known, &again));
+    let other: Arc<dyn ExperienceRules> = Arc::new(OtherReward(first));
+    assert!(journal.rules_like(&other).is_none());
+}
+
+/// The same table with another reward revision.
+struct OtherReward(Arc<dyn ExperienceRules>);
+
+impl ExperienceRules for OtherReward {
+    fn award(
+        &self,
+        from: ExperiencePoint,
+        amount: i64,
+    ) -> Result<ExperiencePoint, crate::durability::character_progression::CharacterProgressionError>
+    {
+        self.0.award(from, amount)
+    }
+
+    fn digest(
+        &self,
+    ) -> Result<[u8; 32], crate::durability::character_progression::CharacterProgressionError> {
+        self.0.digest()
+    }
+
+    fn context(&self) -> &ProgressionRevisionContext<String> {
+        self.0.context()
+    }
+
+    fn policy_revision(&self) -> &str {
+        self.0.policy_revision()
+    }
+
+    fn reward_revision(&self) -> &'static str {
+        "reward-2"
+    }
 }
 
 /// The answer to a group is lost. The same group goes out again and takes effect once, with a

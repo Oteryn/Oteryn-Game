@@ -18,6 +18,7 @@ use oteryn_gameplay_native_admission_source::world_event_outcomes::{
     self as wire, EventRecord, EventSnapshot, SeasonRecord, Snapshot,
 };
 pub use season::Contribution;
+pub(super) use season::counted_creatures;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};

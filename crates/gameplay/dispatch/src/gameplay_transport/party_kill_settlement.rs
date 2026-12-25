@@ -296,8 +296,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &SpellLanePermit,
         entry: &PendingKillSettlement,
     ) -> Result<SettledPartyXp, CharacterProgressionError> {
-        self.settle_party_experience_inner(permit, entry, None)
-            .await
+        let settled = self
+            .settle_party_experience_inner(permit, entry, None)
+            .await;
+        self.save_what_refused(&settled);
+        settled
+    }
+
+    /// Experience is not written over kills in the list. They are saved now, and the caller tries
+    /// again.
+    fn save_what_refused(&self, settled: &Result<SettledPartyXp, CharacterProgressionError>) {
+        if let Err(CharacterProgressionError::Unavailable(error)) = settled
+            && error.is_holder_unavailable()
+            && let Some(journal) = self.states.journal.get()
+        {
+            journal.save_early();
+        }
     }
 
     pub(super) async fn settle_source_soul_war_experience(
@@ -309,8 +323,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !source.matches_entry(entry) {
             return Err(rejected());
         }
-        self.settle_party_experience_inner(permit, entry, Some(source))
-            .await
+        let settled = self
+            .settle_party_experience_inner(permit, entry, Some(source))
+            .await;
+        self.save_what_refused(&settled);
+        settled
     }
 
     async fn settle_party_experience_inner(
@@ -319,6 +336,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         entry: &PendingKillSettlement,
         source: Option<&super::source_death::SoulWarAction>,
     ) -> Result<SettledPartyXp, CharacterProgressionError> {
+        if !entry.commits_experience() {
+            return Err(rejected());
+        }
         // Early/replayed XP settlement can enter before the outer kill drain freezes
         // task credit. Qualify once here as well, under the same lane and native fences.
         if entry.row.as_ref().is_some_and(|row| row.race.is_some()) {

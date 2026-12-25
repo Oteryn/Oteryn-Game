@@ -28,6 +28,29 @@ pub struct BountyTalismanSnapshot {
     selection_serial: u64,
 }
 
+// The statements, for `concat!` with their row lock.
+macro_rules! board_sql {
+    () => {
+        "SELECT body,uuid_send(world_id) AS world FROM game_character_task_boards \
+         WHERE character_id=encode($1,'hex')::uuid"
+    };
+}
+macro_rules! levels_sql {
+    () => {
+        "SELECT track_key,value FROM game_character_quest_tracks \
+         WHERE character_id=encode($1,'hex')::uuid AND track_key=ANY($2::text[]) \
+         ORDER BY track_key LIMIT 4"
+    };
+}
+macro_rules! item_sql {
+    () => {
+        "SELECT i.definition_family,i.definition_production_key,i.lifecycle, \
+         uuid_send(i.world_id) AS item_world,uuid_send(s.world_id) AS slot_world \
+         FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) \
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.slot=10"
+    };
+}
+
 impl BountyTalismanSnapshot {
     #[must_use]
     pub fn from_board(
@@ -116,9 +139,35 @@ async fn read_talisman_for_character(
     character: &[u8; 16],
     world: &[u8; 16],
 ) -> Result<BountyTalismanSnapshot, DurabilityError> {
+    let statements = [
+        concat!(board_sql!(), " FOR UPDATE"),
+        concat!(levels_sql!(), " FOR UPDATE"),
+        concat!(item_sql!(), " FOR UPDATE OF i"),
+    ];
+    read_talisman(tx, character, world, statements).await
+}
+
+/// The same projection for a copy in memory, which writes nothing from it: no row is locked.
+pub(in crate::durability) async fn observe_talisman(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    world: &[u8; 16],
+) -> Result<BountyTalismanSnapshot, DurabilityError> {
+    let statements = [board_sql!(), levels_sql!(), item_sql!()];
+    read_talisman(tx, character, world, statements).await
+}
+
+async fn read_talisman(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+    world: &[u8; 16],
+    [board, tracks_of, extra_slot]: [&'static str; 3],
+) -> Result<BountyTalismanSnapshot, DurabilityError> {
     let character = character.as_slice();
-    let row = sqlx::query("SELECT body,uuid_send(world_id) AS world FROM game_character_task_boards WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-        .bind(character).fetch_optional(&mut **tx).await?;
+    let row = sqlx::query(board)
+        .bind(character)
+        .fetch_optional(&mut **tx)
+        .await?;
     let Some(row) = row else {
         return Ok(BountyTalismanSnapshot::default());
     };
@@ -130,8 +179,11 @@ async fn read_talisman_for_character(
     if data.bounty.state != BountyStatus::Active {
         return Ok(BountyTalismanSnapshot::default());
     }
-    let levels = sqlx::query("SELECT track_key,value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=ANY($2::text[]) ORDER BY track_key LIMIT 4 FOR UPDATE")
-        .bind(character).bind(task_board::TALISMAN_PATHS.as_slice()).fetch_all(&mut **tx).await?;
+    let levels = sqlx::query(tracks_of)
+        .bind(character)
+        .bind(task_board::TALISMAN_PATHS.as_slice())
+        .fetch_all(&mut **tx)
+        .await?;
     let mut tracks = BTreeMap::new();
     for level in levels {
         let value: i64 = level.try_get("value")?;
@@ -143,8 +195,10 @@ async fn read_talisman_for_character(
     // Crystal player.cpp:9913-9916: item 51978 must occupy the extra/ammo slot.
     // Slot custody can only change while its Character root is held. Lock the
     // item itself as the existing equipment reader does, without changing custody.
-    let item = sqlx::query("SELECT i.definition_family,i.definition_production_key,i.lifecycle,uuid_send(i.world_id) AS item_world,uuid_send(s.world_id) AS slot_world FROM game_character_equipment_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.character_id=encode($1,'hex')::uuid AND s.slot=10 FOR UPDATE OF i")
-        .bind(character).fetch_optional(&mut **tx).await?;
+    let item = sqlx::query(extra_slot)
+        .bind(character)
+        .fetch_optional(&mut **tx)
+        .await?;
     let equipped = if let Some(item) = item {
         item.try_get::<i16, _>("lifecycle")? == 1
             && item.try_get::<String, _>("definition_family")? == "Item"

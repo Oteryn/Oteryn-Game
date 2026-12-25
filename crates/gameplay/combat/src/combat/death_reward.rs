@@ -34,6 +34,7 @@ use crate::durability::DurabilityRoot;
 use crate::durability::bestiary_progress::{
     BestiaryKillOccurrence, BestiaryKillOutcome, BestiaryKillRequest, BestiaryProgressError,
 };
+use crate::durability::channel_batch::{ExperiencePoint, ExperienceRules};
 use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };
@@ -226,6 +227,32 @@ impl<const N: usize> RewardProgressionBinding<N> {
             reward_revision: self.reward_revision.clone(),
             policy: self.policy.clone(),
         }
+    }
+}
+
+impl<const N: usize> ExperienceRules for RewardProgressionBinding<N> {
+    fn award(
+        &self,
+        from: ExperiencePoint,
+        amount: i64,
+    ) -> Result<ExperiencePoint, CharacterProgressionError> {
+        self.policy.award(from, amount)
+    }
+
+    fn digest(&self) -> Result<[u8; 32], CharacterProgressionError> {
+        self.policy.digest()
+    }
+
+    fn context(&self) -> &ProgressionRevisionContext<String> {
+        &self.context
+    }
+
+    fn policy_revision(&self) -> &str {
+        &self.policy_revision
+    }
+
+    fn reward_revision(&self) -> &str {
+        &self.reward_revision
     }
 }
 
