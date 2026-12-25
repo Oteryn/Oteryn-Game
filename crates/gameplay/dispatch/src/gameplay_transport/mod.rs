@@ -364,8 +364,8 @@ use crate::foundation::{
 };
 pub use command_write::{PendingCommand, ReceiptOutcome, ReceiptReadFailure};
 pub(crate) use command_write::{
-    WriteState, current_write, record_committed, record_unresolved, unresolved_write,
-    with_command_identity, with_command_write, with_wire_identity,
+    WriteState, current_write, database_unreadable, record_committed, record_unresolved,
+    unresolved_write, with_command_identity, with_command_write, with_wire_identity,
 };
 use connection::{
     AccountAchievementsReply, AdmissionRefusal, AdmittedSession, ConnectionIdentifiers,

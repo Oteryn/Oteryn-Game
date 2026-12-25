@@ -147,6 +147,26 @@ pub(crate) fn record_use_error(error: &crate::durability::DurabilityError) -> bo
     }
 }
 
+/// Whether a read before any write failed because the database could not serve it now. The rows
+/// are not at fault, so the player is told that the server is busy and not that the request is
+/// wrong. A failure that repeating cannot change keeps the answer of its command.
+pub(crate) fn database_unreadable(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError as E, SqlxFailureClass as C};
+    error.is_holder_unavailable()
+        || matches!(
+            error,
+            E::Unavailable
+                | E::RootPassDeadlineExceeded
+                | E::Database(
+                    C::RetryableStatement
+                        | C::Deadlock
+                        | C::ServerCondition
+                        | C::Transport
+                        | C::Pool
+                )
+        )
+}
+
 /// A cancelled statement of a read proves nothing about its receipt. Let the caller's
 /// retry budget repeat it like a holder that was not ready. Only for read-only passes.
 pub(super) fn repeat_cancelled_read(

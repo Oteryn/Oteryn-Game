@@ -2,6 +2,7 @@ use super::super::serve::busy_attempt;
 use super::super::{AdmittedSession, ExactActorRef, FreshAdmissionAuthority};
 use super::Dispatch;
 use crate::durability::DurabilityError;
+use crate::gameplay_transport::{current_write, database_unreadable};
 use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, depot_search as wire};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -27,6 +28,17 @@ fn route_result(
         && let Some(busy) = busy_attempt(error, !matches!(request, wire::Request::Retrieve { .. }))
     {
         return Some(busy);
+    }
+    // Apart from a commit with an unknown result, the owner returns only the error of a read
+    // made before any write.
+    if let Err(error) = &result
+        && database_unreadable(error)
+        && !current_write().has_issued_write()
+    {
+        return Some(Dispatch::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        ));
     }
     let reply = match result {
         Ok(reply) => reply,
@@ -76,6 +88,50 @@ mod tests {
                 matches!(answered, Some(Dispatch::Reply(CommandStatus::Accepted, _))),
                 "{request:?}"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_database_is_busy_and_a_possible_write_is_not() {
+        use crate::durability::SqlxFailureClass as Class;
+        use crate::gameplay_transport::{WriteState, with_command_write};
+        for request in [
+            wire::Request::Open { after: 0 },
+            wire::Request::Retrieve {
+                client_id: 37109,
+                all: true,
+            },
+        ] {
+            for class in [
+                Class::RetryableStatement,
+                Class::ServerCondition,
+                Class::Transport,
+            ] {
+                let failed = || Err(DurabilityError::Database(class));
+                assert!(
+                    matches!(
+                        route_result(request, failed()),
+                        Some(Dispatch::Reply(CommandStatus::Rejected, payload))
+                            if payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+                    ),
+                    "{request:?}"
+                );
+                let written = with_command_write(WriteState::Committed(()), async {
+                    route_result(request, failed())
+                });
+                assert!(
+                    matches!(
+                        written.await.0,
+                        Some(Dispatch::Reply(CommandStatus::Accepted, _))
+                    ),
+                    "{request:?}"
+                );
+            }
+            // A statement that is wrong itself fails again, so it stays a rejection.
+            assert!(matches!(
+                route_result(request, Err(DurabilityError::Database(Class::Data))),
+                Some(Dispatch::Reply(CommandStatus::Accepted, _))
+            ));
         }
     }
 
