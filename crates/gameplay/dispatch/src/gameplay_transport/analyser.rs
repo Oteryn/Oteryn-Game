@@ -582,6 +582,10 @@ pub(super) struct DeathReceipts {
     pub(super) xp: HashSet<crate::domain::CharacterId>,
     pub(super) recipients: Option<Vec<(crate::domain::CharacterId, ExactActorRef, GameSessionId)>>,
     pub(super) shared_loot: Option<super::party_kill_settlement::SharedLootRecipients>,
+    /// The statistics have the kill.
+    pub(super) counted_kill: bool,
+    /// The statistics have these items of its loot.
+    pub(super) counted_loot: HashSet<[u8; 16]>,
 }
 
 pub(super) fn race(key: &str) -> Option<NonZeroU32> {

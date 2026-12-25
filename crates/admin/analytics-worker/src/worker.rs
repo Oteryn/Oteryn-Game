@@ -1,5 +1,5 @@
 use crate::{
-    event::{Event, Fact, Rejection},
+    event::{Event, Fact, MinuteCount, Observation, Rejection},
     identity::Identity,
 };
 use sqlx::{PgPool, postgres::PgTransaction};
@@ -316,20 +316,31 @@ impl Worker {
 
         let decoded = serde_json::from_str(&record.envelope)
             .map_err(|_| Rejection::Invalid)
-            .and_then(|value| Event::decode(record.event_id, value));
-        let event = match decoded {
-            Ok(event) => event,
+            .and_then(|value| Observation::decode(record.event_id, value));
+        let observation = match decoded {
+            Ok(observation) => observation,
             Err(rejection) => return Ok(Err(rejection)),
+        };
+        let at_ms = match &observation {
+            Observation::Individual(event) => event.at_ms,
+            Observation::Minute(count) => count.at_ms,
         };
         let valid_date: bool =
             sqlx::query_scalar("SELECT analytics_internal.ensure_telemetry_day($1, $2)")
                 .bind(stream)
-                .bind(event.at_ms)
+                .bind(at_ms)
                 .fetch_one(&mut **tx)
                 .await?;
         if !valid_date {
             return Ok(Err(Rejection::Invalid));
         }
+        let event = match observation {
+            Observation::Individual(event) => event,
+            Observation::Minute(count) => {
+                add_minute_count(tx, stream, &count).await?;
+                return Ok(Ok(()));
+            }
+        };
         let character = self
             .pseudonym(tx, "character", event.actor.character_id)
             .await?;
@@ -477,6 +488,23 @@ impl Worker {
             Err(Rejection::Invalid)
         })
     }
+}
+
+/// Add the count to its day. The receipt of the event is in the same transaction.
+async fn add_minute_count(
+    tx: &mut PgTransaction<'_>,
+    stream: Uuid,
+    count: &MinuteCount,
+) -> Result<(), WorkerError> {
+    sqlx::query("SELECT analytics_internal.add_minute_count($1, $2, $3, $4, $5)")
+        .bind(stream)
+        .bind(count.at_ms)
+        .bind(&count.creature_key)
+        .bind(&count.item_key)
+        .bind(count.count)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 fn check_prefix(

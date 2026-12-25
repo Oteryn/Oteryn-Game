@@ -10,6 +10,9 @@ use crate::domain::CharacterId;
 use crate::durability::experience_gate::ExperienceGate;
 use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 use crate::foundation::{ExactActorRef, GameSessionId};
+use crate::gameplay_transport::analytics_spool::{
+    AnalyticsSpool, AnalyticsSpoolDrain, StreamScope,
+};
 use crate::gameplay_transport::channel_journal::{Corpses, RunEnd};
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::world_spatial::{ChannelEntity, VisibleKind};
@@ -17,6 +20,8 @@ use crate::gameplay_transport::{
     CastFactsLoad, ComposedFreshAdmission, canonical_uuid, load_character_cast_facts,
 };
 use oteryn_foundation::CancellationToken;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How the play of the killer goes on after the kill.
@@ -28,6 +33,54 @@ pub(super) enum End {
     Crashed,
     /// The player leaves with the kill unsaved.
     Left,
+}
+
+/// Turn the statistics on. The returned end is where the publisher takes them.
+pub(super) fn count_statistics(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<AnalyticsSpoolDrain> {
+    let (spool, drain) = AnalyticsSpool::bounded(StreamScope {
+        world_id: owner.world_id,
+        channel_id: owner.channel_id,
+        node_id: owner.holder.fact().node_id(),
+    })
+    .ok_or("the stream")?;
+    owner.analytics_spool = Some(Arc::new(spool));
+    Ok(drain)
+}
+
+/// The kill counts once, and so does every unit of its loot, which nobody has touched.
+pub(super) fn assert_counted(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    drain: &AnalyticsSpoolDrain,
+    creature: &str,
+) -> TestResult {
+    let journal = owner.states.journal.get().ok_or("the list is on")?;
+    let mut lying = BTreeMap::<String, u64>::new();
+    for corpse in journal.held_corpses() {
+        for entry in &corpse.copy.entries {
+            *lying
+                .entry(entry.item.definition.production_key.clone())
+                .or_default() += u64::try_from(entry.item.quantity)?;
+        }
+    }
+    assert!(!lying.is_empty(), "the Rat has loot");
+    let (mut kills, mut dropped) = (0, BTreeMap::<String, u64>::new());
+    for event in drain.closed_minutes(true) {
+        let event = serde_json::to_value(event)?;
+        assert!(event["actor"].is_null() && event["session"].is_null());
+        assert_eq!(event["payload"]["creature_key"], creature);
+        let count = event["payload"]["count"].as_u64().ok_or("the count")?;
+        if event["kind"] == "CREATURE_KILL_AGG" {
+            kills += count;
+        } else {
+            let item = event["payload"]["item_key"].as_str().ok_or("the item")?;
+            *dropped.entry(item.into()).or_default() += count;
+        }
+    }
+    assert_eq!(kills, 1);
+    assert_eq!(dropped, lying);
+    Ok(())
 }
 
 /// The kills of this race that are paid, and the count that the player sees in the Bestiary.

@@ -5772,6 +5772,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     &outcome.rewards.committed_loot,
                 )
                 .await;
+            admission
+                .count_settled_kill(&entry, &outcome.rewards.committed_loot)
+                .await;
             if !party_was_settled && let Ok(xp) = &outcome.rewards.xp {
                 let award = match xp {
                     crate::durability::character_progression::ExperienceCommitOutcome::Committed(award)
