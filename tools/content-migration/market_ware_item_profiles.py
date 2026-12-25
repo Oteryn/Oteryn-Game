@@ -16,6 +16,7 @@ from pathlib import Path
 
 import boss_corpse_profiles as crystal
 import grizzly_shop_profiles as accepted
+import market_combat_profiles
 import qengine_reward_item_profiles as donor
 from import_cyclopedia_global import capture_weights, load_capture
 
@@ -263,7 +264,9 @@ def capture(root=ROOT):
 def complete_records(root, records, order):
     """Append the captured profiles; an Item another owner admits must leave the packet."""
     present = {item_key(row) for row in records}
-    for row in packet(root)["records"]:
+    market = packet(root)["records"]
+    market_combat_profiles.admit(root, market)
+    for row in market:
         if item_key(row) in present:
             raise ValueError(f"MARKET_WARE_HAS_ANOTHER_OWNER:{item_key(row)}")
         records.append(copy.deepcopy(row))
