@@ -3,6 +3,7 @@
 use super::full_world_support::*;
 use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::memory_cast_fixtures::{Owner, prove};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{observe_passes, with_single_stalled_commit_response};
 use crate::gameplay_transport::channel_journal::{RunEnd, Unsaved};
 use crate::gameplay_transport::item_move::{EquipmentMove, LoopMoveResult};
@@ -14,19 +15,32 @@ const STEEL: (u8, &str, i64) = (90, "oteryn:item.tibia.i3351", 20);
 const BRASS: (u8, &str, i64) = (92, "oteryn:item.tibia.i3354", 30);
 const HEAD: i16 = 1;
 
+#[derive(Clone, Copy)]
+enum Case {
+    Changes,
+    Death,
+}
+
 #[test]
 fn helmets_are_changed_from_memory_and_saved_once_postgres() -> TestResult {
+    run_case("equip-from-memory", Case::Changes)
+}
+
+#[test]
+fn a_death_draws_from_the_gear_that_was_worn_postgres() -> TestResult {
+    run_case("equip-before-death", Case::Death)
+}
+
+fn run_case(name: &str, case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario_thread::run_with_stack(
-        "equip-from-memory",
-        scenario_thread::LARGE_STACK_BYTES,
-        scenario,
-    )
+    scenario_thread::run_with_stack(name, scenario_thread::LARGE_STACK_BYTES, move || {
+        scenario(case)
+    })
 }
 
-fn scenario() -> TestResult {
+fn scenario(case: Case) -> TestResult {
     world_scenario!(
         "equip_from_memory",
         |h,
@@ -46,7 +60,11 @@ fn scenario() -> TestResult {
          fence,
          admitted| {
             seed_helmets(&h).await?;
-            let outcome = change_helmets(&h, &owner, (actor, session), fence).await;
+            let player = (actor, session);
+            let outcome = match case {
+                Case::Changes => change_helmets(&h, &owner, player, fence).await,
+                Case::Death => die_in_a_new_helmet(&h, &owner, player, fence).await,
+            };
             drop(owner);
             drop(authority);
             drop(seal);
@@ -137,11 +155,77 @@ async fn on_head(
         .map(|item| (item.item_instance_id, item.state_revision)))
 }
 
+/// The list is on, and what `session` wears may be kept.
+async fn remember(owner: &Owner<'_, '_, '_>, session: GameSessionId) -> TestResult {
+    owner.open_list(true).await.ok_or("a new list")?;
+    prove(owner).await?;
+    // The first sight of the session comes before its copies are read, or it drops them.
+    let _ = owner.states.owner_copies.note(session);
+    prove(owner).await
+}
+
+/// The store draws what a death costs out of the gear that it knows, so the death waits for the
+/// save of the helmet.
+async fn die_in_a_new_helmet(
+    h: &Harness,
+    owner: &Owner<'_, '_, '_>,
+    (actor, session): (ExactActorRef, GameSessionId),
+    fence: CurrentCharacterItemFence,
+) -> TestResult {
+    remember(owner, session).await?;
+    let command = UseCommand {
+        game_session_id: session,
+        command_id: 1,
+        item_fence: Some(fence),
+    };
+    let request = EquipmentMove::Equip {
+        item: ItemKey::Instance(id(STEEL.0)),
+        to: EquipmentSlot::Head,
+    };
+    assert_eq!(
+        owner
+            .equip_carried_from_memory(actor, command, request)
+            .await,
+        Some(LoopMoveResult::Committed)
+    );
+    let death = {
+        let mut runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+            owner.owner_now().get(),
+        );
+        states
+            .apply_creature_damage(&mut runtime, actor, session, 100_000, now)
+            .ok_or("damage")?;
+        states
+            .player_death(&runtime, actor, session)
+            .ok_or("death")?
+    };
+    // Nobody saves now: the death is not settled, and the next turn tries it again.
+    assert!(
+        !owner
+            .flush_training_before_death(actor, session, death, false)
+            .await
+    );
+    assert_eq!(saved(h).await?, (0, 1));
+    let stop = CancellationToken::new();
+    let (end, ()) = tokio::join!(owner.run_list_saver(&stop), async {
+        owner
+            .flush_training_before_death(actor, session, death, false)
+            .await;
+        stop.cancel();
+    });
+    assert_eq!(end, RunEnd::Saved);
+    assert_eq!(saved(h).await?, (1, 2));
+    assert_eq!(stored(h, STEEL.0).await?.slot, Some(HEAD));
+    Ok(())
+}
+
 async fn change_helmets(
     h: &Harness,
     owner: &Owner<'_, '_, '_>,
     player: (ExactActorRef, GameSessionId),
-    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    fence: CurrentCharacterItemFence,
 ) -> TestResult {
     let (actor, session) = player;
     let equip = |number, request| {
@@ -168,11 +252,7 @@ async fn change_helmets(
 
     // Without a list every change of gear belongs to its transaction.
     assert_eq!(equip(1, put_on(STEEL)).await.0, None);
-    owner.open_list(true).await.ok_or("a new list")?;
-    prove(owner).await?;
-    // The first sight of the session comes before its copies are read, or it drops them.
-    let _ = owner.states.owner_copies.note(session);
-    prove(owner).await?;
+    remember(owner, session).await?;
 
     // The first change reads what is worn and what the two helmets are. Later ones read nothing.
     assert_eq!(equip(2, put_on(STEEL)).await.0, done);
