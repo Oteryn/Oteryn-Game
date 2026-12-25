@@ -103,7 +103,9 @@ impl PlayerSpellState {
         });
         let perks = match hand.source {
             DefenceSource::Shield => shield,
-            DefenceSource::Weapon => defence.saturating_add(shield),
+            DefenceSource::Weapon | DefenceSource::WeaponWithoutDefence => {
+                defence.saturating_add(shield)
+            }
             DefenceSource::Fist | DefenceSource::Creature => 0,
         };
         Some(HandDefence {
