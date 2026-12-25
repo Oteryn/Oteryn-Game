@@ -1613,6 +1613,17 @@ pub(super) async fn acquire_rune(
     world: &BundleWorld,
     id: u32,
 ) -> TestResult<(std::num::NonZeroU32, u64)> {
+    acquire_units(client, world, id, 2).await
+}
+
+/// The ordinary trade sells a non-stackable item one unit per command
+/// (crates/gameplay/economy/src/npc_trade.rs `units != 1`), so the caller names the quantity.
+async fn acquire_units(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    id: u32,
+    quantity: u32,
+) -> TestResult<(std::num::NonZeroU32, u64)> {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
     // Parsing the pinned content takes longer than the server waits for liveness.
@@ -1726,13 +1737,13 @@ pub(super) async fn acquire_rune(
                 catalogue_revision: window.open.ok_or("rune shop closed")?.1,
                 offer_index: u32::try_from(offer_index)?,
                 side: offer.side,
-                quantity: 2,
+                quantity,
                 expected_unit_price: offer.unit_price,
             },
         )
         .await?;
         if reply != wire::NpcIntentDisposition::Ok {
-            let price = u64::from(offer.unit_price) * 2;
+            let price = u64::from(offer.unit_price) * u64::from(quantity);
             if reply == wire::NpcIntentDisposition::Rejected
                 && balances.is_some_and(|gold| gold.carried_gold.saturating_add(gold.bank_gold) < price)
             {
@@ -1752,10 +1763,10 @@ pub(super) async fn acquire_rune(
                 }
             }
             let room = carried_room(client).await?;
-            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity=2 unit_price={} observed_balances={balances:?} carried_quantity={before} {room}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
+            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity={quantity} unit_price={} observed_balances={balances:?} carried_quantity={before} {room}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
         }
         let expected = before
-            .checked_add(u64::from(offer.count) * 2)
+            .checked_add(u64::from(offer.count) * u64::from(quantity))
             .ok_or("rune quantity overflow")?;
         let sequence = inventory_quantity(client, reference, expected).await?;
         return Ok((reference, sequence));
@@ -2910,26 +2921,29 @@ async fn orient_once(
     until: tokio::time::Instant,
 ) -> TestResult<Option<ActorPosition>> {
     use oteryn_protocol_oteryn::target_move as wire;
-    // The target moves: take a fresh axial tile until it stands at range 2..3.
+    // The target moves: take a fresh axial tile until it stands on an axis at range 1..3, the
+    // whole length of Scorch's authored wave. A woken rat closes in and then stays adjacent, so
+    // range 1 is where it stands still; its bare-hand exchange is told apart by the damage colour.
     let (here, target_at) = loop {
         let target_at = creature(client, target)?.position;
         let here = client.world_spatial().actor_position;
         let (dx, dy) = (target_at.x - here.x, target_at.y - here.y);
         if here.floor == target_at.floor
-            && (2..=3).contains(&dx.abs().max(dy.abs()))
+            && (1..=3).contains(&dx.abs().max(dy.abs()))
             && (dx == 0 || dy == 0)
         {
             break (here, target_at);
         }
         if tokio::time::Instant::now() >= until {
-            return Err(
-                "directional comparison needs an isolated axial target at range 2..3".into(),
-            );
+            return Err(format!(
+                "directional comparison needs an isolated axial target at range 1..3: own={here:?} target={target_at:?}"
+            )
+            .into());
         }
         let victim = tile(target_at)?;
         let path = route(world, tile(here)?, |at| {
             let (x, y) = (at.x.abs_diff(victim.x), at.y.abs_diff(victim.y));
-            at.floor == victim.floor && (2..=3).contains(&x.max(y)) && (x == 0 || y == 0)
+            at.floor == victim.floor && (1..=3).contains(&x.max(y)) && (x == 0 || y == 0)
         });
         // One step at a time: the next one starts from the target's new tile.
         if let Some(&direction) = path.as_deref().and_then(|path| path.first()) {
@@ -5565,7 +5579,7 @@ async fn tile_items(
     row.pass("carried-disintegrate", sequence);
     // Ordinary shop purchase, never a provisioned object or a pre-existing map
     // item whose disappearance could be decay. Backpacks have no decay clock.
-    let (target_ref, sequence) = acquire_rune(client, world, 2854).await?;
+    let (target_ref, sequence) = acquire_units(client, world, 2854, 1).await?;
     row.pass("buy-movable-target", sequence);
     // Shop travel changes the live viewport; obtain a current join map before
     // choosing a tile. Session::world_map_snapshot exposes only that join map.

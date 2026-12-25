@@ -5362,17 +5362,25 @@ async fn platform_row_grant(clients: &SeamClients<'_>, index: usize) -> TestResu
 
 tokio::task_local! {
     /// Set while a journey must prove Platform-issued admission.
-    static PLATFORM_ADMISSION: ();
+    static PLATFORM_ADMISSION: bool;
 }
 
 /// Runs `journey` with every admission issued by the Platform instead of the local signer.
 /// An account the Platform cannot log in fails its admission; there is no fallback.
 pub(super) async fn with_platform_admission<T>(journey: impl Future<Output = T>) -> T {
-    PLATFORM_ADMISSION.scope((), Box::pin(journey)).await
+    PLATFORM_ADMISSION.scope(true, Box::pin(journey)).await
+}
+
+/// Inside a Platform-admitted family: admits declared seeded characters, whose accounts have no
+/// Platform login, with the local signer. An account that needs a Platform grant still gets one.
+pub(super) async fn with_local_admission<T>(journey: impl Future<Output = T>) -> T {
+    PLATFORM_ADMISSION.scope(false, Box::pin(journey)).await
 }
 
 pub(super) fn platform_admission_active() -> bool {
-    PLATFORM_ADMISSION.try_with(|()| ()).is_ok()
+    PLATFORM_ADMISSION
+        .try_with(|active| *active)
+        .unwrap_or(false)
 }
 
 pub(super) fn requires_platform_grant(account: &str) -> bool {

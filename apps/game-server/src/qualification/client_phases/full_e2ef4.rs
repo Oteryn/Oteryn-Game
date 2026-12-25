@@ -529,14 +529,14 @@ async fn shop_row(
                 return (banker.map(|_| ()), false);
             }
             match banker {
-                Ok(banker) => {
+                Ok(_) => {
                     let mut completed = false;
                     let result = watch
                         .bound(
                             Duration::from_secs(90),
                             "native-journey-deadline;remaining-assertions-unproven",
                             async {
-                                let result = bank(row, client, clients, banker).await;
+                                let result = bank(row, client, clients, world, npcs).await;
                                 completed = true;
                                 result
                             },
@@ -780,17 +780,43 @@ async fn shop(row: &mut Row, client: &mut DevClientSession, actor: EntityRef) ->
 }
 
 /// The Thais banker Naji is the authored Bank service a starter character can walk to.
+fn naji(npcs: &oteryn_world_bundle::npc::Table) -> TestResult<&oteryn_world_bundle::npc::Npc> {
+    Ok(npcs
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.naji")
+        .ok_or("content:oteryn:npc.naji absent")?)
+}
+
 async fn approach_banker(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<EntityRef> {
-    let banker = npcs
-        .npcs
-        .iter()
-        .find(|npc| npc.key == "oteryn:npc.naji")
-        .ok_or("content:oteryn:npc.naji absent")?;
-    super::client_row_e02::approach(client, world, banker).await
+    super::client_row_e02::approach(client, world, naji(npcs)?).await
+}
+
+/// Greets the banker where he is now. He walks about and can leave the talking range after the
+/// last step or during another command, so only that refusal leads to a new approach.
+async fn greet_banker(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    banker: &oteryn_world_bundle::npc::Npc,
+) -> TestResult<EntityRef> {
+    let mut attempt = 1;
+    loop {
+        let actor = super::client_row_e02::approach(client, world, banker).await?;
+        match super::client_row_e01::talk(client, actor, "hi", None).await {
+            Ok(_) => return Ok(actor),
+            Err(error) if attempt < 3 && error.to_string().contains("NotInRange") => {
+                evidence(&format!(
+                    "E2EF4_OBSERVATION banker approach={attempt} repeated after={error}"
+                ));
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Asks the banker for one operation, checks his exact prompt and answer, and confirms it.
@@ -819,7 +845,8 @@ async fn bank(
     row: &mut Row,
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    banker: EntityRef,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult {
     use super::full_row_e06::bank_balance;
     use sqlx::Connection as _;
@@ -835,7 +862,10 @@ async fn bank(
     let own_before = bank_balance(clients, 1).await?;
     let friend_before = bank_balance(clients, 0).await?;
     let purse = inventory_units(client)?;
-    super::client_row_e01::talk(client, banker, "hi", None).await?;
+    let naji = naji(npcs)?;
+    let banker = greet_banker(client, world, naji)
+        .await
+        .map_err(|error| format!("deposit: {error}"))?;
     bank_dialogue(
         client,
         banker,
@@ -894,7 +924,9 @@ async fn bank(
         .await
         .map_err(|error| format!("relog-inventory-bank: {error}"))?;
     // The banker, not only the store, must report the balance to the new session.
-    super::client_row_e01::talk(client, banker, "hi", None).await?;
+    let banker = greet_banker(client, world, naji)
+        .await
+        .map_err(|error| format!("relog-inventory-bank: {error}"))?;
     let reply = super::client_row_e01::talk(client, banker, "balance", None).await?;
     let expected = format!("Your account balance is {} gold.", own_before + 2);
     if reply.lines != [expected.as_str()] {
@@ -1672,7 +1704,7 @@ async fn fund_market(
     npcs: &oteryn_world_bundle::npc::Table,
     required: u64,
 ) -> TestResult {
-    use super::client_row_e02::{approach, backpack_coins, coin_refs, wait_coins};
+    use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
     use super::full_row_e06::bank_balance;
 
     let before = bank_balance(clients, 1).await?;
@@ -1715,21 +1747,7 @@ async fn fund_market(
     town(client, world)
         .await
         .map_err(|error| format!("market-funding: {error}"))?;
-    let mut attempt = 1;
-    let actor = loop {
-        let actor = approach(client, world, banker).await?;
-        match super::client_row_e01::talk(client, actor, "hi", None).await {
-            Ok(_) => break actor,
-            // The banker walks about and can leave the talking range after the last step.
-            Err(error) if attempt < 3 && error.to_string().contains("NotInRange") => {
-                evidence(&format!(
-                    "E2EF4_OBSERVATION market-funding approach={attempt} repeated after={error}"
-                ));
-                attempt += 1;
-            }
-            Err(error) => return Err(error),
-        }
-    };
+    let actor = greet_banker(client, world, banker).await?;
     let text = format!("deposit {needed} gold");
     let quote = super::client_row_e01::talk(client, actor, &text, None).await?;
     if !quote
@@ -2203,7 +2221,14 @@ async fn storage(
     if reply.reply.outcome != ui::stash::StashOutcome::Committed
         || reply.reply.stowed_quantity != item.count.get()
     {
-        return Err(format!("stash stow: {:?}", reply.reply).into());
+        // The reply names no cause: a busy server answers Rejected as a real refusal does.
+        return Err(format!(
+            "stash stow: {:?} item={item:?} panel-units={before} panel-rows={} carried-changed={}",
+            reply.reply,
+            panel.rows.len(),
+            inventory_units(client)? != carried
+        )
+        .into());
     }
     let command = ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash refresh after stow")?;
     let reply = runtime::send(client.session_mut(), &command).await?;
@@ -2519,10 +2544,9 @@ async fn meet_in_the_open(
             .all(|dy| (-1..=1).all(|dx| town_actions::offset(at, dx, dy).is_some_and(&free)))
     };
     let from = tile(peer.world_spatial().actor_position)?;
-    let path = town_actions::town_action_route(world, from, open, true)
-        .ok_or("shared-xp-split: no open place beside an authored spawn")?;
-    keep_alive(client, walk_town_actions(peer, world, &path)).await?;
-    let spot = tile(peer.world_spatial().actor_position)?;
+    let (spot, peer_path) =
+        town_actions::nearest_town_goal(world, from, |at| open(at).then_some(at))
+            .ok_or("shared-xp-split: no open place beside an authored spawn")?;
     let from = tile(client.world_spatial().actor_position)?;
     let beside = |at: TilePos| {
         at != spot
@@ -2532,7 +2556,13 @@ async fn meet_in_the_open(
     };
     let path = town_actions::town_action_route_avoiding(world, from, beside, true, |at| at != spot)
         .ok_or("shared-xp-split: no way to the peer's open place")?;
-    keep_alive(peer, walk_town_actions(client, world, &path)).await
+    // Both go at once, as a party does: one after the other costs the row a second long walk.
+    let (peer_there, client_there) = tokio::join!(
+        walk_town_actions(peer, world, &peer_path),
+        walk_town_actions(client, world, &path)
+    );
+    peer_there?;
+    client_there
 }
 
 /// Brings both members beside one live creature and names it; nobody has attacked it yet.
@@ -2726,21 +2756,20 @@ async fn party(
         }.await;
         let left: TestResult = async {
             // The leaver waits out his combat lock where no monster renews it, so he walks home
-            // first. The other member walks home during that wait, not before it: a member who
-            // stands in the cave meanwhile is hit again, and his lock starts anew.
+            // first. The other member walks home at the same time: a member who stands in the
+            // cave meanwhile is hit again, and his own lock starts anew.
             let started = tokio::time::Instant::now();
-            keep_alive(&mut peer, return_to_pz(client, world)).await?;
-            let home = started.elapsed();
-            let (leave, peer_home) = tokio::join!(
-                send(client, Some(PartyIntent::Leave)),
-                return_to_pz(&mut peer, world)
-            );
-            evidence(&format!(
-                "E2EF4_OBSERVATION S01 leaver-walk={home:?} lock-and-peer-walk={:?}",
-                started.elapsed().saturating_sub(home)
-            ));
-            leave?;
+            let (home, peer_home) =
+                tokio::join!(return_to_pz(client, world), return_to_pz(&mut peer, world));
+            let walked = started.elapsed();
+            evidence(&format!("E2EF4_OBSERVATION S01 walk-home={walked:?}"));
+            home?;
+            keep_alive(&mut peer, send(client, Some(PartyIntent::Leave))).await?;
             peer_home?;
+            evidence(&format!(
+                "E2EF4_OBSERVATION S01 lock-wait={:?}",
+                started.elapsed().saturating_sub(walked)
+            ));
             if !send(client, None).await?.members.is_empty() {
                 return Err("party leave retained membership".into());
             }
@@ -3907,7 +3936,13 @@ async fn yell_levels(
             Some("yell-level-premium"),
         ),
     ] {
-        let mut speaker = keep_alive(client, prepared_speaker(&scope, profile, at)).await?;
+        // These seeded accounts have no Platform login; the row proves speech, not admission.
+        evidence(&format!("E2EF4_SEEDED S18 speaker admitted with the local signer: {text}"));
+        let mut speaker = keep_alive(
+            client,
+            with_local_admission(prepared_speaker(&scope, profile, at)),
+        )
+        .await?;
         let journey: TestResult = async {
             let observed = general_stats::query(&mut speaker, 1).await?.0.level;
             if observed != level {
