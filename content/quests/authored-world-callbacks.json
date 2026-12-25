@@ -6662,7 +6662,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -6674,14 +6675,9 @@
       "offerings": [],
       "return_on_failure": false,
       "success_message": "Something clicked at same time a booming sound almost deafens you.",
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33642,
@@ -6698,7 +6694,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -6734,7 +6731,7 @@
         {
           "track": "oteryn:quest-progress/fa/elements/stage",
           "minimum": 22,
-          "maximum": 22,
+          "maximum": 24,
           "set": 23
         }
       ],
@@ -6805,7 +6802,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -6817,14 +6815,9 @@
       "offerings": [],
       "return_on_failure": false,
       "success_message": "Something clicked at same time a booming sound almost deafens you.",
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33642,
@@ -6841,7 +6834,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -6877,7 +6871,7 @@
         {
           "track": "oteryn:quest-progress/fa/elements/stage",
           "minimum": 32,
-          "maximum": 32,
+          "maximum": 34,
           "set": 33
         }
       ],
@@ -6948,7 +6942,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -6960,14 +6955,9 @@
       "offerings": [],
       "return_on_failure": false,
       "success_message": "Something clicked at same time a booming sound almost deafens you.",
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33642,
@@ -6984,7 +6974,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -7020,7 +7011,7 @@
         {
           "track": "oteryn:quest-progress/fa/elements/stage",
           "minimum": 11,
-          "maximum": 11,
+          "maximum": 14,
           "set": 12
         }
       ],
@@ -7091,7 +7082,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -7103,14 +7095,9 @@
       "offerings": [],
       "return_on_failure": false,
       "success_message": "Something clicked at same time a booming sound almost deafens you.",
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33662,
@@ -7127,7 +7114,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -7234,7 +7222,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -7246,14 +7235,9 @@
       "offerings": [],
       "return_on_failure": false,
       "success_message": "Something clicked at same time a booming sound almost deafens you.",
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33662,
@@ -7270,7 +7254,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -7306,7 +7291,7 @@
         {
           "track": "oteryn:quest-progress/fa/elements/stage",
           "minimum": 31,
-          "maximum": 31,
+          "maximum": 34,
           "set": 32
         }
       ],
@@ -7377,7 +7362,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -7389,14 +7375,9 @@
       "offerings": [],
       "return_on_failure": false,
       "success_message": "Something clicked at same time a booming sound almost deafens you.",
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33662,
@@ -7413,7 +7394,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -7449,7 +7431,7 @@
         {
           "track": "oteryn:quest-progress/fa/elements/stage",
           "minimum": 12,
-          "maximum": 12,
+          "maximum": 14,
           "set": 13
         }
       ],
@@ -7520,7 +7502,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -7532,14 +7515,9 @@
       "offerings": [],
       "return_on_failure": false,
       "success_message": "Something clicked at same time a booming sound almost deafens you.",
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33604,
@@ -7556,7 +7534,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -7592,7 +7571,7 @@
         {
           "track": "oteryn:quest-progress/fa/elements/stage",
           "minimum": 21,
-          "maximum": 21,
+          "maximum": 24,
           "set": 22
         }
       ],
@@ -7663,7 +7642,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -7675,14 +7655,9 @@
       "offerings": [],
       "return_on_failure": false,
       "success_message": "Something clicked at same time a booming sound almost deafens you.",
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33604,
@@ -7699,7 +7674,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -7806,7 +7782,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -7818,14 +7795,9 @@
       "offerings": [],
       "return_on_failure": false,
       "success_message": "Something clicked at same time a booming sound almost deafens you.",
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33604,
@@ -7842,7 +7814,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -7878,7 +7851,7 @@
         {
           "track": "oteryn:quest-progress/fa/elements/stage",
           "minimum": 13,
-          "maximum": 13,
+          "maximum": 14,
           "set": 14
         }
       ],
@@ -7948,7 +7921,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -7959,14 +7933,9 @@
       ],
       "offerings": [],
       "return_on_failure": false,
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33662,
@@ -7983,7 +7952,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -8019,7 +7989,7 @@
         {
           "track": "oteryn:quest-progress/fa/elements/stage",
           "minimum": 23,
-          "maximum": 23,
+          "maximum": 24,
           "set": 24
         }
       ],
@@ -8089,7 +8059,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -8100,14 +8071,9 @@
       ],
       "offerings": [],
       "return_on_failure": false,
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33663,
@@ -8124,7 +8090,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
@@ -8160,7 +8127,7 @@
         {
           "track": "oteryn:quest-progress/fa/elements/stage",
           "minimum": 33,
-          "maximum": 33,
+          "maximum": 34,
           "set": 34
         }
       ],
@@ -8230,7 +8197,8 @@
         {
           "track": "oteryn:quest-progress/fa/elements/since",
           "from": {
-            "kind": "any"
+            "kind": "elapsed_less_than",
+            "seconds": 3600
           },
           "effect": {
             "kind": "add_at_least",
@@ -8241,14 +8209,9 @@
       ],
       "offerings": [],
       "return_on_failure": false,
-      "lever": [
-        9110,
-        9111
-      ],
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "reset_after_ms": 2000,
         "eject_players": {
           "minimum": {
             "x": 33664,
@@ -8265,7 +8228,8 @@
             "y": 32654,
             "floor": -14
           }
-        }
+        },
+        "requires_form": 9110
       },
       "sources": [
         "oteryn-authored:ferumbras-ascension/elements",
