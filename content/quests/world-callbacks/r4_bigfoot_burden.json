@@ -1,0 +1,3520 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/ear-exam-start",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32767,
+          "y": 31771,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/gnomedix_msg",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_ear.lua:1-2,12-30,38-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:57"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32767,
+            "y": 31771,
+            "floor": -10
+          },
+          "effect": 2
+        }
+      },
+      "success_message": "Gnomedix: So let the examination begin! Now don't move. Don't be afraid. The good doctor gnome won't hurt you - hopefully!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/endurance-entry",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32760,
+            "y": 31813,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_endurance.lua:32-41,46-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:55-58",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32759,
+        "y": 31812,
+        "floor": -11
+      },
+      "failure_teleport": {
+        "x": 32760,
+        "y": 31811,
+        "floor": -10
+      },
+      "failure_message": "Luckily you do not have to take the endurance at this time.",
+      "effects": {
+        "teleport_effect": 11,
+        "failure_teleport_effect": 11
+      },
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/endurance-finish",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32750,
+            "y": 31775,
+            "floor": -11
+          },
+          "ordinal": 0,
+          "appearance": 15472
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 17,
+          "maximum": 17,
+          "set": 18
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_endurance.lua:28-35,46-48",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:450-453",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "requires_world_admission": true,
+      "teleport": {
+        "x": 32760,
+        "y": 31811,
+        "floor": -10
+      },
+      "effects": {
+        "teleport_effect": 11
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-04",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32628,
+            "y": 31863,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32801,
+        "y": 31766,
+        "floor": -9
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32628,
+            "y": 31863,
+            "floor": -11
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32801,
+            "y": 31766,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-05",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32330,
+            "y": 32173,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32801,
+        "y": 31766,
+        "floor": -9
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32330,
+            "y": 32173,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32801,
+            "y": 31766,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-06",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32403,
+            "y": 32818,
+            "floor": -6
+          },
+          "ordinal": 5,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32801,
+        "y": 31766,
+        "floor": -9
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32403,
+            "y": 32818,
+            "floor": -6
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32801,
+            "y": 31766,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-07",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33187,
+            "y": 32384,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32801,
+        "y": 31766,
+        "floor": -9
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 33187,
+            "y": 32384,
+            "floor": -8
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32801,
+            "y": 31766,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-08",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32196,
+            "y": 31183,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32801,
+        "y": 31766,
+        "floor": -9
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32196,
+            "y": 31183,
+            "floor": -8
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32801,
+            "y": 31766,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-09",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33154,
+            "y": 31834,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:11-13,42-75,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32801,
+        "y": 31766,
+        "floor": -9
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 33154,
+            "y": 31834,
+            "floor": -10
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32801,
+            "y": 31766,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-15",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32803,
+            "y": 31798,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:15",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32627,
+        "y": 31864,
+        "floor": -11
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32803,
+            "y": 31798,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32627,
+            "y": 31864,
+            "floor": -11
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-16",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32795,
+            "y": 31761,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:16",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 33000,
+        "y": 31870,
+        "floor": -13
+      },
+      "failure_message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
+      "effects": [
+        {
+          "position": {
+            "x": 32795,
+            "y": 31761,
+            "floor": -10
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 33000,
+            "y": 31870,
+            "floor": -13
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-17",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33000,
+            "y": 31871,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:17",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32795,
+        "y": 31762,
+        "floor": -10
+      },
+      "failure_message": "You have no idea on how to use this device. Xelvar in Kazordoon might tell you more about it.",
+      "effects": [
+        {
+          "position": {
+            "x": 33000,
+            "y": 31871,
+            "floor": -13
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32795,
+            "y": 31762,
+            "floor": -10
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-20",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32796,
+            "y": 31780,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 120,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32988,
+        "y": 31862,
+        "floor": -9
+      },
+      "failure_message": "Your rank among the Gnomes is too low.",
+      "effects": [
+        {
+          "position": {
+            "x": 32796,
+            "y": 31780,
+            "floor": -10
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32988,
+            "y": 31862,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-21",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32986,
+            "y": 31861,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 120,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:21",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32798,
+        "y": 31783,
+        "floor": -10
+      },
+      "failure_message": "Your rank among the Gnomes is too low.",
+      "effects": [
+        {
+          "position": {
+            "x": 32986,
+            "y": 31861,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32798,
+            "y": 31783,
+            "floor": -10
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-22",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33001,
+            "y": 31916,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 120,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:22",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32959,
+        "y": 31953,
+        "floor": -9
+      },
+      "failure_message": "Your rank among the Gnomes is too low.",
+      "effects": [
+        {
+          "position": {
+            "x": 33001,
+            "y": 31916,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32959,
+            "y": 31953,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-23",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32959,
+            "y": 31952,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 120,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 33001,
+        "y": 31915,
+        "floor": -9
+      },
+      "failure_message": "Your rank among the Gnomes is too low.",
+      "effects": [
+        {
+          "position": {
+            "x": 32959,
+            "y": 31952,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 33001,
+            "y": 31915,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-24",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32980,
+            "y": 31907,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 480,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:24",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32904,
+        "y": 31894,
+        "floor": -13
+      },
+      "failure_message": "Your rank among the Gnomes is too low.",
+      "effects": [
+        {
+          "position": {
+            "x": 32980,
+            "y": 31907,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32904,
+            "y": 31894,
+            "floor": -13
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-25",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32904,
+            "y": 31893,
+            "floor": -13
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank",
+          "minimum": 480,
+          "maximum": 2147483647,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32979,
+        "y": 31907,
+        "floor": -9
+      },
+      "failure_message": "Your rank among the Gnomes is too low.",
+      "effects": [
+        {
+          "position": {
+            "x": 32904,
+            "y": 31893,
+            "floor": -13
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32979,
+            "y": 31907,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0,
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/rank": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-26",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32805,
+            "y": 31743,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32329,
+        "y": 32172,
+        "floor": -9
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32805,
+            "y": 31743,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32329,
+            "y": 32172,
+            "floor": -9
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-27",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32786,
+            "y": 31754,
+            "floor": -9
+          },
+          "ordinal": 3,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:27",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32195,
+        "y": 31182,
+        "floor": -8
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32786,
+            "y": 31754,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32195,
+            "y": 31182,
+            "floor": -8
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-28",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32772,
+            "y": 31776,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 32402,
+        "y": 32816,
+        "floor": -6
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32772,
+            "y": 31776,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32402,
+            "y": 32816,
+            "floor": -6
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-29",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32831,
+            "y": 31797,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:29",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 33153,
+        "y": 31833,
+        "floor": -10
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32831,
+            "y": 31797,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 33153,
+            "y": 31833,
+            "floor": -10
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-30",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32827,
+            "y": 31757,
+            "floor": -9
+          },
+          "ordinal": 4,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 1,
+          "maximum": 30,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/bigfoot-burden/crystals-spent",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "Atomic carried debit receipt counter follows content/quests/world-callbacks/ice-islands-seals.json:14288-14313."
+      ],
+      "teleport": {
+        "x": 33186,
+        "y": 32385,
+        "floor": -8
+      },
+      "failure_message": "You need a teleport crystal in order to use this device.",
+      "effects": [
+        {
+          "position": {
+            "x": 32827,
+            "y": 31757,
+            "floor": -9
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 33186,
+            "y": 32385,
+            "floor": -8
+          },
+          "effect": 11
+        }
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i16167",
+        "count": 1,
+        "on_step": true
+      },
+      "track_initials": {
+        "oteryn:quest-progress/bigfoot-burden/crystals-spent": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-31",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32789,
+            "y": 31796,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 25,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:31",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32771,
+        "y": 31800,
+        "floor": -10
+      },
+      "failure_message": "Your rank among the Gnomes is too low.",
+      "effects": [
+        {
+          "position": {
+            "x": 32789,
+            "y": 31796,
+            "floor": -10
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32771,
+            "y": 31800,
+            "floor": -10
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/gnomebase-32",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32772,
+            "y": 31799,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 15320
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 25,
+          "maximum": 30,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:32",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-108,114-123",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ],
+      "teleport": {
+        "x": 32790,
+        "y": 31795,
+        "floor": -10
+      },
+      "failure_message": "Your rank among the Gnomes is too low.",
+      "effects": [
+        {
+          "position": {
+            "x": 32772,
+            "y": 31799,
+            "floor": -10
+          },
+          "effect": 11
+        },
+        {
+          "position": {
+            "x": 32790,
+            "y": 31795,
+            "floor": -10
+          },
+          "effect": 11
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/golden-fruits",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32822,
+            "y": 31744,
+            "floor": -10
+          },
+          "ordinal": 1,
+          "appearance": 4073
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/warzone_status",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_rewards.lua:45-53,95-96",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:323-326",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:6757"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i3020",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found some golden fruits.",
+      "failure_message": "The chest is empty."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/pig",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32846,
+            "y": 31822,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 15830
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_mushroom_digger",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mushroom_count",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_pig.lua:2-25",
+        "content/world/placements/region-z14-x128-y124.b3:32846,31822,14#2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:90"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15828",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "transform": 15701,
+        "magic": {
+          "position": {
+            "x": 32846,
+            "y": 31822,
+            "floor": -14
+          },
+          "effect": 35
+        },
+        "tool_refusal": {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mushroom_count",
+          "message": "The little pig is stuffed and you better return it home."
+        }
+      },
+      "success_message": "The little pig happily eats the truffles."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/shooting-32751",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 31789,
+            "floor": -10
+          },
+          "ordinal": 0,
+          "appearance": 15717
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:25,31-40,53,58-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "effects": [
+        {
+          "position": {
+            "x": 32751,
+            "y": 31789,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/shooting-32753",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 31789,
+            "floor": -10
+          },
+          "ordinal": 0,
+          "appearance": 15717
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:26,31-40,53,58-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "effects": [
+        {
+          "position": {
+            "x": 32753,
+            "y": 31789,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/shooting-32755",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32755,
+            "y": 31789,
+            "floor": -10
+          },
+          "ordinal": 0,
+          "appearance": 15717
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_shooting.lua:27,31-40,53,58-61",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "effects": [
+        {
+          "position": {
+            "x": 32755,
+            "y": 31789,
+            "floor": -10
+          },
+          "effect": 3
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15817-15705",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15705"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15817",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15818"
+      },
+      "effects": {
+        "target_magic": 9
+      },
+      "success_message": "You have gathered the correct spores."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15817-15706",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15706"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15817",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15817-15707",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15707"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15817",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15817-15708",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15708"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15817",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15818-15705",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15705"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15818",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15817"
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15818-15706",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15706"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15818",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15819"
+      },
+      "effects": {
+        "target_magic": 9
+      },
+      "success_message": "You have gathered the correct spores."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15818-15707",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15707"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15818",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15817"
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15818-15708",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15708"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15818",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15817"
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15819-15705",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15705"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15819",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15817"
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15819-15706",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15706"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15819",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15817"
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15819-15707",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15707"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15819",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15820"
+      },
+      "effects": {
+        "target_magic": 9
+      },
+      "success_message": "You have gathered the correct spores."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15819-15708",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15708"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15819",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15817"
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15820-15705",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15705"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15820",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15817"
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15820-15706",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15706"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15820",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15817"
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15820-15707",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15707"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:58"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15820",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15817"
+      },
+      "effects": {
+        "target_magic": 3
+      },
+      "success_message": "You have gathered the wrong spores. You ruined your collection."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/spores-15820-15708",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "use",
+      "selector": {
+        "target_definition": "oteryn:item.tibia.i15708"
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/mission_spore_gathering",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/spore_count",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/actions_spores.lua:1-36",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:64"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i15820",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i15821"
+      },
+      "effects": {
+        "target_magic": 9
+      },
+      "success_message": "You have gathered the correct spores."
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-02",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31758,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:2,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31758,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-03",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31758,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:3,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31758,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-04",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31758,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:4,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31758,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-05",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31759,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:5,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31759,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-06",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31759,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:6,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31759,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-07",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31759,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:7,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31759,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-08",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31760,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:8,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31760,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-09",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31760,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:9,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31760,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-10",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31760,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:10,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31760,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-11",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31761,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:11,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31761,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-12",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31761,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:12,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31761,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-13",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31761,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:13,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31761,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-14",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31762,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:14,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31762,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-15",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31762,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:15,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31762,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-16",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31762,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:16,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31762,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-17",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32764,
+          "y": 31763,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:17,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32764,
+            "y": 31763,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You have been succesfully g-rayed. Now let Doctor Gnomedix inspect your ears!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-18",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32765,
+          "y": 31763,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:18,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32765,
+            "y": 31763,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You have been succesfully g-rayed. Now let Doctor Gnomedix inspect your ears!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-19",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32766,
+          "y": 31763,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:19,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32766,
+            "y": 31763,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You have been succesfully g-rayed. Now let Doctor Gnomedix inspect your ears!"
+    },
+    {
+      "key": "oteryn:quest-callback/bigfoot-burden/x-ray-20",
+      "quest": "oteryn:quest.bigfoot_s_burden_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32767,
+          "y": 31763,
+          "floor": -10
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 10
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/bigfoot_burden/movements_task_x_ray.lua:20,23-25,35-42,48-51",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:68"
+      ],
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 32767,
+            "y": 31763,
+            "floor": -10
+          },
+          "effect": 13
+        },
+        "condition": {
+          "apply": {
+            "Outfit": {
+              "look_type": 33,
+              "duration_ms": 2000
+            }
+          }
+        }
+      },
+      "requires_world_admission": true,
+      "success_message": "You have been succesfully g-rayed. Now let Doctor Gnomedix inspect your ears!"
+    }
+  ]
+}
