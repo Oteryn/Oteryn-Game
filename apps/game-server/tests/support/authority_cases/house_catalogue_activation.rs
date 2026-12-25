@@ -2,8 +2,10 @@ use crate::bestiary_postgres_harness::{
     CHANNEL, CHARACTER, Harness, TestResult, WORLD, debug, id, item_fence, runtime,
 };
 use crate::durability::content_activation::ContentActivationRequest;
-use crate::durability::house_management::{HouseManagementPage, QualifiedHouse};
+use crate::durability::house_management::{HouseAclQuery, HouseManagementPage, QualifiedHouse};
+use crate::durability::house_scope_handoff::HouseId;
 use crate::foundation::{ChannelId, WorldId};
+use oteryn_gameplay_housing::house_management::HouseManagementList;
 
 const PRIVATE: &str = "oteryn:content.house.admiral_s_avenue_1";
 const HALL: &str = "oteryn:content.house.blessed_shield_guildhall";
@@ -179,6 +181,38 @@ async fn activation_case(h: &Harness) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(retained, auction);
+    }
+    // The list and an owner's access list are answered while a write holds the holder.
+    {
+        let reads = h.root.clone().with_test_read_connections(1);
+        let held = h.root.issue_ready_semantic_pass().await?;
+        let rows = reads
+            .read_house_management(
+                &authority,
+                &h.node,
+                item_fence()?,
+                page(),
+                request.server_artifact_digest,
+            )
+            .await;
+        let members = reads
+            .read_house_acl(
+                &authority,
+                &h.node,
+                item_fence()?,
+                HouseAclQuery {
+                    house: HouseId::new(world, PRIVATE).ok_or("House id")?,
+                    list: HouseManagementList::Guest,
+                    include_guild_selectors: true,
+                    acl_rules: true,
+                },
+                request.server_artifact_digest,
+            )
+            .await;
+        drop(held);
+        drop(reads);
+        assert_eq!(rows.map_err(debug)?.len(), 2);
+        assert!(members.map_err(debug)?.members.is_empty());
     }
     // Exercise the activation writer with a newly authored catalogue whose
     // kinds differ while the old owner and auction still have custody.
