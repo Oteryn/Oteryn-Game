@@ -75,39 +75,39 @@
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_bp",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_present",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_greenhorn_weapons",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_bp",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_present",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_scrapper_weapons",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_bp",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_present",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     },
     {
       "claim": "oteryn:reward-claim.quest.u8_0.barbarian_arena.reward_warlord_weapons",
-      "reason": "The source gives one prize per arena grade; native claims are separate for the present, the backpack and the weapons, so binding them would hand out three."
+      "reason": "Physical chest use must share the arena command’s character and rank receipt. Generic chest MINT uses a different claim key. See content/quests/authoring/svargrond-arena-chests.json."
     }
   ]
 }
