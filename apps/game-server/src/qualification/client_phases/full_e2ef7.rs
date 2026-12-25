@@ -5677,16 +5677,18 @@ async fn imbuement_journey(
     }
     row.pass("occupied-refusal");
     equipment_move(client, target, true).await?;
+    // Strike gives +5% critical chance at every tier (inspection_imbuements.rs); the other 5%
+    // is the player's own base chance (equipped_offence.rs `player_critical`).
     // The equipment effects follow the inventory frame, so the tab can still show the old set.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let worn = strike_effect(client).await?;
-        if worn == baseline + 100_000 {
+        if worn == baseline + 50_000 {
             break;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "worn basic Strike did not add exact 10% critical chance: before={baseline} worn={worn} (parts per million)"
+                "worn basic Strike did not add exact 5% critical chance: before={baseline} worn={worn} (parts per million)"
             )
             .into());
         }
