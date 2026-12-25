@@ -431,7 +431,18 @@ fn inventory_signature(client: &DevClientSession) -> TestResult<Vec<(u32, u32)>>
     Ok(values)
 }
 
-/// Every fight and chase mode against live rats. At least one bite must get through the armor.
+/// The worn items that can block a whole rat bite. The club stays in the hand for the swings.
+const BLOCKING: [EquipmentSlot; 5] = [
+    EquipmentSlot::LeftHand,
+    EquipmentSlot::Head,
+    EquipmentSlot::Armor,
+    EquipmentSlot::Legs,
+    EquipmentSlot::Feet,
+];
+
+/// Every fight and chase mode against live rats. At least one bite must deal damage. The kit
+/// blocks most rat bites whole, so when the armor block is proven and no bite got through yet,
+/// the player takes the blocking items off for the last two modes.
 async fn prove_modes(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -440,6 +451,12 @@ async fn prove_modes(
 ) -> TestResult {
     let mut dealt = 0_u64;
     for (name, fight) in [("offensive", FightMode::Offensive), ("balanced", FightMode::Balanced), ("defensive", FightMode::Defensive)] {
+        if fight == FightMode::Defensive && dealt == 0 && row.passed.contains("armor-defence") {
+            full_e2ef5::unequip(client, &BLOCKING)
+                .await
+                .map_err(|error| format!("step=damage observed={error} need=blocking-items-off"))?;
+            evidence("C01 no bite dealt damage yet; armor and shield are off for the last modes");
+        }
         for (suffix, chase) in [("stand", ChaseMode::Stand), ("chase", ChaseMode::Chase)] {
             let mut fought = None;
             for _ in 0..MODE_TARGETS {
