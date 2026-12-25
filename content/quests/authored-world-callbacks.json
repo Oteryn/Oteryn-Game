@@ -2951,6 +2951,124 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/authored-museum-bone-3",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33204,
+            "y": 32069,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 7570
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/mo_ta/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/mo_ta/lever_permission",
+          "minimum": 0,
+          "maximum": 5,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/bursting_at_the_seams_museum/actions_levers.lua:1-26",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/bursting_at_the_seams_museum/actions_levers.lua:1-26",
+        "oteryn-authored:content/quests/authored-world-callbacks.json#oteryn:quest-callback/authored-museum-bone-3"
+      ],
+      "requires_world_admission": true,
+      "success_message": "You don't know what to do.",
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/mo_ta/questline",
+        "minimum": 3,
+        "maximum": 3
+      },
+      "effects": {
+        "storage_branch": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-museum-bone-5",
+      "quest": "oteryn:quest.the_secret_library_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33204,
+            "y": 32069,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 7570
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/mo_ta/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/mo_ta/lever_permission",
+          "minimum": 0,
+          "maximum": 5,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You're too late.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/bursting_at_the_seams_museum/actions_levers.lua:1-26",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/bursting_at_the_seams_museum/actions_levers.lua:1-26",
+        "oteryn-authored:content/quests/authored-world-callbacks.json#oteryn:quest-callback/authored-museum-bone-5"
+      ],
+      "requires_world_admission": true,
+      "success_message": "back, back, up, right, left",
+      "activation": {
+        "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/mo_ta/questline",
+        "minimum": 5,
+        "maximum": 5
+      },
+      "effects": {
+        "storage_branch": true
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/mo_ta/museum_timer",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 120
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
       "quest": "oteryn:quest.authored.mystery_of_the_valley_quest",
       "lever": null,
       "reversible": false,
