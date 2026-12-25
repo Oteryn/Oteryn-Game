@@ -1425,19 +1425,43 @@ async fn enter_guild(
     }
     // The guard covers this USE alone: another writer may wait during the walk to the temple.
     let window = UseWindow::open()?;
-    let used = client.use_item(handle).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    // The first USE proves that nothing holds the durable owner. A later one may meet another
+    // writer, and then only the recognisable busy refusal is sent again.
+    let limit = if remembered.is_none() {
+        Duration::ZERO
+    } else {
+        Duration::from_secs(10)
+    };
+    let (used, disposition, _) =
+        character_prep::use_item_unless_busy(client, handle, limit).await?;
     if remembered.is_none() {
         window.require_no_holder_wait("stone_")?;
     }
-    require_mechanic_acceptance(used.status, "C12 Adventurer's Stone USE")?;
+    if used.status != CommandStatus::Accepted {
+        // Names the writers that the USE waited for, if any.
+        let origin = stone_origin(clients).await?;
+        let in_fight = client
+            .session_mut()
+            .combat_state()
+            .map(|state| state.in_fight);
+        let waits = window
+            .require_no_holder_wait("stone_")
+            .err()
+            .map(|error| error.to_string());
+        return Err(format!(
+            "C12 Adventurer's Stone USE refused: reply={used:?} from={from:?} remembered={remembered:?} origin={origin:?} in_fight={in_fight:?} holder_wait={waits:?}"
+        )
+        .into());
+    }
     let landed = tile(client.world_spatial().actor_position)?;
     let origin = stone_origin(clients).await?;
-    if used.disposition != UseDisposition::Committed
+    if disposition != UseDisposition::Committed
         || landed != STONE_ARRIVAL
         || origin != Some(i64::from(THAIS))
         || carried_count(client, definition) != 1
     {
-        return Err(format!("C12 Stone USE expected {STONE_ARRIVAL:?} and recorded Thais, got {used:?} at {landed:?} origin={origin:?}").into());
+        return Err(format!("C12 Stone USE expected {STONE_ARRIVAL:?} and recorded Thais, got {disposition:?} {used:?} at {landed:?} origin={origin:?}").into());
     }
     evidence(&format!(
         "C12_STONE temple={temple:?} landing={landed:?} origin={THAIS}"

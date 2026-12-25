@@ -156,6 +156,43 @@ pub(super) async fn command_unless_busy(
     }
 }
 
+/// USE one carried item. A busy refusal changed nothing, so the same USE is sent again within
+/// `limit`. Any other answer, a typed `Rejected` included, is returned as it came, with the
+/// moment its own USE was sent.
+pub(super) async fn use_item_unless_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+    handle: oteryn_protocol_oteryn::item_view::ItemHandle,
+    limit: Duration,
+) -> TestResult<(
+    oteryn_dev_client::native_session::GatedCommandResult,
+    oteryn_protocol_oteryn::world_object::UseDisposition,
+    tokio::time::Instant,
+)> {
+    use oteryn_protocol_oteryn::world_object;
+    let payload = world_object::encode_use_item_intent(handle);
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        let sent = tokio::time::Instant::now();
+        let reply = client.session_mut().world_context_use(&payload).await?;
+        let busy = reply.status == CommandStatus::Rejected
+            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        if busy && tokio::time::Instant::now() < deadline {
+            evidence(&format!("ITEM_USE busy handle={handle}, sent again"));
+            client.service_liveness(Duration::from_millis(50)).await?;
+            continue;
+        }
+        if busy || (reply.status == CommandStatus::Rejected && reply.payload.is_empty()) {
+            return Ok((reply, world_object::UseDisposition::Rejected, sent));
+        }
+        let disposition = client
+            .session_mut()
+            .decode_use_receipt(&reply.payload)
+            .map_err(|error| format!("item use result: {error:?} reply={reply:?}"))?
+            .disposition;
+        return Ok((reply, disposition, sent));
+    }
+}
+
 pub(super) async fn grant_item(
     client: &oteryn_dev_client::DevClientSession,
     id: u32,

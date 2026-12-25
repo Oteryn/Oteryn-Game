@@ -249,6 +249,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut peer = super::full_e2ef4::keep_alive(
         &mut client, connect_character(clients, 0xc8, 0),
     ).await?;
+    note(started, "step=5 peer-admitted");
     let peer_position = tile(peer.world_spatial().actor_position)?;
     let peer_identity = *peer.world_entities().ok_or("step=5 missing peer spatial view")?.own_identity();
     let path = rat_followup_route(world, tile(client.world_spatial().actor_position)?, |at| {
@@ -256,7 +257,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             && at.x.abs_diff(peer_position.x).max(at.y.abs_diff(peer_position.y)) <= 1
             && world.base().tile(at.x, at.y, at.floor).is_some_and(|cell| cell.protection_zone())
     }).ok_or("step=5 no protection tile next to passive target")?;
+    // Creatures in the way of this walk cost most of the row's time, so both ends are recorded.
+    note(started, &format!("step=5 walk-to-protection-tile actions={}", path.len()));
     super::full_e2ef4::keep_alive(&mut peer, walk_town_actions(&mut client, world, &path)).await?;
+    note(started, "step=5 walk-done");
     if let Some(remaining) = cooldown_until.checked_duration_since(tokio::time::Instant::now()) {
         if remaining > Duration::from_secs(5) {
             return Err(format!("step=5 unexpected remaining rune cooldown {remaining:?}").into());
@@ -411,6 +415,13 @@ fn creature_adjacent(client: &DevClientSession) -> bool {
 fn check(started: std::time::Instant, step: usize, sequence: u64) {
     evidence(&format!(
         "C06_CHECK step={step} PASS server_sequence={sequence} elapsed_ms={}",
+        started.elapsed().as_millis()
+    ));
+}
+
+fn note(started: std::time::Instant, what: &str) {
+    evidence(&format!(
+        "C06_TIME {what} elapsed_ms={}",
         started.elapsed().as_millis()
     ));
 }
@@ -585,7 +596,6 @@ async fn use_rune(
     entity: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
 ) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition, u64)> {
     use oteryn_protocol_oteryn::world_object as wire;
-    let carried = quantity(client, reference)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let (reply, disposition) = loop {
         let payload = wire::encode_item_use_intent(&wire::UseIntent {
@@ -596,21 +606,24 @@ async fn use_rune(
         })
         .map_err(|e| format!("rune encode: {e:?}"))?;
         let reply = client.session_mut().world_context_use(&payload).await?;
+        // A busy server refuses the USE without spending the rune: press it again, as a player
+        // does. Any other refusal is returned as it came.
+        if reply.status == CommandStatus::Rejected
+            && reply.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+        {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!("rune USE still busy after 10 s: {reply:?}").into());
+            }
+            evidence("C06_RUNE busy use repeated");
+            client.service_liveness(Duration::from_millis(500)).await?;
+            continue;
+        }
         let (payload, _) =
             oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
                 .map_err(|e| format!("rune refusal: {e:?}"))?;
         let disposition =
             wire::decode_use_result(payload).map_err(|e| format!("rune result: {e:?}"))?;
-        // A busy server refuses the USE without spending the rune: press it again, as a player
-        // does. A refusal that has another cause still fails when the time is up.
-        if disposition != wire::UseDisposition::Rejected
-            || quantity(client, reference)? != carried
-            || tokio::time::Instant::now() >= deadline
-        {
-            break (reply, disposition);
-        }
-        evidence("C06_RUNE refused use repeated");
-        client.service_liveness(Duration::from_millis(500)).await?;
+        break (reply, disposition);
     };
     if reply.status != CommandStatus::Accepted {
         return Err(format!(
