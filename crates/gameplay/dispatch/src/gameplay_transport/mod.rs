@@ -1622,6 +1622,13 @@ fn operator_event(line: &str) {
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
 }
 
+/// Names the reason of one refused command, which its wire answer does not carry.
+pub(super) fn command_refused(command_id: u64, reason: &'static str) {
+    operator_event(&format!(
+        "event=command_refused command_id={command_id} reason={reason}"
+    ));
+}
+
 fn log_monster_target_protection_start(kind: &'static str, started_owner_us: u64) {
     use oteryn_error_codes::{FieldValue, Level, Line};
     let Some(trace) = connection::diagnostic_connection_trace() else {

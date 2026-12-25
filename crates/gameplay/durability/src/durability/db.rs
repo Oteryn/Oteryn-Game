@@ -223,6 +223,14 @@ pub fn attempt_only_read() -> bool {
         .is_ok_and(|used| used.acquired > 0 && used.only_read())
 }
 
+/// Whether a tracked attempt had the holder and may have changed something durable. Such an
+/// attempt is never repeated after a refusal, so its next pass is its only chance to finish.
+pub(super) fn attempt_cannot_repeat() -> bool {
+    HOLDER_USE
+        .try_with(std::cell::Cell::get)
+        .is_ok_and(|used| used.acquired > 0 && !used.only_read())
+}
+
 /// The holder passes of a tracked attempt as log fields, to explain an attempt without a result.
 pub fn holder_use_fields() -> Option<String> {
     let site = |site: Option<Site>| {
@@ -2738,6 +2746,9 @@ impl DurabilityRoot {
             returned.as_mut().enable();
             if self.pool.size() == 0 {
                 return false;
+            }
+            if let Ok(mut queue) = self.holder_queue.lock() {
+                queue.attending(owner);
             }
             if self.is_ready() && self.holder_priority.foreground_can_attempt(Instant::now()) {
                 match self.holder_queue.lock().map_or(Turn::Kept, |queue| {

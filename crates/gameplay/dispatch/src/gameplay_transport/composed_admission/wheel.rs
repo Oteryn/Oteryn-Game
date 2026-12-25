@@ -120,12 +120,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !allocation.current {
                 return Ok(None);
             }
-            // Other restores keep their existing best-effort projection.
-            let atelier = self
+            // Other restores keep their existing best-effort projection. A busy database says
+            // nothing about the gems: it ends the restore like the reads above.
+            let atelier = match self
                 .root
                 .read_character_atelier(self.character, character)
                 .await
-                .unwrap_or_default();
+            {
+                Ok(atelier) => atelier,
+                Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
+                    error,
+                )) if error.is_holder_unavailable() => return Err(Unavailable),
+                Err(_) => None,
+            };
             (allocation, atelier)
         };
         let bonuses = super::super::spell_access_facts::project_wheel_effects(

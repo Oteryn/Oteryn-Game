@@ -783,7 +783,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.root
                 .with_background_operation(self.root.vintage_potion_bonus(self.world_id))
                 .await,
-            self.root.colours_potion_bonus(self.world_id, at).await,
+            self.root
+                .with_background_operation(self.root.colours_potion_bonus(self.world_id, at))
+                .await,
         ) else {
             return;
         };
