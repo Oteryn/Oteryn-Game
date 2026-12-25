@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.the_dream_courts_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+      "initial": 0,
+      "min": 0,
+      "max": 5
+    }
+  ],
+  "rules": [
+    {
+      "creature": "oteryn:creature.alptramun",
+      "transition": "oteryn:quest-transition/dream-scar/alptramun",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:88-99",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_portal_nightmare_beast.lua:16-20"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.izcandar_the_banished",
+      "transition": "oteryn:quest-transition/dream-scar/izcandar-the-banished",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:88-99",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_portal_nightmare_beast.lua:16-20"
+      ],
+      "creature_aliases": [
+        "oteryn:creature.izcandar_champion_of_summer",
+        "oteryn:creature.izcandar_champion_of_winter"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.malofur_mangrinder",
+      "transition": "oteryn:quest-transition/dream-scar/malofur-mangrinder",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:88-99",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_portal_nightmare_beast.lua:16-20"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.maxxenius",
+      "transition": "oteryn:quest-transition/dream-scar/maxxenius",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:88-99",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_portal_nightmare_beast.lua:16-20"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.plagueroot",
+      "transition": "oteryn:quest-transition/dream-scar/plagueroot",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/boss_count",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 5
+          },
+          "add": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:8-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/creaturescripts_dream_courts_death.lua:88-99",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_portal_nightmare_beast.lua:16-20"
+      ]
+    }
+  ]
+}

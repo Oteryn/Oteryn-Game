@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.cults_of_tibia_quest",
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.ravenous_hunger",
+      "transition": "oteryn:quest-transition/cults-of-tibia/ravenous-hunger",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/barkless/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 6
+          },
+          "set": 6
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_false_god",
+      "transition": "oteryn:quest-transition/cults-of-tibia/the-false-god",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/minotaurs/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 4
+          },
+          "set": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_sandking",
+      "transition": "oteryn:quest-transition/cults-of-tibia/the-sandking",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/life/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 8
+          },
+          "set": 8
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_souldespoiler",
+      "transition": "oteryn:quest-transition/cults-of-tibia/the-souldespoiler",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/misguided/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 4
+          },
+          "set": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_unarmored_voidborn",
+      "transition": "oteryn:quest-transition/cults-of-tibia/the-unarmored-voidborn",
+      "define_transition": true,
+      "room": null,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/cults_of_tibia/orcs/mission",
+          "default": 0,
+          "from": {
+            "kind": "lt",
+            "value": 2
+          },
+          "set": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:13-26",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua:46-50"
+      ]
+    }
+  ]
+}
