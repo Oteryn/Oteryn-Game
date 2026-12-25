@@ -5,6 +5,10 @@ use super::super::stage::fixture::{arena, damage, health, spawn, walk};
 use super::*;
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 use std::cell::RefCell;
+use std::collections::BTreeSet;
+
+#[path = "boss_room_open_tests.rs"]
+mod open;
 
 const SECOND: u64 = 1_000_000;
 const ROWS: &str =
@@ -18,6 +22,9 @@ struct Fight {
     moved: RefCell<Vec<(ExactActorRef, MovementLocalPosition)>>,
     feedback: Feedback,
     hit: u32,
+    /// The objects of the map that matter, with the turns of the fight.
+    objects: BTreeSet<(Position, u16)>,
+    shown: usize,
 }
 
 fn key(name: &str) -> String {
@@ -58,6 +65,13 @@ fn enter(row: &str, creatures: &[(&str, i64)]) -> Result<Fight, CarrierError> {
             ..to
         });
     }
+    if let Some(EncounterPhase::BossRoom(room)) = &encounter.phase
+        && let Some(door) = room.doors.first()
+    {
+        // Two players of an open room wait before its door.
+        starts = vec![local(door.back); 2];
+        starts[1].x -= 1;
+    }
     let (mut runtime, party) = arena(&named, &starts)?;
     let actors = encounter
         .monsters
@@ -76,21 +90,46 @@ fn enter(row: &str, creatures: &[(&str, i64)]) -> Result<Fight, CarrierError> {
         moved: RefCell::new(Vec::new()),
         feedback: Vec::new(),
         hit: 0,
+        objects: BTreeSet::new(),
+        shown: 0,
     })
 }
 
 impl Fight {
     /// One tick; the moves of players are written down, not walked.
     fn tick(&mut self, second: u64) -> Result<bool, CarrierError> {
-        self.on_stage(|fight, runtime, stage, feedback| {
+        let runs = self.on_stage(|fight, runtime, stage, feedback| {
             fight.advance(runtime, stage, second * SECOND, feedback)
-        })
+        });
+        for cue in &self.fight.cues[self.shown..] {
+            if let Cue::Mirror {
+                at,
+                ids,
+                appearance,
+            } = cue
+            {
+                self.objects.remove(&(*at, ids[0]));
+                if *appearance > 0 {
+                    self.objects.insert((*at, *appearance));
+                }
+            }
+        }
+        self.shown = self.fight.cues.len();
+        runs
+    }
+
+    /// Every second of this range; the fight goes on through all of them.
+    fn run(&mut self, seconds: std::ops::RangeInclusive<u64>) -> Result<(), CarrierError> {
+        for second in seconds {
+            assert!(self.tick(second)?, "second {second}");
+        }
+        Ok(())
     }
 
     /// The given player uses the item on the first living `creature`.
     fn offer(
         &mut self,
-        (player, use_id): (usize, u64),
+        by: (usize, u64),
         item: u32,
         creature: &str,
         second: u64,
@@ -99,13 +138,23 @@ impl Fight {
             .actors(creature)
             .first()
             .ok_or(CarrierError::PlanConflict)?;
+        self.offer_at(by, item, Aim::Creature(creature), second)
+    }
+
+    fn offer_at(
+        &mut self,
+        (player, use_id): (usize, u64),
+        item: u32,
+        aim: Aim,
+        second: u64,
+    ) -> Result<Option<ItemAnswer>, CarrierError> {
         let command = self.command(player, use_id)?;
         let (player, item) = (self.party[player], format!("oteryn:item.tibia.i{item}"));
         Ok(self.on_stage(|fight, runtime, stage, _| {
             let vocation = (stage.vocation)(runtime, player.0, player.1);
             let offer = ItemOffer {
                 player,
-                creature,
+                aim,
                 item: &item,
                 vocation,
                 command,
@@ -120,6 +169,13 @@ impl Fight {
         Ok(CommandRef::new(self.party[player].1, id))
     }
 
+    /// Whether these words stood over this tile.
+    fn cried(&self, at: Position, text: &str) -> bool {
+        self.fight.cues.iter().any(
+            |cue| matches!(cue, Cue::Cry(_, tile, _, line) if *tile == local(at) && *line == text),
+        )
+    }
+
     fn said(&self, text: &str) -> bool {
         self.fight
             .cues
@@ -131,7 +187,7 @@ impl Fight {
         &mut self,
         run: impl FnOnce(&mut RoomFight, &mut ChannelRuntimeV1, &Stage<'_>, &mut Feedback) -> R,
     ) -> R {
-        let (encounter, moved) = (&self.encounter, &self.moved);
+        let (encounter, moved, objects) = (&self.encounter, &self.moved, &self.objects);
         let inside = |at: MovementLocalPosition| {
             encounter.areas().any(|[min, max]| {
                 let (min, max) = (local(min), local(max));
@@ -151,7 +207,8 @@ impl Fight {
                 .extend(players.iter().map(|player| (player.0, to)));
             Ok(())
         };
-        let mirror = |_: Position, _: [u16; 4]| None;
+        let mirror =
+            |at: Position, ids: [u16; 4]| ids.into_iter().find(|id| objects.contains(&(at, *id)));
         // The first three players: a knight, a druid and one without a vocation.
         let vocation = |_: &ChannelRuntimeV1, actor: ExactActorRef, _: GameSessionId| {
             let index = self.party.iter().position(|player| player.0 == actor)?;

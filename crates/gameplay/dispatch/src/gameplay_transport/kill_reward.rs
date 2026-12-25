@@ -2363,6 +2363,11 @@ fn record_quest_encounter_kill(
         states
             .soul_war_callbacks
             .record_committed_death(runtime, target, now_ms);
+        states.encounter_phases.note_death(
+            runtime,
+            target,
+            observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
+        );
     }
     if super::raid_live::continue_feroxa_death(runtime, target) {
         return;

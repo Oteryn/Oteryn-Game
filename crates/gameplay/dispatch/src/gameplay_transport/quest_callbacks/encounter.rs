@@ -13,6 +13,7 @@ use oteryn_gameplay_entities::carrier::encounter_access::{
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
 use oteryn_gameplay_quests::quest::world_callbacks::ActorRelativeSpawn;
+use oteryn_gameplay_quests::quest::world_callbacks::boss_room::BossBegin;
 use oteryn_gameplay_quests::quest::world_callbacks::{ClearedEncounterWave, EncounterDeployment};
 use std::sync::Arc;
 
@@ -1371,6 +1372,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         preflight: bool,
     ) -> UseDisposition {
         let (actor, session) = starter;
+        let Some(world_callbacks::EncounterPhase::BossRoom(room)) = &encounter.phase else {
+            return UseDisposition::Rejected;
+        };
+        if room.begins != BossBegin::Use {
+            // Its fight starts another way; the object itself does nothing.
+            return UseDisposition::NothingToUse;
+        }
         if self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -1397,6 +1405,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .encounter_phases
             .reserve(runtime, states, key, encounter, now)
         else {
+            if let Some(words) = &room.busy {
+                self.states.chat.push_quest_feedback(session, words);
+            }
             return UseDisposition::Occupied;
         };
         if preflight {

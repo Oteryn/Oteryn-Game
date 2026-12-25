@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 mod boss_room;
 use boss_room::RoomFight;
-pub(super) use boss_room::{ItemAnswer, ItemOffer, KillCharge};
+pub(super) use boss_room::{Aim, DoorCall, ItemAnswer, ItemOffer, KillCharge};
 mod crackler_vortex;
 use crackler_vortex::CracklerRoom;
 mod cradle;
@@ -34,6 +34,8 @@ use waves::WaveFight;
 
 mod timed;
 use timed::TimedFight;
+mod open_rooms;
+pub(super) use open_rooms::{OpenStart, open_room, start_open};
 mod opposed_forces;
 use opposed_forces::OpposedForces;
 
@@ -47,6 +49,7 @@ mod room_deaths;
 use room_deaths::RoomDeaths;
 
 const MAX_ENCOUNTERS: usize = 64;
+const DOOR_CALL_US: u64 = 60_000_000;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
 const ARBAZILOTH_ATTEMPT_US: u64 = 20 * 60 * 1_000_000;
@@ -249,6 +252,10 @@ pub(super) struct Registry {
     pub(super) shared_deaths: shared_deaths::SharedDeaths,
     /// Boss cooldowns owed for a kill, until each player's own turn writes them.
     kill_charges: Mutex<Vec<KillCharge>>,
+    /// Players on the doors of open rooms, until each one's own turn answers.
+    door_calls: Mutex<Vec<DoorCall>>,
+    /// The deaths that may start the fight of an open room.
+    omens: open_rooms::Omens,
 }
 
 impl Registry {
@@ -751,7 +758,17 @@ impl Registry {
             }
             if let Fight::BossRoom(fight) = &mut phase.fight {
                 // Quest credit stays with the native kill objectives of this creature.
-                let owed = fight.kill_charges(target, &entry.damage_shares);
+                let [min, max] = [phase.room.room_min, phase.room.room_max];
+                let present: Vec<_> = runtime
+                    .positioned_melee_player_rows()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|(actor, at, _)| {
+                        !states.is_dead(*actor) && boss_room::between(at.position(), min, max)
+                    })
+                    .filter_map(|(actor, _, session)| Some((actor, session?)))
+                    .collect();
+                let owed = fight.kill_charges(target, &entry.damage_shares, &present);
                 if !owed.is_empty()
                     && let Ok(mut charges) = self.kill_charges.lock()
                 {
@@ -1765,6 +1782,14 @@ fn tick_phases(
                 let result = stage::drive(states, &phase.room, &phase.cells, |stage| {
                     fight.advance(runtime, stage, now_us, &mut feedback)
                 });
+                let calls = fight.take_calls(phase.key);
+                if !calls.is_empty()
+                    && let Ok(mut waiting) = states.encounter_phases.door_calls.lock()
+                {
+                    // A call whose player left the server has nobody who takes it.
+                    waiting.retain(|call| now_us < call.at_us.saturating_add(DOOR_CALL_US));
+                    waiting.extend(calls);
+                }
                 let cues = std::mem::take(&mut fight.cues);
                 stage::publish(&phase.cells, runtime, phase.key, cues);
                 match result {

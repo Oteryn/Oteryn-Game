@@ -426,6 +426,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_kill_rewards(game_session_id).await;
         // A cooldown the busy database could not take stays for the next refresh.
         let _ = self.settle_kill_charges(game_session_id).await;
+        self.settle_door_calls(game_session_id).await;
     }
 
     /// A fixture that drives swings and reward settlement explicitly still sends

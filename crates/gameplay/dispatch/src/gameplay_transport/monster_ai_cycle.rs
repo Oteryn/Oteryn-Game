@@ -520,6 +520,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let periodic_pass = !retained_work && now.get() >= states.next_monster_ai_pass_us;
         if periodic_pass {
             runtime.learn_actor_names(ACTOR_NAMES_PER_PASS);
+            self.wake_open_rooms(&mut runtime, &states, room.movement_cells(), now.get());
             for (session, message) in
                 super::encounter_phases::tick(&mut runtime, &states, now.get())
             {

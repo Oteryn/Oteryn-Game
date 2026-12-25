@@ -50,6 +50,8 @@ impl Stage<'_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Cue {
     Say(ExactActorRef, u8, &'static str),
+    /// Words over a tile; the actor only lends the voice.
+    Cry(ExactActorRef, MovementLocalPosition, u8, &'static str),
     Effect(MovementLocalPosition, u16),
     /// A fight-owned item on a tile.
     Item {
@@ -62,7 +64,7 @@ pub(super) enum Cue {
         at: Position,
         appearance: u16,
     },
-    /// Transform the mirror on a tile.
+    /// Transform the mirror on a tile. The look 0 stands for an object that is away.
     Mirror {
         at: Position,
         ids: [u16; 4],
@@ -97,6 +99,50 @@ fn mirror_at(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<(u64, u16)>
         .into_iter()
         .find(|(_, facts)| ids.contains(&facts.appearance_id))
         .map(|(key, facts)| (key, facts.appearance_id))
+}
+
+/// Hide the object of the map with one of these looks, together with its collision.
+fn take_away(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<bool> {
+    let (key, facts) = tile_entries(map, local(at))?
+        .entries
+        .into_iter()
+        .find(|(_, facts)| ids.contains(&facts.appearance_id))?;
+    let revision = map.facts.object_revision(key);
+    Some(
+        map.facts
+            .apply_quest_callback(key, revision, facts, &[key], &[], false, None),
+    )
+}
+
+/// Show the hidden object of the map again that had this look first.
+fn bring_back(map: &BundleMap, at: Position, appearance: u16) -> Option<bool> {
+    let pos = tile(local(at))?;
+    let stack = map.overlay.base().tile(pos.x, pos.y, pos.floor)?;
+    let objects = stack.ids().iter().zip(stack.depths());
+    for (ordinal, (&id, _)) in (0_u8..).zip(objects.filter(|(_, depth)| **depth == 0)) {
+        let key = crate::map::view::placement_key(pos, ordinal)?;
+        if map.facts.base_hidden(key)
+            && map.facts.quest_callback_base_appearance(pos, ordinal, id) == Some(appearance)
+        {
+            let now = map.facts.base_entry(pos, ordinal, id)?;
+            let facts = if now.appearance_id == appearance {
+                now
+            } else {
+                map.facts.movement_item_facts(appearance)?
+            };
+            let revision = map.facts.object_revision(key);
+            return Some(map.facts.apply_quest_callback(
+                key,
+                revision,
+                facts,
+                &[key],
+                &[],
+                true,
+                None,
+            ));
+        }
+    }
+    None
 }
 
 /// An object that lies on the tile as a ground Item, such as the vortex that a corrupted
@@ -184,6 +230,18 @@ pub(super) fn publish_map(map: &BundleMap, runtime: &ChannelRuntimeV1, owner: u6
                     map.facts.emit_movement_speech(line);
                 }
             }
+            Cue::Cry(speaker, at, talk_type, text) => {
+                if let Some(position) = tile(at) {
+                    map.facts
+                        .emit_movement_speech(crate::map::facts::MovementSpeech {
+                            speaker,
+                            position,
+                            talk_type,
+                            text: text.into(),
+                            captured_name: None,
+                        });
+                }
+            }
             Cue::Effect(at, effect) => {
                 if let Some(at) = tile(at) {
                     map.facts.emit_movement_effect(at, effect);
@@ -212,7 +270,11 @@ pub(super) fn publish_map(map: &BundleMap, runtime: &ChannelRuntimeV1, owner: u6
                 ids,
                 appearance,
             } => {
-                if let Some((key, _)) = mirror_at(map, at, ids) {
+                if ids[0] == 0 {
+                    bring_back(map, at, appearance);
+                } else if appearance == 0 {
+                    take_away(map, at, ids);
+                } else if let Some((key, _)) = mirror_at(map, at, ids) {
                     map.facts.transform_movement_item(key, appearance);
                 }
             }

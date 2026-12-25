@@ -348,12 +348,12 @@ fn a_kill_charge_names_the_damagers_of_the_last_boss_only() -> Result<(), Carrie
     assert!(
         fight
             .fight
-            .kill_charges(boss, std::slice::from_ref(&share))
+            .kill_charges(boss, std::slice::from_ref(&share), &[])
             .is_empty(),
         "he lives"
     );
     assert!(fight.kill(BOSS, SECOND));
-    let owed = fight.fight.kill_charges(boss, &[share]);
+    let owed = fight.fight.kill_charges(boss, &[share], &[]);
     let registry = Registry::default();
     for charge in owed {
         assert_eq!(

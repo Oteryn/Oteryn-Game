@@ -2568,7 +2568,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
-        if let Some(outcome) = self.use_fight_item(actor, command, &intent, source).await? {
+        if let Some(outcome) = self
+            .use_fight_item(actor, command, &intent, (source, target))
+            .await?
+        {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
