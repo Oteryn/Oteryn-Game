@@ -2605,9 +2605,13 @@ async fn item_loss(
             )
             .map(kind)
             .collect();
+        // A corpse of another row's character can hold the same starter backpack (with the 50
+        // starter gold that ours has paid towards the amulet), and what is in a bag shows only
+        // once it is taken out. So each such bag is opened, and one has to hold exactly ours.
+        let expected = custody(&CharacterInventory { entries: inventory.entries.clone(), ..Default::default() });
         let ground = ground_entries(&mut client, encounter).await?;
-        let mut dropped = None;
         let mut candidates = Vec::new();
+        let mut own_bag = None;
         for entry in &ground {
             // A corpse opens with USE; the container view command reads ordinary containers only.
             let held = used_corpse(&mut client, entry.handle).await?;
@@ -2617,29 +2621,32 @@ async fn item_loss(
                 let found = unmatched.iter().position(|held| held == item);
                 found.map(|at| unmatched.swap_remove(at)).is_some()
             });
-            if holds_all {
-                dropped = held.into_iter().flatten().find(|item| kind(item) == kind(&original));
+            let dropped = held.iter().flatten().copied().find(|item| kind(item) == kind(&original));
+            let Some(bag) = dropped.filter(|_| holds_all) else {
+                candidates.push(format!("position={encounter:?} entry={entry:?} contents={held:?}"));
+                continue;
+            };
+            // A bag inside a corpse opens only after it is taken out.
+            let carried: Vec<_> = client.inventory().ok_or("inventory absent beside the corpse")?.entries.iter().map(|item| item.handle).collect();
+            let taken = client.move_item(&items::ItemMoveIntent { source: bag.handle, destination: items::ItemMoveDestination::MainBackpack }).await?;
+            if taken.outcome != items::ItemMoveOutcome::Moved { return Err(format!("lost bag was not taken from the corpse: {taken:?} bag={bag:?} own_position={:?} corpse_position={encounter:?} carried={:?}", client.world_spatial().actor_position, client.inventory()).into()); }
+            let arrived = |item: &items::ItemEntry| item.item_definition_ref == bag.item_definition_ref && !carried.contains(&item.handle);
+            let recovered = wait_inventory(&mut client, |view| view.entries.iter().any(arrived), "lost bag did not reach the inventory").await?;
+            let bag = *recovered.entries.iter().find(|item| arrived(item)).ok_or("recovered bag disappeared")?;
+            let entries = opened_container(&mut client, bag.handle).await?.ok_or("lost bag native open refused")?;
+            let observed = custody(&CharacterInventory { entries: entries.clone(), ..Default::default() });
+            if observed == expected {
+                own_bag = Some(entries);
                 break;
             }
-            candidates.push(format!("position={encounter:?} entry={entry:?} contents={held:?}"));
+            evidence(&format!("E2EF6_GROUND C20b bag={bag:?} holds={observed:?} expected={expected:?}"));
+            candidates.push(format!("position={encounter:?} entry={entry:?} bag={bag:?} holds={observed:?}"));
         }
-        let bag = dropped.ok_or_else(|| {
-            format!("no container on the death tile holds all lost items: lost={lost:?} candidates={candidates:?}")
+        let entries = own_bag.ok_or_else(|| {
+            format!(
+                "dropped backpack did not retain exact earned contents: no corpse on the death tile holds all lost items and a backpack with them: lost={lost:?} expected={expected:?} before_encounter={baseline:?} candidates={candidates:?}"
+            )
         })?;
-        // A bag inside a corpse opens only after it is taken out.
-        let taken = client.move_item(&items::ItemMoveIntent { source: bag.handle, destination: items::ItemMoveDestination::MainBackpack }).await?;
-        if taken.outcome != items::ItemMoveOutcome::Moved { return Err(format!("lost bag was not taken from the corpse: {taken:?} bag={bag:?} own_position={:?} corpse_position={encounter:?} carried={:?}", client.world_spatial().actor_position, client.inventory()).into()); }
-        let recovered = wait_inventory(&mut client, |view| view.entries.iter().any(|item| item.item_definition_ref == bag.item_definition_ref), "lost bag did not reach the inventory").await?;
-        let bag = recovered.entries.iter().find(|item| item.item_definition_ref == bag.item_definition_ref).ok_or("recovered bag disappeared")?;
-        let entries = opened_container(&mut client, bag.handle).await?.ok_or("lost bag native open refused")?;
-        let observed = CharacterInventory { entries: entries.clone(), ..Default::default() };
-        let expected = CharacterInventory { entries: inventory.entries.clone(), ..Default::default() };
-        if custody(&observed) != custody(&expected) {
-            return Err(format!(
-                "dropped backpack did not retain exact earned contents: observed={:?} expected={:?} before_encounter={baseline:?} bag={bag:?}",
-                custody(&observed), custody(&expected)
-            ).into());
-        }
         row.pass("ground-original-bag-contents", &entries);
         Ok(())
     }.await;
