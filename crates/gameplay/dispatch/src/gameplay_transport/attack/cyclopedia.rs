@@ -584,7 +584,7 @@ impl Observation<'_> {
         {
             out.set(Stat::ShieldingSkill, i64::from(skill))?;
         }
-        if let Some(hand) = self.state.equipped_defence() {
+        if let Some(hand) = self.state.blocking_defence() {
             out.set(Stat::DefenceEquipment, i64::from(hand.value))?;
             let constants = AttackConstants::checked_in().ok_or(TabWireError)?;
             let skill = match hand.skill_index {

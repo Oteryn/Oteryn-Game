@@ -2,6 +2,7 @@
 //! hands' defence and the worn physical protection a creature hit on the player reads.
 
 use super::PlayerSpellState;
+use oteryn_gameplay_combat_rules::attack::formulas::DefenceSource;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_combat_rules::resolution::player_defence::HandDefence;
 use oteryn_gameplay_content::content::ReferenceRationalPercent;
@@ -89,6 +90,26 @@ impl PlayerSpellState {
     #[must_use]
     pub const fn equipped_defence(&self) -> Option<HandDefence> {
         self.equipped_defence
+    }
+
+    /// What the hands block a hit with: their defence and the selected defence perks of the held
+    /// weapon's proficiency (Crystal player.cpp:647-689 `getDefense`). A shield blocks with the
+    /// weapon's shield perk only; bare hands have no perk.
+    #[must_use]
+    pub fn blocking_defence(&self) -> Option<HandDefence> {
+        let hand = self.equipped_defence?;
+        let (defence, shield) = self.wheel_equipment.map_or((0, 0), |hands| {
+            (hands.proficiency_defense, hands.proficiency_shield_modifier)
+        });
+        let perks = match hand.source {
+            DefenceSource::Shield => shield,
+            DefenceSource::Weapon => defence.saturating_add(shield),
+            DefenceSource::Fist | DefenceSource::Creature => 0,
+        };
+        Some(HandDefence {
+            value: hand.value.saturating_add_signed(perks),
+            ..hand
+        })
     }
 
     /// Replace the hands' defence with that of a fresh committed equipment read.
