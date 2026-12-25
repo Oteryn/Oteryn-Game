@@ -51,7 +51,10 @@ fn a_boss_room_refuses_each_wrong_value() {
         (format!("{room}/after_kill_ms"), json!(1_200_001)),
         (format!("{room}/cooldown_s"), json!(2_592_001)),
         (format!("{room}/fight/boss_key"), json!("the_shatterer")),
-        (format!("{room}/fight/boss"), json!("oteryn:creature.shaterer")),
+        (
+            format!("{room}/fight/boss"),
+            json!("oteryn:creature.shaterer"),
+        ),
         (format!("{room}/fight/win"), json!([])),
         (format!("{rule}/when/below/percent"), json!(100)),
         (
@@ -188,17 +191,52 @@ fn every_rule_part_refuses_its_wrong_value() {
     let act = |action: Value| with(json!({"when": "start", "actions": [action]}));
     let (low, high) = (at(33398, 32410), at(33402, 32414));
     for (right, wrong) in [
-        (when(json!({"full": {"creature": boss}})), when(json!({"full": {"creature": "oteryn:creature.nobody"}}))),
-        (when(json!({"step": {"creature": boss, "item": 28951}})), when(json!({"step": {"creature": boss, "item": 0}}))),
-        (when(json!({"appears": {"creatures": [boss]}})), when(json!({"appears": {"creatures": []}}))),
-        (only(json!({"health": {"creature": boss, "min": 1, "max": 2}})), only(json!({"health": {"creature": boss, "min": 3, "max": 2}}))),
-        (only(json!({"on": {"creature": boss, "item": 9192}})), only(json!({"on": {"creature": boss, "item": 0}}))),
-        (only(json!({"place": {"min": low, "max": high}})), only(json!({"place": {"min": high, "max": low}}))),
-        (act(json!({"mark": {"mark": "fed", "for_ms": 1000}})), act(json!({"mark": {"mark": "fed", "for_ms": 999}}))),
-        (act(json!({"lower": {"creature": boss, "amount": [1, 1]}})), only(json!({"marked": {"mark": "never set", "on": true}}))),
-        (act(json!({"effect": {"at": {"items": {"min": low, "max": high, "item": 9192}}, "effect": 12}})), act(json!({"effect": {"at": "here", "effect": 12}}))),
-        (act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low}]}})), act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low, "item": 0}]}}))),
-        (act(json!({"relocate": {"creature": boss, "to": low}})), act(json!({"match": {"creature": boss, "other": boss}}))),
+        (
+            when(json!({"full": {"creature": boss}})),
+            when(json!({"full": {"creature": "oteryn:creature.nobody"}})),
+        ),
+        (
+            when(json!({"step": {"creature": boss, "item": 28951}})),
+            when(json!({"step": {"creature": boss, "item": 0}})),
+        ),
+        (
+            when(json!({"appears": {"creatures": [boss]}})),
+            when(json!({"appears": {"creatures": []}})),
+        ),
+        (
+            only(json!({"health": {"creature": boss, "min": 1, "max": 2}})),
+            only(json!({"health": {"creature": boss, "min": 3, "max": 2}})),
+        ),
+        (
+            only(json!({"on": {"creature": boss, "item": 9192}})),
+            only(json!({"on": {"creature": boss, "item": 0}})),
+        ),
+        (
+            only(json!({"place": {"min": low, "max": high}})),
+            only(json!({"place": {"min": high, "max": low}})),
+        ),
+        (
+            act(json!({"mark": {"mark": "fed", "for_ms": 1000}})),
+            act(json!({"mark": {"mark": "fed", "for_ms": 999}})),
+        ),
+        (
+            act(json!({"lower": {"creature": boss, "amount": [1, 1]}})),
+            only(json!({"marked": {"mark": "never set", "on": true}})),
+        ),
+        (
+            act(
+                json!({"effect": {"at": {"items": {"min": low, "max": high, "item": 9192}}, "effect": 12}}),
+            ),
+            act(json!({"effect": {"at": "here", "effect": 12}})),
+        ),
+        (
+            act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low}]}})),
+            act(json!({"carry": {"moves": [{"min": low, "max": high, "to": low, "item": 0}]}})),
+        ),
+        (
+            act(json!({"relocate": {"creature": boss, "to": low}})),
+            act(json!({"match": {"creature": boss, "other": boss}})),
+        ),
     ] {
         assert!(right);
         assert!(!wrong);

@@ -2779,7 +2779,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
     let open_room = effects.encounter.as_ref().is_some_and(|encounter| {
         matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room)) if room.open)
             && callback.trigger == Trigger::Use
-            && callback.selector.position.is_some_and(|at| encounter.contains(at))
+            && callback
+                .selector
+                .position
+                .is_some_and(|at| encounter.contains(at))
             && !callback.has_state()
             && !callback.reversible
             && callback.lever.is_none()

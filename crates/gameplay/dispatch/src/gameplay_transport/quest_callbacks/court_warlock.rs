@@ -1084,9 +1084,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Today's boss of a lever with a weekday rotation (Crystal turns it at server save).
     pub(super) fn boss_of_the_day(&self, callback: &Callback) -> Option<Callback> {
         let now = self.states.npc_conversations.schedule_now()?;
-        callback.for_weekday(
-            oteryn_gameplay_entities::rashid_schedule::server_save_weekday_index(now),
-        )
+        callback
+            .for_weekday(oteryn_gameplay_entities::rashid_schedule::server_save_weekday_index(now))
     }
 
     /// Write the cooldowns this player owes for bosses that died. `false` keeps the

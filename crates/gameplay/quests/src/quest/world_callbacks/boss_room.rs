@@ -186,7 +186,10 @@ pub enum BossCondition {
         max: Position,
     },
     /// A living one stands on a tile that holds the object `item`.
-    On { creature: String, item: u16 },
+    On {
+        creature: String,
+        item: u16,
+    },
     /// The health part of `creature` is more than `points` percent below that of `other`.
     Behind {
         creature: String,
@@ -206,9 +209,15 @@ pub enum BossCondition {
         max: u32,
     },
     /// The tile of the event lies in this rectangle.
-    Place { min: Position, max: Position },
+    Place {
+        min: Position,
+        max: Position,
+    },
     /// The mark is set (`on`) or not set.
-    Marked { mark: String, on: bool },
+    Marked {
+        mark: String,
+        on: bool,
+    },
     /// So many of them died in this fight.
     Deaths {
         creature: String,
@@ -410,9 +419,7 @@ impl BossRoom {
         self.fight
             .iter()
             .chain(self.rotation.iter().map(|day| &day.fight))
-            .any(|fight| {
-                fight.boss == creature || fight.win.iter().any(|win| win.names(creature))
-            })
+            .any(|fight| fight.boss == creature || fight.win.iter().any(|win| win.names(creature)))
     }
 
     pub(super) fn valid(&self, encounter: &Encounter, in_room: &dyn Fn(Position) -> bool) -> bool {
@@ -557,7 +564,9 @@ impl BossFight {
         let mut named = BTreeSet::new();
         monsters.len() <= 16
             && self.native.len() <= 16
-            && monsters.iter().all(|monster| monster.alternatives.is_empty())
+            && monsters
+                .iter()
+                .all(|monster| monster.alternatives.is_empty())
             && known.iter().all(|key| creature_key(key))
             && self
                 .boss_key
@@ -621,9 +630,7 @@ impl BossRule {
                 }
                 BossWhen::Hurt { creature } | BossWhen::Full { creature } => named(creature),
                 BossWhen::Step { creature, item } => named(creature) && *item > 0,
-                BossWhen::Used { positions, item } => {
-                    spots(positions, 16, in_room) && *item > 0
-                }
+                BossWhen::Used { positions, item } => spots(positions, 16, in_room) && *item > 0,
             }
             && self.only_if.iter().all(|condition| match condition {
                 BossCondition::Alive { creature } | BossCondition::Absent { creature } => {
@@ -718,13 +725,11 @@ impl BossAction {
                 here: only,
             } => named(from) && from != to && health(start) && (here || !only),
             Self::Remove { creature } => named(creature),
-            Self::Heal { creature, amount } | Self::Lower { creature, amount } => named(creature) && range(amount),
-            Self::Match { creature, other } => {
-                named(creature) && named(other) && creature != other
+            Self::Heal { creature, amount } | Self::Lower { creature, amount } => {
+                named(creature) && range(amount)
             }
-            Self::Mark { mark, for_ms } => {
-                text(mark) && (1_000..=MAX_LIMIT_MS).contains(for_ms)
-            }
+            Self::Match { creature, other } => named(creature) && named(other) && creature != other,
+            Self::Mark { mark, for_ms } => text(mark) && (1_000..=MAX_LIMIT_MS).contains(for_ms),
             Self::Guard { creature, percent } => named(creature) && *percent <= 100,
             Self::Hold { creature, .. } => named(creature),
             Self::Strike {

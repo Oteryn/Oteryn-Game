@@ -234,8 +234,7 @@ impl RoomFight {
             self.due.clear();
             self.events.clear();
             if !self.room.open {
-                self.deadline =
-                    now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
+                self.deadline = now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
             }
         }
         self.events.push(Event::Death(creature, at));
@@ -308,10 +307,8 @@ impl RoomFight {
     ) -> Result<bool, CarrierError> {
         let players = stage.players(runtime)?;
         self.observe(runtime, now_us);
-        let idle = !self.won
-            && self.members.is_empty()
-            && self.due.is_empty()
-            && self.events.is_empty();
+        let idle =
+            !self.won && self.members.is_empty() && self.due.is_empty() && self.events.is_empty();
         if idle {
             self.empty_since.get_or_insert(now_us);
         } else {
@@ -447,8 +444,8 @@ impl RoomFight {
                 member.creature = interned(&snapshot.state.policy.definition_key);
                 member.health = snapshot.health;
             }
-            let healed = member.health < snapshot.health
-                && snapshot.health == snapshot.maximum_health;
+            let healed =
+                member.health < snapshot.health && snapshot.health == snapshot.maximum_health;
             let lost = (member.health - snapshot.health).max(0);
             member.health = snapshot.health;
             self.events.push(Event::Health {
@@ -517,10 +514,11 @@ impl RoomFight {
                 let (rule, state) = (&self.rules[index], &mut self.states[index]);
                 let place = match (&rule.when, &event) {
                     (BossWhen::Start, Event::Start) => None,
-                    (
-                        BossWhen::Cleared { .. } | BossWhen::Appears { .. },
-                        Event::Presence(of),
-                    ) if *of == index => None,
+                    (BossWhen::Cleared { .. } | BossWhen::Appears { .. }, Event::Presence(of))
+                        if *of == index =>
+                    {
+                        None
+                    }
                     (
                         BossWhen::Full { creature },
                         Event::Health {
@@ -538,7 +536,9 @@ impl RoomFight {
                             moved: true,
                             ..
                         },
-                    ) if creature == seen && holds_item(stage, &self.placed, *at, *item) => Some(*at),
+                    ) if creature == seen && holds_item(stage, &self.placed, *at, *item) => {
+                        Some(*at)
+                    }
                     (BossWhen::Used { .. }, Event::Used(of, at)) if *of == index => Some(*at),
                     (
                         BossWhen::BelowPoints { creature, health },
@@ -729,13 +729,9 @@ impl RoomFight {
             BossCondition::Marked { mark, on } => {
                 self.marks.get(mark).is_some_and(|end| now_us < *end) == *on
             }
-            BossCondition::On { creature, item } => self
-                .members
-                .iter()
-                .any(|member| {
-                    member.creature == creature
-                        && holds_item(stage, &self.placed, member.at, *item)
-                }),
+            BossCondition::On { creature, item } => self.members.iter().any(|member| {
+                member.creature == creature && holds_item(stage, &self.placed, member.at, *item)
+            }),
             BossCondition::Near {
                 creature,
                 other,
@@ -780,8 +776,9 @@ impl RoomFight {
                 .members
                 .iter()
                 .any(|member| member.creature == creature && between(member.at, *min, *max)),
-            BossCondition::Deaths { creature, min, max } => (*min..=*max)
-                .contains(&self.deaths.get(creature.as_str()).copied().unwrap_or(0)),
+            BossCondition::Deaths { creature, min, max } => {
+                (*min..=*max).contains(&self.deaths.get(creature.as_str()).copied().unwrap_or(0))
+            }
         }
     }
 
@@ -925,15 +922,17 @@ impl RoomFight {
                 let mut tiles: Vec<_> = at
                     .iter()
                     .copied()
-                    .filter(|&at| match self.swapped.iter().find(|entry| entry.0 == at) {
-                        Some(entry) => entry.2 == *from,
-                        None => holds_item(
-                            turn.stage,
-                            &self.placed,
-                            super::opposed_forces::local(at),
-                            *from,
-                        ),
-                    })
+                    .filter(
+                        |&at| match self.swapped.iter().find(|entry| entry.0 == at) {
+                            Some(entry) => entry.2 == *from,
+                            None => holds_item(
+                                turn.stage,
+                                &self.placed,
+                                super::opposed_forces::local(at),
+                                *from,
+                            ),
+                        },
+                    )
                     .collect();
                 if *pick > 0 {
                     self.shuffle(&mut tiles);
@@ -1070,8 +1069,10 @@ impl RoomFight {
         if damage > 0 {
             let guard = runtime.encounter_damage_rule(actor);
             if guard.is_some() {
-                runtime
-                    .set_encounter_damage_rule(actor, EncounterDamageRule::Reduction { percent: 0 })?;
+                runtime.set_encounter_damage_rule(
+                    actor,
+                    EncounterDamageRule::Reduction { percent: 0 },
+                )?;
             }
             self.sequence = self.sequence.wrapping_add(1);
             let occurrence = format!(
@@ -1233,16 +1234,13 @@ fn carry(
     let players = turn.stage.players(turn.runtime)?;
     let mut groups: Vec<_> = moves.iter().map(|step| (step, Vec::new())).collect();
     for player in players {
-        if let Some((_, group)) = groups
-            .iter_mut()
-            .find(|(step, _)| {
-                let at = player.1.position();
-                between(at, step.min, step.max)
-                    && step
-                        .item
-                        .is_none_or(|item| holds_item(turn.stage, placed, at, item))
-            })
-        {
+        if let Some((_, group)) = groups.iter_mut().find(|(step, _)| {
+            let at = player.1.position();
+            between(at, step.min, step.max)
+                && step
+                    .item
+                    .is_none_or(|item| holds_item(turn.stage, placed, at, item))
+        }) {
             group.push(player);
         }
     }
@@ -1306,9 +1304,7 @@ fn between(at: MovementLocalPosition, min: Position, max: Position) -> bool {
         super::opposed_forces::local(min),
         super::opposed_forces::local(max),
     );
-    at.floor == min.floor
-        && (min.x..=max.x).contains(&at.x)
-        && (min.y..=max.y).contains(&at.y)
+    at.floor == min.floor && (min.x..=max.x).contains(&at.x) && (min.y..=max.y).contains(&at.y)
 }
 
 /// The square around a tile, the tile itself first.

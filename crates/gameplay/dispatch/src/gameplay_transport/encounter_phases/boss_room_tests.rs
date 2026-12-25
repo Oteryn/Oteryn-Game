@@ -29,7 +29,10 @@ fn start(rules: Value, extra: Value) -> Result<Fight, CarrierError> {
         "win": [{"creature": BOSS}], "rules": rules}});
     if let (Some(plan), Some(extra)) = (plan.as_object_mut(), extra.as_object()) {
         for (key, value) in extra {
-            match (plan.get_mut(key).and_then(Value::as_object_mut), value.as_object()) {
+            match (
+                plan.get_mut(key).and_then(Value::as_object_mut),
+                value.as_object(),
+            ) {
                 (Some(inner), Some(more)) => {
                     inner.extend(more.iter().map(|(k, v)| (k.clone(), v.clone())));
                 }
@@ -134,7 +137,11 @@ fn a_form_keeps_resets_or_returns_its_health() -> Result<(), CarrierError> {
     damage(&mut fight.runtime, boss, 45_000, 1)?;
     assert!(fight.tick(2 * SECOND)?);
     assert!(is(&fight.runtime, boss, FORM));
-    assert_eq!(health(&fight.runtime, boss), 50_000, "the new form is fresh");
+    assert_eq!(
+        health(&fight.runtime, boss),
+        50_000,
+        "the new form is fresh"
+    );
     damage(&mut fight.runtime, boss, 30_000, 2)?;
     assert!(fight.tick(3 * SECOND)?);
     assert!(is(&fight.runtime, boss, BOSS));
@@ -192,7 +199,10 @@ fn a_linked_death_opens_the_next_form_and_only_the_last_one_wins() -> Result<(),
     assert!(fight.fight.victors(&fight.runtime)?.is_none());
     assert!(fight.kill(FORM, 4 * SECOND));
     assert!(fight.fight.is_terminal(form), "the kill still settles");
-    assert_eq!(fight.fight.victors(&fight.runtime)?.map(<[_]>::len), Some(2));
+    assert_eq!(
+        fight.fight.victors(&fight.runtime)?.map(<[_]>::len),
+        Some(2)
+    );
     assert!(fight.tick(5 * SECOND)?);
     assert!(fight.fight.cues.contains(&Cue::Item {
         at: at(112, 112),
@@ -205,7 +215,13 @@ fn a_linked_death_opens_the_next_form_and_only_the_last_one_wins() -> Result<(),
     assert_eq!(*fight.room.ejected.borrow(), vec![(first, at(120, 101))]);
     // Sixty seconds after the kill the rest leaves too.
     assert!(!fight.tick(64 * SECOND)?);
-    assert!(fight.room.ejected.borrow().contains(&(fight.party[1].0, at(90, 90))));
+    assert!(
+        fight
+            .room
+            .ejected
+            .borrow()
+            .contains(&(fight.party[1].0, at(90, 90)))
+    );
     assert!(matches!(
         fight.fight.cues.last(),
         Some(Cue::Item { remove: true, .. })
@@ -226,7 +242,10 @@ fn every_end_frees_the_room() -> Result<(), CarrierError> {
     assert!(!late.tick(1_200 * SECOND)?);
     assert_eq!(late.room.ejected.borrow().len(), 2);
     assert!(!late.runtime.contains_live_creature(late.boss));
-    assert!(adds.iter().all(|add| !late.runtime.contains_live_creature(*add)));
+    assert!(
+        adds.iter()
+            .all(|add| !late.runtime.contains_live_creature(*add))
+    );
     assert_eq!(
         late.fight.cues.last(),
         Some(&Cue::Mirror {
@@ -247,7 +266,10 @@ fn every_end_frees_the_room() -> Result<(), CarrierError> {
     half.room.dead.borrow_mut().push(half.party[0].0);
     assert!(half.tick(SECOND)?);
     // The boss vanished without a kill and nothing is left to come.
-    let mut lost = start(json!([]), json!({"fight": {"win": [{"creature": BOSS, "deaths": 2}]}}))?;
+    let mut lost = start(
+        json!([]),
+        json!({"fight": {"win": [{"creature": BOSS, "deaths": 2}]}}),
+    )?;
     lost.runtime.remove_encounter_actor(lost.boss)?;
     assert!(lost.tick(SECOND)?);
     assert!(lost.tick(2 * SECOND)?);
@@ -258,19 +280,31 @@ fn every_end_frees_the_room() -> Result<(), CarrierError> {
 #[test]
 fn used_levers_answer_once_and_the_last_one_moves_the_boss() -> Result<(), CarrierError> {
     // creaturescripts/actions of the Shatterer: four levers, then the boss is free.
-    let levers = [spot(101, 101), spot(102, 101), spot(103, 101), spot(104, 101)];
+    let levers = [
+        spot(101, 101),
+        spot(102, 101),
+        spot(103, 101),
+        spot(104, 101),
+    ];
     let mut fight = start(
         json!([{"when": {"used": {"positions": levers, "item": 8911}},
             "actions": [{"relocate": {"creature": BOSS, "to": spot(109, 115)}}]}]),
         json!({}),
     )?;
     let player = fight.party[0];
-    let lever = |x| Position { x, y: 101, floor: -13 };
+    let lever = |x| Position {
+        x,
+        y: 101,
+        floor: -13,
+    };
     assert!(!fight.fight.use_object(player, lever(101), 1));
     for x in 101..=103 {
         assert!(fight.fight.use_object(player, lever(x), 8911));
     }
-    assert!(!fight.fight.use_object(player, lever(101), 8911), "already used");
+    assert!(
+        !fight.fight.use_object(player, lever(101), 8911),
+        "already used"
+    );
     assert!(fight.tick(SECOND)?);
     assert_eq!(fight.fight.members[0].at, at(115, 115));
     assert!(fight.fight.use_object(player, lever(104), 8911));
@@ -297,13 +331,10 @@ fn a_strike_hits_the_players_beside_the_place_only() -> Result<(), CarrierError>
 
 #[test]
 fn a_kill_charge_names_the_damagers_of_the_last_boss_only() -> Result<(), CarrierError> {
-    let mut fight = start(
-        json!([]),
-        json!({"charge": "kill", "cooldown_s": 158_400}),
-    )?;
+    let mut fight = start(json!([]), json!({"charge": "kill", "cooldown_s": 158_400}))?;
     let session = fight.party[1].1;
     let share = RewardDamageShare {
-        character: crate::foundation::CharacterId::from_bytes([
+        character: crate::foundation::CharacterId::decode(&[
             1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1,
         ])
         .map_err(|_| CarrierError::PlanConflict)?,
@@ -315,19 +346,28 @@ fn a_kill_charge_names_the_damagers_of_the_last_boss_only() -> Result<(), Carrie
     };
     let boss = fight.boss;
     assert!(
-        fight.fight.kill_charges(boss, std::slice::from_ref(&share)).is_empty(),
+        fight
+            .fight
+            .kill_charges(boss, std::slice::from_ref(&share))
+            .is_empty(),
         "he lives"
     );
     assert!(fight.kill(BOSS, SECOND));
     let owed = fight.fight.kill_charges(boss, &[share]);
     let registry = Registry::default();
     for charge in owed {
-        assert_eq!((charge.boss, charge.cooldown_s), ("oteryn:boss.boss", 158_400));
+        assert_eq!(
+            (charge.boss, charge.cooldown_s),
+            ("oteryn:boss.boss", 158_400)
+        );
         registry.keep_kill_charge(charge);
     }
     assert!(registry.take_kill_charges(fight.party[0].1).is_empty());
     assert_eq!(registry.take_kill_charges(session).len(), 1);
-    assert!(registry.take_kill_charges(session).is_empty(), "exactly once");
+    assert!(
+        registry.take_kill_charges(session).is_empty(),
+        "exactly once"
+    );
     Ok(())
 }
 
@@ -482,7 +522,11 @@ fn a_brother_who_falls_behind_is_seen() -> Result<(), CarrierError> {
     assert!(fight.tick(SECOND)?);
     damage(&mut fight.runtime, boss, 15_000, 1)?;
     assert!(fight.tick(3 * SECOND)?);
-    assert_eq!(health(&fight.runtime, boss), 85_000, "15 points are not more than 15");
+    assert_eq!(
+        health(&fight.runtime, boss),
+        85_000,
+        "15 points are not more than 15"
+    );
     damage(&mut fight.runtime, boss, 1_000, 2)?;
     assert!(fight.tick(4 * SECOND)?);
     assert_eq!(health(&fight.runtime, boss), 100_000);

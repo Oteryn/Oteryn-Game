@@ -98,7 +98,8 @@ fn mirror_at(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<(u64, u16)>
 /// An object that lies on the tile as a ground Item, such as the vortex that a corrupted
 /// soul leaves behind.
 fn ground_item(map: &BundleMap, at: Position, ids: [u16; 4]) -> Option<u16> {
-    let stack = crate::map::view::compose_tile(&map.overlay, &map.facts, tile(local(at))?).ok()??;
+    let stack =
+        crate::map::view::compose_tile(&map.overlay, &map.facts, tile(local(at))?).ok()??;
     stack
         .entries
         .iter()
