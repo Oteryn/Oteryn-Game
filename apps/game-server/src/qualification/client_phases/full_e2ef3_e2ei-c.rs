@@ -353,6 +353,13 @@ impl Hunt<'_> {
         let mut removed = false;
         let mut corpses = Vec::new();
         client.take_events();
+        // The target can have moved since it was chosen, and the cleared events held that move.
+        if let Some(entity) = client
+            .world_entities()
+            .and_then(|entities| entities.get(&target.entity))
+        {
+            position = entity.position;
+        }
         let attack = client
             .session_mut()
             .attack_target(Some(&target.entity))
@@ -421,7 +428,7 @@ impl Hunt<'_> {
                 } else {
                     "target-removal"
                 };
-                return Err(format!("attack deadline;missing={missing};sources={sources:?};target={:?};position={position:?};corpses={corpses:?};stop={stop:?};restore={restore:?}", target.entity).into());
+                return Err(format!("attack deadline;missing={missing};sources={sources:?};target={:?};position={position:?};corpses={corpses:?};own={:?};vitals={:?};stop={stop:?};restore={restore:?}", target.entity, client.world_spatial().actor_position, client.actor_vitals()).into());
             }
             client.service_liveness(Duration::from_millis(100)).await?;
         }
@@ -1411,6 +1418,35 @@ fn setup_failure(started: Instant, error: &(dyn std::error::Error + 'static)) {
     }
 }
 
+/// A failed I06 can leave the character in a fight, dead or at its home temple. Its verdict is
+/// already recorded, so I07 starts from the entry tile again (as `restage_lost_primary` does in
+/// full_e2ef4.rs).
+async fn restage_after_failure(
+    client: &mut Option<DevClientSession>,
+    clients: &SeamClients<'_>,
+) -> TestResult {
+    let Some(active) = client.as_mut() else {
+        *client = Some(connect_world(clients, 0xc9).await?);
+        return Ok(());
+    };
+    evidence(&format!(
+        "E2EF3_OBSERVATION {I07} restage=entry-tile from={:?} vitals={:?}",
+        active.world_spatial().actor_position,
+        active.actor_vitals()
+    ));
+    let entry = spatial_basis::current(active)?.position(TOWN);
+    // The server can refuse a dead character's logout; closing the connection releases it too.
+    if let Err(error) = fixture_logout_retrying_busy(active).await {
+        evidence(&format!(
+            "E2EF3_OBSERVATION {I07} restage-logout: {error}"
+        ));
+    }
+    *client = None;
+    reset_core_fixture_position(clients, entry).await?;
+    *client = Some(connect_world(clients, 0xc9).await?);
+    Ok(())
+}
+
 pub(super) async fn run(
     starter: TestResult<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -1453,13 +1489,16 @@ pub(super) async fn run(
     };
     let mut client = Some(live);
     let mut step = "kill";
-    match decay(&mut client, clients, &hunt, &mut step, town).await {
-        Ok(()) => result(
-            I06,
-            started,
-            "rat-kill-untouched-loot-decay-stale-use-move-fresh-absence",
-            None,
-        ),
+    let restage = match decay(&mut client, clients, &hunt, &mut step, town).await {
+        Ok(()) => {
+            result(
+                I06,
+                started,
+                "rat-kill-untouched-loot-decay-stale-use-move-fresh-absence",
+                None,
+            );
+            false
+        }
         Err(error) => {
             result(
                 I06,
@@ -1467,12 +1506,23 @@ pub(super) async fn run(
                 "",
                 Some((step, &error.to_string(), &verdict::classify(error.as_ref()))),
             );
+            true
         }
-    }
+    };
 
     let started = Instant::now();
     let mut step = "loot-all";
-    let policy = loot_policy(&mut client, clients, &hunt, &mut step, town).await;
+    let restaged: TestResult = if restage {
+        restage_after_failure(&mut client, clients)
+            .await
+            .map_err(|error| format!("restage after {I06}: {error}").into())
+    } else {
+        Ok(())
+    };
+    let policy = match restaged {
+        Ok(()) => loot_policy(&mut client, clients, &hunt, &mut step, town).await,
+        Err(error) => Err(error),
+    };
     let (phase, cause, policy) = match policy {
         Err(error) => (
             step,

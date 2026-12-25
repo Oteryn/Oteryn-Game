@@ -2635,6 +2635,10 @@ async fn combat_row(
         if !completed || peer_cancelled {
             return result;
         }
+        // An empty bow cannot clear the way home.
+        if let Err(error) = unequip_hands(&mut client).await {
+            evidence(&format!("E2EF5_GAP {id} cleanup hands: {error}"));
+        }
         let cleanup = rune_cleanup(&mut client, world).await;
         if let Err(error) = &cleanup {
             evidence(&format!("E2EF5_GAP {id} cleanup: {error}"));
@@ -2789,6 +2793,8 @@ async fn rat(
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = crate::qualification::client_world::served_walk(&bytes)?;
+    // The other monsters are killed below, which an empty bow cannot do.
+    unequip_hands(client).await?;
     for _ in 0..8 {
         travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
         let adjacent = adjacent_creatures(client)?;
@@ -3117,7 +3123,7 @@ async fn aim_observation(
     let until = tokio::time::Instant::now() + Duration::from_millis(700);
     let mut damage = 0;
     let mut points = 0_u64;
-    // The held attack swings with bare hands at an adjacent target; that blow is not the spell.
+    // Bare hands swing at an adjacent target; that blow is not the spell.
     let mut fist = false;
     loop {
         for event in client.take_events() {
@@ -3203,6 +3209,128 @@ fn held_items(
         .collect())
 }
 
+/// A bow, which the rows below hold without arrows (`hold_bow`).
+const BOW: u32 = 3350;
+
+/// Grants the bow unless the character has one. It shows only after the next admission.
+async fn seed_bow(client: &DevClientSession, id: &str) -> TestResult {
+    let bow = provisioning::item_reference(&provisioning::item_index()?, BOW)?;
+    let inventory = client.inventory().ok_or("inventory absent before the bow")?;
+    if inventory
+        .entries
+        .iter()
+        .chain(inventory.equipment.iter().map(|entry| &entry.item))
+        .any(|item| item.item_definition_ref == bow)
+    {
+        return Ok(());
+    }
+    character_prep::declare_seeded(
+        id,
+        "bow-without-arrows",
+        "a held attack must not kill the compared rat, and a rat's bites must not be blocked",
+    );
+    character_prep::grant_item(client, BOW, 1).await
+}
+
+/// Takes the seeded bow into the empty hands, without arrows. Two server rules make the rows
+/// decidable: a launcher without ammunition makes no swing at a held target
+/// (attack/ranged.rs, `ShotRefusal::NoAmmunition`), while bare hands of a level 100 deal at
+/// least level / 5 = 20, a whole rat; and a bow does not defend, while bare hands block 2 to 4
+/// points of a rat's bite (combat-rules/src/resolution/player_defence.rs, `hand_defence`).
+async fn hold_bow(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{
+        EquipmentSlot, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome,
+    };
+    let bow = provisioning::item_reference(&provisioning::item_index()?, BOW)?;
+    let held = |client: &DevClientSession| {
+        client.inventory().is_some_and(|inventory| {
+            inventory.equipment.iter().any(|entry| {
+                entry.slot == EquipmentSlot::RightHand && entry.item.item_definition_ref == bow
+            })
+        })
+    };
+    if held(client) {
+        return Ok(());
+    }
+    unequip(
+        client,
+        &[
+            EquipmentSlot::RightHand,
+            EquipmentSlot::LeftHand,
+            EquipmentSlot::Ammo,
+        ],
+    )
+    .await?;
+    let source = client
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .find(|entry| entry.item_definition_ref == bow)
+        })
+        .map(|entry| entry.handle)
+        .ok_or("seeded bow absent from the backpack")?;
+    let (moved, payload, answered_ms) = move_item_unless_busy(
+        client,
+        &ItemMoveIntent {
+            source,
+            destination: ItemMoveDestination::Equipment(EquipmentSlot::RightHand),
+        },
+    )
+    .await?;
+    if moved.outcome != ItemMoveOutcome::Moved {
+        return Err(format!(
+            "seeded bow could not be held: {moved:?} payload={payload:?} answered_ms={answered_ms}"
+        )
+        .into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while !held(client) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "moved bow is not held: result={moved:?} equipment={:?}",
+                client.inventory().map(|inventory| &inventory.equipment)
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
+    Ok(())
+}
+
+/// One item move with its raw reply payload and the time the answer took. The typed outcome
+/// folds a busy refusal into Rejected (session_commands.rs, `exchange_move`), so the raw reply
+/// tells them apart. Busy moved nothing: the same move is sent again.
+async fn move_item_unless_busy(
+    client: &mut DevClientSession,
+    intent: &oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+) -> TestResult<(oteryn_dev_client::ItemMoveOutcomeResult, Vec<u8>, u128)> {
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let sent = tokio::time::Instant::now();
+        client.session_mut().capture_command_result();
+        let moved = client.move_item(intent).await?;
+        let frame = client
+            .session_mut()
+            .take_command_result_capture()
+            .ok_or("item move result frame was not retained")?;
+        let (_, reply) =
+            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+        if character_prep::is_busy_refusal(reply.status, &reply.payload)
+            && tokio::time::Instant::now() < until
+        {
+            evidence(&format!(
+                "ITEM_MOVE busy source={:?}, sent again",
+                intent.source
+            ));
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        return Ok((moved, reply.payload, sent.elapsed().as_millis()));
+    }
+}
+
 /// Moves the worn items of the starter kit into the main backpack. The move result can arrive
 /// before the inventory delta, and a move can give the other hand item a new handle. So each
 /// move waits until fewer items are held and then reads the handles again.
@@ -3221,44 +3349,23 @@ pub(super) async fn unequip(
         let Some(&source) = held.first() else {
             return Ok(());
         };
-        // The typed outcome folds a busy refusal into Rejected (session_commands.rs,
-        // `exchange_move`), so the raw reply tells them apart. Busy moved nothing: the same move
-        // is sent again. Any other refusal fails with its payload and the time it took; the server
-        // logs neither a save that is behind (routing/item_move.rs:258, after 600 ms) nor a
-        // refusal of the equipment owner (equipment_move.rs:751).
-        let until = tokio::time::Instant::now() + Duration::from_secs(15);
-        let moved = loop {
-            let sent = tokio::time::Instant::now();
-            client.session_mut().capture_command_result();
-            let moved = client
-                .move_item(&ItemMoveIntent {
-                    source,
-                    destination: ItemMoveDestination::MainBackpack,
-                })
-                .await?;
-            let frame = client
-                .session_mut()
-                .take_command_result_capture()
-                .ok_or("item move result frame was not retained")?;
-            let (_, reply) =
-                oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
-            if character_prep::is_busy_refusal(reply.status, &reply.payload)
-                && tokio::time::Instant::now() < until
-            {
-                evidence(&format!("ITEM_MOVE busy source={source:?}, sent again"));
-                client.service_liveness(Duration::from_millis(250)).await?;
-                continue;
-            }
-            if moved.outcome != ItemMoveOutcome::Moved {
-                return Err(format!(
-                    "worn item could not be put into the backpack: {moved:?} payload={:?} answered_ms={}",
-                    reply.payload,
-                    sent.elapsed().as_millis()
-                )
-                .into());
-            }
-            break moved;
-        };
+        // A refusal fails with its payload and the time it took; the server logs neither a save
+        // that is behind (routing/item_move.rs:258, after 600 ms) nor a refusal of the equipment
+        // owner (equipment_move.rs:751).
+        let (moved, payload, answered_ms) = move_item_unless_busy(
+            client,
+            &ItemMoveIntent {
+                source,
+                destination: ItemMoveDestination::MainBackpack,
+            },
+        )
+        .await?;
+        if moved.outcome != ItemMoveOutcome::Moved {
+            return Err(format!(
+                "worn item could not be put into the backpack: {moved:?} payload={payload:?} answered_ms={answered_ms}"
+            )
+            .into());
+        }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         while held_items(client, slots)?.len() >= held.len() {
             if tokio::time::Instant::now() >= deadline {
@@ -3301,13 +3408,16 @@ async fn aim_comparison(
     let spell = book.spoken(words).ok_or("compared spell absent")?.spell;
     let mut moves = 0;
     loop {
-        // The attack is held only from just before the cast to the end of its observation. Held
-        // through the cooldown as well, its bare hands kill the monster between two casts.
+        // The attack is held only from just before the cast to the end of its observation, with
+        // a bow without arrows, so that only the spell can harm the monster.
         select_monster(client, None).await?;
         spell_ready(client, spell).await?;
         // A killed target is replaced through the same real spawn/player route.
         if dead_or_gone(client, *target) {
             *target = rat(client, world).await?.entity;
+        }
+        if cast.selected {
+            hold_bow(client).await?;
         }
         let position = orient(client, world, *target, cast.toward).await?;
         if cast.selected
@@ -3432,14 +3542,14 @@ async fn directional_aim(
         .ok_or("Scorch absent from served book")?
         .spell;
     let ground = quiet_ground(world, "C18a")?;
+    seed_bow(client, "C18a").await?;
     start_at(client, clients, "C18a", (0xe8, 1), ground).await?;
     row.pass(
         "player-spell-access",
         combat_access(client, world, book, words).await?,
     );
-    // No equipped weapon: a held attack target must not introduce automatic
-    // ranged/melee damage into the spell-only observation interval.
-    unequip_hands(client).await?;
+    // `rat` empties the hands, and `aim_comparison` holds the empty bow: a held attack target
+    // must not introduce automatic ranged/melee damage into the spell-only observation interval.
     let mut target = rat(client, world).await?.entity;
     select_monster(client, None).await?;
     let missed = aim_comparison(
@@ -3527,6 +3637,8 @@ async fn combat_rejoin(
     tag: u8,
 ) -> TestResult {
     select_monster(client, None).await?;
+    // An empty bow cannot clear the way home.
+    unequip_hands(client).await?;
     let from = tile(client.world_spatial().actor_position)?;
     if let Some(back) = route(world, from, |at| at == TOWN) {
         walk(client, world, &back).await?;
@@ -3682,9 +3794,18 @@ async fn monster_hit_by(
             return Ok(hit);
         }
         if tokio::time::Instant::now() >= until {
-            // Effects on the victim's tile tell a blocked swing from a monster that never swung.
+            // A swing that worn armor absorbs shows an effect on the victim's tile. One that the
+            // victim's defence absorbs, or that login protection stops, shows nothing at all
+            // (monster_ai_cycle.rs, `armor_blocked`), so it looks like a monster that never swung.
             return Err(format!(
-                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit:?} wanted={wanted:?} victim_effects={effects:?} victim_at={:?} beside_victim={:?} health={health}->{:?} vitals_ms={vitals:?} shown_ms={shown:?}",
+                "no exact monster->victim damage presentation plus health frame within deadline: damage_frame={hit:?} wanted={wanted:?} victim_effects={effects:?} (a swing absorbed by the victim's defence shows nothing) victim_hands={:?} victim_at={:?} beside_victim={:?} health={health}->{:?} vitals_ms={vitals:?} shown_ms={shown:?}",
+                victim.inventory().map(|inventory| {
+                    inventory
+                        .equipment
+                        .iter()
+                        .map(|entry| (entry.slot, entry.item.item_definition_ref))
+                        .collect::<Vec<_>>()
+                }),
                 victim.world_spatial().actor_position,
                 adjacent_creatures(victim)?
                     .iter()
@@ -3748,24 +3869,45 @@ async fn challenge(
             town_actions::TownAction::ChangeFloor { landing, .. } => landing,
         };
     }
+    seed_bow(client, "C17d").await?;
     start_at(client, clients, "C17d", (0xec, 0), apart).await?;
     row.pass(
         "player-challenge-access",
         combat_access(client, world, book, words).await?,
     );
     let duration = challenge_duration(spell)?;
+    // The competing player gets its bow where it stands now; its next admission shows the item.
+    with_idle_observer(client, async {
+        let mut stocked = admit_row(clients, 0xc5, 1).await?;
+        seed_bow(&stocked, "C17d").await?;
+        player_logout(&mut stocked).await
+    })
+    .await?;
     with_idle_observer(
         client,
         reset_fixture_position(clients, 1, actor_position(ground, basis)),
     )
     .await?;
     let mut peer = with_idle_observer(client, admit_row(clients, 0xc5, 1)).await?;
+    // Monsters cannot hurt a freshly admitted player for this long, whatever it does.
+    let vulnerable = tokio::time::Instant::now()
+        + Duration::from_micros(
+            oteryn_gameplay_entities::carrier::runtime_actor_reentry::FRESH_LOGIN_PROTECTION_MICROS,
+        );
     entered_beside(&peer, "C17d", ground)?;
     let result = tokio::time::timeout(Duration::from_secs(130), async {
-        // A shield, a weapon or armor blocks most swings of a rat; the row needs hits that land.
+        // A shield, a weapon, armor or bare hands block most swings of a rat, and a blocked swing
+        // shows no damage. The row needs hits that land, so whoever is to be hit holds the bow.
         with_idle_observer(&mut peer, unequip(client, &BLOCKING)).await?;
         with_idle_observer(client, unequip(&mut peer, &BLOCKING)).await?;
         with_idle_observer(client, rat(&mut peer, world)).await?;
+        with_idle_observer(client, hold_bow(&mut peer)).await?;
+        while tokio::time::Instant::now() < vulnerable {
+            peer.service_liveness(Duration::from_millis(25)).await?;
+            peer.take_events();
+            client.service_liveness(Duration::from_millis(25)).await?;
+            client.take_events();
+        }
         // Another monster can reach the peer before the rat found there does: the one that really
         // hits is the one the caster walks to.
         let (mut monster, attacked) =
@@ -3804,7 +3946,9 @@ async fn challenge(
             }
             attempts += 1;
             monster = with_idle_observer(client, rat(&mut peer, world)).await?.entity;
+            with_idle_observer(client, hold_bow(&mut peer)).await?;
         }
+        with_idle_observer(&mut peer, hold_bow(client)).await?;
         // Prove B is still the victim immediately before the cast, with both
         // players present. No attack, fixture target or AI clock override.
         // Another monster can have joined while the caster walked up, and the first one need not
@@ -3932,6 +4076,7 @@ async fn challenge(
         // Challenge that still ran would take A again at the next think, whenever A is eligible
         // (monster-ai ai_think/summon_plan.rs, `forced_target`). Only monsters of the last
         // Challenge count, and its time has passed for all of them.
+        with_idle_observer(&mut peer, unequip_hands(client)).await?;
         let monster_tile = tile(creature(&peer, monster)?.position)?;
         let from = tile(client.world_spatial().actor_position)?;
         let peer_tile = tile(peer.world_spatial().actor_position)?;
@@ -3985,6 +4130,7 @@ async fn challenge(
         row.pass("expiry-normal-targeting", expiry);
         // The way home is a narrow sewer passage, and a player who stands in it never leaves by
         // itself. Whoever is nearer to the town goes first.
+        with_idle_observer(client, unequip_hands(&mut peer)).await?;
         let steps_home = |from: TilePos| {
             town_action_route(world, from, |at| at == TOWN, true).map(|path| path.len())
         };
@@ -4002,6 +4148,9 @@ async fn challenge(
         *peer_cancelled = true;
         "C17d 130s peer journey deadline; required actions unproven"
     })?;
+    if let Err(error) = with_idle_observer(client, unequip_hands(&mut peer)).await {
+        evidence(&format!("E2EF5_GAP C17d peer cleanup hands: {error}"));
+    }
     let cleanup = with_idle_observer(client, rune_cleanup(&mut peer, world)).await;
     if let Err(error) = &cleanup {
         evidence(&format!("E2EF5_GAP C17d peer cleanup: {error}"));

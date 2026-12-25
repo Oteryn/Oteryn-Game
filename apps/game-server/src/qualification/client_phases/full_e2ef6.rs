@@ -1770,7 +1770,7 @@ async fn reach(
     let mut path = route(world, tile(client.world_spatial().actor_position)?, &goal);
     if path.is_none() {
         let start = start.ok_or_else(|| format!("no walkable fixture tile near {purpose}"))?;
-        place(client, slot, start, purpose).await?;
+        place(client, slot, world, start, purpose).await?;
         path = route(world, start, &goal);
     }
     let path = path.ok_or_else(|| format!("no walking route to {purpose}"))?;
@@ -1780,6 +1780,7 @@ async fn reach(
 async fn place(
     client: &mut DevClientSession,
     slot: Slot<'_>,
+    world: &BundleWorld,
     at: TilePos,
     purpose: &str,
 ) -> TestResult {
@@ -1793,12 +1794,25 @@ async fn place(
         left.is_some_and(|vitals| vitals.health == 0 || vitals.death_occurrence_id.is_some());
     *client = connect_character(slot.clients, 0xd5, slot.index).await?;
     let mut entered = tile(client.world_spatial().actor_position)?;
-    if entered != at && died {
+    // The killing blow can fall after the last vitals frame the client read. The entry at the
+    // home temple shows that death: these characters never changed their citizenship, and a
+    // living character enters at its saved tile, which was just set to `at`.
+    let towns = &world.base().subareas;
+    let home = towns
+        .default_town
+        .and_then(|id| towns.town(id))
+        .and_then(|town| town.temple)
+        .map(|temple| TilePos {
+            x: temple.x,
+            y: temple.y,
+            floor: temple.floor,
+        });
+    if entered != at && (died || Some(entered) == home) {
         // Server rule: a character that left dead respawns at its home temple at the next login,
         // whatever its saved tile (composed_admission/first_entry.rs, `AdmissionPosition::Respawn`).
         // That login has used up the respawn, so the placement counts from here.
         evidence(&format!(
-            "FIXTURE_PLACEMENT row={} purpose={purpose} died-before-logout respawned={entered:?}, placed again",
+            "FIXTURE_PLACEMENT row={} purpose={purpose} died-before-logout respawned={entered:?} vitals-at-logout={left:?}, placed again",
             slot.row
         ));
         logout(client).await?;
@@ -1848,7 +1862,7 @@ async fn approach_spawn(
     if authored_spawn_path(world, here, spawns, creature).is_none() {
         let start = character_prep::spawn_start(world, spawns, creature, |_| true)
             .ok_or_else(|| format!("no walkable fixture tile near a {creature} spawn"))?;
-        place(client, slot, start, creature).await?;
+        place(client, slot, world, start, creature).await?;
     }
     travel_to_spawn(client, world, spawns, creature).await
 }
@@ -2253,7 +2267,7 @@ async fn observed_death_carrying(
     if authored_spawn_path(world, here, spawns, LETHAL).is_some_and(|way| way.len() > 120) {
         let start = character_prep::spawn_start(world, spawns, LETHAL, |_| true)
             .ok_or("no walkable fixture tile near the lethal spawn")?;
-        place(client, slot, start, LETHAL).await?;
+        place(client, slot, world, start, LETHAL).await?;
     }
     let history = deaths(client).await?;
     let before = progress(client).await?;

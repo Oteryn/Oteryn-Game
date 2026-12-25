@@ -4191,14 +4191,13 @@ async fn attack_unmarked_players(attacker: &mut oteryn_dev_client::DevClientSess
         },
         expert: wire::ExpertMode::RedFist,
     };
-    let reply = attacker
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_PVP_EXPERT_V1,
-            wire::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
-            &wire::encode_expert_fight_modes(&modes),
-        )
-        .await?;
+    let reply = character_prep::command_unless_busy(
+        attacker,
+        wire::CAPABILITY_PVP_EXPERT_V1,
+        wire::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+        &wire::encode_expert_fight_modes(&modes),
+    )
+    .await?;
     if reply.status != CommandStatus::Accepted
         || attack::decode_attack_intent_result(&reply.payload)
             .map_err(|error| format!("expert mode reply: {error:?}"))?
