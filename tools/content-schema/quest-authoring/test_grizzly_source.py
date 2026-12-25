@@ -44,6 +44,12 @@ class GrizzlySourceTests(unittest.TestCase):
             ("oteryn:item.tibia.i11491", 500), ("oteryn:item.tibia.i11488", 350)])
         self.assertEqual([x["donor_line"] for x in offers], [2, 3])
 
+    def test_shop_uses_global_slingshot_price_at_donor_rank(self):
+        # Crystal 201189f data-global/npc/grizzly_adams.lua:70
+        text = 'npcConfig.shop = {{clientId=5907,buy=35000,itemName="slingshot",storageKey=POINTSSTORAGE,storageValue=20}}'
+        (offer,) = grizzly_source.shop_offers(text)
+        self.assertEqual((offer["unit_price"], offer["minimum_points"]), (34000, 20))
+
     def test_shop_item_definitions_exist_at_the_selected_identity(self):
         catalogue = json.loads(grizzly_source.OUTPUT.read_text())
         definitions = {}

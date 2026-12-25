@@ -149,6 +149,18 @@ def shop_offers(text):
             "unit_price": row.get("buy", row.get("sell")),
             "minimum_points": row["storageValue"], "donor_line": field["line"],
         })
+    # Global item-cyclopedia-capture-1/items.jsonl:1057 supersedes the
+    # slingshot price in Crystal grizzly_adams.lua:70. Keep its rank gate.
+    for offer in offers:
+        if offer["source_id"] == 5907 and offer["direction"] == "SellToPlayer":
+            capture = (
+                ROOT
+                / "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl"
+            )
+            with capture.open(encoding="utf-8") as stream:
+                item = next(row for row in map(json.loads, stream) if row["id"] == 5907)
+            (quote,) = [q for q in item["npc_buy_from"] if q["npc"] == "Grizzly Adams"]
+            offer["unit_price"] = quote["price"]
     keys = [(offer["item"]["key"], offer["direction"]) for offer in offers]
     if len(keys) != len(set(keys)):
         raise ValueError("duplicate Grizzly shop Item identity")

@@ -629,10 +629,22 @@ class QuestPc7QuestRewards(unittest.TestCase):
             43510,
             49272,
             49273,
+            51314,
+            51315,
+            51316,
+            51317,
+            51318,
+            51319,
+            51468,
+            53633,
+            53634,
+            53635,
+            53636,
+            53637,
         }
         expected = {f"oteryn:item.tibia.i{item}" for item in expected_ids}
         purchases = [row for row in rows if row.get("give")]
-        self.assertEqual(len(purchases), 78)
+        self.assertEqual(len(purchases), 102)
         self.assertEqual(
             {row["give"]["item"] for row in purchases if row.get("repeatable")},
             expected,

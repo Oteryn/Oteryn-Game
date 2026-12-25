@@ -1535,7 +1535,7 @@ class QuestRewards(unittest.TestCase):
             if "-exchange-" in callback["key"]
             or "/vampire-hunter-rank-" in callback["key"]
         ]
-        self.assertEqual(len(exchanges), 103)
+        self.assertEqual(len(exchanges), 115)
         stale = [
             callback["key"]
             for callback in exchanges
