@@ -130,6 +130,27 @@ async fn an_equip_that_the_list_refuses_or_that_was_planned_from_an_older_gear_c
     assert_eq!(copies.wears(session(1), gear(1, Vec::new())), after);
 }
 
+/// A helmet that was taken off can go on again without a read, until a command that memory did not
+/// answer may have changed it.
+#[tokio::test(start_paused = true)]
+async fn an_item_that_was_taken_off_is_known_until_a_stored_command() {
+    let copies = dressed();
+    let facts = |copies: &OwnerCopies, item| copies.wear_facts(session(1), item);
+    assert_eq!(facts(&copies, HELMET), None, "it is worn");
+    assert!(put_on(&copies, &gear(4, vec![item(ARMOR, 4)]), HELMET));
+    assert_eq!(
+        facts(&copies, HELMET),
+        Some(WearFacts {
+            tier: 0,
+            state_revision: 4,
+            bare: true,
+        })
+    );
+    assert_eq!(facts(&copies, ARMOR), None);
+    copies.drop_part(Whose::Session(session(1)), Part::Commanded);
+    assert_eq!(facts(&copies, HELMET), None);
+}
+
 #[tokio::test(start_paused = true)]
 async fn imbuement_time_runs_on_the_gear_from_memory() {
     let copies = dressed();

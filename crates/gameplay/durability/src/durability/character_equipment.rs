@@ -873,7 +873,8 @@ pub async fn apply_equipment_in_transaction(
     content: &impl EquipmentMoveContent,
     intent: &EquipmentIntent,
 ) -> Result<EquipmentReceipt> {
-    apply_resolved_equipment_in_transaction(tx, authority, expected, content, intent, intent, None)
+    let time = MoveTime::Now(None);
+    apply_resolved_equipment_in_transaction(tx, authority, expected, content, intent, intent, time)
         .await
 }
 
@@ -884,7 +885,7 @@ async fn apply_resolved_equipment_in_transaction(
     content: &impl EquipmentMoveContent,
     intent: &EquipmentIntent,
     binding_intent: &EquipmentIntent,
-    imbuement_debits: Option<&EquipmentImbuementDebits<'_>>,
+    time: MoveTime<'_>,
 ) -> Result<EquipmentReceipt> {
     same_transaction(tx, authority).await?;
     let command = authority
@@ -1039,15 +1040,7 @@ async fn apply_resolved_equipment_in_transaction(
                         }
                         continue;
                     }
-                    if current
-                        .slots
-                        .iter()
-                        .any(|value| proposed.slots.contains(value))
-                        || current
-                            .groups
-                            .iter()
-                            .any(|value| proposed.groups.contains(value))
-                    {
+                    if queued::overlap(&current, &proposed) {
                         if hotkey::displaces_other_hand(
                             matches!(
                                 binding_intent,
@@ -1139,15 +1132,7 @@ async fn apply_resolved_equipment_in_transaction(
                     );
                     let incoming_quantity = u32::try_from(row.try_get::<i64, _>("quantity")?)
                         .map_err(|_| rejected("equipment item quantity"))?;
-                    if old.definition.production_key == key
-                        && old.definition.revision_ref == revision
-                        && (incoming_class != ItemStackClass::NonStackable
-                            || displaced_class != ItemStackClass::NonStackable
-                            || incoming_quantity != 1
-                            || old.quantity != 1)
-                    {
-                        return Err(rejected("equipment same-definition swap semantics unknown"));
-                    }
+                    queued::whole_swap(content, (&key, &revision, incoming_quantity), old)?;
                     let class_name = |class| match class {
                         ItemStackClass::NonStackable => "NON_STACKABLE",
                         ItemStackClass::Stackable { .. } => "STACKABLE",
@@ -1155,10 +1140,10 @@ async fn apply_resolved_equipment_in_transaction(
                     };
                     let maximum: String = sqlx::query_scalar("SELECT COALESCE(max(placement_ordinal),0)::text FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid")
                         .bind(backpack_id.as_slice()).fetch_one(&mut **tx).await?;
-                    let replacement = number(maximum)?
-                        .max(ordinal.ok_or(rejected("equipment ordinal"))?)
-                        .checked_add(1)
-                        .ok_or(rejected("equipment backpack ordinal exhausted"))?;
+                    let replacement = queued::ordinal_after(
+                        number(maximum)?,
+                        ordinal.ok_or(rejected("equipment ordinal"))?,
+                    )?;
                     let incoming_revision = number(row.try_get("state_revision")?)?;
                     let incoming_after = incoming_revision
                         .checked_add(1)
@@ -1194,25 +1179,10 @@ async fn apply_resolved_equipment_in_transaction(
                         .bind(actual.character.as_slice()).fetch_optional(&mut **tx).await?.ok_or(rejected("equipment current progression"))?;
                     let level: u64 = u64::try_from(progression.try_get::<i64, _>("level")?)
                         .map_err(|_| rejected("equipment current level"))?;
-                    if level < u64::from(proposed.level) {
-                        return Err(rejected("equipment minimum level"));
-                    }
-                    if !proposed.vocations.is_empty() {
-                        use super::equipment_policy_abi::EquipmentBaseVocation as Base;
+                    queued::meets(&proposed, level, || {
                         let vocation: Option<String> = progression.try_get("vocation")?;
-                        let base = match vocation.as_deref() {
-                            Some("druid" | "elder_druid") => Base::Druid,
-                            Some("sorcerer" | "master_sorcerer") => Base::Sorcerer,
-                            Some("knight" | "elite_knight") => Base::Knight,
-                            Some("paladin" | "royal_paladin") => Base::Paladin,
-                            Some("monk" | "exalted_monk") => Base::Monk,
-                            None | Some("none") => Base::None,
-                            _ => return Err(rejected("equipment actual vocation")),
-                        };
-                        if !proposed.vocations.contains(&base) {
-                            return Err(rejected("equipment vocation requirement"));
-                        }
-                    }
+                        queued::base_vocation(vocation.as_deref())
+                    })?;
                 }
                 newly_equipped = Some((
                     *slot,
@@ -1246,11 +1216,7 @@ async fn apply_resolved_equipment_in_transaction(
                     hotkey::main_vacancy(tx, authority, content, backpack_id, subtree).await?;
                     let maximum: String = sqlx::query_scalar("SELECT COALESCE(max(placement_ordinal),0)::text FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid")
                         .bind(backpack_id.as_slice()).fetch_one(&mut **tx).await?;
-                    ordinal = Some(
-                        number(maximum)?
-                            .checked_add(1)
-                            .ok_or(rejected("equipment backpack ordinal exhausted"))?,
-                    );
+                    ordinal = Some(queued::ordinal_after(number(maximum)?, 0)?);
                 }
             }
             item = Some(*identity);
@@ -1274,14 +1240,27 @@ async fn apply_resolved_equipment_in_transaction(
     // observations under the held locks; bind the complete event before any write.
     let binding_bytes = serde_json::to_vec(&envelope).map_err(|_| rejected("equipment binding"))?;
     let binding: Vec<u8> = Sha256::digest(&binding_bytes).to_vec();
-    let ids=sqlx::query("SELECT game_character_uuid_v7()::text AS transaction_id,game_character_uuid_v7()::text AS event_id").fetch_one(&mut **tx).await?;
-    let transaction_id = uuid(ids.try_get("transaction_id")?)?;
-    let event_id = uuid(ids.try_get("event_id")?)?;
+    let (transaction_id, event_id) = match time {
+        MoveTime::Now(_) => {
+            let ids=sqlx::query("SELECT game_character_uuid_v7()::text AS transaction_id,game_character_uuid_v7()::text AS event_id").fetch_one(&mut **tx).await?;
+            (
+                uuid(ids.try_get("transaction_id")?)?,
+                uuid(ids.try_get("event_id")?)?,
+            )
+        }
+        // The player was answered with these ids and places. They may not differ now.
+        MoveTime::Before(prepared) => {
+            let replaced = swap
+                .as_ref()
+                .map(|(old, target)| (old.item_instance_id, *target));
+            prepared.ids(ordinal, replaced)?
+        }
+    };
     let removed_from_equipment = item.filter(|_| from.is_some()).into_iter()
         .chain(swap.iter().map(|(old, _)| old.item_instance_id))
         .chain(hand_displacement.iter().map(|(old, _)| old.item_instance_id))
         .collect::<Vec<_>>();
-    if let Some(debits) = imbuement_debits && !removed_from_equipment.is_empty() {
+    if let MoveTime::Now(Some(debits)) = time && !removed_from_equipment.is_empty() {
         let changes = debits(&removed_from_equipment);
         if !changes.is_empty() {
             // The checkpoint trigger validates the exact still-worn occurrence.
@@ -2395,7 +2374,7 @@ impl DurabilityRoot {
                             return Ok(Err(refusal));
                         }
                         let receipt = apply_resolved_equipment_in_transaction(
-                            &mut tx, &authority, &snapshot, content, &resolved, &intent, imbuement_debits,
+                            &mut tx, &authority, &snapshot, content, &resolved, &intent, MoveTime::Now(imbuement_debits),
                         )
                         .await?;
                         placed = request.to_slot.is_some();
@@ -2592,3 +2571,7 @@ async fn lock_equipment_character(
 #[path = "character_equipment/worn_moves.rs"]
 mod worn_moves;
 pub use worn_moves::WornMoves;
+#[path = "character_equipment/queued.rs"]
+mod queued;
+use queued::MoveTime;
+pub use queued::{PlannedWornMove, WearFacts, plan_worn_move};

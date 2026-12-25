@@ -16,7 +16,7 @@
 //!
 //! [`ChannelSessionStates::server_item_write`]: crate::gameplay_transport::ChannelSessionStates::server_item_write
 use super::*;
-use crate::durability::character_equipment::{EquipmentSnapshot, WornMoves};
+use crate::durability::character_equipment::{EquipmentSnapshot, WearFacts, WornMoves};
 use crate::durability::owner_watch::stamped_equipment_revision;
 
 #[derive(Default)]
@@ -81,16 +81,25 @@ impl OwnerCopies {
         })
     }
 
+    /// What is known of an item that `session` took off in memory. Every command of the player that
+    /// could change it drops this with the worn copy.
+    pub(in crate::gameplay_transport) fn wear_facts(
+        &self,
+        session: GameSessionId,
+        item: [u8; 16],
+    ) -> Option<WearFacts> {
+        self.lock()?
+            .sessions
+            .get(&session)?
+            .taken_off
+            .get(&item)
+            .copied()
+    }
+
     /// Wears `after` once `record` has put the change into the list. Both or neither. `None`: the
     /// gear is no longer `from`, and nothing has happened. `moved` are the items that the change
-    /// put on or took off. `record` takes no lock but that of the list.
-    #[cfg_attr(
-        not(all(test, not(oteryn_pg_shard_secondary))),
-        expect(
-            dead_code,
-            reason = "the equip from memory of the next change calls it"
-        )
-    )]
+    /// put on or took off, all without an imbuement or a time. `record` takes no lock but that of
+    /// the list.
     pub(in crate::gameplay_transport) fn equip<E>(
         &self,
         from: &Arc<MovementEquipmentSnapshot>,
@@ -107,6 +116,16 @@ impl OwnerCopies {
             .filter(|held| Arc::ptr_eq(&held.read, from))?;
         if let Err(refused) = record() {
             return Some(Err(refused));
+        }
+        for item in &from.equipment().items {
+            if moved.contains(&item.item_instance_id) {
+                let facts = WearFacts {
+                    tier: item.tier,
+                    state_revision: item.state_revision.saturating_add(1),
+                    bare: true,
+                };
+                entry.taken_off.insert(item.item_instance_id, facts);
+            }
         }
         let read = Arc::new(from.wearing(after.clone()));
         let stamp = read.watch_stamp();

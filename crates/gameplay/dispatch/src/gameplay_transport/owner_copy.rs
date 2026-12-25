@@ -23,7 +23,7 @@ use super::spell_access_facts::OwnedCastRead;
 use crate::durability::DurabilityError;
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
 use crate::durability::character_equipment::{
-    EquippedItem, MovementEquipmentSnapshot, RawLifecycleDurableFacts,
+    EquippedItem, MovementEquipmentSnapshot, RawLifecycleDurableFacts, WearFacts,
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_quick_loot::DurableQuickLootSettings;
@@ -33,7 +33,7 @@ use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryC
 use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use oteryn_simulation_determinism::SemanticTimeMicros;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -124,7 +124,7 @@ pub(super) struct PvpLocks {
 }
 
 /// An entry, its quiver and its placement ordinal there.
-pub(super) type QuiverPlaces = std::collections::BTreeMap<[u8; 16], ([u8; 16], u64)>;
+pub(super) type QuiverPlaces = BTreeMap<[u8; 16], ([u8; 16], u64)>;
 
 /// The entries of the worn quivers.
 #[derive(Debug, Clone)]
@@ -251,6 +251,8 @@ struct Entry {
     quiver: Option<QuiverCopy>,
     /// Changes of gear that are not saved yet. A dropped copy leaves them.
     worn_moves: unsaved_worn::UnsavedWorn,
+    /// Plain items that an equip in memory took off, as long as the worn copy stands.
+    taken_off: BTreeMap<[u8; 16], WearFacts>,
     /// Shots whose use is not saved yet. A dropped copy leaves them.
     shots: shots::UnsavedShots,
     /// The stamp of the stored tracks; `states.proficiencies` holds their live values.
@@ -280,6 +282,7 @@ impl Entry {
             worn: None,
             quiver: None,
             worn_moves: unsaved_worn::UnsavedWorn::default(),
+            taken_off: BTreeMap::new(),
             shots: shots::UnsavedShots::default(),
             proficiency: None,
             talisman: None,
@@ -319,6 +322,7 @@ impl Entry {
                 self.worn = None;
                 self.quiver = None;
                 self.talisman = None;
+                self.taken_off.clear();
             }
             Part::Quiver => self.quiver = None,
             Part::Proficiency => self.proficiency = None,

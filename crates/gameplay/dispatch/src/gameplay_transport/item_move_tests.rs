@@ -309,6 +309,7 @@ struct MoveAuthority {
     memory: Cell<Option<LoopMoveResult>>,
     memory_moves: RefCell<Vec<(u64, LoopMove)>>,
     memory_loot: RefCell<Vec<(u64, ItemKey, ItemKey)>>,
+    memory_gear: RefCell<Vec<EquipmentMove>>,
     remembered: Cell<Option<u64>>,
 }
 
@@ -336,6 +337,7 @@ impl MoveAuthority {
             memory: Cell::new(None),
             memory_moves: RefCell::new(Vec::new()),
             memory_loot: RefCell::new(Vec::new()),
+            memory_gear: RefCell::new(Vec::new()),
             remembered: Cell::new(None),
         }
     }
@@ -525,6 +527,21 @@ impl FreshAdmissionAuthority for MoveAuthority {
         self.memory_loot
             .borrow_mut()
             .push((command.command_id, corpse, entry));
+        let result = self.memory.take()?;
+        if result == LoopMoveResult::Committed {
+            self.remembered.set(Some(command.command_id));
+            self.show(self.after_loop.clone());
+        }
+        Some(result)
+    }
+
+    async fn equip_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        command: UseCommand,
+        request: EquipmentMove,
+    ) -> Option<LoopMoveResult> {
+        self.memory_gear.borrow_mut().push(request);
         let result = self.memory.take()?;
         if result == LoopMoveResult::Committed {
             self.remembered.set(Some(command.command_id));
@@ -1911,6 +1928,71 @@ fn a_move_answered_from_memory_asks_no_owner_and_is_not_repeated() -> TestResult
         );
         assert_eq!(authority.replays.get(), 0, "no receipt is read");
         assert!(authority.loop_moves.borrow().is_empty());
+        Ok(())
+    })
+}
+
+/// Memory is asked for a change of gear as the owner of the gear would be, and the player sees the
+/// slots that it leaves. Only the whole item of the view goes this way.
+#[test]
+fn a_change_of_gear_is_answered_from_memory() -> TestResult {
+    run(async {
+        let slot = EquipmentSlot::Head;
+        let bare = inventory(&[1, 2]);
+        let dressed = worn(&[1], &[(slot, 2)]);
+        let ask = async |shown: &InventoryItems, after: &InventoryItems, payload: &[u8], count| {
+            let authority = MoveAuthority::new(Replay::Unavailable, Vec::new())
+                .remembering(LoopMoveResult::Committed, Some(after.clone()));
+            authority.show(Some(shown.clone()));
+            let mut view = wearing(shown.clone());
+            let (intent, _) = decode_move(payload, EQUIP, false).map_err(fault)?;
+            let step = move_from_memory(
+                &authority,
+                actor(),
+                use_command(1),
+                EQUIP,
+                (&intent, count),
+                &mut view,
+            )
+            .await;
+            assert_eq!(authority.replays.get(), 0, "no receipt is read");
+            assert!(authority.equip_moves.borrow().is_empty());
+            Ok::<_, Box<dyn Error>>((step, authority.memory_gear.take(), view))
+        };
+        let source = entry(&wearing(bare.clone()), 2);
+        let (step, asked, view) = ask(&bare, &dressed, &into_slot(source, slot), None).await?;
+        assert!(matches!(
+            step,
+            Some(ItemMoveStep::Result(ItemMoveOutcome::Moved, ref deltas)) if deltas.len() == 1
+        ));
+        assert_eq!(
+            asked,
+            [EquipmentMove::Equip {
+                item: instance(2),
+                to: slot
+            }]
+        );
+        assert_eq!(view.equipped_slot(&instance(2)), Some(slot));
+
+        let source = entry(&wearing(dressed.clone()), 2);
+        let (step, asked, view) = ask(&dressed, &bare, &into_backpack(source), None).await?;
+        assert!(matches!(
+            step,
+            Some(ItemMoveStep::Result(ItemMoveOutcome::Moved, ref deltas)) if deltas.len() == 1
+        ));
+        assert_eq!(
+            asked,
+            [EquipmentMove::Unequip {
+                item: instance(2),
+                from: slot
+            }]
+        );
+        assert_eq!(view.equipped_slot(&instance(2)), None);
+
+        // A part of a stack is for the owner of the gear.
+        let source = entry(&wearing(bare.clone()), 2);
+        let (step, asked, _) = ask(&bare, &dressed, &into_slot(source, slot), Some(1)).await?;
+        assert!(step.is_none() && asked.is_empty());
         Ok(())
     })
 }

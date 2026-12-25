@@ -42,7 +42,7 @@ const WRITERS: &[(&str, usize, usize, Unsaved)] = &[
     ("bank.rs", 4, 0, Command),
     ("bazaar/items.rs", 5, 1, Elsewhere),
     ("character_atelier/custody.rs", 8, 0, Command),
-    ("character_equipment.rs", 14, 0, Command),
+    ("character_equipment.rs", 14, 0, Listed),
     ("character_inbox/reward_claim.rs", 0, 1, Elsewhere),
     ("character_inbox/reward_claim/mint.rs", 0, 1, Elsewhere),
     ("character_stash.rs", 5, 0, Command),

@@ -907,6 +907,17 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// A main backpack entry into an equipment slot or back, answered from the memory of the
+    /// Channel. As [`Self::move_from_memory`].
+    fn equip_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _request: EquipmentMove,
+    ) -> impl Future<Output = Option<LoopMoveResult>> {
+        async { None }
+    }
+
     /// `entry` of the open `corpse` into the main backpack, answered from the memory of the
     /// Channel. As [`Self::move_from_memory`].
     fn loot_from_memory(

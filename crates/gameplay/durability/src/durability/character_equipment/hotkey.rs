@@ -456,7 +456,7 @@ pub(super) async fn main_room(
     Ok(())
 }
 
-fn room_for(entries: usize, removed: usize, added: usize, capacity: usize) -> bool {
+pub(super) fn room_for(entries: usize, removed: usize, added: usize, capacity: usize) -> bool {
     entries
         .checked_sub(removed)
         .and_then(|n| n.checked_add(added))
