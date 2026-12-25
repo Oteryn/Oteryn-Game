@@ -11,7 +11,9 @@ use crate::corpse_transfer_postgres_cases::{
     put_loot, seed_second_character, set_materialized_ago, take, typed,
 };
 use crate::domain::{CharacterId, CharacterRevision};
-use crate::durability::channel_batch::{DurableChannelStore, SaveRefusalReason, SaveSession};
+use crate::durability::channel_batch::{
+    DurableChannelStore, GroupLimits, MAX_GROUP_TIME, SaveRefusalReason, SaveSession,
+};
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_equipment::{
     assert_equipment_authority_in_transaction, initialize_equipment_in_transaction,
@@ -19,7 +21,7 @@ use crate::durability::character_equipment::{
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::item_loop_move::queued::{
-    CarriedMove, MoveIds, PlannedMove, plan_carried_move,
+    CarriedMove, MoveIds, PlannedMove, plan_carried_move, plan_dropped_pickup,
 };
 use crate::durability::item_loop_move::{
     ItemLoopContent, LoopDestination, LoopGround, LoopMoveRequest,
@@ -53,7 +55,7 @@ use crate::durability::runtime_scope_assignment::{
 };
 use crate::durability::spell_owner_commit::{SpellLane, SpellLanePermit};
 use crate::durability::{
-    CheckoutOutcome, DurabilityRoot, with_commit_transport_loss,
+    CheckoutOutcome, DurabilityRoot, WriteSettings, with_commit_transport_loss,
     with_single_stalled_commit_response,
 };
 use crate::foundation::{
@@ -323,7 +325,18 @@ impl Stage<'_, '_, '_> {
         owner: &Owner,
         play: impl Future<Output = TestResult<T>>,
     ) -> TestResult<T> {
-        let store = DurableChannelStore::new(&self.h.root, self.authority, &self.h.node);
+        self.beside_on(&self.h.root, journal, owner, play).await
+    }
+
+    /// As [`Self::beside`], with the saver on another root, whose authority this stage has.
+    async fn beside_on<T>(
+        &self,
+        root: &DurabilityRoot,
+        journal: &ChannelJournal,
+        owner: &Owner,
+        play: impl Future<Output = TestResult<T>>,
+    ) -> TestResult<T> {
+        let store = DurableChannelStore::new(root, self.authority, &self.h.node);
         let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
         tokio::select! {
             biased;
@@ -1330,7 +1343,7 @@ fn loot_is_saved_behind_owners_who_always_wait_postgres() -> TestResult {
                     &lane,
                 );
             journal
-                .record_item(item.alone_under(lane.clone()), &from, after)
+                .record_item(item.under_lane(lane.clone()), &from, after)
                 .map_err(debug)?;
 
             let served = Cell::new(0);
@@ -2055,6 +2068,112 @@ fn a_kill_from_memory_is_minted_once_or_never_was_postgres() -> TestResult {
         assert!(saved.await?);
         put(&mut memory, second, 1, &B.place());
         stage.same(&memory, "after B").await
+    })
+}
+
+/// `who` picks the unsaved drop `item` up again, or the drop of somebody else.
+fn pick_up_now(journal: &ChannelJournal, who: Who, item: [u8; 16], round: u64) -> TestResult {
+    let (from, limit) = journal
+        .carried_with_limit(who.save()?)
+        .ok_or("nothing is known")?;
+    let drop = journal
+        .unsaved_drops()
+        .into_iter()
+        .find(|drop| drop.item.item_instance_id == item)
+        .ok_or("nothing lies there")?;
+    let (entry, after) = planned(plan_dropped_pickup(
+        (&from, limit),
+        &drop,
+        &Content,
+        |_| true,
+        (&pick_up(item), None),
+        move_ids(round),
+    ))?
+    .into_queued(
+        &who.fence()?,
+        command_of(who.session, 300 + round)?,
+        Arc::new(Content),
+        &SpellLane::for_scope(scope_of(CHANNEL)?),
+    );
+    journal.record_item(entry, &from, after).map_err(debug)?;
+    Ok(())
+}
+
+/// A new corpse, loot of A and B out of an old one, a drop of each, a pickup and the steps of both
+/// are one round. The answer of the COMMIT of its group is lost, and every item is once where
+/// memory has it. The pickup changes the item of a drop, so it is saved behind it.
+#[test]
+fn a_mixed_group_on_the_ground_is_saved_as_a_whole_postgres() -> TestResult {
+    run("channel_save_lane_group", async |stage| {
+        let (h, authority) = (stage.h, stage.authority);
+        let old = mint_corpse(h, authority, 1_000, id(A.character)).await?;
+        let first = put_loot(h, old, 1_000, 1, 100).await?;
+        let second = put_loot(h, old, 1_000, 2, 104).await?;
+        set_materialized_ago(h, old, 60_000).await?;
+        let stones = [
+            stage.carry(A, 2, STONE, 1).await?,
+            stage.carry(B, 3, STONE, 1).await?,
+        ];
+        let mut memory = stage.stored().await?;
+        let owner = Owner::new(&[A, B]);
+        owner.quiet.set(true);
+
+        let journal = stage.beside_corpse(old).await?;
+        owner.walk(&journal);
+        let (corpse, loot) = stage.kill(&journal, A, 1_001).await?;
+        assert!(loot_now(&journal, B, (old, first), 0)?);
+        assert!(loot_now(&journal, A, (old, second), 1)?);
+        drop_now(&journal, A, (stones[0], None), 2)?;
+        drop_now(&journal, B, (stones[1], None), 3)?;
+        pick_up_now(&journal, B, stones[0], 4)?;
+        stage.same(&memory, "nothing was saved").await?;
+
+        let sessions = [A.save()?, B.save()?];
+        // Time enough for all of them, however slow this computer is.
+        let root = root_with(
+            stage,
+            WriteSettings {
+                group: GroupLimits {
+                    time: MAX_GROUP_TIME,
+                    ..GroupLimits::default()
+                },
+                ..WriteSettings::default()
+            },
+        )
+        .await?;
+        // The authority of one root is refused by another.
+        let seal = stage.h.recovery.seal_current().map_err(debug)?;
+        let own = root.open_character_authority(&seal).await.map_err(debug)?;
+        let saver = Stage {
+            h: stage.h,
+            authority: &own,
+        };
+        let saved = saver.beside_on(&root, &journal, &owner, async {
+            Ok(journal.items_saved(&sessions, &[], soon()).await)
+        });
+        assert!(maybe_lost(true, 1, saved).await?);
+        root.close_test_pools().await;
+        let figures = journal.take_figures().ok_or("the list is on")?;
+        assert_eq!((figures.produced, figures.saved), (8, 8));
+        assert_eq!(figures.groups, 2, "the pickup is the second one");
+        put(&mut memory, corpse, 1, "ground");
+        for item in loot {
+            put(&mut memory, item, 1, "corpse");
+        }
+        put(&mut memory, first, 1, &B.place());
+        put(&mut memory, second, 1, &A.place());
+        put(&mut memory, stones[0], 1, &B.place());
+        put(&mut memory, stones[1], 1, "ground");
+        stage.same(&memory, "the round is saved").await?;
+        for who in [A, B] {
+            stage.same_tree(&journal, who, "the round is saved").await?;
+        }
+        assert_eq!(stage.common_step().await?, owner.step.get());
+        assert_eq!(
+            owner.count(|report| matches!(report, SaveReport::Dropped { .. })),
+            0
+        );
+        Ok(())
     })
 }
 
@@ -2933,6 +3052,126 @@ fn the_custody_check_names_every_broken_item() -> TestResult {
         .map(|(item, finding)| (item, finding.to_owned()));
         expected.sort();
         assert_eq!(stage.findings().await?, expected);
+        Ok(())
+    })
+}
+
+/// A root of its own on the database of `stage`, with several write connections.
+async fn wide_root(stage: &Stage<'_, '_, '_>) -> TestResult<DurabilityRoot> {
+    let writes = WriteSettings {
+        connections: 4,
+        member_lock: true,
+        ..WriteSettings::default()
+    };
+    root_with(stage, writes).await
+}
+
+async fn root_with(stage: &Stage<'_, '_, '_>, writes: WriteSettings) -> TestResult<DurabilityRoot> {
+    let root =
+        DurabilityRoot::connect_test_runtime(&stage.h.database.url)?.with_test_writes(writes)?;
+    root.await_ready().await?;
+    Ok(root)
+}
+
+/// Another writer has the row of `item` until the answer is dropped.
+async fn hold_item(
+    stage: &Stage<'_, '_, '_>,
+    item: [u8; 16],
+) -> TestResult<sqlx::Transaction<'static, sqlx::Postgres>> {
+    let mut held = stage.h.pool.begin().await?;
+    sqlx::query("SELECT 1 FROM game_item_instances WHERE item_instance_id = $1::uuid FOR UPDATE")
+        .bind(uuid_text(item))
+        .execute(&mut *held)
+        .await?;
+    Ok(held)
+}
+
+/// The save of A waits for a row that somebody else has. B shares nothing with it and is saved on
+/// another connection meanwhile.
+#[test]
+fn two_independent_saves_run_on_two_connections_postgres() -> TestResult {
+    run("channel_save_streams", async |stage| {
+        let dropped = stage.carry(A, 2, STONE, 1).await?;
+        let bag = stage.carry(B, 3, BAG, 1).await?;
+        let moved = stage.carry(B, 4, STONE, 1).await?;
+        let mut memory = stage.stored().await?;
+        let (journal, owner) = (journal_of(CHANNEL, RARELY)?, Owner::new(&[]));
+        for who in [A, B] {
+            stage.load(&journal, who).await?;
+        }
+        let root = wide_root(stage).await?;
+        // The authority of one root is refused by another.
+        let seal = stage.h.recovery.seal_current().map_err(debug)?;
+        let own = root.open_character_authority(&seal).await.map_err(debug)?;
+        let saver = Stage {
+            h: stage.h,
+            authority: &own,
+        };
+        let (a, b) = (A.save()?, B.save()?);
+        let held = hold_item(stage, dropped).await?;
+        saver
+            .beside_on(&root, &journal, &owner, async {
+                drop_now(&journal, A, (dropped, None), 0)?;
+                move_now(&journal, B, &into(moved, bag), 1)?;
+                assert!(journal.items_saved(&[b], &[], soon()).await);
+                assert!(!journal.owes_items(b.game_session));
+                assert!(journal.owes_items(a.game_session), "A still waits");
+                held.rollback().await?;
+                assert!(journal.items_saved(&[a], &[], soon()).await);
+                Ok(())
+            })
+            .await?;
+        put(&mut memory, dropped, 1, "ground");
+        stage.same(&memory, "both are saved").await?;
+        stage.same_tree(&journal, B, "both are saved").await?;
+        root.close_test_pools().await;
+        Ok(())
+    })
+}
+
+/// Both loot one corpse. The save of A is on its way and waits. That of B is not sent past it,
+/// although other connections are free, and follows when A is saved.
+#[test]
+fn two_saves_of_one_corpse_keep_their_order_postgres() -> TestResult {
+    run("channel_save_corpse_order", async |stage| {
+        let h = stage.h;
+        let corpse = mint_corpse(h, stage.authority, 1_000, id(A.character)).await?;
+        let first = put_loot(h, corpse, 1_000, 1, 100).await?;
+        let second = put_loot(h, corpse, 1_000, 2, 104).await?;
+        set_materialized_ago(h, corpse, 60_000).await?;
+        let mut memory = stage.stored().await?;
+        let journal = stage.beside_corpse(corpse).await?;
+        let owner = Owner::new(&[]);
+        let root = wide_root(stage).await?;
+        // The authority of one root is refused by another.
+        let seal = stage.h.recovery.seal_current().map_err(debug)?;
+        let own = root.open_character_authority(&seal).await.map_err(debug)?;
+        let saver = Stage {
+            h: stage.h,
+            authority: &own,
+        };
+        let (a, b) = (A.save()?, B.save()?);
+        let held = hold_item(stage, first).await?;
+        saver
+            .beside_on(&root, &journal, &owner, async {
+                assert!(loot_now(&journal, A, (corpse, first), 0)?);
+                journal.save_early();
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                assert!(loot_now(&journal, B, (corpse, second), 1)?);
+                journal.save_early();
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                assert!(journal.owes_items(a.game_session));
+                assert!(journal.owes_items(b.game_session), "B waits behind A");
+                stage.same(&memory, "nothing is saved").await?;
+                held.rollback().await?;
+                assert!(journal.items_saved(&[a, b], &[], soon()).await);
+                Ok(())
+            })
+            .await?;
+        put(&mut memory, first, 1, &A.place());
+        put(&mut memory, second, 1, &B.place());
+        stage.same(&memory, "both are saved").await?;
+        root.close_test_pools().await;
         Ok(())
     })
 }

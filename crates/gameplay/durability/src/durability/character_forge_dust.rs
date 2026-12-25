@@ -37,7 +37,9 @@ pub struct ForgeResolvedItems {
 
 use crate::durability::db::commit_semantic_read;
 use super::DurabilityError;
-use super::character_progression::{CurrentCharacterGameplayFence, uuid_text};
+use super::character_progression::{
+    CurrentCharacterGameplayFence, observe_item_only_fence, uuid_text,
+};
 use super::item_mint_audit::check_uuid_v7;
 use crate::domain::CharacterId;
 use crate::domain::forge_dust::{DustLimit, ForgeDustBalance, ForgeDustError};
@@ -958,6 +960,19 @@ async fn lock_dust_limit_current(
         .bind(world.as_slice()).bind(channel.as_slice()).execute(&mut **tx).await?;
     character_item_fence_is_current(tx, node, fence, command, fence.character_id, world, channel)
         .await
+}
+
+/// The same fence as of a read-only snapshot: it takes no lock, so it may decide no write.
+async fn observe_dust_limit_current(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+) -> NativeResult<bool> {
+    if command.game_session_id() != fence.game_session_id || scope_of(fence).is_err() {
+        return Ok(false);
+    }
+    Ok(observe_item_only_fence(tx, fence, node).await?.is_ok())
 }
 
 async fn current_dust_limit_content(

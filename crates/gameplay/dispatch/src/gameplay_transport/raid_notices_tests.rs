@@ -226,7 +226,7 @@ fn raid_notice_capacity_is_atomic_and_disconnect_releases_recipient_queue() -> T
 #[test]
 fn raid_notice_recipient_bound_matches_listener_and_reuses_departed_entries() -> TestResult {
     let hub = ServerMessageHub::default();
-    for index in 0..MAX_RECIPIENTS {
+    for index in 0..ChannelPlayerLimit::DEFAULT.get() {
         assert!(hub.join(session(u16::try_from(index)?)?, 1));
     }
     assert!(!hub.join(session(256)?, 1));
@@ -236,6 +236,19 @@ fn raid_notice_recipient_bound_matches_listener_and_reuses_departed_entries() ->
     hub.forget(session(0)?);
     assert!(hub.join(session(256)?, 1));
     assert!(!hub.join(session(257)?, 0));
+    Ok(())
+}
+
+#[test]
+fn x7a_limit_sizes_the_notice_recipients() -> TestResult {
+    for players in [1, 300, ChannelPlayerLimit::MAX] {
+        let limit = ChannelPlayerLimit::new(players).ok_or("limit")?;
+        let hub = ServerMessageHub::for_players(limit);
+        for index in 0..players {
+            assert!(hub.join(session(u16::try_from(index)?)?, 1), "{index}");
+        }
+        assert!(!hub.join(session(u16::try_from(players)?)?, 1));
+    }
     Ok(())
 }
 

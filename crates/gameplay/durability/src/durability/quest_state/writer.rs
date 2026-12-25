@@ -181,18 +181,32 @@ impl DurabilityRoot {
 
     /// Sample the same transaction timestamp used by quest elapsed-time predicates.
     pub async fn read_quest_clock(&self) -> StoredResult<i64> {
-        let root = self.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    let now = root.quest_transaction_seconds(&mut tx).await?;
-                    super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(now)
+        if !self.has_read_connections() {
+            let root = self.clone();
+            return self
+                .issue_semantic_pass_in_turn()
+                .await?
+                .run(move |holder, deadline| {
+                    Box::pin(async move {
+                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                        let now = root.quest_transaction_seconds(&mut tx).await?;
+                        super::super::db::commit_semantic_read(tx, deadline).await?;
+                        Ok(now)
+                    })
                 })
+                .await;
+        }
+        let mut root = self.clone();
+        self.run_pooled_read(&mut root, |connection, deadline, root| {
+            Box::pin(async move {
+                let mut tx =
+                    super::super::db::begin_observation_transaction(connection, deadline).await?;
+                let now = root.quest_transaction_seconds(&mut tx).await?;
+                super::super::db::commit_semantic_read(tx, deadline).await?;
+                Ok(now)
             })
-            .await
+        })
+        .await
     }
 
     async fn quest_transaction_seconds(

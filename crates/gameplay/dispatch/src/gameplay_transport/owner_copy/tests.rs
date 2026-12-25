@@ -13,6 +13,8 @@ use crate::durability::spell_items_abi::{QualifiedItemDefinition, SpellFieldClas
 use crate::foundation::{ChannelId, CommandId, CommandRef, ConnectionGeneration, WorldId};
 use oteryn_protocol_oteryn::guild_emblem::Emblem;
 
+#[path = "caster_reads_tests.rs"]
+mod caster_reads_tests;
 #[path = "shots_tests.rs"]
 mod shots_tests;
 #[path = "unsaved_worn_tests.rs"]
@@ -1032,6 +1034,11 @@ async fn an_unproven_channel_still_knows_its_own_equipment_changes() {
 
 /// Keeps what a stored cast of `tag` read, as the cast itself does after its COMMIT.
 fn keep_cast(copies: &OwnerCopies, tag: u8, unskulled: Option<bool>) {
+    keep_cast_of(copies, copies.note(session(tag)), tag, unskulled);
+}
+
+/// As [`keep_cast`], for a read that began at `note`.
+fn keep_cast_of(copies: &OwnerCopies, note: Note, tag: u8, unskulled: Option<bool>) {
     let fence = fence(tag, 1).item_fence();
     let read = OwnedCastRead::for_test(RawCastDurableFacts {
         learned: std::collections::BTreeSet::new(),
@@ -1043,7 +1050,6 @@ fn keep_cast(copies: &OwnerCopies, tag: u8, unskulled: Option<bool>) {
         command: CommandRef::new(session(tag), CommandId::new(1).expect("command")),
         fence,
     });
-    let note = copies.note(session(tag));
     copies.install_cast(
         note,
         read,

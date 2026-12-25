@@ -21,10 +21,10 @@ evaluate stored skull	crates/gameplay/durability/src/durability/pvp_skull_storag
 grizzly boss pass	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:27	Needs two Grizzly lifecycle phases with independently observable results.
 grizzly entry units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:97	Needs two entry attempts with retained native and durable entry proofs.
 grizzly return units	crates/gameplay/dispatch/src/gameplay_transport/grizzly_boss/cleanup.rs:49	Needs two return attempts and distinct successor placement receipts.
-market projection by	crates/gameplay/durability/src/durability/market/projection.rs:36	Reads a request-scoped market projection. Needs a composed pagination case.
+market projection by	crates/gameplay/durability/src/durability/market/projection.rs:35	Reads a request-scoped market projection. Needs a composed pagination case.
 monster turn facts	crates/gameplay/dispatch/src/gameplay_transport/monster_profile_cycle/memory_turn.rs:143	Refreshes one copy for one room and takes no queued rows. Needs a failed refresh followed by a successful one.
 Platform stream transport	crates/gameplay/social/src/platform_streams.rs:846	Needs a scripted signed Platform stream spanning a refusal and a later page.
-produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:541	Builds a single Forge output plan. No separate queued consumer drives this function.
+produce	crates/gameplay/durability/src/durability/item_forge_live/inventory.rs:552	Builds a single Forge output plan. No separate queued consumer drives this function.
 publish activity raid presence	crates/gameplay/dispatch/src/gameplay_transport/gameplay_idle_presence.rs:226	Needs two activity owners and a durable publication observer.
 read bazaar audit	crates/gameplay/durability/src/durability/bazaar/audit.rs:41	Needs two retained audit envelopes and a production acknowledgement consumer.
 read extra sources	crates/gameplay/durability/src/durability/highscore_snapshot.rs:619	Needs eligible and refused supplementary source records in one snapshot cut.

@@ -38,6 +38,7 @@ fn inventory() -> crate::durability::item_use::ItemUseInventory {
         keys: vec![],
         fluids: Default::default(),
         bound: Default::default(),
+        torches: Default::default(),
         backpack: Some(CharacterBackpack {
             backpack: item(5, "oteryn:item.tibia.i2854"),
             entries: vec![BackpackEntry {

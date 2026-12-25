@@ -109,6 +109,24 @@ pub(super) async fn current(
     Ok(true)
 }
 
+/// [`current`] for a look: the session's custody of this House and its access, without a lock.
+async fn observed_current(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    context: &HouseActionContext,
+) -> LoopResult<bool> {
+    use super::super::house_hireling::fence::{observe_house_access, observe_house_custody_fence};
+    let fence = context.fence();
+    let Some(origin) = origin_channel(tx, &fence).await? else {
+        return Ok(false);
+    };
+    let house = observe_house_custody_fence(tx, node, &fence, origin).await?;
+    Ok(house.as_ref() == Some(context.house())
+        && observe_house_access(tx, context.house(), fence.character_id)
+            .await?
+            .is_some())
+}
+
 pub(super) fn receipt_matches(
     row: &sqlx::postgres::PgRow,
     context: &HouseActionContext,
@@ -445,33 +463,29 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let context = context.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+        self.run_look_in_turn(record, move |tx| Box::pin(async move {
             let read: LoopResult<Option<LoopContainer>> = async {
-                assert_recovery_fence(&mut tx,&record).await?;
-                if !current(&mut tx,&node,&context).await? { return Ok(None); }
-                let Some(path) = path(&mut tx,&context,container).await? else { return Ok(None) };
+                if !observed_current(tx,&node,&context).await? { return Ok(None); }
+                let Some(path) = path(tx,&context,container).await? else { return Ok(None) };
                 if !(0..=ITEM_LOOP_DEPTH_MAX).contains(&path.depth)
-                    || lock_live_item(&mut tx,path.root,*context.house().world_id().as_bytes()).await?.is_none() { return Ok(None); }
-                let Some((definition,quantity,_)) = lock_live_item(&mut tx,container,*context.house().world_id().as_bytes()).await?
+                    || live_item(tx,path.root,*context.house().world_id().as_bytes(),false).await?.is_none() { return Ok(None); }
+                let Some((definition,quantity,_)) = live_item(tx,container,*context.house().world_id().as_bytes(),false).await?
                 else { return Ok(None) };
                 if quantity != 1 { return Ok(None); }
                 let parent: Option<String> = sqlx::query_scalar("SELECT parent_item_instance_id::text FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid")
-                    .bind(container.as_slice()).fetch_optional(&mut *tx).await?;
-                let entries = load_nested_entries_with_limit(&mut tx,container,capacity_limit).await?;
-                let fluids = super::super::item_transfer::load_fluids(&mut tx,&entries).await?;
-                let capacity_override = rotated_drawer_capacity(&mut tx,container,&definition).await?;
+                    .bind(container.as_slice()).fetch_optional(&mut **tx).await?;
+                let entries = load_nested_entries_with_limit(tx,container,capacity_limit).await?;
+                let fluids = super::super::item_transfer::load_fluids(tx,&entries).await?;
+                let capacity_override = rotated_drawer_capacity(tx,container,&definition).await?;
                 Ok(Some(LoopContainer { container: InventoryItem {item_instance_id:container,definition,quantity},
                     parent: parent.as_deref().map(uuid_text).transpose()?,entries,fluids,capacity_override }))
             }.await;
-            let result = match read {
-                Ok(value) => value,
-                Err(LoopError::Durability(error)) => return Err(error),
-                Err(LoopError::Database(error)) => return Err(error.into()),
-                Err(LoopError::Refused(_)) => None,
-            };
-            super::super::db::commit_semantic_read(tx,deadline).await?;
-            Ok(result)
+            match read {
+                Ok(value) => Ok(value),
+                Err(LoopError::Durability(error)) => Err(error),
+                Err(LoopError::Database(error)) => Err(error.into()),
+                Err(LoopError::Refused(_)) => Ok(None),
+            }
         })).await
     }
 }

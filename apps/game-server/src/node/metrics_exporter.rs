@@ -14,6 +14,12 @@
 //! including reconnect grace. Pool wait is the oldest active checkout wait.
 //! The aggregate queue depth counts the holder and Platform enforcement queues.
 //! Error rate averages over the last ten one-second buckets.
+//!
+//! The endpoint also turns on the measurement of the Channel runtime lock and of the gameplay
+//! listener. `runtime_lock_wait_*` and `runtime_lock_hold_*` (by `caller`) and `listener_poll_*`
+//! are the count, the p50, p99 and highest time and the sum of all times, in microseconds, of
+//! the last finished window of about ten seconds; `runtime_load_window_ms` is its length. The
+//! node writes the same figures in one `runtime_load` line at the end of each window.
 
 use super::metrics_http::{self, Snapshot};
 use crate::{
@@ -52,6 +58,7 @@ impl ExporterTask {
         (world, channel): (WorldId, ChannelId),
         enforcement_queue: impl Fn() -> usize + Send + 'static,
     ) -> Self {
+        crate::gameplay_transport::node_metrics::measure_load();
         let (stop, stopped) = oneshot::channel();
         let task = oteryn_task_supervisor::spawn_lifecycle_supervised(
             "node.metrics_exporter",
@@ -64,7 +71,7 @@ impl ExporterTask {
                         .try_lock()
                         .ok()
                         .and_then(|runtime| runtime.current_player_session_count().ok());
-                    Snapshot {
+                    let mut body = Snapshot {
                         world_id: &world_id,
                         channel_id: &channel_id,
                         tick_time: crate::gameplay_transport::node_metrics::last_channel_tick_time(
@@ -74,7 +81,9 @@ impl ExporterTask {
                         enforcement_queue: enforcement_queue(),
                         error_rate: error_rate(),
                     }
-                    .render(Registry::global())
+                    .render(Registry::global());
+                    body.push_str(&crate::gameplay_transport::node_metrics::render_load());
+                    body
                 };
                 if let Err(error) = metrics_http::serve(listener, render, async {
                     let _ = stopped.await;

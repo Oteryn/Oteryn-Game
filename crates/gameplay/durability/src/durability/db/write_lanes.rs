@@ -8,8 +8,10 @@
 //! running group only while no ordinary pass waits in front of it.
 //!
 //! Lane 0 takes only passes whose player waits for the commit. Background saves have the other
-//! lanes, one lane per scope, so the saves of one scope run in the order in which they were
-//! issued. With one write connection there are no lanes and every pass runs on the holder.
+//! lanes, one lane per stream of save numbers, so the saves of one stream run in the order in
+//! which they were issued. With one write connection there are no lanes and every pass runs on
+//! the holder. A pass with owners is a shared one there too, for the sake of the other processes
+//! on this database (see [`super::pass_locks`]).
 use super::pass_locks::{PassKey, PassKeys};
 use super::slot_fence;
 use super::{
@@ -17,9 +19,11 @@ use super::{
     HOLDER_RELEASE_FLOOR, HOLDER_RETURN_POLL, IssuedSemanticPass, PassBudget, PassOwner,
     ROOT_RECOVERY_WINDOW, ROOT_TOTAL_RESIDENT_BYTES, RootRuntime, Site, holder_deadline,
     holder_queue, holder_recovery, holder_wait_forbidden, note_checkout_refusal, note_holder_use,
-    note_undone_pass, pass_issuance_deadline, read_pool,
+    note_undone_pass, pass_issuance_deadline, read_pool, write_figures,
 };
-use crate::durability::{DurabilityError, HolderBusy, SqlxFailureClass};
+use crate::durability::{
+    CheckoutOutcome, CheckoutResult, DurabilityError, HolderBusy, SqlxFailureClass,
+};
 use sqlx::pool::{PoolConnection, PoolConnectionReturnDisposition};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres};
@@ -31,7 +35,7 @@ use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 
 /// The most write connections one root may be configured with.
-pub const MAX_WRITE_CONNECTIONS: u32 = 8;
+pub const MAX_WRITE_CONNECTIONS: u32 = 64;
 
 /// Who waits for the commit of a shared pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,8 +43,9 @@ pub(in crate::durability) enum LaneUse {
     /// A player's action that is answered only after its commit.
     CommitFirst,
     /// A save of what memory already holds. It selects the connection only, never the order:
-    /// the save waits for the group in arrival order like every other foreground owner.
-    Background,
+    /// the save waits for the group in arrival order like every other foreground owner. All saves
+    /// with the same `home` use one lane, whoever is in them.
+    Background { home: u64 },
 }
 
 struct Lane {
@@ -121,7 +126,10 @@ impl WriteLanes {
 
     /// The lane that the passes of these owners share. Lane 0 is never the answer.
     fn home(&self, keys: &PassKeys, usage: LaneUse) -> usize {
-        let owner = keys.home(usage == LaneUse::Background);
+        let owner = match usage {
+            LaneUse::Background { home } => home,
+            LaneUse::CommitFirst => keys.home(),
+        };
         let lanes = self.lanes.len().saturating_sub(1).max(1);
         let lanes = u64::try_from(lanes).unwrap_or(1);
         1 + usize::try_from(owner % lanes).unwrap_or(0)
@@ -145,6 +153,13 @@ impl WriteLanes {
             }
         }
         self.changed.notify_waiters();
+    }
+
+    /// The pools that are open.
+    pub(super) fn pools(&self) -> impl Iterator<Item = &PgPool> {
+        self.lanes
+            .iter()
+            .filter_map(|lane| lane.pool.get().and_then(Option::as_ref))
     }
 
     /// Close the pools and keep a late pass from opening one that teardown missed.
@@ -204,10 +219,6 @@ pub(super) struct LanePass {
 }
 
 impl LanePass {
-    pub(super) fn keys(&self) -> PassKeys {
-        self.keys.clone()
-    }
-
     /// The pass ended without the answer of the server: its owners wait from now on.
     pub(super) fn unsettled(&self) {
         if !self.lost.swap(true, Ordering::AcqRel) {
@@ -280,28 +291,32 @@ impl DurabilityRoot {
         !self.write_lanes.is_empty()
     }
 
-    /// PostgreSQL ended this pass to break a deadlock with another connection. It changed
-    /// nothing, so its owner repeats it as if no connection had been free. With one write
-    /// connection the error stays what it was.
+    /// How many background saves of one scope may run at once: one for each lane that is not
+    /// kept for waiting players.
+    pub(in crate::durability) fn save_streams(&self) -> usize {
+        self.write_lanes.lanes.len().saturating_sub(1).max(1)
+    }
+
+    /// PostgreSQL ended this shared pass to break a deadlock with another connection, of this
+    /// process or of another one. It changed nothing, so its owner repeats it as if no connection
+    /// had been free.
     pub(in crate::durability) fn busy_after_deadlock<T>(
         &self,
         result: Result<T, DurabilityError>,
     ) -> Result<T, DurabilityError> {
-        if self.write_lanes.is_empty()
-            || !matches!(
-                result,
-                Err(DurabilityError::Database(SqlxFailureClass::Deadlock))
-            )
-        {
+        if !matches!(
+            result,
+            Err(DurabilityError::Database(SqlxFailureClass::Deadlock))
+        ) {
             return result;
         }
         note_undone_pass();
         Err(lane_busy())
     }
 
-    /// Issue the pass of `keys`. With one write connection it is the ordinary pass, refused at
-    /// once when the holder is busy. With several, it waits for its owners, a lane and the
-    /// group, except where the caller holds a lock that forbids a wait.
+    /// Issue the pass of `keys`. With one write connection it takes the holder like an ordinary
+    /// pass, refused at once when that is busy. With several, it waits for its owners, a lane and
+    /// the group, except where the caller holds a lock that forbids a wait.
     ///
     /// The pass has to name the account and the character of every row that it locks or writes
     /// and that another shared pass can write too.
@@ -313,10 +328,27 @@ impl DurabilityRoot {
         let caller = std::panic::Location::caller();
         async move {
             if self.write_lanes.is_empty() {
-                return self.try_issue_semantic_pass_at(caller);
+                let pass = self.try_issue_semantic_pass_at(caller)?;
+                return Ok(pass.of_owners(keys));
             }
             Box::pin(self.issue_lane_pass(keys, LaneUse::CommitFirst, None, caller)).await
         }
+    }
+
+    /// A pass of `keys` beside others that waits for its place until `turn` at the most. The
+    /// turn bounds the wait only; the pass keeps its ordinary budget.
+    pub(super) async fn issue_lane_pass_in_turn(
+        &self,
+        keys: PassKeys,
+        turn: Instant,
+        caller: Site,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        let issued = self.issue_lane_pass(keys, LaneUse::CommitFirst, None, caller);
+        // A pass that is not issued yet has nothing in the database: its lane and its place in
+        // the group go back when it is dropped.
+        tokio::time::timeout_at(turn, issued)
+            .await
+            .unwrap_or_else(|_| Err(lane_busy()))
     }
 
     /// [`Self::issue_owned_pass`] under a caller's own deadline. It waits for the holder too.
@@ -330,11 +362,80 @@ impl DurabilityRoot {
         let caller = std::panic::Location::caller();
         async move {
             if self.write_lanes.is_empty() {
-                return self
+                let pass = self
                     .issue_ready_semantic_pass_at(caller, Some(deadline), None, None)
-                    .await;
+                    .await?;
+                return Ok(pass.of_owners(keys));
             }
             Box::pin(self.issue_lane_pass(keys, usage, Some(deadline), caller)).await
+        }
+    }
+
+    /// [`Self::issue_owned_pass_by`] for a caller that has the spell lane. It never waits: neither
+    /// for a pass of others nor for a connection that is not open yet.
+    pub(in crate::durability) async fn try_issue_owned_pass_by(
+        &self,
+        keys: PassKeys,
+        usage: LaneUse,
+        deadline: Instant,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
+        if self.write_lanes.is_empty() {
+            return Ok(self.try_issue_semantic_pass_by(deadline)?.of_owners(keys));
+        }
+        let caller = std::panic::Location::caller();
+        Box::pin(self.issue_lane_pass(keys, usage, Some(deadline), caller)).await
+    }
+
+    /// The pass of an action between `players`, for a caller that has the spell lane: refused at
+    /// once when it cannot start, like [`Self::checkout_semantic_pass`].
+    ///
+    /// It has the locks of all its players before it reads a row, taken in one order. So it can
+    /// lock their Character roots, equipment and PvP rows in any order: the pass that would take
+    /// them the other way round, in this process or in another one, names one of them too and
+    /// waits before its first row.
+    #[track_caller]
+    pub fn checkout_players_pass(
+        &self,
+        players: &[[u8; 16]],
+    ) -> impl Future<Output = CheckoutResult<IssuedSemanticPass>> {
+        let caller = std::panic::Location::caller();
+        let keys = PassKeys::new(players.iter().copied().map(PassKey::Character));
+        async move {
+            if self.write_lanes.is_empty() {
+                let pass = self.checkout_semantic_pass_at(caller).checkout_outcome();
+                return CheckoutResult::from_outcome(match pass {
+                    CheckoutOutcome::Acquired(pass) => {
+                        CheckoutOutcome::Acquired(pass.of_owners(keys))
+                    }
+                    refused => refused,
+                });
+            }
+            let _no_wait = holder_queue::NoHolderWait::enter();
+            let pass = self.issue_lane_pass(keys, LaneUse::CommitFirst, None, caller);
+            CheckoutResult::classify(Box::pin(pass).await)
+        }
+    }
+
+    /// Wait until the lane that these saves use is free, and open its connection if it is closed.
+    /// A save that has the spell lane waits for neither. Its place in the queue is that of a pass
+    /// that runs beside others.
+    pub(in crate::durability) async fn open_save_lane(
+        &self,
+        keys: &PassKeys,
+        usage: LaneUse,
+        deadline: Instant,
+    ) {
+        if self.write_lanes.is_empty() {
+            return;
+        }
+        if let Ok(mut queue) = self.holder_queue.lock() {
+            queue.mark_shared(holder_queue::current_owner());
+        }
+        let Ok((lane, _turn)) = self.take_lane(keys, usage, deadline).await else {
+            return;
+        };
+        if let Ok(pool) = self.lane_pool(lane) {
+            let _ = tokio::time::timeout_at(deadline, pool.acquire()).await;
         }
     }
 
@@ -354,6 +455,7 @@ impl DurabilityRoot {
         if budget.is_some_and(|budget| budget <= now) {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
+        let waiting = write_figures::Waiting::begin();
         loop {
             self.wait_unblocked(&keys, deadline).await?;
             let (lane, turn) = self.take_lane(&keys, usage, deadline).await?;
@@ -363,14 +465,21 @@ impl DurabilityRoot {
                 continue;
             }
             let pool = self.lane_pool(lane)?;
-            let mut holder = match tokio::time::timeout_at(deadline, pool.acquire()).await {
+            let opened = async {
+                // A save under the spell lane comes back when `open_save_lane` has opened it.
+                if holder_wait_forbidden() && matches!(usage, LaneUse::Background { .. }) {
+                    return pool.try_acquire().ok_or(sqlx::Error::PoolTimedOut);
+                }
+                pool.acquire().await
+            };
+            let mut holder = match tokio::time::timeout_at(deadline, opened).await {
                 Ok(Ok(connection)) => connection,
                 Ok(Err(sqlx::Error::PoolTimedOut)) | Err(_) => return Err(lane_busy()),
                 Ok(Err(error)) => return Err(error.into()),
             };
             let pass = Arc::new(LanePass {
                 lanes: Arc::clone(&self.write_lanes),
-                keys,
+                keys: keys.clone(),
                 lost: AtomicBool::new(false),
             });
             let checkout = LaneCheckout {
@@ -386,6 +495,7 @@ impl DurabilityRoot {
                 pass: self.pass_deadline(),
                 end: budget,
             };
+            waiting.served();
             return Ok(IssuedSemanticPass {
                 runtime: self.runtime.clone(),
                 recovery: Arc::clone(&self.recovery),
@@ -393,6 +503,7 @@ impl DurabilityRoot {
                 deadline: budget.deadline(),
                 budget,
                 owner: PassOwner::new(caller, std::time::Instant::now()),
+                keys: Some(keys),
                 lane: Some(pass),
             });
         }
@@ -432,7 +543,7 @@ impl DurabilityRoot {
             return Ok((home, turn));
         }
         let lane = match usage {
-            LaneUse::Background => home,
+            LaneUse::Background { .. } => home,
             LaneUse::CommitFirst => lanes.first().ok_or(DurabilityError::RootNotReady)?,
         };
         let turn = Arc::clone(&lane.turn);
@@ -618,21 +729,55 @@ mod tests {
             settings(0, true),
             settings(2, false),
             settings(MAX_WRITE_CONNECTIONS + 1, true),
+            WriteSettings {
+                runtime_threads: super::super::MAX_RUNTIME_THREADS + 1,
+                ..WriteSettings::default()
+            },
         ] {
             assert!(refused.check().is_err(), "{refused:?}");
         }
     }
 
     #[test]
-    fn saves_of_a_scope_have_one_lane_and_never_the_one_of_waiting_players() {
+    fn the_database_tasks_have_one_thread_for_each_core_up_to_four_unless_told() {
+        let workers = super::super::runtime_workers;
+        assert_eq!(
+            [0, 1, 2, 4, 32].map(|cores| workers(0, cores)),
+            [1, 1, 2, 4, 4]
+        );
+        assert_eq!([1, 6, 64].map(|threads| workers(threads, 2)), [1, 6, 64]);
+    }
+
+    /// A scope has a stream of save numbers for each lane that saves may use.
+    #[test]
+    fn every_background_lane_has_a_stream() {
+        let lanes = WriteLanes::new(MAX_WRITE_CONNECTIONS).lanes.len();
+        assert_eq!(crate::durability::channel_batch::SAVE_STREAMS, lanes - 1);
+    }
+
+    #[test]
+    fn saves_of_a_stream_have_one_lane_and_never_the_one_of_waiting_players() {
         for connections in 2..=MAX_WRITE_CONNECTIONS {
             let lanes = WriteLanes::new(connections);
+            let streams = u64::from(connections - 1);
             for world in 0..50 {
-                let home = lanes.home(&scoped(world, 1), LaneUse::Background);
-                assert_ne!(home, 0);
-                assert!(home < lanes.lanes.len());
-                // Whoever else is in the save, the lane is the one of its scope.
-                assert_eq!(home, lanes.home(&scoped(world, 2), LaneUse::Background));
+                let mut used = std::collections::BTreeSet::new();
+                for stream in 0..streams {
+                    let save = LaneUse::Background {
+                        home: 1_000 * u64::from(world) + stream,
+                    };
+                    let home = lanes.home(&keys(1), save);
+                    assert_ne!(home, 0);
+                    assert!(home < lanes.lanes.len());
+                    // Whoever is in the save, the lane is the one of its stream.
+                    assert_eq!(home, lanes.home(&keys(2), save));
+                    used.insert(home);
+                }
+                assert_eq!(
+                    used.len(),
+                    lanes.lanes.len() - 1,
+                    "no two streams share one"
+                );
                 let player = lanes.home(&scoped(world, 7), LaneUse::CommitFirst);
                 assert_eq!(player, lanes.home(&keys(7), LaneUse::CommitFirst));
             }

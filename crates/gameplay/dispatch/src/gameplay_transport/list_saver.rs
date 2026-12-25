@@ -4,6 +4,7 @@ use super::channel_journal::{
     ChannelJournal, ChannelOwner, RunEnd, SaveReport, SavedCredits, Timing,
 };
 use super::{ComposedFreshAdmission, operator_event};
+use crate::durability::WriteCounts;
 use crate::durability::channel_batch::{ChannelStore, DurableChannelStore};
 use crate::durability::cyclopedia_tracker::TrackerKind;
 use crate::foundation::RuntimeScopeRefV1;
@@ -27,8 +28,11 @@ const POSITIONS_WITHIN: Duration = Duration::from_secs(1);
 /// reach are taken in a later round.
 const TRAINING_WITHIN: Duration = Duration::from_secs(1);
 
-/// From one line about ordinary saves to the next.
-const LINE_EVERY: Duration = Duration::from_secs(60);
+/// As [`POSITIONS_WITHIN`], for the time that worn items were used up.
+const WEAR_WITHIN: Duration = Duration::from_secs(1);
+
+/// From one line about the saves to the next. Without play there is none.
+const LINE_EVERY: Duration = Duration::from_secs(10);
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Make the list of this Channel, before the first session enters. Without `on` there is none,
@@ -49,6 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let timing = Timing {
             stop: LIST_SAVED_AT_STOP,
+            group_items: self.root.group_limits().items,
             ..Timing::default()
         };
         let journal = ChannelJournal::new(on, scope, generation, None, timing);
@@ -76,6 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let owner = ListOwner {
             owner: self,
             log: Mutex::new(Log::new(Instant::now())),
+            writes: Mutex::new(self.root.write_figures().counts),
         };
         let end = journal
             .run(store, &owner, &self.revision_sequencer, stop)
@@ -90,6 +96,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 struct ListOwner<'o, 'a, 'f, 's> {
     owner: &'o ComposedFreshAdmission<'a, 'f, 's>,
     log: Mutex<Log>,
+    /// The counts of the write connections in the last line.
+    writes: Mutex<WriteCounts>,
 }
 
 impl ListOwner<'_, '_, '_, '_> {
@@ -128,6 +136,10 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
         {
             operator_event("event=channel_save_training_late");
         }
+        let wear = self.owner.record_everybody_s_wear(journal);
+        if tokio::time::timeout(WEAR_WITHIN, wear).await.is_err() {
+            operator_event("event=channel_save_wear_late");
+        }
     }
 
     fn report(&self, report: SaveReport) {
@@ -135,35 +147,74 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
             self.show_saved_credits();
         }
         let Ok(mut log) = self.log.lock() else { return };
-        let (alarm, summary) = log.note(&report, Instant::now());
+        let (alarm, due) = log.note(&report, Instant::now());
         drop(log);
         if let Some(alarm) = alarm {
             operator_event(&alarm);
         }
-        if let Some(summary) = summary {
+        let journal = self.owner.states.journal.get().filter(|_| due);
+        if let Some(figures) = journal.and_then(|journal| journal.take_figures()) {
+            let connections = self.owner.root.write_figures();
+            let writes = self.writes.lock().map_or_else(
+                |_| WriteCounts::default(),
+                |mut last| {
+                    let new = connections.counts.since(&last);
+                    *last = connections.counts;
+                    new
+                },
+            );
+            let window = u64::try_from(figures.since.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let millis = |time: Duration| {
+                FieldValue::U64(u64::try_from(time.as_millis()).unwrap_or(u64::MAX))
+            };
+            let micros = |time: Duration| {
+                FieldValue::U64(u64::try_from(time.as_micros()).unwrap_or(u64::MAX))
+            };
             oteryn_error_codes::emit(
                 "oteryn-game-server",
                 &Line::new(Level::Info, "gameplay_transport", "channel_saves")
-                    .field("saves", FieldValue::U64(summary.saves))
-                    .field("entries", FieldValue::U64(summary.entries))
-                    .field("slowest_ms", FieldValue::U64(summary.slowest_ms)),
+                    .field("window_ms", FieldValue::U64(window))
+                    .field("produced", FieldValue::U64(figures.produced))
+                    .field("saved", FieldValue::U64(figures.saved))
+                    .field("groups", FieldValue::U64(figures.groups))
+                    .field(
+                        "mean_group_tenths",
+                        FieldValue::U64(figures.mean_group_tenths()),
+                    )
+                    .field("lag_p50_ms", millis(figures.lag.percentile(50)))
+                    .field("lag_p99_ms", millis(figures.lag.percentile(99)))
+                    .field("oldest_unsaved_ms", millis(figures.oldest))
+                    .field(
+                        "transaction_p50_us",
+                        micros(figures.transaction.percentile(50)),
+                    )
+                    .field(
+                        "transaction_p99_us",
+                        micros(figures.transaction.percentile(99)),
+                    )
+                    .field("connections_in_use", FieldValue::U64(connections.in_use))
+                    .field("connections_idle", FieldValue::U64(connections.idle))
+                    .field("connections_waiting", FieldValue::U64(connections.waiting))
+                    .field("connection_wait_p50_us", micros(writes.wait.percentile(50)))
+                    .field("connection_wait_p99_us", micros(writes.wait.percentile(99)))
+                    .field(
+                        "commits_per_s_tenths",
+                        FieldValue::U64(writes.commits.saturating_mul(10_000) / window.max(1)),
+                    )
+                    .field("lock_waits", FieldValue::U64(writes.lock_waits))
+                    .field("deadlocks", FieldValue::U64(writes.deadlocks))
+                    .field(
+                        "serialization_failures",
+                        FieldValue::U64(writes.serialization_failures),
+                    ),
             );
         }
     }
 }
 
-/// The ordinary saves since the last line.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-struct Summary {
-    saves: u64,
-    entries: u64,
-    slowest_ms: u64,
-}
-
 /// What was said already. A failed save is sent again ten times in a second, and that is one line.
 struct Log {
     since: Instant,
-    summary: Summary,
     failing: bool,
 }
 
@@ -171,19 +222,14 @@ impl Log {
     fn new(now: Instant) -> Self {
         Self {
             since: now,
-            summary: Summary::default(),
             failing: false,
         }
     }
 
-    /// The line that an operator has to see now, and the summary when it is due.
-    fn note(&mut self, report: &SaveReport, now: Instant) -> (Option<String>, Option<Summary>) {
+    /// The line that an operator has to see now, and whether the figures are due.
+    fn note(&mut self, report: &SaveReport, now: Instant) -> (Option<String>, bool) {
         let alarm = match report {
-            SaveReport::Saved { entries, took, .. } => {
-                let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
-                self.summary.saves += 1;
-                self.summary.entries += u64::try_from(*entries).unwrap_or(u64::MAX);
-                self.summary.slowest_ms = self.summary.slowest_ms.max(took);
+            SaveReport::Saved { .. } => {
                 std::mem::take(&mut self.failing).then(|| "event=channel_save_resumed".into())
             }
             SaveReport::Again { unsaved } => (!std::mem::replace(&mut self.failing, true))
@@ -206,12 +252,11 @@ impl Log {
             )),
             SaveReport::LostRight => Some("event=channel_save_right_lost".into()),
         };
-        let due = self.summary.saves > 0 && now.saturating_duration_since(self.since) >= LINE_EVERY;
-        let summary = due.then(|| {
+        let due = now.saturating_duration_since(self.since) >= LINE_EVERY;
+        if due {
             self.since = now;
-            std::mem::take(&mut self.summary)
-        });
-        (alarm, summary)
+        }
+        (alarm, due)
     }
 }
 
@@ -230,7 +275,7 @@ mod tests {
     }
 
     /// An outage is two lines however often the save is sent, dropped play is never silent, and
-    /// ordinary saves are one line in a minute.
+    /// the figures are one line in ten seconds, also while nothing can be saved.
     #[tokio::test(start_paused = true)]
     async fn the_log_says_each_thing_once() {
         let start = Instant::now();
@@ -241,13 +286,13 @@ mod tests {
             Some("event=channel_save_failing unsaved=7")
         );
         for _ in 0..50 {
-            assert_eq!(log.note(&again, start), (None, None));
+            assert_eq!(log.note(&again, start), (None, false));
         }
         assert_eq!(
             log.note(&saved(40), start),
-            (Some("event=channel_save_resumed".into()), None)
+            (Some("event=channel_save_resumed".into()), false)
         );
-        assert_eq!(log.note(&saved(90), start), (None, None));
+        assert_eq!(log.note(&saved(90), start), (None, false));
         let dropped = SaveReport::Dropped {
             characters: Vec::new(),
             entries: 3,
@@ -265,15 +310,8 @@ mod tests {
                  reason=item_changed"
             )
         );
-        let summary = Summary {
-            saves: 3,
-            entries: 9,
-            slowest_ms: 90,
-        };
-        assert_eq!(
-            log.note(&saved(1), start + LINE_EVERY),
-            (None, Some(summary))
-        );
-        assert_eq!(log.note(&saved(1), start + LINE_EVERY), (None, None));
+        assert_eq!(log.note(&saved(1), start + LINE_EVERY), (None, true));
+        assert_eq!(log.note(&saved(1), start + LINE_EVERY), (None, false));
+        assert!(log.note(&again, start + 2 * LINE_EVERY).1);
     }
 }

@@ -40,35 +40,27 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseManagementError::Rejected)?;
         let node = node.clone();
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            let current = assert_item_only_fence(&mut tx, &fence, &node).await?.is_ok()
-                || (matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. })
-                    && active_house_session_account(&mut tx, &node, &fence).await?.is_some());
+        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
+            let current = observe_item_only_fence(tx, &fence, &node).await?.is_ok()
+                || observe_active_house_session(tx, &node, &fence).await?;
             if !current {
                 return Ok(Err(HouseManagementError::Rejected));
             }
             let world = house.world_id().as_bytes().to_vec();
             let key = house.house_key();
-            // Preserve the writer's Guild -> property lock order. Use the property lock
-            // port so the runtime role can keep the ACL members and revision consistent.
-            sqlx::query("SELECT g.guild_id FROM game_guilds g JOIN game_house_properties p ON p.owner_guild_id=g.guild_id WHERE p.world_id=encode($1,'hex')::uuid AND p.house_key=$2 FOR SHARE OF g")
-                .bind(&world).bind(key).fetch_optional(&mut *tx).await?;
-            let property = sqlx::query("SELECT p.state,p.content_digest,p.ownership_generation::text,p.acl_revision::text,coalesce(game_house_effective_owner(p.world_id,p.house_key)=encode($3,'hex')::uuid,false) AS owned FROM game_house_property_lock(encode($1,'hex')::uuid,$2) p")
-                .bind(&world).bind(key).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+            // One snapshot keeps the ACL members and the revision consistent.
+            let property = sqlx::query("SELECT p.state,p.content_digest,p.ownership_generation::text,p.acl_revision::text,coalesce(game_house_effective_owner(p.world_id,p.house_key)=encode($3,'hex')::uuid,false) AS owned FROM game_house_properties p WHERE p.world_id=encode($1,'hex')::uuid AND p.house_key=$2")
+                .bind(&world).bind(key).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             let Some(property) = property else { return Ok(Err(HouseManagementError::Rejected)) };
             if ![3_i16,4].contains(&property.try_get("state")?) || property.try_get::<Vec<u8>,_>("content_digest")? != content_digest {
                 return Ok(Err(HouseManagementError::Rejected));
             }
             if !property.try_get::<bool,_>("owned")? {
-                let allowed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid) WHERE role='SUBOWNER' AND NOT content_fenced)")
-                    .bind(&world).bind(key).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                if !allowed || list != HouseManagementList::Guest { return Ok(Err(HouseManagementError::Rejected)); }
+                let role = observe_house_access(tx, &house, fence.character_id).await?;
+                if role.as_deref() != Some("SUBOWNER") || list != HouseManagementList::Guest { return Ok(Err(HouseManagementError::Rejected)); }
             }
             let ids: Vec<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(character_id) FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key=$3 ORDER BY character_id LIMIT 201")
-                .bind(&world).bind(key).bind(&list_key).fetch_all(&mut *tx).await?;
+                .bind(&world).bind(key).bind(&list_key).fetch_all(&mut **tx).await?;
             if ids.len() > HOUSE_ACL_MEMBERS_MAX { return Ok(Err(HouseManagementError::Rejected)); }
             let Ok(members) = ids.into_iter().map(|id| id.try_into()).collect::<std::result::Result<Vec<[u8;16]>,_>>() else {
                 return Ok(Err(HouseManagementError::Rejected));
@@ -91,7 +83,7 @@ impl DurabilityRoot {
                 .bind(key)
                 .bind(&list_key)
                 .bind(property.try_get::<&str, _>("ownership_generation")?)
-                .fetch_all(&mut *tx)
+                .fetch_all(&mut **tx)
                 .await?;
                 let mut selectors = Vec::with_capacity(rows.len());
                 for row in &rows {
@@ -117,7 +109,7 @@ impl DurabilityRoot {
             };
             let rules = if acl_rules {
                 let (lines,ordered): (Vec<String>,bool) = sqlx::query_as("SELECT lines,ordered FROM game_house_acl_text(encode($1,'hex')::uuid,$2,$3)")
-                    .bind(&world).bind(key).bind(&list_key).fetch_optional(&mut *tx).await?.unwrap_or_default();
+                    .bind(&world).bind(key).bind(&list_key).fetch_optional(&mut **tx).await?.unwrap_or_default();
                 Some(oteryn_protocol_oteryn::house::HouseAclRules { lines, ordered })
             } else { None };
             Ok(Ok(HouseAclView {

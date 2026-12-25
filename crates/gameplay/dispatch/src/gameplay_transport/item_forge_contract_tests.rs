@@ -106,13 +106,18 @@ fn forge_occurrence_accepts_successor_but_exact_ordinal_still_checks_fence()
 fn forge_reservation_has_commit_evidence_and_history_is_read_only() -> Result<(), &'static str> {
     let owner = include_str!("../../../durability/src/durability/item_forge_live.rs");
     let (_, prepare) = owner
-        .split_once("let mut history_read")
+        .split_once("async fn read_forge_history(")
         .ok_or("history read")?;
     let (history, prepare) = prepare
+        .split_once("async fn replay_forge_command")
+        .ok_or("history reader end")?;
+    // The look opens a read-only transaction, so it cannot charge the cooldown.
+    assert!(history.contains("begin_observation_transaction"));
+    assert!(history.contains("commit_semantic_read"));
+    assert!(!history.contains("charge_"));
+    let (_, prepare) = prepare
         .split_once("match retained_reply")
         .ok_or("reservation stage")?;
-    assert!(history.contains("commit_semantic_read"));
-    assert!(!history.contains("charge_cooldown"));
     let charged = prepare
         .find("storage::charge_attempt(")
         .ok_or("work charge")?;

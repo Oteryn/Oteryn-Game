@@ -9,8 +9,11 @@
 //! No probe watches an idle holder. A lost one is found at its next use, and until then nothing
 //! is unsafe: no new owner can start while a member of this process is connected.
 //!
-//! A binary without the member lock must not start while a process that uses more than one write
-//! connection is connected: it takes only the slot lock and would not wait for the members.
+//! A process without the member lock, which one write connection may be, has only the slot lock.
+//! It takes the member lock alone for a moment too when it starts, so it does not start beside
+//! the members of another process, and raises the epoch that a member may have stored. A binary
+//! from before the member lock knows neither, but it does not start either: it serves only its
+//! own schema, and the one with the epochs is newer.
 use super::holder_recovery::{KEEPALIVE_SETTINGS, configure_session};
 use crate::durability::DurabilityError;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -57,9 +60,19 @@ impl SlotFence {
     }
 
     /// Make the slot this process's own, on the connection that has just got the slot lock.
-    pub(super) async fn claim(&self, holder: &mut PgConnection) -> Result<(), DurabilityError> {
+    /// `false` while a connection of the process that had it before is still open.
+    pub(super) async fn claim(&self, holder: &mut PgConnection) -> Result<bool, DurabilityError> {
         if !self.member_lock {
-            return Ok(());
+            if !self.alone(holder).await? {
+                return Ok(false);
+            }
+            // Without a row no process with members has had the slot.
+            sqlx::query("UPDATE game_writer_slot_epochs SET epoch = epoch + 1 WHERE slot = $1")
+                .bind(self.slot)
+                .execute(&mut *holder)
+                .await?;
+            self.not_alone(holder).await?;
+            return Ok(true);
         }
         self.leaving.store(false, Ordering::Release);
         let known = self.epoch.load(Ordering::Acquire);
@@ -69,7 +82,7 @@ impl SlotFence {
                 return Err(DurabilityError::RootNotReady);
             }
             if self.stored(holder).await? == Some(known) {
-                return Ok(());
+                return Ok(true);
             }
             sqlx::query("SELECT pg_catalog.pg_advisory_unlock_shared($1, $2)")
                 .bind(MEMBER_NAMESPACE)
@@ -77,13 +90,8 @@ impl SlotFence {
                 .execute(&mut *holder)
                 .await?;
         }
-        let alone: bool = sqlx::query_scalar("SELECT pg_catalog.pg_try_advisory_lock($1, $2)")
-            .bind(MEMBER_NAMESPACE)
-            .bind(self.slot)
-            .fetch_one(&mut *holder)
-            .await?;
-        if !alone {
-            return Err(DurabilityError::RootNotReady);
+        if !self.alone(holder).await? {
+            return Ok(false);
         }
         let epoch: i64 = sqlx::query_scalar(
             "INSERT INTO game_writer_slot_epochs AS slots (slot, epoch) VALUES ($1, 1) \
@@ -98,10 +106,25 @@ impl SlotFence {
         // Before the unlock: a member that can join reads the epoch that is stored now.
         self.epoch.store(epoch, Ordering::Release);
         self.superseded.store(false, Ordering::Release);
+        self.not_alone(holder).await?;
+        Ok(true)
+    }
+
+    async fn alone(&self, holder: &mut PgConnection) -> Result<bool, DurabilityError> {
+        Ok(
+            sqlx::query_scalar("SELECT pg_catalog.pg_try_advisory_lock($1, $2)")
+                .bind(MEMBER_NAMESPACE)
+                .bind(self.slot)
+                .fetch_one(holder)
+                .await?,
+        )
+    }
+
+    async fn not_alone(&self, holder: &mut PgConnection) -> Result<(), DurabilityError> {
         sqlx::query("SELECT pg_catalog.pg_advisory_unlock($1, $2)")
             .bind(MEMBER_NAMESPACE)
             .bind(self.slot)
-            .execute(&mut *holder)
+            .execute(holder)
             .await?;
         Ok(())
     }

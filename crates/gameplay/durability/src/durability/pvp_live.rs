@@ -94,13 +94,21 @@ async fn read_black_skull(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
 ) -> Result<bool> {
-    Ok(sqlx::query_scalar(
+    Ok(observe_black_skull(tx, &authority.character_id_bytes()).await?)
+}
+
+/// The same answer for a copy in memory, which proves its own fence.
+pub(super) async fn observe_black_skull(
+    tx: &mut Transaction<'_, Postgres>,
+    character: &[u8; 16],
+) -> std::result::Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_character_pvp_state
          WHERE character_id=encode($1,'hex')::uuid AND skull=2 AND skull_until>clock_timestamp())",
     )
-    .bind(authority.character_id_bytes().as_slice())
+    .bind(character.as_slice())
     .fetch_one(&mut **tx)
-    .await?)
+    .await
 }
 
 /// Data sampled under current session, lease, scope, World policy and physical owner guards.
@@ -154,6 +162,11 @@ pub struct LivePvpActors {
 }
 
 impl LivePvpActors {
+    /// The Characters of the attacker and of the target.
+    pub fn characters(&self) -> [[u8; 16]; 2] {
+        [&self.source_lease, &self.target_lease].map(|lease| *lease.character_id().as_bytes())
+    }
+
     pub fn capture(
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,

@@ -29,7 +29,7 @@ pub struct TalismanRead {
     pub stamp: Option<String>,
 }
 
-fn stored(error: EquipmentError) -> DurabilityError {
+pub(super) fn stored(error: EquipmentError) -> DurabilityError {
     match error {
         EquipmentError::Durability(error) => error,
         EquipmentError::Database(error) => error.into(),
@@ -38,7 +38,7 @@ fn stored(error: EquipmentError) -> DurabilityError {
 }
 
 /// An optional part that cannot be decoded is absent and leaves the rest of the read usable.
-fn optional<T>(
+pub(super) fn optional<T>(
     read: std::result::Result<T, DurabilityError>,
 ) -> std::result::Result<Option<T>, DurabilityError> {
     match read {
@@ -50,12 +50,13 @@ fn optional<T>(
 
 impl DurabilityRoot {
     /// Reads the swing inputs of an active session of a Channel. `definitions` asks for the
-    /// weapon proficiency as well, whose history check is the costly part.
+    /// weapon proficiency as well, whose history check is the costly part. `character` names the
+    /// owner of the pass and has to be the one of the session.
     pub async fn read_swing_inputs<C: super::super::item_loop_move::ItemLoopContent>(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
-        session: GameSessionId,
+        (character, session): (CharacterId, GameSessionId),
         (scope, generation): (RuntimeScopeRefV1, ScopeOwnershipGeneration),
         content: &C,
         definitions: Option<Arc<dyn ProficiencyDefinitions>>,
@@ -73,7 +74,8 @@ impl DurabilityRoot {
         let store = FreshAdmissionStore::from_root(self.clone());
         let node = node.clone();
         let mut context = content;
-        self.issue_semantic_pass_in_turn()
+        let owner = PassKeys::new([PassKey::Character(*character.as_bytes())]);
+        self.issue_owned_pass_in_turn(owner)
             .await?
             .run_with_context(&mut context, move |holder, deadline, content| {
                 Box::pin(async move {
@@ -90,16 +92,14 @@ impl DurabilityRoot {
                         .current_session_in_transaction(&mut tx, session)
                         .await?;
                     if current.session_state() != GameSessionState::Active
+                        || current.commit().character_id().as_bytes() != character.as_bytes()
                         || current.current_runtime_scope() != scope
                         || current.current_scope_generation() != generation
                     {
                         return Err(DurabilityError::Unavailable);
                     }
                     let fence = CurrentCharacterItemFence {
-                        character_id: CharacterId::from_bytes(
-                            *current.commit().character_id().as_bytes(),
-                        )
-                        .map_err(|_| DurabilityError::InvalidStoredState)?,
+                        character_id: character,
                         game_session_id: session,
                         connection_generation: current.current_connection_generation(),
                         character_lease_generation: current.current_character_lease().generation(),
@@ -115,9 +115,14 @@ impl DurabilityRoot {
                     )
                     .await
                     .map_err(stored)?;
-                    let quiver =
-                        read_quiver_entries(&mut tx, world_id.as_bytes(), &equipment, content)
-                            .await?;
+                    let quiver = read_quiver_entries(
+                        &mut tx,
+                        world_id.as_bytes(),
+                        &equipment,
+                        content,
+                        true,
+                    )
+                    .await?;
                     let worn = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                     // The Character root is locked: no board or proficiency writer runs now.
                     let stamp = read_talisman_stamp(&mut tx, fence.character_id).await?;

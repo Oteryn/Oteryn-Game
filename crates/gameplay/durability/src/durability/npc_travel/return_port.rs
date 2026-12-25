@@ -1,7 +1,6 @@
 //! Fenced read of the last completed inbound passage, never movement/payment authority.
 use super::*;
-use crate::durability::character_progression::assert_gameplay_fence;
-use crate::durability::db::commit_semantic_read;
+use crate::durability::character_progression::observe_gameplay_fence;
 use oteryn_gameplay_content::content::npc_catalogue::travel::TravelReturnRequirement;
 
 impl DurabilityRoot {
@@ -37,23 +36,17 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let requirement = requirement.clone();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
-                        return Ok(Err(error));
-                    }
-                    let last =
-                        latest(&mut tx, *fence.character_id.as_bytes(), &requirement).await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(last))
-                })
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if let Err(error) = observe_gameplay_fence(tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+                Ok(Ok(
+                    latest(tx, *fence.character_id.as_bytes(), &requirement).await?
+                ))
             })
-            .await?
+        })
+        .await?
     }
 }
 

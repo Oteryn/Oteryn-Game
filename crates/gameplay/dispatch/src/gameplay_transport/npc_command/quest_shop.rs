@@ -79,7 +79,7 @@ pub(super) async fn blank_scroll_available(
     completed
         && admission
             .root
-            .read_character_backpack(admission.character, fence.character_id)
+            .observe_character_backpack(admission.character, fence.character_id)
             .await
             .is_ok_and(|backpack| {
                 backpack.is_some_and(|backpack| {
