@@ -233,7 +233,10 @@ impl RoomFight {
             // start its own rules.
             self.due.clear();
             self.events.clear();
-            self.deadline = now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
+            if !self.room.open {
+                self.deadline =
+                    now_us.saturating_add(u64::from(self.room.after_kill_ms) * 1_000);
+            }
         }
         self.events.push(Event::Death(creature, at));
         self.won
@@ -317,7 +320,9 @@ impl RoomFight {
         let dead_end = self
             .empty_since
             .is_some_and(|since| now_us >= since.saturating_add(DEAD_END_US));
-        if now_us >= self.deadline || players.is_empty() || dead_end {
+        // An open room keeps its hour: anybody may still come in.
+        let deserted = !self.room.open && (players.is_empty() || dead_end);
+        if now_us >= self.deadline || deserted {
             return self.close(runtime, stage, players);
         }
         self.leave_due(runtime, now_us);
@@ -353,7 +358,7 @@ impl RoomFight {
         stage: &Stage<'_>,
         players: Vec<Player>,
     ) -> Result<bool, CarrierError> {
-        if !players.is_empty() {
+        if !players.is_empty() && !self.room.open {
             let exit = super::opposed_forces::local(self.room.exit);
             (stage.eject)(runtime, players, exit)?;
         }

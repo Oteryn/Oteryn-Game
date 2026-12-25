@@ -219,6 +219,7 @@ fn every_end_frees_the_room() -> Result<(), CarrierError> {
         wave(ADD, 2), {"swap": {"at": [spot(105, 105)], "from": 8911, "to": 8912}}]}]);
     // The time limit.
     let mut late = start(rules.clone(), json!({}))?;
+    late.room.mirrors.borrow_mut().insert((105, 105), 8911);
     assert!(late.tick(SECOND)?);
     assert_eq!(late.count(ADD), 2);
     let adds = late.fight.actors(ADD);

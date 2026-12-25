@@ -39,6 +39,10 @@ pub struct BossGate {
 #[serde(deny_unknown_fields)]
 pub struct BossRoom {
     pub exit: Position,
+    /// Nobody is brought in or sent out: whoever stands in the room when the object is
+    /// used fights, others may join, and the fight always lasts `limit_ms`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open: bool,
     pub limit_ms: u32,
     /// How long the winners may stay.
     pub after_kill_ms: u32,
@@ -419,7 +423,19 @@ impl BossRoom {
             && self.after_kill_ms <= self.limit_ms
             && self.cooldown_s <= MAX_COOLDOWN_S
             && (self.cooldown_s > 0 || self.charge == BossCharge::Entry)
-            && (1..=encounter.players.len()).contains(&usize::from(self.minimum_players))
+            && if self.open {
+                // Without an entry there is nobody to check, charge or bring in.
+                encounter.players.is_empty()
+                    && encounter.monsters.is_empty()
+                    && self.annexes.is_empty()
+                    && self.rotation.is_empty()
+                    && self.minimum_players == 1
+                    && self.cooldown_s == 0
+                    && self.charge == BossCharge::Entry
+                    && self.gate.is_none()
+            } else {
+                (1..=encounter.players.len()).contains(&usize::from(self.minimum_players))
+            }
             && self.annexes.len() <= 4
             && self
                 .annexes
@@ -432,7 +448,10 @@ impl BossRoom {
             });
         shared
             && match (&self.fight, self.rotation.is_empty()) {
-                (Some(fight), true) => fight.valid(&encounter.monsters, in_room),
+                (Some(fight), true) => {
+                    self.open == encounter.monsters.is_empty()
+                        && fight.valid(&encounter.monsters, in_room)
+                }
                 (None, false) => {
                     let days: Vec<_> = self.rotation.iter().flat_map(|day| &day.days).collect();
                     encounter.monsters.is_empty()
@@ -442,7 +461,8 @@ impl BossRoom {
                         && self.rotation.iter().all(|day| {
                             let spots: BTreeSet<_> =
                                 day.monsters.iter().map(|m| m.position).collect();
-                            spots.len() == day.monsters.len()
+                            !day.monsters.is_empty()
+                                && spots.len() == day.monsters.len()
                                 && encounter.players.iter().all(|pad| !spots.contains(&pad.to))
                                 && day.monsters.iter().all(|monster| in_room(monster.position))
                                 && day.fight.valid(&day.monsters, in_room)
@@ -535,7 +555,7 @@ impl BossFight {
             .collect();
         // One creature belongs to one entry, or a single death would count twice.
         let mut named = BTreeSet::new();
-        (1..=16).contains(&monsters.len())
+        monsters.len() <= 16
             && self.native.len() <= 16
             && monsters.iter().all(|monster| monster.alternatives.is_empty())
             && known.iter().all(|key| creature_key(key))

@@ -1355,6 +1355,76 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         UseDisposition::Committed
     }
 
+    /// A fight in a room that anybody may enter: whoever uses the object inside starts it,
+    /// nobody is moved, and the fight's own rules bring its creatures.
+    #[allow(clippy::too_many_arguments)]
+    fn start_open_room(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        starter: (ExactActorRef, GameSessionId),
+        map: &BundleMap,
+        callback: &Callback,
+        encounter: &world_callbacks::Encounter,
+        (key, expected_revision, after): (u64, u64, EntryFacts),
+        preflight: bool,
+    ) -> UseDisposition {
+        let (actor, session) = starter;
+        if self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .is_none_or(|native| native.install_companion_policies(runtime).is_err())
+        {
+            return UseDisposition::Rejected;
+        }
+        let Ok(census) = runtime.positioned_melee_census() else {
+            return UseDisposition::Rejected;
+        };
+        let inside = census.iter().any(|(who, at, occupant)| {
+            *who == actor && *occupant == Some(session) && room_contains(encounter, at.position())
+        });
+        if !inside
+            || states.is_dead(actor)
+            || states
+                .get(runtime, actor, session)
+                .is_none_or(|state| state.character_facts().level < encounter.minimum_level)
+        {
+            return UseDisposition::Rejected;
+        }
+        let now = self.owner_now().get();
+        let Ok(mut phases) = states
+            .encounter_phases
+            .reserve(runtime, states, key, encounter, now)
+        else {
+            return UseDisposition::Occupied;
+        };
+        if preflight {
+            return UseDisposition::Committed;
+        }
+        let Ok(phase) = super::super::encounter_phases::bind(
+            runtime,
+            encounter,
+            &callback.key,
+            key,
+            &[],
+            &[starter],
+            Vec::new(),
+            None,
+            self.movement_cells().clone(),
+            now,
+        ) else {
+            return UseDisposition::Rejected;
+        };
+        if !map
+            .facts
+            .apply_quest_callback(key, expected_revision, after, &[], &[], false, None)
+        {
+            return UseDisposition::Rejected;
+        }
+        phases.push(phase);
+        UseDisposition::Committed
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn quest_encounter(
         &self,
@@ -1388,6 +1458,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 key,
                 expected_revision,
                 after,
+            );
+        }
+        if matches!(
+            &encounter.phase,
+            Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::BossRoom(room))
+                if room.open
+        ) {
+            return self.start_open_room(
+                runtime,
+                states,
+                (actor, session),
+                map,
+                callback,
+                encounter,
+                (key, expected_revision, after),
+                preflight,
             );
         }
         let solo_timer = encounter.timing.filter(|timing| timing.eject_to.is_some());

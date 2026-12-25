@@ -212,7 +212,7 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
         callbacks: Vec<Callback>,
     }
     // A plain room with levers inside, the weekday room, a staged fight, a linked fight in
-    // four rooms, two brothers and a boss whose death charges the cooldown.
+    // four rooms, two brothers, a boss whose death charges the cooldown and an open room.
     let file: File = serde_json::from_str(include_str!("boss_room_fights.json"))?;
     super::super::validate_callbacks(&file.callbacks)?;
     let rooms: Vec<_> = file
@@ -237,7 +237,20 @@ fn the_fights_of_each_group_load() -> Result<(), Box<dyn std::error::Error>> {
             (3_600, 604_800, false, 3),
             (1_200, 72_000, false, 0),
             (1_800, 158_400, true, 0),
+            (300, 0, false, 0),
         ]
     );
+    // Nobody is brought into an open room, so an entry, a price or a guardian refuses it.
+    let azerus = file.callbacks.last().ok_or("azerus")?;
+    for (field, wrong) in [
+        ("cooldown_s", json!(60)),
+        ("minimum_players", json!(2)),
+        ("open", json!(false)),
+    ] {
+        let mut row = serde_json::to_value(azerus)?;
+        row["effects"]["encounter"]["phase"]["boss_room"][field] = wrong;
+        let row: Callback = serde_json::from_value(row)?;
+        assert!(super::super::validate_callbacks(&[row]).is_err(), "{field}");
+    }
     Ok(())
 }

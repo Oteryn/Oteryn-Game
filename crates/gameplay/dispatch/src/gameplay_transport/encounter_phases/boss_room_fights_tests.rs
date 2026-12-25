@@ -343,3 +343,43 @@ fn a_seal_boss_opens_his_way_out_and_charges_the_kill() -> Result<(), CarrierErr
     assert_eq!(fight.moved.borrow().len(), fight.party.len());
     Ok(())
 }
+
+#[test]
+fn azerus_keeps_his_five_minutes_in_an_open_room() -> Result<(), CarrierError> {
+    // actions_last_fight.lua: a wave of six each minute, Azerus after 18 seconds, killable
+    // after three minutes, everything gone after five.
+    let mut fight = enter(
+        "azerus",
+        &[
+            ("rift_worm", 2_800),
+            ("rift_scythe", 3_600),
+            ("rift_brood", 3_000),
+            ("war_golem", 4_300),
+            ("azerus2", 7_500),
+            ("azerus", 7_500),
+        ],
+    )?;
+    assert!(fight.tick(0)?);
+    assert_eq!(fight.actors("rift_worm").len(), 6);
+    assert!(fight.tick(17)?);
+    assert!(fight.actors("azerus2").is_empty());
+    assert!(fight.tick(18)?);
+    assert_eq!(fight.at("azerus2"), Some(local(tile(32783, 31167, 10))));
+    assert!(!fight.kill("rift_worm", 20));
+    assert!(fight.tick(60)?);
+    assert_eq!(fight.actors("rift_scythe").len(), 6);
+    assert!(fight.tick(120)?, "nobody has to stay in an open room");
+    assert_eq!(fight.actors("rift_brood").len(), 6);
+    assert!(fight.tick(180)?);
+    assert_eq!(fight.actors("war_golem").len(), 6);
+    assert!(fight.actors("azerus2").is_empty());
+    assert_eq!(fight.at("azerus"), Some(local(tile(32783, 31167, 10))));
+    assert!(fight.kill("azerus", 200));
+    assert!(fight.tick(299)?, "his death does not end the time");
+    assert!(!fight.tick(300)?);
+    for left in ["rift_scythe", "rift_brood", "war_golem"] {
+        assert!(fight.actors(left).is_empty());
+    }
+    assert!(fight.moved.borrow().is_empty(), "nobody is sent away");
+    Ok(())
+}

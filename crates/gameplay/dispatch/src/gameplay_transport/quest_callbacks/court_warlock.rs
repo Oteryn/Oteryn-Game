@@ -1060,6 +1060,9 @@ fn room_lever(callback: &Callback) -> Option<SourceBossLever> {
     let Some(EncounterPhase::BossRoom(room)) = &encounter.phase else {
         return None;
     };
+    if room.open {
+        return None;
+    }
     let fight = room.current()?;
     Some(SourceBossLever::Room(SourceRoom {
         boss: interned(&fight.boss_key),

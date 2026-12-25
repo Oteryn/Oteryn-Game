@@ -2756,6 +2756,18 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && callback.item_on_target.is_none()
             && callback.native_rule.is_none()
     });
+    // An object that only starts the fight of the room it stands in.
+    let open_room = effects.encounter.as_ref().is_some_and(|encounter| {
+        matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room)) if room.open)
+            && callback.trigger == Trigger::Use
+            && callback.selector.position.is_some_and(|at| encounter.contains(at))
+            && !callback.has_state()
+            && !callback.reversible
+            && callback.lever.is_none()
+            && callback.offerings.is_empty()
+            && callback.item_on_target.is_none()
+            && callback.native_rule.is_none()
+    });
     let sequence = effects
         .encounter
         .as_ref()
@@ -2802,6 +2814,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     .as_ref()
                     .is_some_and(|e| e.skirmish.is_some())
                 && !native_ward_lever
+                && !open_room
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
                 && !shared_offering
@@ -2914,8 +2927,12 @@ pub(super) fn valid(callback: &Callback) -> bool {
         // A weekday rotation keeps its monsters beside each fight.
         let rotating = matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room))
             if !room.rotation.is_empty());
+        let open = matches!(&encounter.phase, Some(EncounterPhase::BossRoom(room)) if room.open);
+        if open && !open_room {
+            return false;
+        }
         let delayed =
-            court || rotating || (exact_library && callback.key.ends_with("/finale"));
+            court || rotating || open || (exact_library && callback.key.ends_with("/finale"));
         if let Some(EncounterPhase::Rebirth(phase)) = &encounter.phase
             && (encounter
                 .monsters
@@ -3254,6 +3271,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || encounter.monsters.len() != 19
             } else {
                 deployment.is_none()
+                    && !open
                     && !(1..=if encounter.phase.is_some() { 16 } else { 8 })
                         .contains(&encounter.players.len())
             }
