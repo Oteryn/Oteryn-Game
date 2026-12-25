@@ -26,7 +26,7 @@ pub mod summon_plan;
 mod summon_plan_test_support;
 pub mod targeting;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::ability::RevisionSet;

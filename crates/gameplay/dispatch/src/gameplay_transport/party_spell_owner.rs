@@ -540,7 +540,6 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 players: census
                     .into_iter()
                     .filter_map(|(player, _, player_session)| {
-                        let player_session = player_session?;
                         Some(SerenePlayer {
                             actor: player,
                             presence: CurrentPartyPresence::qualify(

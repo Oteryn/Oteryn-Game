@@ -144,7 +144,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut gate = gate;
-        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut gate, move |holder, deadline, gate| {
+        self.issue_payment_pass().await?.run_with_context(&mut gate, move |holder, deadline, gate| {
             Box::pin(async move {
                 let mut tx = begin_type2_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
