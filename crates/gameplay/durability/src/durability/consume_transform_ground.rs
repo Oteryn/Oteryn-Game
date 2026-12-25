@@ -463,14 +463,15 @@ pub(super) async fn write<C: ItemLoopContent>(
                 ) else {
                     return Ok(ConsumeTransformResult::refused(UseDisposition::NotPossible));
                 };
-                ActionPlan {
+                let plan = ActionPlan {
                     recipe: plan.recipe,
                     outputs: plan.outputs,
                     consume_source: plan.consume_source,
                     source_count: u32::from(plan.consume_source),
                     effects: plan.effects,
                     extra_inputs: Vec::new(),
-                }
+                };
+                super::keep_held_charm(tx, fence, plan).await?
             }
         }
     };

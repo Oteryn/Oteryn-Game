@@ -93,3 +93,39 @@ fn a_kit_is_used_where_it_lies_and_only_in_a_house() {
         assert!(!is_novelty(&key(id)));
     }
 }
+
+#[test]
+fn a_blessing_charm_is_spent_unless_its_blessing_is_held() {
+    let charms: Vec<_> = uses()
+        .iter()
+        .filter(|item| {
+            item.outcomes
+                .iter()
+                .any(|outcome| outcome.blessing.is_some())
+        })
+        .collect();
+    assert_eq!(charms.len(), 7);
+    for charm in charms {
+        let outcome = &charm.outcomes[0];
+        assert_eq!((charm.outcomes.len(), outcome.fate), (1, Fate::Removed));
+        let granted = NoveltyEffects {
+            blessing: outcome.blessing.map(str::to_owned),
+            speech: outcome.speech.map(str::to_owned),
+            private_speech: charm.private,
+            ..effects(
+                NoveltyKind::ConsumeEffect,
+                charm.id,
+                charm.donor,
+                None,
+                outcome.cue,
+            )
+        };
+        assert!(granted.private_speech && granted.cues[0].effect_id == 2);
+        assert!(granted.blessing_already_held().is_some_and(|held| {
+            held.blessing.is_none()
+                && held.cues.is_empty()
+                && held.speech.as_deref() == Some("You already possess this blessing.")
+                && held.blessing_already_held().is_none()
+        }));
+    }
+}

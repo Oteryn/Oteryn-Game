@@ -46,7 +46,7 @@ pub(super) fn plan(
         ground: Some(ground), cues: vec![NoveltyCue { binding: "canary.appearance:effect/poff".into(), effect_id: 3 }],
         speech: None, private_speech: false, require_head: false, require_player_target: false,
         dice_value: None, costume: None, damage: None, achievement: None,
-        achievement_progress: Vec::new(), timed_output: None,
+        achievement_progress: Vec::new(), timed_output: None, blessing: None,
     };
     Some(NoveltyPlan {
         recipe: "oteryn:feroxa-silvered-trap.v1".into(),
