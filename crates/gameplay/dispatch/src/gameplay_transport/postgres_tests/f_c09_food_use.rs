@@ -8,7 +8,7 @@ use crate::gameplay_transport::item_use::item_use_postgres_tests::wire_dispatch;
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result, encode_item_use_intent,
 };
 use oteryn_protocol_oteryn::{
     CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
@@ -86,6 +86,62 @@ fn run_case(case: Case, name: &'static str) -> TestResult {
         })?
         .join()
         .map_err(|_| "C09 food USE thread panicked")??;
+    Ok(())
+}
+
+/// The soul core, converter and catalyst owners, asked with a food that is none of theirs.
+async fn passes_of_owners_with_a_target(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    [unasked, admitted]: [UseCommand; 2],
+    handle: oteryn_protocol_oteryn::item_view::ItemHandle,
+) -> TestResult {
+    use crate::durability::observe_passes;
+    use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
+    use crate::gameplay_transport::weapon_proficiency_select::catalyst::use_catalyst;
+    use crate::gameplay_transport::{WriteState, with_command_write};
+    let food = ItemKey::Instance(id(71));
+    let intent = UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(handle)),
+        use_with_position: None,
+    };
+    let catalogue = ProductionProficiencyCatalogue::embedded().ok_or("catalogue")?;
+    let before = owner.proficiency_catalogue.replace(catalogue);
+    for (command, admit, expected) in [
+        // Without an answer from the admission: the soul core question and one inventory.
+        (unasked, false, 2),
+        // The admission answered for all three.
+        (admitted, true, 0),
+    ] {
+        let owner = &*owner;
+        let ((asked, _), _) = observe_passes(with_command_write(
+            WriteState::not_issued(),
+            Box::pin(async {
+                if admit {
+                    owner
+                        .admit_carried_use(command, Some(food))
+                        .await
+                        .map_err(debug)?;
+                }
+                let (declined, passes) = observe_passes(Box::pin(async {
+                    let core = owner
+                        .use_soul_core(actor, command, &intent, Some(food), Some(food))
+                        .await;
+                    let converter = owner.use_gold_converter(actor, command, food, food).await;
+                    let catalyst = use_catalyst(owner, actor, command, food, food).await;
+                    matches!(core, Ok(None)) && converter.is_none() && catalyst.is_none()
+                }))
+                .await;
+                assert!(declined, "food belongs to no owner with a target");
+                Ok::<_, Box<dyn std::error::Error>>(passes)
+            }),
+        ))
+        .await;
+        assert_eq!(asked?, expected, "admitted: {admit}");
+    }
+    owner.proficiency_catalogue = before;
     Ok(())
 }
 
@@ -441,6 +497,13 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 command_id: admitted.continuity.next_command_id + offset,
                 item_fence: admitted.item_fence,
             };
+            passes_of_owners_with_a_target(
+                &mut owner,
+                deps.actor,
+                [command(2), command(3)],
+                handle,
+            )
+            .await?;
             let owners = |command| {
                 owner.use_event_item(deps.actor, command, intent.clone(), Some(key), true)
             };

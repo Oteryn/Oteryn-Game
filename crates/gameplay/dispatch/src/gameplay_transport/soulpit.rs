@@ -111,6 +111,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (UseTarget::Item(_), Some(ItemKey::Instance(id))) => Some(id),
             _ => None,
         };
+        if super::use_admission::rules_out(command, instance.map(ItemKey::Instance), |carried| {
+            is_soul_core_craft_source(native, carried)
+        }) {
+            return Ok(None);
+        }
         // A prior Soul Core command may have retired its original handles.
         // The applicability check grants no authority to replay or mutate.
         if !definition
@@ -191,11 +196,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         }
-        let inventory = match self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-        {
+        let inventory = match self.use_inventory(fence).await {
             Ok(inventory) => inventory,
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         };

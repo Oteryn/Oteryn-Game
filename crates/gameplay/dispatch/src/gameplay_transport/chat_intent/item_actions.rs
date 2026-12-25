@@ -154,21 +154,7 @@ impl ChatRuntime {
         let Ok(mut sessions) = self.sessions.lock() else {
             return;
         };
-        let listeners = sessions
-            .keys()
-            .filter_map(|session| {
-                let (_, position) = runtime.positioned_player_for_session(*session).ok()??;
-                let at = position.position();
-                Some((
-                    *session,
-                    ChatPosition {
-                        x: at.x,
-                        y: at.y,
-                        floor: u8::try_from(at.floor).ok()?,
-                    },
-                ))
-            })
-            .collect::<Vec<_>>();
+        let listeners = positioned_listeners(runtime, &sessions);
         for (listener, _) in local_listeners(proposal.mode(), proposal.position, listeners) {
             if let Some(entry) = sessions.get_mut(&listener) {
                 entry.egress.push(line.clone());
@@ -210,21 +196,7 @@ impl ChatRuntime {
             return;
         };
         let name = speaker.name.clone();
-        let listeners = sessions
-            .keys()
-            .filter_map(|listener| {
-                let (_, position) = runtime.positioned_player_for_session(*listener).ok()??;
-                let position = position.position();
-                Some((
-                    *listener,
-                    ChatPosition {
-                        x: position.x,
-                        y: position.y,
-                        floor: u8::try_from(position.floor).ok()?,
-                    },
-                ))
-            })
-            .collect::<Vec<_>>();
+        let listeners = positioned_listeners(runtime, &sessions);
         let speaker = ChatSpeaker {
             identity: actor.placement_identity(),
             generation,

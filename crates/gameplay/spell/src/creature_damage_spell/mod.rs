@@ -2413,13 +2413,12 @@ impl DamageSpellOwner {
                         .current_live_creature_identity(*actor)
                         .map_err(|_| AttackError::StaleTarget)?;
                     let profile = content
-                        .creature_profiles()
-                        .records
-                        .iter()
+                        .creature_records(
+                            std::str::from_utf8(key).map_err(|_| AttackError::InvalidSource)?,
+                        )
                         .find(|r| {
                             r.profile.target.family == ProjectV2Family::Creature
                                 && r.profile.target.revision == "definition-r1"
-                                && r.profile.target.key.as_bytes() == key
                         })
                         .ok_or(AttackError::InvalidSource)?;
                     let Data::Creature(c) = &profile.profile.data else {

@@ -133,9 +133,7 @@ impl SourceCallbackCast {
             return Err(AttackError::InvalidSource);
         }
         let record = native
-            .creature_profiles()
-            .records
-            .iter()
+            .creature_records(&creature.key)
             .find(|record| record.profile.target == *creature)
             .ok_or(AttackError::InvalidSource)?;
         let Data::Creature(cp) = &record.profile.data else {

@@ -346,6 +346,16 @@ fn corpses_near_a_place_are_the_visible_ones_there_in_their_order() {
     }
     let all = runtime.visible_corpses();
     assert_eq!(all.len(), 9);
+    for corpse in &all {
+        assert_eq!(runtime.bound_corpse(corpse.identity).as_ref(), Some(corpse));
+    }
+    for projection in &runtime.carrier.corpse_projections {
+        let identity = projection.occurrence.actor.corpse_identity();
+        assert_eq!(
+            runtime.bound_corpse(identity).as_ref(),
+            all.iter().find(|corpse| corpse.identity == identity)
+        );
+    }
     for (x, reach) in [(0, 0), (3, 2), (6, 6), (40, 5), (0, 60)] {
         let centre = MovementLocalPosition { x, y: -x, floor: 3 };
         let near = all

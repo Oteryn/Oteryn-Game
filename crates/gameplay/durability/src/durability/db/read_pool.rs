@@ -407,6 +407,25 @@ impl DurabilityRoot {
         )
     }
 
+    /// [`Self::run_unfenced_look`] for a poll that repeats itself: without read connections it
+    /// makes one attempt at the write holder.
+    #[track_caller]
+    pub(in crate::durability) fn run_unfenced_look_once<T, F>(
+        &self,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(std::panic::Location::caller(), HolderTurn::Once, None, look)
+    }
+
     /// Whether a periodic job has something to write: `question` is one row with one BOOLEAN,
     /// asked where a look reads. A tick without work leaves the write connection alone, and the
     /// write that follows a yes proves its own facts again.

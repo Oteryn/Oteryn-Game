@@ -1,6 +1,7 @@
 //! A background poll and a player's look need neither the write connection nor the World lock.
 use super::fixture::{Harness, debug, run};
 use super::{TestResult, prepare_current_session};
+use crate::domain::CharacterId;
 use crate::domain::character_name::CharacterName;
 use crate::durability::DurabilityRoot;
 use crate::foundation::WorldId;
@@ -25,11 +26,12 @@ async fn scenario(admin: String) -> TestResult {
         .await
         .map_err(debug)?;
     let pooled = h.root.clone().with_test_read_connections(1);
-    let (world, name): (Vec<u8>, String) =
-        sqlx::query_as("SELECT uuid_send(world_id), name FROM game_character_roots LIMIT 1")
+    let (world, character, name): (Vec<u8>, Vec<u8>, String) =
+        sqlx::query_as("SELECT uuid_send(world_id), uuid_send(character_id), name FROM game_character_roots LIMIT 1")
             .fetch_one(&h.pool)
             .await?;
     let world_id = WorldId::decode(&world).map_err(debug)?;
+    let character = CharacterId::decode(&character).map_err(debug)?;
     let names = vec![CharacterName::parse(&name).map_err(debug)?];
 
     // Another session writes an admission relation, so the World lock has to wait for it.
@@ -60,6 +62,31 @@ async fn scenario(admin: String) -> TestResult {
         .await
         .map_err(debug)?;
     assert!(matches!(levels.as_slice(), [Some(_)]), "{levels:?}");
+    // The polls of the World reset, a page of the depot, its search and an inspected item.
+    let planned =
+        DurabilityRoot::with_background_holder(pooled.planned_world_reset(world_id)).await;
+    assert!(planned.is_ok(), "the countdown poll: {planned:?}");
+    let retiring =
+        DurabilityRoot::with_background_holder(pooled.retiring_world_reset(world_id)).await;
+    assert!(matches!(retiring, Ok(None)), "the retirement poll");
+    let page = pooled
+        .look_at_depot_page(&authority, character, 1, 1, 0)
+        .await
+        .map_err(debug)?;
+    assert_eq!((page.total, page.entries.len()), (0, 0));
+    let found = pooled
+        .read_depot_holdings(&authority, character, None, None, 0, false)
+        .await
+        .map_err(debug)?;
+    assert!(found.is_empty(), "the depot holds nothing");
+    let inspected = pooled
+        .read_inspection_metadata(&authority, world_id, [9; 16])
+        .await
+        .map_err(debug)?;
+    assert!(inspected.is_none(), "no such item");
+    // The page from which a move takes its item stays on the write connection.
+    let moved = pooled.read_depot_page(&authority, character, 1, 1, 0).await;
+    assert!(moved.is_err(), "a move read its page beside the writes");
     // The same look needs the write connection where the root has no read connections.
     let refused = h
         .root

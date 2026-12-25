@@ -773,10 +773,10 @@ fn source_for(
     ) {
         return None;
     }
-    let record = native.creature_profiles().records.iter().find(|record| {
-        record.profile.target.key == creature.state.policy.definition_key
-            && record.profile.target.revision == creature.state.policy.definition_revision
-    })?;
+    let record = native.creature_record_at(
+        &creature.state.policy.definition_key,
+        &creature.state.policy.definition_revision,
+    )?;
     let definitions = record.attack_definitions.as_ref()?;
     let profiles = native_source_profiles(
         native,
@@ -1272,10 +1272,8 @@ fn finish_source_reader<'native>(
 ) -> Result<CurrentTarget<'native>, PreparationError> {
     let area = source.has_area();
     let record = native
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|record| record.profile.target.key == source.creature_key())
+        .creature_records(source.creature_key())
+        .next()
         .ok_or(PreparationError::Refused)?;
     let mut players = Vec::new();
     let mut facts = Vec::new();

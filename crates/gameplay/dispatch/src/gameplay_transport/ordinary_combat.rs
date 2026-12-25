@@ -434,10 +434,10 @@ pub(super) async fn prepare_named(
             .authored
             .as_ref()
             .is_none_or(|p| p.header.targeting.parameter != "player_name")
-        || !states
-            .actors
-            .iter()
-            .any(|(a, s, _)| *a == named_target && states.get(runtime, *a, *s).is_some())
+        || states
+            .entry_of(named_target)
+            .and_then(|(actor, session, _)| states.get(runtime, *actor, *session))
+            .is_none()
     {
         return Err(SpellCastDisposition::TargetIllegal);
     }
@@ -1001,10 +1001,8 @@ fn lower(
                 )));
             }
         } else {
-            let (_, session, state) = states
-                .actors
-                .iter()
-                .find(|(a, _, _)| *a == target.actor)
+            let (_, session, _) = states
+                .entry_of(target.actor)
                 .ok_or(SpellCastDisposition::Rejected)?;
             let actual = states
                 .get(runtime, target.actor, *session)
@@ -1013,7 +1011,7 @@ fn lower(
             let mut next = expected.clone();
             let facts = oteryn_gameplay_foundation::foundation::condition::ApplicationFacts {
                 now: now.get(),
-                base_speed: u16::try_from(state.owned_base_speed())
+                base_speed: u16::try_from(actual.owned_base_speed())
                     .map_err(|_| SpellCastDisposition::Rejected)?,
                 mana_shield_capacity: 0,
                 target_reentry_protected: runtime

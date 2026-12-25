@@ -949,6 +949,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(());
             }
         }
+        drop(runtime);
         receipt.ack.connection_generation = admitted.continuity.connection_generation;
         Ok(Some((
             receipt.command,

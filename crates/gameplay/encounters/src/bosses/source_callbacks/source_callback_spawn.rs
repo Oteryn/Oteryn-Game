@@ -286,9 +286,7 @@ impl SourceCallbackSpawn {
             });
         }
         let record = native
-            .creature_profiles()
-            .records
-            .iter()
+            .creature_records(&caster.key)
             .find(|record| record.profile.target == *caster)
             .ok_or(AttackError::InvalidSource)?;
         let Data::Behavior(behavior) = &record

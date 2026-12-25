@@ -18,10 +18,10 @@ pub(super) fn source_for(
     ) {
         return None;
     }
-    let record = native.creature_profiles().records.iter().find(|record| {
-        record.profile.target.key == creature.state.policy.definition_key
-            && record.profile.target.revision == creature.state.policy.definition_revision
-    })?;
+    let record = native.creature_record_at(
+        &creature.state.policy.definition_key,
+        &creature.state.policy.definition_revision,
+    )?;
     let definitions = record.attack_definitions.as_ref()?;
     let profiles = super::native_source_profiles(
         native,
