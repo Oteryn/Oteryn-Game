@@ -21,6 +21,7 @@ use {
     oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
 };
 
+mod companion_walk_tests;
 mod creature_cadence_tests;
 mod creature_movement_measure;
 mod creature_movement_tests;

@@ -57,11 +57,13 @@ impl CreatureMotion {
             self.route = None;
             return Some(step);
         }
-        if matches!(self.goal, MovementGoal::Chase { at: target, .. } if crate::movement::path_search::chebyshev(at, target) <= 1)
+        if self.follows_closely(at)
+            || matches!(self.goal, MovementGoal::Chase { at: target, .. } if crate::movement::path_search::chebyshev(at, target) <= 1)
             || !matches!(
                 self.goal,
                 MovementGoal::Chase { .. }
                     | MovementGoal::KeepDistance { .. }
+                    | MovementGoal::Follow { .. }
                     | MovementGoal::WalkBack { .. }
             )
         {

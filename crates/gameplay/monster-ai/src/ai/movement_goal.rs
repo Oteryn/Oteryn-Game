@@ -21,6 +21,13 @@ pub enum MovementGoal {
         actor: ExactActorRef,
         at: MovementLocalPosition,
     },
+    /// Walk to within `within` tiles of `actor`, which stood at `at`. Unlike a chase, a step
+    /// of the actor changes the way and not the goal.
+    Follow {
+        actor: ExactActorRef,
+        at: MovementLocalPosition,
+        within: u16,
+    },
     Wander {
         anchor: MovementLocalPosition,
         radius: u16,

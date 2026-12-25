@@ -267,6 +267,10 @@ impl CreatureAiTable {
                 motion.stop();
                 continue;
             }
+            if !motion.keep_following(runtime, at, now) {
+                motion.stop();
+                continue;
+            }
             if let Some((target, _)) = motion.goal.target() {
                 let Ok(position) = runtime.read_actor_position(target) else {
                     motion.stop();

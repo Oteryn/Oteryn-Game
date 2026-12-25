@@ -1171,6 +1171,35 @@ impl ChannelRuntimeV1 {
         }
         Ok(out)
     }
+    /// Every living creature a player owns, with its master and whether it is a familiar. Reads
+    /// the creatures that have a master and no others.
+    pub fn player_companions(&self) -> Vec<(ExactActorRef, CompanionMaster, bool)> {
+        self.carrier
+            .slots
+            .mastered_slots()
+            .filter_map(|(index, slot)| {
+                let Slot::CreatureOccupied {
+                    generation,
+                    companion: Some(state),
+                    health,
+                    ..
+                } = slot
+                else {
+                    return None;
+                };
+                let master = state.master.filter(|_| *health > 0)?;
+                let actor = ExactActorRef(
+                    oteryn_gameplay_foundation::foundation::ActorRef::from_scoped_owner_parts(
+                        self.binding.runtime_scope,
+                        self.binding.scope_generation,
+                        ActorLocalId(u32::try_from(index + 1).ok()?),
+                        ActorLocalGeneration(*generation),
+                    ),
+                );
+                Some((actor, master, state.policy.is_familiar))
+            })
+            .collect()
+    }
     /// Exact current familiar deaths, read from the same physical slots. No client
     /// death notification or prototype/name match can manufacture this source census.
     pub fn dead_owned_familiars(
