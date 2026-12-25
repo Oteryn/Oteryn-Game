@@ -131,7 +131,7 @@ impl super::super::DurabilityRoot {
                         return Ok(None);
                     };
                     // Reuse the owner validator for account presence and runtime
-                    // readiness under the same relation locks and deadline.
+                    // readiness in the same snapshot and deadline.
                     for key in [
                         AdmissionAuthorityGuardKeyV1::Account { account_id },
                         AdmissionAuthorityGuardKeyV1::Runtime(fence.runtime_scope),
