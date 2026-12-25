@@ -589,7 +589,7 @@ const INVENTORY: &[Worker] = &[
         name: "fluid splash decay",
         owner: "expire_item_fluid_splashes",
         source: "crates/gameplay/durability/src/durability/item_use/fluid.rs",
-        line: 176,
+        line: 193,
         case: Some((
             "apps/game-server/tests/support/item_use_postgres_cases/item_use_fluid_tests.rs",
             "pouring_on_ground_empties_the_container_and_the_splash_decays_in_donor_stages",
