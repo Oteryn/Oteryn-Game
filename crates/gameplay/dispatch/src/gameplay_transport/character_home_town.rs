@@ -561,7 +561,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let states = self.states.spell_states.lock().await;
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
-        if let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport_facing(
+        // Another creature on the temple tile does not refuse the landing (`FLAG_NOLIMIT`).
+        if let Ok(proof) = crate::map::floor::prepare_quest_step_refusal(
             &runtime,
             self.movement_cells(),
             actor,
@@ -570,7 +571,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target,
             blocked,
             &closed,
-            None,
         ) {
             // Crystal 201189f8 data-global/scripts/movements/teleport/citizen.lua:46-49:
             // successful citizenship is confirmed after the temple teleport.
@@ -587,15 +587,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(runtime.read_actor_position(actor).unwrap_or(entered))
     }
 
-    /// No arrival: a travel that keeps its record is not decided, and nothing but this exit
-    /// moves a player who stands still, so the exit runs again. Without a record it is over.
-    fn unfinished_guild_return(
+    /// No arrival: nothing but this exit moves a player who stands still, so it runs again,
+    /// for a bounded time. A dead player's respawn owns the placement.
+    async fn unfinished_guild_return(
         &self,
+        actor: ExactActorRef,
         session: GameSessionId,
     ) -> Result<Option<MovementPositionSnapshot>, super::HolderBusy> {
-        if self.states.guild_stone_moves.held(session) {
+        let moves = &self.states.guild_stone_moves;
+        if self.states.spell_states.lock().await.is_dead(actor) {
+            moves.exit_is_over(session);
+            return Ok(None);
+        }
+        if moves.exit_may_run_again(session) {
             return Err(super::HolderBusy::deadline());
         }
+        super::adventurers_stone::report_stone_move("exit", "gave_up");
         Ok(None)
     }
 
@@ -619,8 +626,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // its record: finish that one, because a second travel never starts beside it.
         if self.states.guild_stone_moves.held(session) {
             if !self.resume_guild_stone_move(actor, session).await {
-                return self.unfinished_guild_return(session);
+                return self.unfinished_guild_return(actor, session).await;
             }
+            self.states.guild_stone_moves.exit_is_over(session);
             return Ok(self.runtime.lock().await.read_actor_position(actor).ok());
         }
         let budget = super::AdmissionRetryBudget::for_command(self.root);
@@ -680,8 +688,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 travel: crate::durability::quest_state::adventurers_stone::GuildStoneTravel::Return { town },
             })).await?;
             return match travelled {
-                Some(arrival) => Ok(Some(arrival)),
-                None => self.unfinished_guild_return(session),
+                Some(arrival) => {
+                    self.states.guild_stone_moves.exit_is_over(session);
+                    Ok(Some(arrival))
+                }
+                None => self.unfinished_guild_return(actor, session).await,
             };
         }
         let mut runtime = self.runtime.lock().await;
@@ -694,7 +705,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
-        let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
+        let Ok(proof) = crate::map::floor::prepare_quest_step_refusal(
             &runtime,
             self.movement_cells(),
             actor,
@@ -704,6 +715,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             blocked,
             &closed,
         ) else {
+            super::adventurers_stone::report_stone_move("home_landing", "refused");
             return Ok(None);
         };
         let Ok(arrival) = runtime.commit_source_step(proof) else {

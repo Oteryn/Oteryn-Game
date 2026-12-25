@@ -395,6 +395,7 @@ impl ChannelSessionStates {
         self.staff_world.forget(session);
         self.dawnport_departures.forget(session);
         self.guild_stone_moves.forget(session);
+        self.guild_stone_moves.exit_is_over(session);
         self.analyser.forget(session);
         self.fence_holders.forget(session);
         self.step_publications.forget_session(session);
