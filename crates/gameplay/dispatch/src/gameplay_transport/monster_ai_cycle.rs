@@ -25,6 +25,9 @@ use crate::foundation::{
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
 
+mod player_areas;
+use player_areas::PlayerAreas;
+
 #[cfg(test)]
 struct NativeAiLastPhase<'a> {
     room: Option<&'a QualifiedNativeEntryRoom>,
@@ -579,20 +582,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Dormant distant creatures need no executable profile. In particular,
             // native admission resolves a spawn origin by searching the spawn sources:
             // doing that for every World creature makes the first pass quadratic.
-            let players = census
-                .iter()
-                .filter(|(_, _, session)| session.is_some())
-                .map(|(_, position, _)| position.position())
-                .collect::<Vec<_>>();
+            let players = PlayerAreas::new(
+                census
+                    .iter()
+                    .filter(|(_, _, session)| session.is_some())
+                    .map(|(_, position, _)| position.position()),
+            );
             let pending = census
                 .iter()
                 .filter(|(actor, position, session)| {
                     // Sight first: it rules out almost every creature of the World, and each
                     // table lookup computes the actor's digest.
                     session.is_none()
-                        && players.iter().any(|player| {
-                            crate::ai_think::targeting::sees_native(position.position(), *player)
-                        })
+                        && players.any_seen_native(position.position())
                         && !states.encounter_phases.has_passive_actor(*actor)
                         && states.monster_melee.creature_ai.state(*actor).is_none()
                 })
@@ -1121,6 +1123,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 std::mem::take(&mut ordinary)
             };
+            // A pass without a swing asks for no area.
+            let areas = PlayerAreas::new(
+                targets
+                    .iter()
+                    .filter(|_| !batch.is_empty())
+                    .map(|(_, position, ..)| *position),
+            );
             for (actor, position) in &batch {
                 super::monster_profile_cycle::publish_native_facing(
                     &mut runtime,
@@ -1166,26 +1175,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     // Perception's limit applies to this monster's eligible local
                     // candidates, not every player elsewhere in the Channel. Protected
-                    // players cannot occupy the nearest-candidate slot.
+                    // players cannot occupy the nearest-candidate slot. The areas leave out
+                    // only players whose view cannot reach this monster.
                     let indices = local_target_indices(
                         p,
                         monster.behavior.targeting.sense_invisible,
-                        targets
-                            .iter()
-                            .map(|(target, p, session, invisible, protected)| {
-                                let neutral = crate::ai_think::targeting::recifar_cult_member(
-                                    &monster.race_key,
-                                ) && states
-                                    .get(&runtime, *target, *session)
-                                    .is_some_and(|state| recifar_disguise(state, *p, now.get()));
+                        areas.near(p).iter().filter_map(|index| {
+                            let (target, p, session, invisible, protected) = targets.get(*index)?;
+                            let neutral =
+                                crate::ai_think::targeting::recifar_cult_member(&monster.race_key)
+                                    && states.get(&runtime, *target, *session).is_some_and(
+                                        |state| recifar_disguise(state, *p, now.get()),
+                                    );
+                            Some((
+                                *index,
                                 (
                                     *p,
                                     *invisible,
                                     *protected
                                         || neutral
                                         || !runtime.tibiadrome_combat_compatible(*actor, *target),
-                                )
-                            }),
+                                ),
+                            ))
+                        }),
                     );
                     attack.kills().boss_targets(
                         &runtime,
@@ -1770,18 +1782,19 @@ pub(in crate::gameplay_transport) fn melee_targets(
     targets
 }
 
-/// Keep the nearest eligible players in the same order as creature Think.
+/// Keep the nearest eligible players in the same order as creature Think. Each target comes with
+/// its index in the pass's target list.
 fn local_target_indices(
     origin: MovementLocalPosition,
     sense_invisible: bool,
-    targets: impl IntoIterator<Item = (MovementLocalPosition, bool, bool)>,
+    targets: impl IntoIterator<Item = (usize, (MovementLocalPosition, bool, bool))>,
 ) -> Vec<usize> {
     use crate::ai_think::targeting::plane_distance;
     use std::collections::BinaryHeap;
 
     let limit = ResourceLimit::PerceptionCandidates.maximum();
     let mut nearest = BinaryHeap::with_capacity(limit);
-    for (index, (position, invisible, protected)) in targets.into_iter().enumerate() {
+    for (index, (position, invisible, protected)) in targets {
         // CREATURE-AI-1 §2.1 item 2: perception is VIS-1's `can_see` from the player.
         if protected
             || (invisible && !sense_invisible)
@@ -2213,13 +2226,13 @@ mod tests {
         let mut targets = vec![(position(100, 7), false, false); 65];
         targets.push((position(1, 7), false, false));
         assert_eq!(
-            local_target_indices(position(0, 7), false, targets),
+            local_target_indices(position(0, 7), false, targets.into_iter().enumerate()),
             vec![65]
         );
         let mut crowded = vec![(position(2, 7), false, false); 64];
         crowded.push((position(1, 7), false, false));
         assert_eq!(
-            local_target_indices(position(0, 7), false, crowded),
+            local_target_indices(position(0, 7), false, crowded.into_iter().enumerate()),
             std::iter::once(64).chain(0..63).collect::<Vec<_>>()
         );
     }
@@ -2232,11 +2245,11 @@ mod tests {
             (position(2, 7), false, false),
         ];
         assert_eq!(
-            local_target_indices(position(0, 7), false, targets.clone()),
+            local_target_indices(position(0, 7), false, targets.iter().copied().enumerate()),
             vec![3]
         );
         assert_eq!(
-            local_target_indices(position(0, 7), true, targets),
+            local_target_indices(position(0, 7), true, targets.into_iter().enumerate()),
             vec![1, 3]
         );
     }
@@ -2370,7 +2383,7 @@ mod tests {
                 )
             });
         assert_eq!(
-            local_target_indices(position(0, 7), false, eligible),
+            local_target_indices(position(0, 7), false, eligible.enumerate()),
             vec![0]
         );
     }

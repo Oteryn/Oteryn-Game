@@ -12,7 +12,13 @@ use std::{
 };
 use tokio::sync::watch;
 
+mod wakes;
+use wakes::{Tracked, Wakes};
+
 type LossKey = (GameSessionId, u64);
+
+/// The loss and grace work of one ended admitted connection.
+type Lifecycle<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
 
 tokio::task_local! {
     static LOSS_SIGNALS: RefCell<HashMap<LossKey, std::sync::Weak<LossSignal>>>;
@@ -191,7 +197,7 @@ pub(super) async fn reconnect_checkpoint(point: ReconnectCheckpoint) {
 /// One accepted connection. It holds a pre-admission place until `past_admission`.
 struct OpenConnection<'a> {
     past_admission: Rc<Cell<bool>>,
-    work: Pin<Box<dyn Future<Output = Option<EndedConnection>> + 'a>>,
+    work: Tracked<Pin<Box<dyn Future<Output = Option<EndedConnection>> + 'a>>>,
 }
 
 fn entering_connections(connections: &[OpenConnection<'_>]) -> usize {
@@ -253,11 +259,14 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
     O: ConnectionObserver,
 {
     let units = Semaphore::new(limits.handshake_units);
+    // A wake of one connection or lifecycle polls only that one; everything else here polls
+    // with the waker of the listener itself.
+    let wakes = Wakes::default();
     let mut connections: Vec<OpenConnection<'_>> = Vec::new();
     // Loss/grace lifecycles of ended admitted connections. They hold no socket
     // and at most one exists per admitted session, so they stay outside the
     // connection budget; shutdown cancels them.
-    let mut lifecycles: Vec<Pin<Box<dyn Future<Output = ()> + '_>>> = Vec::new();
+    let mut lifecycles: Vec<Tracked<Lifecycle<'_>>> = Vec::new();
     let mut stopping = pin!(async {
         match drain {
             Some(drain) => {
@@ -273,6 +282,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
     let listener = poll_fn(|context| {
         let poll_started = std::time::Instant::now();
         let measured = node_metrics::listener_poll_started();
+        wakes.listen(context);
         if !stopped && stopping.as_mut().poll(context).is_ready() {
             stopped = true;
             if drain.and_then(|drain| drain.reset()).is_some() {
@@ -292,10 +302,9 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
             match listener.poll_accept(context) {
                 Poll::Ready(Ok((stream, _))) => {
                     let past_admission = Rc::new(Cell::new(false));
-                    entering += 1;
-                    connections.push(OpenConnection {
-                        past_admission: Rc::clone(&past_admission),
-                        work: Box::pin(DurabilityRoot::with_holder_owner(serve_accepted(
+                    let admitted = Rc::clone(&past_admission);
+                    let work: Pin<Box<dyn Future<Output = Option<EndedConnection>> + '_>> =
+                        Box::pin(DurabilityRoot::with_holder_owner(serve_accepted(
                             stream,
                             tls,
                             &units,
@@ -306,7 +315,11 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
                             shutdown,
                             drain,
                             past_admission,
-                        ))),
+                        )));
+                    entering += 1;
+                    connections.push(OpenConnection {
+                        past_admission: admitted,
+                        work: wakes.track(work),
                     });
                 }
                 Poll::Ready(Err(_)) => {
@@ -319,25 +332,29 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
             }
         }
         let was_full = !limits.has_room(connections.len(), entering);
-        connections.retain_mut(
-            |connection| match timed_poll(connection.work.as_mut(), context) {
+        connections.retain_mut(|connection| {
+            let polled = connection
+                .work
+                .poll_woken(|work, context| timed_poll(work.as_mut(), context));
+            match polled {
                 Poll::Pending => true,
                 Poll::Ready(lost) => {
                     if let Some(EndedConnection { lost, publication }) = lost
                         && !loss_drain_elapsed
                     {
-                        let mut lifecycle = Box::pin(DurabilityRoot::with_holder_owner(
+                        let lifecycle: Lifecycle<'_> = Box::pin(DurabilityRoot::with_holder_owner(
                             run_control_loss_lifecycle(authority, lost, shutdown, publication),
                         ));
+                        let mut lifecycle = wakes.track(lifecycle);
                         // Registers the lifecycle's first wake-up.
-                        if lifecycle.as_mut().poll(context).is_pending() {
+                        if poll_lifecycle(&mut lifecycle).is_pending() {
                             lifecycles.push(lifecycle);
                         }
                     }
                     false
                 }
-            },
-        );
+            }
+        });
         if was_full
             && limits.has_room(connections.len(), entering_connections(&connections))
             && !stopped
@@ -349,7 +366,7 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
         if loss_drain_elapsed {
             lifecycles.clear();
         } else {
-            lifecycles.retain_mut(|lifecycle| lifecycle.as_mut().poll(context).is_pending());
+            lifecycles.retain_mut(|lifecycle| poll_lifecycle(lifecycle).is_pending());
         }
         let polled = poll_started.elapsed();
         if polled >= LISTENER_POLL_REPORT {
@@ -379,6 +396,10 @@ const LISTENER_POLL_REPORT: Duration = Duration::from_millis(500);
 /// the reset. Boot recovery owns any remaining work after the holder ends.
 const RESET_LOSS_DRAIN_WINDOW: Duration = Duration::from_secs(SAME_SESSION_GRACE_SECONDS as u64)
     .saturating_add(crate::durability::ROOT_RECOVERY_WINDOW.saturating_mul(2));
+
+fn poll_lifecycle(lifecycle: &mut Tracked<Lifecycle<'_>>) -> Poll<()> {
+    lifecycle.poll_woken(|lifecycle, context| lifecycle.as_mut().poll(context))
+}
 
 /// Polls one connection and reports a poll that kept the shared listener task (NBDIAG-6).
 fn timed_poll(
