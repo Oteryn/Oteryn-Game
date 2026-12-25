@@ -48,7 +48,9 @@ pub(super) async fn run(
         let here = tile(client.world_spatial().actor_position)?;
         let back = model
             .path(here, start, Some(start))
-            .ok_or("map journey has no return route")?;
+            .ok_or_else(|| {
+                format!("map journey has no return route from {here:?}: an earlier check left the character there")
+            })?;
         walk_map_route(client, world, &back, start).await
     }
     .await;
@@ -323,13 +325,15 @@ async fn use_map_tool(
     };
     let payload =
         encode_item_use_intent(&intent).map_err(|error| format!("map tool encode: {error:?}"))?;
-    let response = client.session_mut().world_context_use(&payload).await?;
-    if response.status != CommandStatus::Accepted
-        || crate::qualification::decode_use_reply(&response.payload)
-            .map_err(|error| format!("map tool result: {error:?}"))?
-            != UseDisposition::Committed
-    {
-        return Err(format!("map tool use did not commit: {response:?}").into());
+    let from = client.world_spatial().actor_position;
+    // A busy answer commits nothing. A character left below the town by it has no way back, so
+    // every later sample, the return and the combat journey would fail with it.
+    let (response, disposition) = full_e2ef3::use_unless_busy(client, &payload).await?;
+    if response.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
+        return Err(format!(
+            "map tool {tool} use on {target:?} from {from:?} did not commit: {disposition:?} {response:?}"
+        )
+        .into());
     }
     Ok(())
 }
