@@ -5,6 +5,7 @@ use super::super::{
 };
 use super::Dispatch;
 use crate::durability::DurabilityError;
+use crate::gameplay_transport::command_refused;
 use oteryn_protocol_oteryn::{ClientCommandView, stash::*};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -59,7 +60,20 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             *open_rows = None;
             return None;
         }
-        Err(_) => crate::gameplay_transport::stash::rejected_reply(intent.page),
+        Err(error) => {
+            // Nothing of the player's request was judged: the open rows stay as they are.
+            if error.is_holder_unavailable()
+                || matches!(error, DurabilityError::RootPassDeadlineExceeded)
+            {
+                command_refused(command.command_id, "stash_database_busy");
+                return Some(Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                ));
+            }
+            command_refused(command.command_id, "stash_database_error");
+            crate::gameplay_transport::stash::rejected_reply(intent.page)
+        }
     };
     if !admitted
         .continuity

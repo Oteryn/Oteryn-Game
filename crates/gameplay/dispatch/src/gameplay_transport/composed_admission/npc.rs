@@ -68,13 +68,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Option<crate::domain::appearance::Sex> {
-        let fence = self
-            .root
-            .observe_current_gameplay_fence(self.character, session, true)
+        // Without the answer the conversation addresses the player wrongly to its end, so a busy
+        // database is asked again.
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let fence = budget
+            .retry_durability("npc_speaker_fence", || {
+                self.root
+                    .observe_current_gameplay_fence(self.character, session, true)
+            })
             .await
             .ok()??;
-        self.root
-            .read_character_sex(self.character, fence.character_id)
+        budget
+            .retry_durability("npc_speaker_sex", || {
+                self.root
+                    .read_character_sex(self.character, fence.character_id)
+            })
             .await
             .ok()
     }

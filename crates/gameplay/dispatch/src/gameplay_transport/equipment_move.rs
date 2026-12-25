@@ -804,6 +804,8 @@ async fn move_equipment_inner(
     let refused = |stage: RejectionStage| {
         if hotkey {
             stage.log(command.command_id);
+        } else {
+            super::command_refused(command.command_id, stage.token());
         }
         EquipmentMoveResult::Refused(EquipmentMoveRefusal::Rejected)
     };

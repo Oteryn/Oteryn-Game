@@ -1459,6 +1459,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let Ok(current) = FieldStepTurn::try_resume(self, &predecessor, object_revision)
                 else {
+                    // Another owner had a guard for a moment: the step is read and tried again.
+                    publication.recollect_from_origin();
                     operator_event("event=step_rejected_stale_position");
                     return (StepOutcome::rejected(), None);
                 };
@@ -1469,6 +1471,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || current.states.get(&current.runtime, actor, session)
                         != expected_state.as_ref()
                 {
+                    publication.recollect_from_origin();
                     operator_event("event=step_rejected_stale_position");
                     return (StepOutcome::rejected(), None);
                 }

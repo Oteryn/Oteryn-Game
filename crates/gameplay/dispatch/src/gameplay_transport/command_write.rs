@@ -246,6 +246,11 @@ pub(crate) fn record_house_commit_issue(reference: CommandRef) {
     }
 }
 
+/// The wire command whose attempt runs now. A parked command keeps it over its repeats.
+pub(super) fn current_command() -> Option<CommandRef> {
+    COMMAND_IDENTITY.try_with(|pending| pending.reference).ok()
+}
+
 pub(crate) fn unresolved_write() -> Option<WriteState> {
     COMMAND_IDENTITY
         .try_with(|pending| WriteState::IssuedUnknown(*pending))

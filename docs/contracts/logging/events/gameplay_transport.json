@@ -441,6 +441,17 @@
       "note": "Transient holder failure refused one command without a disconnect (NBREL3)."
     },
     {
+      "event": "command_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A cast, an item or equipment move or a stash action was answered with a plain rejection. Reason names the guard that refused it; one line for each refused attempt."
+    },
+    {
       "event": "command_guard_failed",
       "level": "info",
       "span": false,
