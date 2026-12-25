@@ -8,6 +8,7 @@ use super::super::character_authority::starter_revision_is_current_or_registered
 use super::super::character_build::DurableBuildState;
 use super::super::character_progression::{numeric_u64, stored_context_matches, uuid_text};
 use super::super::offline_training_state::OfflineTrainingState;
+use super::bestiary::{completed_races, write_bestiary};
 use super::{
     ChannelBatch, CharacterSave, ConditionValue, ExperienceGroup, KillFacts, SaveRefusal,
     SaveRefusalReason, SavedBatch, SavedTraining, TrainingChange,
@@ -18,12 +19,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::postgres::PgRow;
 use sqlx::{Postgres, Row, Transaction};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-type Written<T> = Result<T, DurabilityError>;
+pub(super) type Written<T> = Result<T, DurabilityError>;
 
 /// Why the statements stopped. It leaves the transaction beside the error that rolls it back.
 #[derive(Debug, Clone)]
@@ -74,12 +75,12 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// The text form of a BYTEA value.
-fn bytea(bytes: &[u8]) -> String {
+pub(super) fn bytea(bytes: &[u8]) -> String {
     format!("\\x{}", hex(bytes))
 }
 
 /// The stored root of one Character, locked, with the revision this save has reached.
-struct Root {
+pub(super) struct Root {
     revision: u64,
 }
 
@@ -94,6 +95,7 @@ pub(super) async fn write_batch(
     let mut roots = lock_roots(tx, batch, &accounts, stop).await?;
     check_progression(tx, batch, &roots, stop).await?;
     write_experience(tx, batch, &mut roots).await?;
+    write_bestiary(tx, batch, &mut roots).await?;
     write_training(tx, batch, &mut roots, stop).await?;
     write_kills(tx, &batch.kills).await?;
     write_positions(tx, batch).await?;
@@ -101,11 +103,11 @@ pub(super) async fn write_batch(
     saved_training(tx, batch).await
 }
 
-fn ids(characters: impl Iterator<Item = CharacterId>) -> Vec<String> {
+pub(super) fn ids(characters: impl Iterator<Item = CharacterId>) -> Vec<String> {
     characters.map(|id| uuid(id.as_bytes())).collect()
 }
 
-fn row_character(row: &PgRow) -> Written<CharacterId> {
+pub(super) fn row_character(row: &PgRow) -> Written<CharacterId> {
     CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
@@ -185,8 +187,8 @@ fn missing(batch: &ChannelBatch, found: impl Fn(CharacterId) -> bool) -> Vec<Cha
         .collect()
 }
 
-/// Every root in Character order, live and of this account and World. A Character with experience
-/// or training in this save has to be of the current content too.
+/// Every root in Character order, live and of this account and World. A Character whose
+/// progression moves on in this save has to be of the current content too.
 async fn lock_roots(
     tx: &mut Transaction<'_, Postgres>,
     batch: &ChannelBatch,
@@ -218,6 +220,7 @@ async fn lock_roots(
     .await?
     .ok_or(DurabilityError::InvalidStoredState)?;
     let current_starter: String = current.try_get("starter_template_revision")?;
+    let progressing = batch.progressing();
     let mut starters = BTreeMap::new();
     let (mut roots, mut stale) = (BTreeMap::new(), Vec::new());
     for row in &rows {
@@ -246,11 +249,7 @@ async fn lock_roots(
         };
         // A place, HP and conditions mean the same under every content revision. To refuse them
         // would end a session that nothing is wrong with.
-        let counted = batch.characters.iter().any(|save| {
-            save.session.character == character
-                && (save.experience.is_some() || save.training.is_some())
-        });
-        if counted && (!same || !known) {
+        if progressing.contains(&character) && (!same || !known) {
             stale.push(character);
         }
         roots.insert(
@@ -268,18 +267,19 @@ async fn lock_roots(
     Ok(roots)
 }
 
-/// Lock the progression of every Character with experience or training, and compare what is
-/// stored with what this play started from.
+/// Lock the progression of every Character that moves on, and compare what is stored with what
+/// this play started from.
 async fn check_progression(
     tx: &mut Transaction<'_, Postgres>,
     batch: &ChannelBatch,
     roots: &BTreeMap<CharacterId, Root>,
     stop: &Stop,
 ) -> Written<()> {
+    let progressing = batch.progressing();
     let changed: BTreeMap<CharacterId, &CharacterSave> = batch
         .characters
         .iter()
-        .filter(|save| save.experience.is_some() || save.training.is_some())
+        .filter(|save| progressing.contains(&save.session.character))
         .map(|save| (save.session.character, save))
         .collect();
     if changed.is_empty() {
@@ -312,6 +312,12 @@ async fn check_progression(
         );
     }
     stop.none_refused(waiting, SaveRefusalReason::RespawnPending)?;
+    let credited: BTreeSet<CharacterId> = batch
+        .kills
+        .iter()
+        .filter(|kill| kill.bestiary.is_some())
+        .map(|kill| kill.principal)
+        .collect();
     let (mut found, mut context, mut values) = (Vec::new(), Vec::new(), Vec::new());
     for row in &rows {
         let character = row_character(row)?;
@@ -322,7 +328,7 @@ async fn check_progression(
         if numeric_u64(row, "character_revision")? != root.revision {
             return Err(DurabilityError::InvalidStoredState);
         }
-        if let Some(group) = &save.experience {
+        if save.experience.is_some() || credited.contains(&character) {
             let Some(rules) = &batch.rules else {
                 return Err(DurabilityError::InvalidStoredState);
             };
@@ -333,8 +339,9 @@ async fn check_progression(
                 rules.reward_revision(),
             ) {
                 context.push(character);
-            } else if row.try_get::<i64, _>("level")? != i64::from(group.before.level)
-                || row.try_get::<i64, _>("total_experience")? != group.before.total
+            } else if let Some(group) = &save.experience
+                && (row.try_get::<i64, _>("level")? != i64::from(group.before.level)
+                    || row.try_get::<i64, _>("total_experience")? != group.before.total)
             {
                 values.push(character);
             }
@@ -358,7 +365,10 @@ async fn check_progression(
 
 /// Raise the revision of the root and of its progression row by one for each Character in
 /// `rows`, and write the level and total where the row has them.
-async fn advance_revision(tx: &mut Transaction<'_, Postgres>, rows: &Value) -> Written<()> {
+pub(super) async fn advance_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    rows: &Value,
+) -> Written<()> {
     let expected = rows.as_array().map_or(0, Vec::len);
     for statement in [
         "UPDATE game_character_roots t SET character_revision = x.v1 \
@@ -379,7 +389,10 @@ async fn advance_revision(tx: &mut Transaction<'_, Postgres>, rows: &Value) -> W
 }
 
 /// The next revision of `character`, as the pair before and after.
-fn step(roots: &mut BTreeMap<CharacterId, Root>, character: CharacterId) -> Written<(u64, u64)> {
+pub(super) fn step(
+    roots: &mut BTreeMap<CharacterId, Root>,
+    character: CharacterId,
+) -> Written<(u64, u64)> {
     let root = roots
         .get_mut(&character)
         .ok_or(DurabilityError::InvalidStoredState)?;
@@ -875,7 +888,8 @@ fn condition_json(value: &ConditionValue, now: Instant) -> Value {
     document
 }
 
-/// The revisions of the training receipts of this save, read back from the rows it wrote.
+/// The revisions of the training receipts of this save and the races it completed, read back from
+/// the rows it wrote.
 pub(super) async fn saved_training(
     tx: &mut Transaction<'_, Postgres>,
     batch: &ChannelBatch,
@@ -885,8 +899,12 @@ pub(super) async fn saved_training(
         .iter()
         .filter_map(|save| Some((save.session.character, save.training.as_ref()?)))
         .collect();
+    let completed = completed_races(tx, batch).await?;
     if changes.is_empty() {
-        return Ok(SavedBatch::default());
+        return Ok(SavedBatch {
+            completed,
+            ..SavedBatch::default()
+        });
     }
     let rows = sqlx::query(
         "SELECT character_id::text AS character_id, \
@@ -923,5 +941,9 @@ pub(super) async fn saved_training(
             committed_revision: revision(row, "committed")?,
         });
     }
-    Ok(SavedBatch { items: 0, training })
+    Ok(SavedBatch {
+        items: 0,
+        training,
+        completed,
+    })
 }

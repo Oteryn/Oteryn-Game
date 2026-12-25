@@ -5475,6 +5475,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             },
             boss: row.boss.clone(),
             talisman: entry.talisman.get().cloned(),
+            listed: entry.lists_bestiary(),
         };
         let listed_corpse = self.listed_corpse(&entry, &row, &bestiary);
         let corpse_facts = if entry.prepared_loot.get().is_some() {
@@ -5801,8 +5802,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         }
         // P12a: completed Bestiary entries can unlock Beastly or a class title even when
         // the race has no individual kill-count title (PR #2782 Q2).
+        // A kill in the list marks them after its save (`list_saver.rs`).
         let titled = row.race.as_ref().is_some_and(|race| {
-            oteryn_protocol_oteryn::character_info::TRACKED_CREATURES.contains(&race.key())
+            !entry.lists_bestiary()
+                && oteryn_protocol_oteryn::character_info::TRACKED_CREATURES.contains(&race.key())
         }) || row.boss.is_some()
             || outcome.as_ref().is_ok_and(|settled| {
                 matches!(&settled.bestiary, Ok(CombatBestiaryOutcome::Recorded(kill))

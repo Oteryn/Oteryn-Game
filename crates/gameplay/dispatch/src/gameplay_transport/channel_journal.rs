@@ -42,6 +42,7 @@ use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_use::ItemUseInventory;
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use list::{Freeze, List};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -148,6 +149,15 @@ pub struct ExperienceStep {
     pub amount: i64,
     pub before: ExperiencePoint,
     pub after: ExperiencePoint,
+}
+
+/// Bestiary kills that are stored now. What shows them reads the store.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SavedCredits {
+    /// The Character and the race of each kill, once.
+    pub kills: BTreeSet<(CharacterId, String)>,
+    /// Who completed a race.
+    pub completed: BTreeSet<CharacterId>,
 }
 
 /// One kind of change, as it waits in the list.
@@ -787,6 +797,12 @@ impl ChannelJournal {
     pub fn take_saved_training(&self) -> Vec<SavedTraining> {
         self.lock()
             .map_or_else(Vec::new, |mut list| list.take_trained())
+    }
+
+    /// The Bestiary kills that were saved since the last call.
+    pub fn take_saved_credits(&self) -> SavedCredits {
+        self.lock()
+            .map_or_else(SavedCredits::default, |mut list| list.take_credited())
     }
 
     /// Prepare an action that commits by itself: freeze all `parties`, then save everything that

@@ -1,11 +1,15 @@
 //! The background save of the running Channel: its list, the task that saves it, and what the log
 //! says about it.
-use super::channel_journal::{ChannelJournal, ChannelOwner, RunEnd, SaveReport, Timing};
+use super::channel_journal::{
+    ChannelJournal, ChannelOwner, RunEnd, SaveReport, SavedCredits, Timing,
+};
 use super::{ComposedFreshAdmission, operator_event};
 use crate::durability::channel_batch::{ChannelStore, DurableChannelStore};
+use crate::durability::cyclopedia_tracker::TrackerKind;
 use crate::foundation::RuntimeScopeRefV1;
 use oteryn_error_codes::{FieldValue, Level, Line};
 use oteryn_foundation::CancellationToken;
+use oteryn_protocol_oteryn::character_info::TRACKED_CREATURES;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -88,6 +92,26 @@ struct ListOwner<'o, 'a, 'f, 's> {
     log: Mutex<Log>,
 }
 
+impl ListOwner<'_, '_, '_, '_> {
+    /// The trackers and the titles read the store, so they are asked again only now.
+    fn show_saved_credits(&self) {
+        let states = &self.owner.states;
+        let Some(journal) = states.journal.get() else {
+            return;
+        };
+        let SavedCredits { kills, completed } = journal.take_saved_credits();
+        for (character, race) in &kills {
+            let tracker = &states.cyclopedia_tracker_refresh;
+            tracker.mark(*character, TrackerKind::Bestiary, race);
+        }
+        let tracked = kills
+            .iter()
+            .filter(|(_, race)| TRACKED_CREATURES.contains(&race.as_str()))
+            .map(|(character, _)| *character);
+        states.title_refresh.mark(tracked.chain(completed));
+    }
+}
+
 impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
     async fn collect(&self, journal: &ChannelJournal) {
         let positions = self.owner.record_positions(journal);
@@ -107,6 +131,9 @@ impl ChannelOwner for ListOwner<'_, '_, '_, '_> {
     }
 
     fn report(&self, report: SaveReport) {
+        if matches!(report, SaveReport::Saved { .. }) {
+            self.show_saved_credits();
+        }
         let Ok(mut log) = self.log.lock() else { return };
         let (alarm, summary) = log.note(&report, Instant::now());
         drop(log);

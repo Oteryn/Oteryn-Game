@@ -16,11 +16,13 @@
 //! - the stored values. XP and skills are written only over the values they started from, a
 //!   position only over an older one, conditions only over a snapshot taken before them. So a
 //!   save never covers a newer value that was committed at once.
+mod bestiary;
 mod store;
 mod write;
 
 pub use store::{ChannelStore, DurableChannelStore, OpenFailure, SaveOutcome};
 
+use super::bestiary_progress::BestiaryCredit;
 use super::character_build::{
     BuildFormula, BuildOccurrence, DurableBuildState, MAX_BUILD_LEVEL, MIN_SKILL_LEVEL,
 };
@@ -344,6 +346,9 @@ pub struct KillFacts {
     pub party: Option<([u8; 16], u64)>,
     /// In Character order, each Character once.
     pub members: Vec<KillMember>,
+    /// The kill in the Bestiary of `principal`. `None` when it does not count, or when the settle
+    /// of the kill writes it.
+    pub bestiary: Option<BestiaryCredit>,
 }
 
 impl KillFacts {
@@ -363,6 +368,7 @@ impl KillFacts {
             && self.base_xp >= 0
             && i64::try_from(self.death_at_us / 1_000).is_ok()
             && (!self.shared || self.party.is_some())
+            && (self.bestiary.is_none() || matches!(scope, RuntimeScopeRefV1::Channel { .. }))
             && self.members.iter().all(|member| {
                 member.session.lease_generation > 0
                     && member.raw_share >= 0
@@ -379,7 +385,7 @@ pub struct ChannelBatch {
     /// One more than the last saved number of this scope.
     pub number: u64,
     pub id: ChannelBatchId,
-    /// Needed when a Character has experience in this save.
+    /// Needed when a Character has experience or a Bestiary kill in this save.
     pub rules: Option<Arc<dyn ExperienceRules>>,
     /// In Character order, each Character once.
     pub characters: Vec<CharacterSave>,
@@ -421,7 +427,19 @@ impl ChannelBatch {
                         conditions.snapshot.lease_generation == character.session.lease_generation
                     })
             })
+            && (self.rules.is_some() || self.kills.iter().all(|kill| kill.bestiary.is_none()))
             && self.kills_match_groups()
+    }
+
+    /// The Characters whose progression this save moves on.
+    fn progressing(&self) -> BTreeSet<CharacterId> {
+        let changed = self
+            .characters
+            .iter()
+            .filter(|save| save.experience.is_some() || save.training.is_some())
+            .map(|save| save.session.character);
+        let credited = self.kills.iter().filter(|kill| kill.bestiary.is_some());
+        changed.chain(credited.map(|kill| kill.principal)).collect()
     }
 
     /// Each reward of a kill is in the group of its Character with the same amount, and each
@@ -557,6 +575,8 @@ pub struct SavedBatch {
     /// How many item actions it holds. Fewer than were sent when [`GROUP_TIME`] ended it.
     pub items: usize,
     pub training: Vec<SavedTraining>,
+    /// The Characters who completed the Bestiary entry of a creature with it.
+    pub completed: Vec<CharacterId>,
 }
 
 /// Why a save was refused. Repeating it unchanged is refused again.

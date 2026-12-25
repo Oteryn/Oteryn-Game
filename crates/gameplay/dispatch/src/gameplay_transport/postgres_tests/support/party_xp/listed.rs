@@ -47,10 +47,11 @@ impl<S: ChannelStore> ChannelStore for LostAnswer<S> {
     }
 }
 
-async fn receipts(h: &Harness) -> TestResult<(i64, i64)> {
+async fn receipts(h: &Harness) -> TestResult<(i64, i64, i64)> {
     Ok(sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_character_xp_receipts), \
-                (SELECT count(*) FROM game_party_kill_xp_receipts)",
+                (SELECT count(*) FROM game_party_kill_xp_receipts), \
+                (SELECT count(*) FROM game_character_bestiary_kill_receipts)",
     )
     .fetch_one(&h.pool)
     .await?)
@@ -85,7 +86,7 @@ pub(super) async fn settle_and_save(
         assert!(point.total > 0);
         points.push((member, point));
     }
-    assert_eq!(receipts(h).await?, (0, 0));
+    assert_eq!(receipts(h).await?, (0, 0, 0));
 
     // The same death again: it keeps its route, and no transaction pays it beside the list.
     let again = owner.states.attack.lock().await;
@@ -103,7 +104,7 @@ pub(super) async fn settle_and_save(
     for (member, point) in &points {
         assert_eq!(gate.unsaved_point(*member), Some(*point));
     }
-    assert_eq!(receipts(h).await?, (0, 0));
+    assert_eq!(receipts(h).await?, (0, 0, 0));
 
     let store = LostAnswer {
         store: DurableChannelStore::new(owner.root, owner.character, owner.holder),
@@ -123,7 +124,7 @@ pub(super) async fn settle_and_save(
     });
     assert_eq!(end, RunEnd::Saved);
     assert!(store.committed.load(Ordering::Acquire) >= 2, "sent twice");
-    assert_eq!(receipts(h).await?, (2, 1), "paid once");
+    assert_eq!(receipts(h).await?, (2, 1, 1), "paid once");
     for (member, point) in points {
         assert_eq!(gate.unsaved_point(member), None);
         let stored: (i64, i64) = sqlx::query_as(

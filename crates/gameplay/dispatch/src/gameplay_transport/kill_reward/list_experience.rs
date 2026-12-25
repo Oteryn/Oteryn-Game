@@ -1,4 +1,4 @@
-//! The experience of an ordinary kill, counted in memory and saved later (channel memory save
+//! The experience and the Bestiary count of an ordinary kill, decided in memory and saved later (channel memory save
 //! design 8.2).
 //!
 //! The plan is the one of the transaction: the same split of the damage, the same bonuses and the
@@ -15,9 +15,11 @@ use super::{
     DurabilityError, DurableKillSettle, PendingKillSettlement, TaskBoardKillRecipient,
     freeze_experience, prepare_experience, tracks_native_progression,
 };
-use crate::combat::CombatDeathRewardXpError;
+use crate::combat::{CombatDeathRewardXpError, bestiary_kill_is_credited};
 use crate::domain::CharacterId;
-use crate::durability::bestiary_progress::{BestiaryKillOccurrence, CapturedBountyTalismanKill};
+use crate::durability::bestiary_progress::{
+    BestiaryCredit, BestiaryKillOccurrence, CapturedBountyTalismanKill,
+};
 use crate::durability::channel_batch::{
     ExperiencePoint, ExperienceRules, KillFacts, KillMember, SaveSession,
 };
@@ -46,6 +48,18 @@ pub(super) enum ExperienceRoute {
 pub(super) struct ListedExperience {
     leveled: Vec<CharacterId>,
     shared_loot: Option<SharedLootRecipients>,
+    /// The Bestiary kill is in the same entry.
+    bestiary: bool,
+}
+
+impl PendingKillSettlement {
+    /// The Bestiary kill of this death is in the list, so the settle writes none.
+    pub(super) fn lists_bestiary(&self) -> bool {
+        matches!(
+            self.experience_route.get(),
+            Some(ExperienceRoute::Listed(listed)) if listed.bestiary
+        )
+    }
 }
 
 impl From<&ListedExperience> for SettledPartyXp {
@@ -139,7 +153,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         };
         let Some(PlannedKill {
             plan,
-            facts,
+            mut facts,
             recipients,
         }) = self.plan_kill(
             &prepared,
@@ -156,6 +170,15 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         let Some(observed) = prepared.activity_observed_at else {
             return Ok(FromMemory::No);
         };
+        let race = entry.row.as_ref().and_then(|row| row.race.as_ref());
+        let race = race.zip(BestiaryKillOccurrence::from_bytes(entry.facts.occurrence).ok());
+        // A death with evidence that contradicts itself is left to the settle, which reports it.
+        if let Some((race, occurrence)) = race
+            && bestiary_kill_is_credited(&entry.facts).unwrap_or(false)
+        {
+            facts.bestiary = Some(BestiaryCredit::of(occurrence, race, own.talisman()));
+        }
+        let bestiary = facts.bestiary.is_some();
         let base = facts.base_xp;
         let amounts: BTreeMap<_, _> = facts
             .members
@@ -169,10 +192,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             Err(_) => return Ok(FromMemory::No),
         };
         let _ = entry.task_board_recipients.set(recipients);
-        if let (Some(race), Ok(occurrence)) = (
-            entry.row.as_ref().and_then(|row| row.race.as_ref()),
-            BestiaryKillOccurrence::from_bytes(entry.facts.occurrence),
-        ) {
+        if let Some((race, occurrence)) = race {
             let _ = entry.talisman.set(CapturedBountyTalismanKill::from_picture(
                 self.fence,
                 occurrence,
@@ -221,6 +241,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                 .map(|step| step.character)
                 .collect(),
             shared_loot,
+            bestiary,
         };
         let settled = SettledPartyXp::from(&listed);
         let _ = entry.experience_route.set(ExperienceRoute::Listed(listed));
@@ -374,6 +395,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             shared: plan.shared,
             party: plan.source.party_id.zip(plan.source.revision),
             members,
+            bestiary: None,
         };
         Some(PlannedKill {
             plan,

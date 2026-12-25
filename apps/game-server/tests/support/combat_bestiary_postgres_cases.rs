@@ -133,6 +133,7 @@ fn bestiary(race: bool) -> TestResult<CreatureDeathBestiaryInput> {
         boss: None,
         corpse_source: None,
         talisman: None,
+        listed: false,
         race: if race {
             Some(BestiaryRace::new(RAT, "definition-r1", vec![5, 50, 500]).map_err(debug)?)
         } else {
@@ -449,6 +450,7 @@ async fn settle_kill(
             boss: None,
             corpse_source: None,
             talisman: None,
+            listed: false,
             race: Some(race),
         },
     )

@@ -4,7 +4,7 @@
 //! touch several Characters and is saved for all of them or for none. The one exception is a
 //! refused entry, which goes together with everything after it that could depend on it: every
 //! later entry of a Character, item or container that it touches, and so on.
-use super::{Change, Corpses, Ended, Kinds, NotRecorded, Play, Timing};
+use super::{Change, Corpses, Ended, Kinds, NotRecorded, Play, SavedCredits, Timing};
 use crate::domain::CharacterId;
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelSave, CharacterSave, ExperienceGroup, ExperiencePoint,
@@ -362,6 +362,7 @@ pub(super) struct List {
     /// and doubles again with every save.
     group_items: usize,
     trained: BTreeMap<CharacterId, SavedTraining>,
+    credited: SavedCredits,
     drops: VecDeque<Instant>,
     held_since: Option<Instant>,
     resume_at: Option<Instant>,
@@ -405,6 +406,7 @@ impl List {
             suspect: None,
             group_items: MAX_GROUP_ITEMS,
             trained: BTreeMap::new(),
+            credited: SavedCredits::default(),
             drops: VecDeque::new(),
             oldest: None,
             held_since: None,
@@ -1313,6 +1315,10 @@ impl List {
         std::mem::take(&mut self.trained).into_values().collect()
     }
 
+    pub(super) fn take_credited(&mut self) -> SavedCredits {
+        std::mem::take(&mut self.credited)
+    }
+
     /// The save to send now: the one on its way, or the next prefix. `None` when nothing waits
     /// or no identifier could be made.
     pub(super) fn cut(
@@ -1463,10 +1469,16 @@ impl List {
                     .map(|session| session.character)
                     .collect();
                 for entry in written() {
-                    if let Change::Kill { holds, .. } = &entry.change {
-                        holds.iter().for_each(Hold::saved);
+                    let Change::Kill { facts, holds, .. } = &entry.change else {
+                        continue;
+                    };
+                    holds.iter().for_each(Hold::saved);
+                    if let Some(credit) = &facts.bestiary {
+                        let race = credit.race().key().to_owned();
+                        self.credited.kills.insert((facts.principal, race));
                     }
                 }
+                self.credited.completed.extend(saved.completed);
                 for corpse in written().filter_map(Entry::corpse) {
                     if let Some(known) = self.corpses.get_mut(&corpse.copy.corpse) {
                         let own = CORPSE_EXCLUSIVE_WINDOW_MS.unsigned_abs();

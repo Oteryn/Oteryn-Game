@@ -2,9 +2,11 @@
 //! The list against a store that fails at every point. The store keeps what a database would
 //! have after a crash at that moment, so looking into it is the restart.
 use super::*;
+use crate::domain::bestiary::BestiaryRace;
 use crate::domain::progression::{
     FiniteProgressionPolicy, LevelThreshold, ProgressionRevisionContext,
 };
+use crate::durability::bestiary_progress::{BestiaryCredit, BestiaryKillOccurrence};
 use crate::durability::channel_batch::{
     ChannelBatch, ChannelBatchId, ChannelSave, ChannelStore, GROUP_TIME, KillMember, OpenFailure,
     SaveOutcome, SaveRefusal, SaveRefusalReason, SavedBatch,
@@ -22,6 +24,7 @@ use crate::durability::item_queue::{
 use crate::durability::item_transfer::queued::CorpseCopy;
 use crate::durability::item_transfer::{BackpackEntry, InventoryItem};
 use crate::durability::spell_owner_commit::SpellLane;
+use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::{ChannelId, GameSessionId, WorldId};
 use crate::gameplay_transport::list_end::{holds, lets_in};
 use oteryn_foundation::CancellationToken;
@@ -173,6 +176,7 @@ fn kill(sequence: u8, members: &[u8], amount: i64) -> KillFacts {
                 }
             })
             .collect(),
+        bestiary: None,
     }
 }
 
@@ -691,6 +695,37 @@ async fn an_unknown_commit_is_settled_by_its_number() {
         .await;
         assert_eq!(store.total(A), 15, "{fault:?}");
         assert_eq!(store.with(|durable| durable.number), 2, "{fault:?}");
+    }
+}
+
+/// What shows a Bestiary kill reads the store, so it is told once, and not before the save.
+#[tokio::test(start_paused = true)]
+async fn a_bestiary_kill_is_told_once_when_it_is_saved() {
+    for fault in [Fault::LostBefore, Fault::LostAfter] {
+        let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+        store.with(|durable| durable.faults = [fault].into());
+        let start = ExperiencePoint { level: 1, total: 0 };
+        let race =
+            BestiaryRace::new("oteryn:creature.rat", "definition-1", vec![1, 2, 3]).expect("race");
+        let mut facts = kill(1, &[A], 10);
+        facts.bestiary = Some(BestiaryCredit::of(
+            BestiaryKillOccurrence::from_bytes(id(1)).expect("occurrence"),
+            &race,
+            &BountyTalismanSnapshot::default(),
+        ));
+        beside(&journal, &store, &owner, async {
+            journal
+                .record_kill(facts, &[(session(A).character, start)], None)
+                .expect("kill");
+            assert_eq!(journal.take_saved_credits(), SavedCredits::default());
+            seconds(12).await;
+        })
+        .await;
+        assert_eq!(store.total(A), 10, "{fault:?}");
+        let told = journal.take_saved_credits();
+        let kill = (session(A).character, race.key().to_owned());
+        assert_eq!(told.kills, [kill].into(), "{fault:?}");
+        assert_eq!(journal.take_saved_credits(), SavedCredits::default());
     }
 }
 
