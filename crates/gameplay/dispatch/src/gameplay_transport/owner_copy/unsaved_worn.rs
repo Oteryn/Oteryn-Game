@@ -27,6 +27,9 @@ pub(super) struct UnsavedWorn {
     owed: bool,
 }
 
+/// An item and the time that it can still be worn.
+type TimeLeft = ([u8; 16], u64);
+
 impl UnsavedWorn {
     /// As [`OwnerCopies::owes_worn`].
     pub(super) const fn owed(&self) -> bool {
@@ -109,7 +112,7 @@ impl OwnerCopies {
         &self,
         from: &Arc<MovementEquipmentSnapshot>,
         after: &EquipmentSnapshot,
-        (moved, left): (&[[u8; 16]], Option<([u8; 16], u64)>),
+        (moved, left): (&[[u8; 16]], Option<TimeLeft>),
         record: impl FnOnce() -> Result<(), E>,
     ) -> Option<Result<(), E>> {
         let mut copies = self.proven()?;

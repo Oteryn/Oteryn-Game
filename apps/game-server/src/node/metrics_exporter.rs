@@ -19,7 +19,8 @@
 //! listener. `runtime_lock_wait_*` and `runtime_lock_hold_*` (by `caller`) and `listener_poll_*`
 //! are the count, the p50, p99 and highest time and the sum of all times, in microseconds, of
 //! the last finished window of about ten seconds; `runtime_load_window_ms` is its length. The
-//! node writes the same figures in one `runtime_load` line at the end of each window.
+//! node writes the same figures in one `runtime_load` line at the end of each window. `socket_*`
+//! counts the frames, bytes, full queues and write times of the socket tasks in that window.
 
 use super::metrics_http::{self, Snapshot};
 use crate::{

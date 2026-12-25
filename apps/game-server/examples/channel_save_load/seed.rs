@@ -269,7 +269,7 @@ fn scope(channel: u32) -> Outcome<RuntimeScopeRefV1> {
 }
 
 pub fn recovery(world: &World) -> Outcome<CharacterRecoveryStore> {
-    CharacterRecoveryStore::open(&world.fence.join(FENCE), "character-primary", "game-ops")
+    CharacterRecoveryStore::open(world.fence.join(FENCE), "character-primary", "game-ops")
         .map_err(text)
 }
 

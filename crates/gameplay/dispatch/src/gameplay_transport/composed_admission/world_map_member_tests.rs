@@ -54,6 +54,8 @@ impl Eq for Counted<'_> {}
 
 /// One view of a crowd: every player of the census is visible and looked up once.
 #[test]
+// The counter inside a key takes no part in its order.
+#[allow(clippy::mutable_key_type)]
 fn x7a_view_members_cost_does_not_grow_with_the_crowd_squared() {
     let work = |players: u64| {
         let compared = Cell::new(0);
