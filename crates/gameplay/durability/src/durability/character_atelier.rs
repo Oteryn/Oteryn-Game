@@ -164,7 +164,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR SHARE").bind(character.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
@@ -184,7 +184,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let row = sqlx::query("SELECT offer_id::text, gem_id::text, position, current_modifier, drawn_modifier FROM game_atelier_reshape_offers
@@ -278,7 +278,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut context = (gate, admit, encode_refusal);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, context| {
             let (gate, admit, encode_refusal) = *context;
             Box::pin(async move {
                 let mut tx = begin_type2_transaction(holder, deadline).await?;

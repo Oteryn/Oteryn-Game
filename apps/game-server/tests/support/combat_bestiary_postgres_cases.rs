@@ -70,6 +70,7 @@ fn input(xp_amount: i64) -> TestResult<CreatureDeathRewardInput<2>> {
 fn input_at(xp_amount: i64, revision: u64) -> TestResult<CreatureDeathRewardInput<2>> {
     let context = context();
     Ok(CreatureDeathRewardInput {
+        recorded: None,
         boss_achievement: None,
         tutorial_corruptor: None,
         atomic_source_loot: false,
@@ -132,6 +133,7 @@ fn bestiary(race: bool) -> TestResult<CreatureDeathBestiaryInput> {
         boss: None,
         corpse_source: None,
         talisman: None,
+        listed: false,
         race: if race {
             Some(BestiaryRace::new(RAT, "definition-r1", vec![5, 50, 500]).map_err(debug)?)
         } else {
@@ -448,6 +450,7 @@ async fn settle_kill(
             boss: None,
             corpse_source: None,
             talisman: None,
+            listed: false,
             race: Some(race),
         },
     )

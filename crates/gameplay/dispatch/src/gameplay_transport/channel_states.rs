@@ -1,10 +1,15 @@
 //! Default-constructed Channel session state owned by the gameplay transport.
 
+use super::channel_journal::{CarriedWrite, CorpseWrite, Corpses, Unsaved};
+use super::item_use::from_memory::SAVED_BEFORE_COMMAND;
+use super::owner_copy::{Part, Whose, Writing};
 use super::{
     FenceHolders, PremiumSessions, ProgressionSessions, QuestSession, actor_spell,
     appearance_change, attack, chat_intent, connection::AdmittedSession, input_gate, last_position,
     level_up_live, loop_move, map_door, newhaven_travel, npc_command, tutorial_session,
 };
+use crate::durability::imbuement::ImbuementElapsed;
+use crate::durability::spell_items_abi::DurableInventoryConsumption;
 use crate::foundation::GameSessionId;
 use tokio::sync::Mutex;
 
@@ -61,6 +66,9 @@ pub struct ChannelSessionStates {
     /// RAIDS-GLOBAL: copies of the idle owner's facts, removed with the session.
     pub(super) gameplay_idle_presence: super::gameplay_idle_presence::GameplayIdlePresence,
     pub(super) grizzly_boss: super::grizzly_boss::GrizzlyBossSessions,
+    /// What the experience of ordinary kills depends on, read at most every three seconds for a
+    /// Character that hunts. A leaf lock.
+    pub(super) kill_copies: crate::durability::kill_picture::KillCopies,
     /// Held by the one connection that waits for the holder on behalf of the kill queue. The
     /// place belongs to the Channel's queue, not to one refresh, and stays until it was served.
     pub(super) kill_reward_turn: Mutex<Option<crate::durability::HolderPlace>>,
@@ -70,6 +78,9 @@ pub struct ChannelSessionStates {
     pub(super) inspection_permissions: super::inspection::Permissions,
     /// Invalidates item views after a source-item deadline pass changes durable items.
     pub(super) item_deadline_epoch: std::sync::atomic::AtomicU64,
+    /// The unsaved play of this Channel. Empty until the owner sets it once at its start, and
+    /// then every action is written at once.
+    pub(super) journal: std::sync::OnceLock<std::sync::Arc<super::channel_journal::ChannelJournal>>,
     /// CHAR-POSITION-1: the sessions whose last position this owner writes, and the write
     /// sequence generator (CHAR-POSITION-0 §3.2).
     pub last_positions: last_position::LastPositions,
@@ -91,6 +102,8 @@ pub struct ChannelSessionStates {
     pub(super) owner_copies: super::owner_copy::OwnerCopies,
     pub(super) party_icon_updates: std::sync::Arc<super::party_skull::PartyIconUpdates>,
     pub(super) player_trades: super::player_trade::TradeBook,
+    /// The world bonuses of potions, for a potion that is answered from memory. A leaf lock.
+    pub(super) potion_bonuses: super::item_use::from_memory::PotionBonuses,
     pub(super) primal_menace: super::primal_menace::PrimalMenace,
     pub(super) primal_pods: super::primal_pods::State,
     /// PROF-WIRE-1: durable tracks installed for each admitted session. The leaf lock is never
@@ -184,7 +197,120 @@ pub struct ChannelSessionStates {
     pub world_gate: std::sync::Mutex<map_door::WorldActionGate>,
 }
 
+/// A write of the server to the items of one session. See
+/// [`ChannelSessionStates::server_item_write`].
+#[must_use]
+pub(super) struct ServerItemWrite<'a> {
+    worn: Writing<'a>,
+    carried: Option<CarriedWrite<'a>>,
+}
+
+impl ServerItemWrite<'_> {
+    /// The write was refused before any SQL, so every copy still states what is stored.
+    pub(super) fn never_ran(self) {
+        self.worn.never_ran();
+        if let Some(carried) = self.carried {
+            carried.left_as_known();
+        }
+    }
+
+    /// See [`Writing::imbuements_debited`]. The list does not know imbuement times.
+    pub(super) fn imbuements_debited(self, debits: &[ImbuementElapsed]) {
+        self.worn.imbuements_debited(debits);
+        if let Some(carried) = self.carried {
+            carried.left_as_known();
+        }
+    }
+
+    /// See [`Writing::ammunition_spent`]. The list knows a throwing weapon in the hand, but not
+    /// what lies in the quiver.
+    pub(super) fn ammunition_spent(self, spent: &DurableInventoryConsumption) {
+        self.worn.ammunition_spent(spent);
+        if let Some(carried) = self.carried {
+            carried.changed_only(spent.item_instance_id);
+        }
+    }
+
+    /// The write is committed and only the time that an item has left is another. The list does
+    /// not know that time.
+    pub(super) fn time_passed(self) {
+        if let Some(carried) = self.carried {
+            carried.left_as_known();
+        }
+    }
+}
+
 impl ChannelSessionStates {
+    /// Arm before a write of items that no command of the player started. Every such writer takes
+    /// this one, for the copies of the steps and swings and for the carried items of the list.
+    /// `None`: write nothing now, the player was shown something newer. See
+    /// [`ChannelJournal::write_carried`].
+    ///
+    /// [`ChannelJournal::write_carried`]: super::channel_journal::ChannelJournal::write_carried
+    pub(super) fn server_item_write(
+        &self,
+        session: GameSessionId,
+        part: Part,
+        unsaved: Unsaved<'_>,
+    ) -> Option<ServerItemWrite<'_>> {
+        // The rows still show the gear from before an equip. Only the clock of the imbuements
+        // may write now: no equip in memory moves an imbued item, and its write moves none.
+        if !matches!(unsaved, Unsaved::Overtake) && self.owes_worn(session) {
+            return None;
+        }
+        let carried = match self.journal.get() {
+            Some(journal) => Some(journal.write_carried(session, unsaved)?),
+            None => None,
+        };
+        Some(ServerItemWrite {
+            worn: self.owner_copies.writing(Whose::Session(session), part),
+            carried,
+        })
+    }
+
+    /// Whether the store does not have yet what `session` wears. Asks for the save.
+    pub(super) fn owes_worn(&self, session: GameSessionId) -> bool {
+        self.owner_copies.owes_worn(session)
+            && self
+                .journal
+                .get()
+                .is_some_and(|journal| journal.owes_items(session))
+    }
+
+    /// Whether the store does not have the newest level of `session` yet.
+    pub(super) fn owes_level(&self, session: GameSessionId) -> bool {
+        self.journal
+            .get()
+            .is_some_and(|journal| journal.owes_level(session))
+    }
+
+    /// Arm before a write of corpses that is not in the list, for the copies that players loot
+    /// from. `None`: write nothing now. See [`ChannelJournal::write_corpses`].
+    ///
+    /// [`ChannelJournal::write_corpses`]: super::channel_journal::ChannelJournal::write_corpses
+    pub(super) fn corpse_write(&self, corpses: Corpses<'_>) -> Option<CorpseWrite<'_>> {
+        self.journal.get().map_or_else(
+            || Some(CorpseWrite::unlisted()),
+            |journal| journal.write_corpses(corpses),
+        )
+    }
+
+    /// As [`Self::corpse_write`] for a command: it waits a short time for the save of loot. The
+    /// caller holds no lane, lock or slot.
+    pub(super) async fn corpse_write_when_saved(
+        &self,
+        corpses: Corpses<'_>,
+    ) -> Option<CorpseWrite<'_>> {
+        if let Some(write) = self.corpse_write(corpses) {
+            return Some(write);
+        }
+        let deadline = tokio::time::Instant::now() + SAVED_BEFORE_COMMAND;
+        if !self.journal.get()?.loot_saved(corpses, deadline).await {
+            return None;
+        }
+        self.corpse_write(corpses)
+    }
+
     pub(super) fn note_rune_cast(&self, session: GameSessionId) {
         if let Ok(mut casts) = self.rune_casts.lock() {
             casts.insert(session);
@@ -269,6 +395,7 @@ impl ChannelSessionStates {
         self.staff_world.forget(session);
         self.dawnport_departures.forget(session);
         self.guild_stone_moves.forget(session);
+        self.guild_stone_moves.exit_is_over(session);
         self.analyser.forget(session);
         self.fence_holders.forget(session);
         self.step_publications.forget_session(session);
@@ -282,6 +409,8 @@ impl ChannelSessionStates {
         self.npc_conversations.forget(session);
         self.death_handovers.forget(session);
         self.owner_copies.forget(session);
+        // It may have stood in the hunting group of others.
+        self.kill_copies.forget_all();
         self.take_rune_cast(session);
         self.grizzly_boss.forget(session);
         self.quest_callbacks.forget(session);

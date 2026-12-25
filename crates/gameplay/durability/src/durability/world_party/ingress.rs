@@ -235,7 +235,7 @@ impl crate::durability::DurabilityRoot {
             return Err(DurabilityError::InvalidStoredState);
         }
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_world_owner(&mut tx, fence.runtime_scope.world_id().as_bytes()).await?;

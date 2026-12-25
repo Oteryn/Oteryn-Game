@@ -39,6 +39,7 @@ mod cake_event;
 mod capabilities;
 mod carried_recipes;
 mod cast_observer;
+pub mod channel_journal;
 mod channel_states;
 mod character_gameplay_fence;
 mod character_home_town;
@@ -124,10 +125,16 @@ mod item_spell_augments;
 mod item_transform;
 mod item_use;
 mod item_view;
+#[cfg(test)]
+mod item_writer_contract_tests;
 mod journal_logout;
 mod kill_reward;
 mod last_position;
 mod level_up_live;
+mod list_corpse;
+mod list_end;
+mod list_saver;
+mod list_training;
 mod listener;
 mod logout;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -175,6 +182,7 @@ mod party_spell_feedback;
 mod party_spell_owner;
 mod party_xp;
 mod party_xp_command;
+mod plain_object;
 mod platform_jail;
 mod player_death_items;
 mod premium_overview;
@@ -295,6 +303,7 @@ pub use connection::join_recovery::UnpublishedJoin;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
 pub use item_move::CorpsePickupError;
 pub use last_position::LastPositionFlush;
+pub use list_saver::LIST_SAVED_AT_STOP;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
@@ -544,6 +553,9 @@ pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// CHAR-POSITION-1: the node's shutdown write of the tracked last positions; `None` when the
     /// caller never withdraws readiness through it.
     pub last_position_flush: Option<&'a LastPositionFlush>,
+    /// Whether item actions and positions wait in the list of the Channel and are saved in the
+    /// background. Without it every action is written at once.
+    pub background_save: bool,
 }
 
 /// Explicit listener configuration; nothing has a production default.

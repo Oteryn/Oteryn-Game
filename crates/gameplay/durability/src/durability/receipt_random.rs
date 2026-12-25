@@ -51,7 +51,7 @@ pub(super) async fn draw(
 impl super::DurabilityRoot {
     /// Select the route before map preflight. Repeating the same occurrence returns the same choice.
     pub async fn haunted_travel_diversion(&self, character:CharacterId, occurrence:[u8;16])->Result<bool,DurabilityError>{
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             let roll=draw(&mut tx,character,(occurrence,0),"haunted-darashia",10).await?;
             super::db::commit_semantic_read(tx,deadline).await?;

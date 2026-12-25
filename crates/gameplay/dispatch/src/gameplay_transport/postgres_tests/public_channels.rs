@@ -318,7 +318,7 @@ async fn scenario(h: &Harness) -> TestResult {
             .map_err(debug)?;
         crate::gameplay_transport::chat_relay::configured(
             id(WORLD),
-            h.root.chat_relay_connect_options(),
+            (h.root.chat_relay_connect_options(), h.root.slot_member()),
             Some(&keys),
         )
         .ok_or_else(|| "configured World relay missing".into())

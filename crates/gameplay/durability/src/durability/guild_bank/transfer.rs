@@ -34,7 +34,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let writing = transfer.is_some();
         let pass = if writing {
-            self.try_issue_semantic_pass()?
+            self.issue_semantic_pass_in_turn().await?
         } else {
             self.issue_ready_semantic_pass().await?
         };

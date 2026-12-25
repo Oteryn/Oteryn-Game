@@ -390,7 +390,7 @@ impl DurabilityRoot {
         // A charged mint brings the holder its unit already paid for.
         let pass = match kept {
             Some(pass) => pass,
-            None => self.try_issue_semantic_pass()?.last(),
+            None => self.issue_semantic_pass_in_turn().await?.last(),
         };
         pass.run_with_context(owner, move |holder, deadline, owner| {
             Box::pin(async move {
@@ -473,7 +473,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| RewardClaimInboxError::AuthorityRejected)?;
         let plan = plan.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

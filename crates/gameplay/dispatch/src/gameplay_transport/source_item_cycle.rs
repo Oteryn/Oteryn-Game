@@ -1,6 +1,6 @@
 //! Bounded source-owned world deadlines in the actual Channel owner cycle.
 use super::ComposedFreshAdmission;
-use crate::durability::spell_item_transaction::SpellItemError;
+use crate::durability::spell_item_transaction::{ItemDeadlinePass, SpellItemError};
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
@@ -30,7 +30,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _ = super::first(
             Box::pin(async {
                 let _ = super::first(
-                    Box::pin(self.run_source_owner_sweeps(shutdown)),
+                    Box::pin(async {
+                        let _ = super::first(
+                            Box::pin(self.run_source_owner_sweeps(shutdown)),
+                            Box::pin(async {
+                                self.run_monster_turn_facts(shutdown).await;
+                                std::future::pending().await
+                            }),
+                        )
+                        .await;
+                    }),
                     crate::durability::DurabilityRoot::with_background_holder(Box::pin(async {
                         self.run_training_checkpoints(shutdown).await;
                         std::future::pending().await
@@ -117,11 +126,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .map(|due| due.saturating_sub(now))
                     // Item deadlines use the same monotonic clock as the owner sleep.
-                    .chain(
-                        (states.next_item_deadline_pass_us != 0).then(|| {
-                            states.next_item_deadline_pass_us.saturating_sub(deadline_clock_us(self.clock_origin))
-                        }),
-                    )
+                    .chain((states.next_item_deadline_pass_us != 0).then(|| {
+                        states
+                            .next_item_deadline_pass_us
+                            .saturating_sub(deadline_clock_us(self.clock_origin))
+                    }))
                     .min()
                     .map_or(1_000_000, |remaining| {
                         // An unavailable due producer cannot cause a busy loop.
@@ -248,6 +257,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .await;
                             }
                         }
+                        // In a hold the creatures neither walk nor hit.
+                        8 | 9 if self.stands_still() => {}
                         8 => {
                             if self.ensure_source_map_initialized().await {
                                 let _ = self.drain_native_ai_timers().await;
@@ -527,7 +538,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ground: super::loop_move::GroundChange(Some(&self.states.loop_ground)),
             inventory: Some(&self.states.item_deadline_epoch),
             worn: Some(&self.states.owner_copies),
+            carried: self.states.journal.get().map(AsRef::as_ref),
         };
+        // An item that a player just used or moved ends after that action, not before it.
+        let journal = self.states.journal.get();
+        let unsaved = journal.map_or_else(Vec::new, |journal| journal.unsaved_items());
         let result = self
             .root
             .drain_spell_item_deadlines_with_next(
@@ -536,9 +551,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 scope,
                 generation,
+                &unsaved,
             )
             .await;
-        if let Ok((_, Some(next_ms))) = &result {
+        let put_off = matches!(&result, Ok(ItemDeadlinePass { put_off: true, .. }));
+        if put_off && let Some(journal) = journal {
+            journal.save_early();
+        }
+        if let Ok(ItemDeadlinePass {
+            next_ms: Some(next_ms),
+            ..
+        }) = &result
+        {
             let mut states = self.states.spell_states.lock().await;
             states.next_item_deadline_pass_us = states.next_item_deadline_pass_us.min(
                 now.saturating_add(next_ms.saturating_mul(1000))
@@ -549,14 +573,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &result,
             Err(SpellItemError::Durability(error)) if error.is_holder_unavailable()
         );
-        if matches!(result, Ok((0, _))) || holder_unavailable {
+        // Corpses and fields decay all the time. They are no reason to read what players carry.
+        if matches!(result, Ok(ItemDeadlinePass { carried: false, .. })) {
+            change.carried = None;
+        }
+        if matches!(result, Ok(ItemDeadlinePass { changed: 0, .. })) || holder_unavailable {
             change.ground.0 = None;
             change.inventory = None;
             change.worn = None;
+            change.carried = None;
         }
         drop(change);
-        if holder_unavailable {
-            // A refused checkout did no work. Retry on a short owner wake, with
+        if holder_unavailable || put_off {
+            // A refused checkout did no work, and an item that was put off is due already. Retry on a short owner wake, with
             // fresh scope and lane checks, so a due corpse stage does not wait a
             // whole sweep for a holder that another pass held. Other outcomes,
             // including unknown commits, keep the ordinary sweep cadence.
@@ -575,6 +604,7 @@ struct DeadlineChange<'a> {
     inventory: Option<&'a std::sync::atomic::AtomicU64>,
     // The sweep does not name the Characters whose worn items it changed.
     worn: Option<&'a super::owner_copy::OwnerCopies>,
+    carried: Option<&'a super::channel_journal::ChannelJournal>,
 }
 
 impl Drop for DeadlineChange<'_> {
@@ -587,6 +617,9 @@ impl Drop for DeadlineChange<'_> {
                 super::owner_copy::Whose::Everyone,
                 super::owner_copy::Part::Worn,
             );
+        }
+        if let Some(journal) = self.carried {
+            journal.forget_all_carried();
         }
     }
 }

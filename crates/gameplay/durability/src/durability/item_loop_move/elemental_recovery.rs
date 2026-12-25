@@ -52,7 +52,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = crate::durability::db::begin_type2_transaction(holder, deadline).await?;
             clocks::assert_channel_owner(&mut tx, &record, &node, world, channel, owner.scope_ownership_generation)
                 .await.map_err(clock_error)?;

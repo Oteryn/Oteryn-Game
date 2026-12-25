@@ -119,7 +119,7 @@ async fn change(
         ),
     ];
     let budget = super::super::super::AdmissionRetryBudget::for_command(admission.root);
-    let bag = read_npc_backpack(admission, fence.character_id, &budget).await?;
+    let bag = observe_npc_backpack(admission, fence.character_id, &budget).await?;
     let Some(bag) = bag else {
         return Ok(HirelingFeeChange::BankOnly {
             item_instance_ids: ids,
@@ -198,7 +198,7 @@ pub(super) async fn cook(
         .acquire(item_fence.character_id)
         .await;
     let budget = super::super::super::AdmissionRetryBudget::for_command(admission.root);
-    let fence = match read_npc_quest_fence(admission, command, &budget).await {
+    let fence = match observe_npc_quest_fence(admission, command, &budget).await {
         Ok(fence) => fence,
         Err(error) => return error.reply(intent, command, "hireling_cook_fence"),
     };

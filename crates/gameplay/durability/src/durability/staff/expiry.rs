@@ -1,7 +1,8 @@
 use super::*;
 impl DurabilityRoot {
     pub async fn expire_staff_audit(&self) -> Result<u64, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(|holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

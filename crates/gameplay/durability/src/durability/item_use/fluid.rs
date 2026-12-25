@@ -65,11 +65,11 @@ impl ItemFluidChange {
 }
 
 impl ItemFluidRequest {
-    fn changes(&self) -> impl Iterator<Item = &ItemFluidChange> {
+    pub(super) fn changes(&self) -> impl Iterator<Item = &ItemFluidChange> {
         std::iter::once(&self.change).chain(&self.other)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub(super) fn validate(&self) -> Result<()> {
         // A pour moves the whole fluid: one side empties, the other takes its sub-type.
         let pour = match &self.other {
             None => true,
@@ -140,7 +140,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -181,7 +182,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -294,7 +296,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -382,7 +385,7 @@ async fn replay(
     }
 }
 
-async fn write_fluid(
+pub(super) async fn write_fluid(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
     request: &ItemFluidRequest,

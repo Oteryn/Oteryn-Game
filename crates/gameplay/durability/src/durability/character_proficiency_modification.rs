@@ -698,7 +698,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     // Type-2 opener: an ORB_RANK writes its burn's audit event in this transaction.
@@ -1100,7 +1101,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -1129,7 +1131,8 @@ impl DurabilityRoot {
     /// The server seed of `proficiency_shaping` draws (SIM-DETERMINISM-01 §10): a durable
     /// secret (migration 0575) that clients never see, so no restart reseeds a draw.
     pub async fn read_proficiency_shaping_secret(&self) -> Result<[u8; 32]> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

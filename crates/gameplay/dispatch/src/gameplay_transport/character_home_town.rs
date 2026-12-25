@@ -561,7 +561,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let states = self.states.spell_states.lock().await;
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
-        if let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport_facing(
+        // Another creature on the temple tile does not refuse the landing (`FLAG_NOLIMIT`).
+        if let Ok(proof) = crate::map::floor::prepare_quest_step_refusal(
             &runtime,
             self.movement_cells(),
             actor,
@@ -570,7 +571,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target,
             blocked,
             &closed,
-            None,
         ) {
             // Crystal 201189f8 data-global/scripts/movements/teleport/citizen.lua:46-49:
             // successful citizenship is confirmed after the temple teleport.
@@ -587,9 +587,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(runtime.read_actor_position(actor).unwrap_or(entered))
     }
 
+    /// No arrival: nothing but this exit moves a player who stands still, so it runs again,
+    /// for a bounded time. A dead player's respawn owns the placement.
+    async fn unfinished_guild_return(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Result<Option<MovementPositionSnapshot>, super::HolderBusy> {
+        let moves = &self.states.guild_stone_moves;
+        if self.states.spell_states.lock().await.is_dead(actor) {
+            moves.exit_is_over(session);
+            return Ok(None);
+        }
+        if moves.exit_may_run_again(session) {
+            return Err(super::HolderBusy::deadline());
+        }
+        super::adventurers_stone::report_stone_move("exit", "gave_up");
+        Ok(None)
+    }
+
     /// The Guild exit consumes the Stone's attunement or uses the citizen temple.
-    /// `Err` is a busy holder that decided nothing, so the exit runs again; `None` leaves
-    /// the actor on the exit tile.
+    /// `Err` is a busy holder that decided nothing, or a travel that is started and not
+    /// finished: the exit runs again. `None` leaves the actor on the exit tile.
     async fn adventurers_guild_return(
         &self,
         actor: ExactActorRef,
@@ -602,6 +621,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let scope = crate::foundation::RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
         if map.overlay.runtime_scope() != scope {
             return Ok(None);
+        }
+        // A step cut by its deadline runs this callback again. A travel it already started keeps
+        // its record: finish that one, because a second travel never starts beside it.
+        if self.states.guild_stone_moves.held(session) {
+            if !self.resume_guild_stone_move(actor, session).await {
+                return self.unfinished_guild_return(actor, session).await;
+            }
+            self.states.guild_stone_moves.exit_is_over(session);
+            return Ok(self.runtime.lock().await.read_actor_position(actor).ok());
         }
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         let fence = match budget
@@ -653,12 +681,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(None);
             };
             // The travel parks only a checkout that issued nothing.
-            return super::holder_attempt(super::holder_wait_guarded(), self.commit_stone_move(map, super::adventurers_stone::StoneMove {
+            let travelled = super::holder_attempt(super::holder_wait_guarded(), self.commit_stone_move(map, super::adventurers_stone::StoneMove {
                 actor, fence,
                 command: crate::foundation::CommandRef::new(session, id),
                 expected: entered, destination: target,
                 travel: crate::durability::quest_state::adventurers_stone::GuildStoneTravel::Return { town },
-            })).await;
+            })).await?;
+            return match travelled {
+                Some(arrival) => {
+                    self.states.guild_stone_moves.exit_is_over(session);
+                    Ok(Some(arrival))
+                }
+                None => self.unfinished_guild_return(actor, session).await,
+            };
         }
         let mut runtime = self.runtime.lock().await;
         if runtime.binding().runtime_scope() != scope || runtime.owner_fence().is_err() {
@@ -670,7 +705,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
-        let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
+        let Ok(proof) = crate::map::floor::prepare_quest_step_refusal(
             &runtime,
             self.movement_cells(),
             actor,
@@ -680,6 +715,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             blocked,
             &closed,
         ) else {
+            super::adventurers_stone::report_stone_move("home_landing", "refused");
             return Ok(None);
         };
         let Ok(arrival) = runtime.commit_source_step(proof) else {

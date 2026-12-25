@@ -293,6 +293,25 @@ impl SessionCommands {
         }
     }
 
+    /// The live stream dispatches this reserved command for the first time and no writer has
+    /// started for it, so no receipt of it can exist. A reconnect, a replay or a caller that
+    /// reserved nothing answers `false` and proves the receipt.
+    pub(super) fn first_dispatch(&self, command: crate::foundation::CommandRef) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands
+                .get(&command.game_session_id())
+                .is_some_and(|entry| {
+                    entry.lock().is_ok_and(|state| {
+                        state.active
+                            && state.pending_delivery.is_some_and(|pending| {
+                                pending.command == command.command_id().get()
+                                    && pending.write == WriteState::NotIssued
+                            })
+                    })
+                })
+        })
+    }
+
     pub(super) fn pending(&self, command: crate::foundation::CommandRef) -> bool {
         self.0.lock().is_ok_and(|commands| {
             commands

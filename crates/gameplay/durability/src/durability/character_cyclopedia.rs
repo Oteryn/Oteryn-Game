@@ -79,7 +79,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut gate = gate;
-        self.try_issue_semantic_pass()?.run_with_context(&mut gate, move |holder, deadline, _gate| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut gate, move |holder, deadline, _gate| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

@@ -384,6 +384,8 @@ fn decode_ground_scope(
     }
 }
 
+mod retirement_batch;
+pub use retirement_batch::{DECAYED_CORPSES_PER_BATCH, DecayedCorpses};
 mod retirement_workflow;
 
 mod retirement_event;

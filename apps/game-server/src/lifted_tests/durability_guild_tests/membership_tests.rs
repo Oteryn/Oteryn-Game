@@ -374,6 +374,9 @@ fn native_member_limit_accepts_2000_and_refuses_2001() -> TestResult {
                 }
                 initial_member(&h, 1, n, 3).await?;
             }
+            // 2,000 characters in one go: the server's autovacuum has not seen them yet, and
+            // without statistics the check of the whole store takes longer than one pass may.
+            h.pool.execute("ANALYZE").await?;
             initial_invitation(&h, 1, 0, 90, false).await?;
             guard(&h).await?;
             let r = result(apply(&h, request(1, 1, GuildCommand::Accept), fence()?).await?);

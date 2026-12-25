@@ -375,6 +375,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(Saved::of(&placed.record)),
             fence.expected_character_revision,
         );
+        self.states.last_positions.played_as(session, &fence);
     }
     /// §3.3: the durable position of a new runtime actor, read under `fence` before the
     /// first-entry owner step: a pending respawn (step 1), else the last position (steps 3 and
@@ -547,6 +548,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             written,
             fence.expected_character_revision,
         );
+        self.states.last_positions.played_as(session, &fence);
         true
     }
 }

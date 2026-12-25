@@ -350,7 +350,8 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -440,7 +441,7 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::InvalidInput)?
             .ok_or(CharacterProgressionError::InvalidInput)?;
         let mut participants = (items, premium);
-        self.try_issue_semantic_pass()?.run_with_context(&mut participants, move |holder,deadline,participants| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut participants, move |holder,deadline,participants| Box::pin(async move {
             let (content, premium) = participants;
             let mut tx=super::super::db::begin_type2_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
@@ -534,7 +535,7 @@ impl DurabilityRoot {
                 level: u32::try_from(state.try_get::<i64,_>("level")?).map_err(|_| DurabilityError::InvalidStoredState)?,
                 vocation: format!("oteryn:vocation.{vocation}"),
                 premium_current: content.wheel_premium_current(account),
-                completed_areas: if source.needs_cyclopedia(&request.npc) {
+                completed_areas: if source.needs_cyclopedia(&request.npc, &request.message) {
                     if let Some(membership) = content.npc_cyclopedia_membership() {
                         Some(super::super::character_cyclopedia::discovery::completed_areas(
                             &mut tx, character, membership,

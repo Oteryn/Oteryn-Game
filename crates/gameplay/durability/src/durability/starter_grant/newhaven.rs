@@ -23,7 +23,7 @@ impl DurabilityRoot {
         let fence = *fence;
         let vocation = vocation.to_owned();
         let mut context = NewhavenKit { content, definitions: &definitions };
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, kit| {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context, move |holder, deadline, kit| {
             Box::pin(async move {
                 let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
                 let outcome = grant_newhaven_in_transaction(&mut tx, &record, &node, &fence, &vocation, kit).await?;

@@ -48,7 +48,8 @@ impl JournalOutbox for ProducerStore<'_, '_, '_> {
             .map_err(|_| SourceError::Unavailable)?;
         let stream = stream.clone();
         self.root
-            .try_issue_semantic_pass()
+            .issue_semantic_pass_in_turn()
+            .await
             .map_err(transport_error)?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -71,7 +72,7 @@ impl JournalOutbox for ProducerStore<'_, '_, '_> {
             .record_for(self.root)
             .map_err(|_| SourceError::Unavailable)?;
         let stream = stream.clone();
-        self.root.try_issue_semantic_pass().map_err(transport_error)?.run(move|holder,deadline|Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await.map_err(transport_error)?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !current(&mut tx,&stream,recovery.recovery_generation).await? {return Err(DurabilityError::InvalidStoredState);}
@@ -97,7 +98,7 @@ impl JournalOutbox for ProducerStore<'_, '_, '_> {
             .map_err(|_| SourceError::Unavailable)?;
         let stream = stream.clone();
         let cursor = cursor.clone();
-        self.root.try_issue_semantic_pass().map_err(transport_error)?.run(move|holder,deadline|Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await.map_err(transport_error)?.run(move|holder,deadline|Box::pin(async move {
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    if !current(&mut tx,&stream,recovery.recovery_generation).await? {return Err(DurabilityError::InvalidStoredState);}
    cursor.encode().map_err(invalid)?;let key=stream.encode().map_err(invalid)?;
@@ -139,7 +140,8 @@ impl JournalOutbox for ProducerStore<'_, '_, '_> {
         let revision = record.source_revision.clone();
         let id = record.record_id.clone();
         self.root
-            .try_issue_semantic_pass()
+            .issue_semantic_pass_in_turn()
+            .await
             .map_err(transport_error)?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -169,7 +171,7 @@ impl ProducerStore<'_, '_, '_> {
     pub async fn claim_due(&self, source: &str, limit: u8) -> Result<Vec<DeliveryClaim>> {
         let recovery = self.authority.record_for(self.root).map_err(invalid)?;
         let source = source.to_owned();
-        self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
             let rows=sqlx::query("SELECT stream_key,retry_attempt,claim_token::text FROM game_journal_claim($1,$2)").bind(source).bind(i32::from(limit)).fetch_all(&mut *tx).await?;
             let claims=rows.into_iter().map(|r|->Result<_>{let key:Vec<u8>=r.try_get("stream_key")?;Ok(DeliveryClaim{stream:ReadGameJournalCursorV1::decode(&key).map_err(invalid)?,attempt:u64::try_from(r.try_get::<i64,_>("retry_attempt")?).map_err(invalid)?,token:r.try_get("claim_token")?})}).collect::<Result<Vec<_>>>()?;
@@ -180,7 +182,7 @@ impl ProducerStore<'_, '_, '_> {
         let recovery = self.authority.record_for(self.root).map_err(invalid)?;
         let key = claim.stream.encode().map_err(invalid)?;
         let token = claim.token.clone();
-        self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
             let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_journal_streams WHERE stream_key=$1 AND claim_token=$2::text::uuid AND claim_until>clock_timestamp() AND active AND NOT quarantined)").bind(key).bind(token).fetch_one(&mut *tx).await?;
             commit_semantic_read(tx,deadline).await?;Ok(live)
@@ -199,7 +201,8 @@ impl ProducerStore<'_, '_, '_> {
         let token = claim.token.clone();
         let attempt = i64::try_from(attempt).map_err(invalid)?;
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -226,7 +229,8 @@ impl ProducerStore<'_, '_, '_> {
         let key = claim.stream.encode().map_err(invalid)?;
         let token = claim.token.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -245,7 +249,8 @@ impl ProducerStore<'_, '_, '_> {
     pub async fn maintenance(&self) -> Result<()> {
         let recovery = self.authority.record_for(self.root).map_err(invalid)?;
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

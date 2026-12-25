@@ -97,7 +97,7 @@ pub(super) fn carnage_tiles(
     reason = "the existing fenced tile reader's inputs"
 )]
 pub(super) async fn read_carnage_tiles(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     authority: &SpellItemAuthority,
     room: &QualifiedNativeEntryRoom,
     runtime: &ChannelRuntimeV1,
@@ -107,7 +107,7 @@ pub(super) async fn read_carnage_tiles(
     let mut facts = BTreeMap::new();
     for position in positions {
         if let Some((flags, _)) =
-            read_projectile_tile(tx, authority, room, runtime, objects, position).await?
+            projectile_tile(reads, authority, room, runtime, objects, position).await?
         {
             facts.insert(position, flags);
         }

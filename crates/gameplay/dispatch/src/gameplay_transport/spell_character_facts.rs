@@ -122,8 +122,9 @@ fn maxima(vocation: &str, level: u32) -> Option<(u32, u32, u32)> {
     maxima_with_bounds(vocation, level, MAX_VITAL_POOL, MAX_SOUL)
 }
 
-pub(super) fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)> {
-    let vocation = match vocation {
+/// The stored key of a vocation.
+pub(super) const fn vocation_key(vocation: Vocation) -> &'static str {
+    match vocation {
         Vocation::None => NO_VOCATION,
         Vocation::Druid => "druid",
         Vocation::ElderDruid => "elder_druid",
@@ -135,8 +136,11 @@ pub(super) fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)>
         Vocation::RoyalPaladin => "royal_paladin",
         Vocation::Monk => "monk",
         Vocation::ExaltedMonk => "exalted_monk",
-    };
-    let (health, mana, _) = maxima(vocation, level)?;
+    }
+}
+
+pub(super) fn level_maxima(vocation: Vocation, level: u32) -> Option<(u32, u32)> {
+    let (health, mana, _) = maxima(vocation_key(vocation), level)?;
     Some((health, mana))
 }
 

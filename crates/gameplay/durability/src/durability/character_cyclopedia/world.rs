@@ -83,7 +83,7 @@ impl DurabilityRoot {
         binding: CyclopediaWorldBinding,
     ) -> Result<BTreeSet<u32>, CyclopediaEpochError> {
         let mut context = (authority, node, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,context|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,context|Box::pin(async move {
             let (authority,node,permit)=context;
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             crate::durability::spell_item_transaction::assert_spell_item_scope_in_transaction(&mut tx,permit,self,authority,node,binding.scope,binding.generation)

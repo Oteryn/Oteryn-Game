@@ -32,27 +32,35 @@ pub(super) fn reserve(
     Ok((stream, reference))
 }
 
-/// Fault the PostgreSQL read boundary while an original mutation is still pending.
+/// Fault the PostgreSQL read boundary while an original mutation is still pending. A House move
+/// asks two receipt owners, and the second read finds it when only the first one is lost, so
+/// every read of this recovery is lost.
 pub(super) async fn fail_recovery_read(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     lost: &AdmittedSession,
     reference: CommandRef,
 ) -> TestResult {
+    use std::future::Future;
     use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
+    let mut lost_reads = 0;
     let ingress = &owner.states.command_ingress;
     assert!(ingress.pending_reconciliation(reference));
     owner.root.await_ready().await?;
     let armed = Arc::new(AtomicBool::new(true));
-    assert_eq!(
-        crate::durability::with_commit_transport_loss(
-            Arc::clone(&armed),
-            owner.recover_pending_use_receipt(lost),
-        )
-        .await,
-        None
-    );
-    assert!(!armed.load(Ordering::Acquire), "the actual recovery read must reach its transaction boundary");
+    let mut recovery = Box::pin(crate::durability::with_commit_transport_loss(
+        Arc::clone(&armed),
+        owner.recover_pending_use_receipt(lost),
+    ));
+    let recovered = std::future::poll_fn(|cx| {
+        let answer = recovery.as_mut().poll(cx);
+        lost_reads += usize::from(!armed.swap(true, Ordering::AcqRel));
+        answer
+    })
+    .await;
+    drop(recovery);
+    assert_eq!(recovered, None);
+    assert!(lost_reads > 0, "the actual recovery read must reach its transaction boundary");
     assert!(ingress.pending_reconciliation(reference));
     owner.root.await_ready().await?;
     Ok(())

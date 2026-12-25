@@ -428,6 +428,7 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
             | super::item_use::gourmet::GOURMET_CAUSE
             | super::item_use::promotion_scroll::PROMOTION_SCROLL_CAUSE
             | super::item_use::temple_scroll::TEMPLE_SCROLL_CAUSE
+            | super::item_use::queued::RUNE_CHARGE_CAUSE
     ) || command.command_id == 0
         || command.game_session_id != value.expected_game_session_id
         || value.expected_session_generation == 0
@@ -466,7 +467,8 @@ pub fn check_item_use(value: &OneItemUseV1) -> Result<ItemUseShape, AuditError> 
             | super::house_hireling::LAMP_USE_CAUSE
             | super::item_use::gourmet::GOURMET_CAUSE
             | super::item_use::promotion_scroll::PROMOTION_SCROLL_CAUSE
-            | super::item_use::temple_scroll::TEMPLE_SCROLL_CAUSE,
+            | super::item_use::temple_scroll::TEMPLE_SCROLL_CAUSE
+            | super::item_use::queued::RUNE_CHARGE_CAUSE,
             None,
             false,
         ) => ItemUseShape::Burn,

@@ -18,7 +18,6 @@ pub(super) fn project(
     let Ok(census) = runtime.positioned_actor_census() else {
         return result;
     };
-    let creatures = runtime.visible_entities().creatures;
     for (actor, position, session) in census {
         let Some(session) = session else {
             continue;
@@ -52,26 +51,19 @@ pub(super) fn project(
             portrait: None,
             portrait_colours: [[0; 3]; 4],
         }];
-        for creature in &creatures {
-            let Ok(snapshot) = runtime.companion_snapshot(creature.actor) else {
-                continue;
-            };
-            if !snapshot
-                .state
-                .master
-                .is_some_and(|master| master.actor == actor && master.session == session)
-                && runtime.native_summon_master(creature.actor) != Some(actor)
-            {
-                continue;
-            }
-            // Tibia's player summon limit is two; never expand the wire from a runtime census.
-            if rows.len() >= 3 {
-                break;
-            }
+        // Tibia's player summon limit is two; never expand the wire from a runtime census. The
+        // owner lists its live creatures in ascending actor id. A native summon is no candidate:
+        // its admission takes a live creature as the parent, never a player.
+        for snapshot in runtime
+            .owned_companions(actor, session)
+            .unwrap_or_default()
+            .into_iter()
+            .take(2)
+        {
             rows.push(PartyListEntity {
                 entity: EntityRef {
-                    identity: creature.actor.placement_identity(),
-                    generation: creature.generation,
+                    identity: snapshot.actor.placement_identity(),
+                    generation: snapshot.actor.actor_local_generation(),
                 },
                 name: snapshot.state.policy.display_name.clone(),
                 vocation: 0,

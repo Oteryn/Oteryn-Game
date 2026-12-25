@@ -1,6 +1,7 @@
 //! NX-7 complete read-only skills projection over the existing fenced owners.
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 use crate::durability::character_proficiency::ProficiencyDefinitions;
+use crate::durability::experience_gate::ExperienceGate;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::skill_display::{CAPABILITY_SKILL_DISPLAY_V1, SkillDisplay};
 use oteryn_protocol_oteryn::skill_progress::SkillProgressSnapshot;
@@ -61,7 +62,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         let progression_state = progression_state?;
-        let (level, experience) = (progression_state.level, progression_state.experience);
+        // Kills that are not saved yet are shown at once.
+        let unsaved = ExperienceGate::of(self.holder).unsaved_point(fence.character_id);
+        let (level, experience) = match unsaved {
+            Some(point) => (point.level, u64::try_from(point.total).ok()?),
+            None => (progression_state.level, progression_state.experience),
+        };
         let policy = progression
             .policy_for(
                 &progression_state.profile_revision,
@@ -112,7 +118,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         });
         let equipment = self
-            .read_admission_effects(admitted.game_session_id)
+            .read_displayed_effects(admitted.runtime_actor?, admitted.game_session_id)
             .await
             .ok()
             .flatten();
@@ -129,7 +135,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|state| {
                     let now = self.owner_now().get();
                     let (effects, _, _, _, _, equipment, _) = equipment.as_ref()?;
-                    state.owned_effective_skills(&build, now).ok()?;
+                    state
+                        .owned_effective_skills(state.played_build(&build), now)
+                        .ok()?;
                     // The installed adjustment reflects any imbuement checkpoint fallback.
                     let adjustments = state.owned_skill_adjustments(now).ok()?;
                     let mut values = [0; 8];

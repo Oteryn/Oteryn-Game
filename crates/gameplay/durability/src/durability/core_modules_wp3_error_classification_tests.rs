@@ -113,6 +113,43 @@ fn commit_connection_errors_and_unknown_resolution_require_reconciliation() {
 }
 
 #[test]
+fn a_condition_of_the_server_is_not_an_error_of_the_statement() {
+    let failure =
+        |code| sqlx::Error::Database(Box::new(PayloadProbe(Observations::default(), Some(code))));
+    for code in [
+        "40001", "53000", "53100", "53200", "53300", "57P01", "57P02", "57P03", "58000", "58030",
+    ] {
+        let error = DurabilityError::from(failure(code));
+        assert!(
+            matches!(
+                error,
+                DurabilityError::Database(SqlxFailureClass::ServerCondition)
+            ),
+            "{code}: {error:?}"
+        );
+        // An answered COMMIT stays a rejection; the class never leaves a COMMIT.
+        assert!(matches!(
+            DurabilityError::from_commit_error(failure(code)),
+            DurabilityError::CommitRejected
+        ));
+    }
+    assert!(matches!(
+        DurabilityError::from(failure("40P01")),
+        DurabilityError::Database(SqlxFailureClass::Deadlock)
+    ));
+    // Errors of the statement or of the row, and neighbours of the codes above.
+    for code in ["22003", "23503", "40002", "54000", "57P04", "P0001"] {
+        assert!(
+            matches!(
+                DurabilityError::from(failure(code)),
+                DurabilityError::Database(SqlxFailureClass::Database(_))
+            ),
+            "{code}"
+        );
+    }
+}
+
+#[test]
 fn bounded_statement_refusals_keep_commit_certainty_and_drop_payloads() {
     for code in ["55P03", "57014", "25P04", "42501", "23505", "OTN02"] {
         let seen = Observations::default();

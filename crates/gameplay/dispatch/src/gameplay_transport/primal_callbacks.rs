@@ -35,6 +35,7 @@ mod normal;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod retention_tests;
 use deferred::DeferredCallbacks;
+pub(super) use normal::PendingNormalPrimal;
 
 #[derive(Debug)]
 struct PendingPodStep {

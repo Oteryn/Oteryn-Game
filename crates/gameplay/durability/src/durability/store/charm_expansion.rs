@@ -25,7 +25,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -75,7 +75,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
@@ -115,6 +115,7 @@ impl DurabilityRoot {
             }
             sqlx::query("INSERT INTO game_character_charm_expansions(character_id) VALUES(encode($1,'hex')::uuid) ON CONFLICT DO NOTHING")
                 .bind(identity.character_id.as_slice()).execute(&mut *tx).await?;
+            super::storage::raise_owner_revision(&mut tx, &identity.character_id).await?;
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp()))::bigint").fetch_one(&mut *tx).await?;
             let receipt = DeliveryReceipt { operation_id: uuid_string(&operation_id), account_id: uuid_string(&identity.account_id), character_id: uuid_string(&identity.character_id), world_id: uuid_string(&identity.world_id), fulfilment_unit_id: identity.fulfilment_unit_id, result: "COMMITTED".into(), recovery_generation: recovery.recovery_generation.to_string(), decided_at: now.to_string() };
             let bytes = match encode_receipt(&receipt) {
@@ -141,7 +142,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;

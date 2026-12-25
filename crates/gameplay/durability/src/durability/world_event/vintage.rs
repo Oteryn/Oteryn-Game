@@ -384,7 +384,7 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<bool, DurabilityError> {
-        self.issue_step_pass()
+        self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
@@ -406,7 +406,8 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         epoch: u64,
     ) -> Result<bool, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -438,7 +439,8 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<Option<Production>, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -463,7 +465,8 @@ impl DurabilityRoot {
     }
 
     pub async fn vintage_potion_bonus(&self, world: WorldId) -> Result<bool, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

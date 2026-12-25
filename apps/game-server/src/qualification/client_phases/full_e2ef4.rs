@@ -1403,8 +1403,21 @@ async fn fund_market(
     town(client, world)
         .await
         .map_err(|error| format!("market-funding: {error}"))?;
-    let actor = approach(client, world, banker).await?;
-    super::client_row_e01::talk(client, actor, "hi", None).await?;
+    let mut attempt = 1;
+    let actor = loop {
+        let actor = approach(client, world, banker).await?;
+        match super::client_row_e01::talk(client, actor, "hi", None).await {
+            Ok(_) => break actor,
+            // The banker walks about and can leave the talking range after the last step.
+            Err(error) if attempt < 3 && error.to_string().contains("NotInRange") => {
+                evidence(&format!(
+                    "E2EF4_OBSERVATION market-funding approach={attempt} repeated after={error}"
+                ));
+                attempt += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    };
     let text = format!("deposit {needed} gold");
     let quote = super::client_row_e01::talk(client, actor, &text, None).await?;
     if !quote
@@ -2388,7 +2401,7 @@ async fn party(
                 "SELECT r.base_xp, m.raw_share FROM game_party_kill_xp_members p
                  JOIN game_party_kill_xp_members m USING (death_key)
                  JOIN game_party_kill_xp_receipts r USING (death_key)
-                 WHERE p.reward_occurrence_id=encode($1,'hex')::uuid LIMIT 3",
+                 WHERE coalesce(p.reward_occurrence_id,p.grouped_reward_id)=encode($1,'hex')::uuid LIMIT 3",
             ).bind(occurrence.as_slice()).fetch_all(&mut database).await?;
             let raw: Vec<_> = observed.iter().map(|&(_, share)| share).collect();
             if observed.iter().any(|&(receipt_base, _)| receipt_base != base)

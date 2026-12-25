@@ -98,7 +98,7 @@ impl DurabilityRoot {
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let node = node.clone();
         let mut context = native;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move|holder,deadline,native|{
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move|holder,deadline,native|{
             let native=*native;
             Box::pin(async move {
                 let mut tx=begin_semantic_transaction(holder,deadline).await?;

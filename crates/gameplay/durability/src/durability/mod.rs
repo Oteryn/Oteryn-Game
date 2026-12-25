@@ -30,6 +30,7 @@ pub mod boss_difficulty;
 pub mod boss_encounter;
 pub mod boss_pity;
 pub mod cake_event;
+pub mod channel_batch;
 pub mod channel_switch;
 pub mod character_condition_snapshot;
 pub mod character_hazard;
@@ -50,6 +51,7 @@ pub mod dawnport_departure;
 pub mod endgame_terminal;
 mod event_instances;
 pub mod exercise_training;
+pub mod experience_gate;
 pub mod field_removal;
 pub mod guild_chat;
 #[cfg(feature = "test-support")]
@@ -65,10 +67,12 @@ pub mod inspection;
 pub mod inventory_capacity;
 pub mod item_rotate;
 pub mod journal;
+pub mod kill_picture;
 pub mod login_entry_state;
 pub mod login_position;
 pub mod login_reads;
 pub mod mail_text_policy;
+pub mod monster_turn_facts;
 #[allow(dead_code)]
 pub mod native_world_items;
 #[allow(dead_code)]

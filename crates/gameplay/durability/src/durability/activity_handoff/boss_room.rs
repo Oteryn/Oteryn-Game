@@ -132,7 +132,8 @@ impl ActivityHandoffOwner {
         let root = self.root.clone();
         let node = node.clone();
         self.root
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -181,7 +182,7 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.root.clone();
-        self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             let history:bool=sqlx::query_scalar("SELECT game_runtime_scope_assignment_history_valid()").fetch_one(&mut *tx).await?;
@@ -236,7 +237,7 @@ impl ActivityHandoffOwner {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let root = self.root.clone();
-        self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             let now=quest_activity_now_ms(&mut tx,&root).await?;
             if !prove_current_incarnation(&mut tx,&node).await? {return Err(DurabilityError::Unavailable);}
@@ -287,7 +288,7 @@ impl ActivityHandoffOwner {
         let node = node.clone();
         let boss_key = boss_key.to_owned();
         self.root
-            .issue_step_pass()
+            .issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {

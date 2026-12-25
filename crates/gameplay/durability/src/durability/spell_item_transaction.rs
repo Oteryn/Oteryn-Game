@@ -44,7 +44,10 @@ impl From<sqlx::Error> for SpellItemError {
 type Result<T> = std::result::Result<T, SpellItemError>;
 
 mod direct_companion;
+mod kept_reads;
+mod memory_authority;
 mod operator_spawn;
+mod queued;
 mod soul_war_caster;
 pub use direct_companion::{
     CommittedDirectCompanionAcquisition, DirectCompanionAcquisitionSource, DirectCompanionSource,
@@ -52,7 +55,12 @@ pub use direct_companion::{
     direct_companion_source_seal, reconcile_committed_direct_companion_acquisition_in_transaction,
     record_prepared_direct_companion_acquisition_in_transaction,
 };
+use kept_reads::KeptReads;
+pub use kept_reads::{
+    MissingReads, keep_soul_war_caster_taints_in_transaction, keep_world_party_in_transaction,
+};
 pub use operator_spawn::empty_operator_spawn_tiles;
+pub use queued::{CarriedGrant, QueuedShot};
 pub use soul_war_caster::read_current_soul_war_caster_taints_in_transaction;
 
 /// Read immutable source attribution only for an exact current live Ground item.
@@ -112,6 +120,19 @@ pub struct WorldItemTraining {
     pub formula: Box<dyn super::character_build::BuildFormula + Send + Sync>,
 }
 
+/// What one pass over the due Item deadlines of a scope did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemDeadlinePass {
+    pub changed: usize,
+    /// Whether it may have changed an item that a Character carries.
+    pub carried: bool,
+    /// An item with an unsaved action was due. The items of players keep their deadlines until
+    /// that action is saved.
+    pub put_off: bool,
+    /// How soon the next deadline is due, within a second.
+    pub next_ms: Option<u64>,
+}
+
 impl DurabilityRoot {
     /// One source-owned due pass; no caller event, caster cost or synthetic command.
     /// The live runtime scope owner must remain held around this await. Field
@@ -126,11 +147,13 @@ impl DurabilityRoot {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<usize> {
-        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 0)
+        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, None)
             .await
-            .map(|(changed, _)| changed)
+            .map(|pass| pass.changed)
     }
 
+    /// The same pass, and when the next one is due. `unsaved` are the items of actions that players
+    /// were shown and that are not saved yet: no such item ends before its action.
     pub async fn drain_spell_item_deadlines_with_next(
         &self,
         permit: &SpellLanePermit,
@@ -138,9 +161,17 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
-    ) -> Result<(usize, Option<u64>)> {
-        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 1_000)
-            .await
+        unsaved: &[[u8; 16]],
+    ) -> Result<ItemDeadlinePass> {
+        self.drain_spell_item_deadlines_inner(
+            permit,
+            recovery,
+            node,
+            scope,
+            generation,
+            Some(unsaved),
+        )
+        .await
     }
 
     async fn drain_spell_item_deadlines_inner(
@@ -150,8 +181,10 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
-        lookahead_ms: i64,
-    ) -> Result<(usize, Option<u64>)> {
+        unsaved: Option<&[[u8; 16]]>,
+    ) -> Result<ItemDeadlinePass> {
+        let lookahead_ms = if unsaved.is_some() { 1_000 } else { 0 };
+        let unsaved = unsaved.unwrap_or_default().to_vec();
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("due pass recovery authority"))?;
@@ -197,7 +230,9 @@ impl DurabilityRoot {
                         Ok(outcome) => outcome,
                         Err(error) => return Ok(Err(error)),
                     };
-                    if authority.channel_bytes().is_some() && changed < LIMIT {
+                    let mut carried = false;
+                    let put_off = super::spell_item_temporal::is_one_due(&mut tx, &unsaved).await?;
+                    if authority.channel_bytes().is_some() && changed < LIMIT && !put_off {
                         if changed > 0 {
                             // A refused or slow ordinary timer cannot roll back
                             // field receipts. The same holder budget still applies.
@@ -210,15 +245,22 @@ impl DurabilityRoot {
                                 Err(error) => return Ok(Err(error)),
                             };
                         }
-                        changed += match super::spell_item_temporal::drain_due_items_in_transaction(
+                        let items = match super::spell_item_temporal::drain_due_items_in_transaction(
                             &mut tx, &authority, LIMIT - changed,
                         ).await {
-                            Ok(count) => count,
+                            Ok(items) => items,
                             Err(error) => return Ok(Err(error)),
                         };
+                        changed += items.changed;
+                        carried = items.carried > 0;
                     }
                     super::db::commit_semantic_transaction(tx, deadline).await?;
-                    Ok(Ok((changed, next_ms)))
+                    Ok(Ok(ItemDeadlinePass {
+                        changed,
+                        carried,
+                        put_off,
+                        next_ms,
+                    }))
                 })
             })
             .await?
@@ -783,6 +825,7 @@ pub struct SpellItemAuthority {
     pub(super) physical_transaction: String,
     /// See `SpellItemAuthority::serve_tiles`.
     pub(super) served_tiles: std::sync::Mutex<Option<super::native_world_read::CombatTilePrefetch>>,
+    kept: std::sync::Mutex<KeptReads>,
     world: [u8; 16],
     channel: Option<[u8; 16]>,
     character: [u8; 16],
@@ -1654,31 +1697,16 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
     permit.check_scope(fence.runtime_scope)?;
     assert_current_spell_item_fence(tx, record, node, fence, command, compatible_content_digest)
         .await?;
-    let world = fence.runtime_scope.world_id();
-    let channel = match fence.runtime_scope {
-        crate::foundation::RuntimeScopeRefV1::Channel { channel_id, .. } => {
-            Some(*channel_id.as_bytes())
-        }
-        crate::foundation::RuntimeScopeRefV1::Instance { .. } => None,
-    };
     let physical_transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    Ok(SpellItemAuthority {
-        root: root.clone(),
-        due_read_only: false,
-        physical_transaction,
-        served_tiles: std::sync::Mutex::new(None),
-        world: *world.as_bytes(),
-        channel,
-        character: *fence.character_id.as_bytes(),
-        ownership_generation: fence.scope_ownership_generation.get(),
+    Ok(SpellItemAuthority::bound(
+        root,
+        fence,
         command,
         compatible_content_digest,
-        runtime_scope: fence.runtime_scope,
-        character_lease_generation: fence.character_lease_generation,
-        connection_generation: fence.connection_generation,
-    })
+        physical_transaction,
+    ))
 }
 
 pub(super) async fn assert_current_spell_item_fence(
@@ -1707,6 +1735,13 @@ pub(super) async fn assert_current_spell_item_fence(
     // assignment key and cannot collide with a Channel having the same UUID bytes.
     lock_ground_scope(tx, fence.runtime_scope).await?;
     Ok(())
+}
+
+impl SpellItemAuthority {
+    /// Whether a read that kept its `pg_current_xact_id` ran in this authority's transaction.
+    pub fn owns_transaction(&self, transaction: &str) -> bool {
+        self.physical_transaction == transaction
+    }
 }
 
 pub async fn check_transaction(
@@ -4053,6 +4088,14 @@ pub async fn validate_rune_reservation_in_transaction(
     reservation: &DurableRuneUseReservation,
 ) -> Result<()> {
     check_transaction(tx, authority).await?;
+    check_rune_reservation(authority, reservation)
+}
+
+/// The part of [`validate_rune_reservation_in_transaction`] that asks the database nothing.
+pub fn check_rune_reservation(
+    authority: &SpellItemAuthority,
+    reservation: &DurableRuneUseReservation,
+) -> Result<()> {
     if reservation.physical_transaction != authority.physical_transaction
         || reservation.command != authority.command
     {
@@ -4807,7 +4850,11 @@ pub async fn commit_creature_item_owner_transaction(
     tx: Transaction<'_, Postgres>,
     deadline: tokio::time::Instant,
 ) -> std::result::Result<(), DurabilityError> {
-    super::db::commit_semantic_transaction(tx, deadline).await
+    // The callback stays pending after a passing failure of the COMMIT and is sent again under the
+    // same id. `CommitRejected` would end it.
+    super::db::commit_holder_transaction(tx, deadline)
+        .await
+        .map_err(super::db::HolderCommitError::repeatable)
 }
 
 // SQL ARRAY order is the twelve nullable text fields at the start of TILE_ROWS.

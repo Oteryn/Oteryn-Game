@@ -285,7 +285,8 @@ impl DurabilityRoot {
         }
         let receipt = receipt.map(|key| (key.command.command_id(), key.payload.to_vec()));
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -488,7 +489,7 @@ impl DurabilityRoot {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let command = key.command.command_id();
         let wire = key.payload.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -522,7 +523,8 @@ impl DurabilityRoot {
             return Ok(None);
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -559,7 +561,8 @@ impl DurabilityRoot {
             return Ok(Err(HousePodiumRefusal::InvalidInput));
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

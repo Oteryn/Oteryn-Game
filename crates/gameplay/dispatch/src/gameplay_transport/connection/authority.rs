@@ -1,6 +1,8 @@
 //! The connection authority contract and production composition.
 
 use super::*;
+use crate::gameplay_transport::item_use::from_memory::{CarriedUse, Remembered, StoredItems};
+use crate::gameplay_transport::rune_use_bridge::CarriedRuneSource;
 
 mod composed;
 #[cfg(test)]
@@ -854,6 +856,101 @@ pub trait FreshAdmissionAuthority {
         item: ItemKey,
     ) -> impl Future<Output = Option<UseOutcome>> {
         async move { Some(self.use_item(actor, command, item).await) }
+    }
+
+    /// A USE of a plain map object (door, ladder, hole, rope spot) answered from the memory of
+    /// the Channel. `None`: nothing has happened, and the other owners decide.
+    fn use_object_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _intent: &UseIntent,
+        _source: Option<ItemKey>,
+        _target: Option<ItemKey>,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
+    /// A USE of a carried item answered from the memory of the Channel, before every owner that
+    /// asks the database. `None`: nothing has happened, and the other owners decide.
+    fn use_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _source: CarriedUse,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
+    /// A rune out of a carried bag answered from the memory of the Channel. As
+    /// [`Self::use_from_memory`].
+    fn use_rune_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _intent: &UseIntent,
+        _source: CarriedRuneSource,
+        _visible: bool,
+        _field_runes: bool,
+    ) -> impl Future<Output = Option<UseOutcome>> {
+        async { None }
+    }
+
+    /// A move inside the carried tree answered from the memory of the Channel, before every owner
+    /// that asks the database. `None`: nothing has happened, and the owners decide.
+    fn move_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _request: LoopMove,
+    ) -> impl Future<Output = Option<LoopMoveResult>> {
+        async { None }
+    }
+
+    /// A main backpack entry into an equipment slot or back, answered from the memory of the
+    /// Channel. As [`Self::move_from_memory`].
+    fn equip_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _request: EquipmentMove,
+    ) -> impl Future<Output = Option<LoopMoveResult>> {
+        async { None }
+    }
+
+    /// `entry` of the open `corpse` into the main backpack, answered from the memory of the
+    /// Channel. As [`Self::move_from_memory`].
+    fn loot_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _corpse: ItemKey,
+        _entry: ItemKey,
+    ) -> impl Future<Output = Option<LoopMoveResult>> {
+        async { None }
+    }
+
+    /// Whether memory answered this move already. Its receipt may not be stored yet.
+    fn moved_from_memory(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+    ) -> impl Future<Output = bool> {
+        async { false }
+    }
+
+    /// Before a command that reads or writes stored items: save what the player was shown.
+    fn before_stored_items(&self, _admitted: AdmittedSession) -> impl Future<Output = StoredItems> {
+        async { StoredItems::NothingRemembered }
+    }
+
+    /// Domain 9 from the memory of the Channel, for the equipment slots that `view` shows.
+    fn remembered_inventory(
+        &self,
+        _game_session_id: GameSessionId,
+        _view: &SessionItemView,
+    ) -> impl Future<Output = Remembered<InventoryItems>> {
+        async { Remembered::Stored }
     }
 
     /// A carried handle USE can retain its original wire identity after the view refreshes.

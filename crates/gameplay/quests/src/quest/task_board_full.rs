@@ -983,6 +983,49 @@ fn set_list(
     Ok(())
 }
 
+/// The kills that a board still counts, see [`credit_kill`]. It may name a kill that changes
+/// nothing, but never leaves out one that does.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WantedKills {
+    any: bool,
+    races: BTreeSet<String>,
+}
+
+impl WantedKills {
+    #[must_use]
+    pub fn contains(&self, race: &str) -> bool {
+        self.any || self.races.contains(race)
+    }
+}
+
+impl TaskBoardData {
+    /// `period` is the running week, see [`settle_period`].
+    #[must_use]
+    pub fn wanted_kills(&self, period: Option<i64>) -> WantedKills {
+        let mut wanted = WantedKills::default();
+        if let Some(board) = self.weekly.as_ref().filter(|board| !board.finished) {
+            // Any kill in a later week pays this board.
+            wanted.any = period != Some(board.period) || board.any_kills < board.any_required;
+            let open = board
+                .kills
+                .iter()
+                .filter(|task| task.current < task.required);
+            wanted.races.extend(open.map(|task| task.race.clone()));
+        }
+        if self.bounty.state == BountyStatus::Active {
+            match &self.bounty.active {
+                Some(task) if task.current < task.required => {
+                    wanted.races.insert(task.race.clone());
+                }
+                Some(_) => {}
+                // The credit refuses such a board.
+                None => wanted.any = true,
+            }
+        }
+        wanted
+    }
+}
+
 fn credit_kill(
     data: &mut TaskBoardData,
     race: &str,

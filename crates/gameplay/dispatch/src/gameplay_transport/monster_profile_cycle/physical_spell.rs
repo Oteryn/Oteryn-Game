@@ -204,17 +204,15 @@ pub(crate) async fn read_reference_parties(
     states: &ChannelSpellStates,
     enabled: bool,
 ) -> ReferenceParties {
-    let mut parties = BTreeMap::new();
     if !enabled {
-        return parties;
+        return BTreeMap::new();
     }
     let Ok(census) = runtime.positioned_actor_census() else {
-        return parties;
+        return BTreeMap::new();
     };
     // Resolve each actor's Character from the journal once. Membership never comes from a cache.
     let mut views = Vec::new();
-    let mut physical = BTreeMap::new();
-    for (actor, position, session) in census {
+    for (actor, _, session) in census {
         let Some(session) = session else {
             continue;
         };
@@ -226,18 +224,67 @@ pub(crate) async fn read_reference_parties(
         else {
             return BTreeMap::new();
         };
+        views.push((actor, session, view));
+    }
+    join_reference_parties(runtime, states, &views)
+}
+
+/// The same basis from the party snapshots in memory. A player the copy lacks
+/// leaves every reference level unknown, as an unavailable row does above.
+pub(super) fn reference_parties_from_facts(
+    facts: &crate::durability::monster_turn_facts::MonsterTurnFacts,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    enabled: bool,
+) -> ReferenceParties {
+    if !enabled {
+        return BTreeMap::new();
+    }
+    let Ok(census) = runtime.positioned_actor_census() else {
+        return BTreeMap::new();
+    };
+    let players = census
+        .into_iter()
+        .filter_map(|(actor, _, session)| Some((actor, session?)))
+        .collect::<Vec<_>>();
+    let Some(views) = facts.party_views(runtime, &players) else {
+        return BTreeMap::new();
+    };
+    let views = views
+        .into_iter()
+        .zip(players)
+        .map(|((actor, view), (_, session))| (actor, session, view))
+        .collect::<Vec<_>>();
+    join_reference_parties(runtime, states, &views)
+}
+
+/// Join each party's members with the positions and levels this Channel holds now.
+fn join_reference_parties(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    views: &[(
+        ExactActorRef,
+        GameSessionId,
+        crate::foundation::PartySnapshot,
+    )],
+) -> ReferenceParties {
+    let mut parties = BTreeMap::new();
+    let mut physical = BTreeMap::new();
+    for (actor, session, view) in views {
+        let Ok(position) = runtime.read_actor_position(*actor) else {
+            return BTreeMap::new();
+        };
         physical.insert(
             view.character,
             (
                 position.position(),
                 states
-                    .get(runtime, actor, session)
+                    .get(runtime, *actor, *session)
                     .map(|state| state.character_facts().level),
             ),
         );
-        views.push((actor, view));
     }
-    for (actor, view) in views {
+    for (actor, _, view) in views {
         if view.party_id.is_none() {
             continue;
         }

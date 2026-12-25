@@ -37,6 +37,132 @@ pub(in crate::gameplay_transport) enum RopeUseError {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The climb of a rope spot from the memory of the Channel. The rope is looked for in the
+    /// copy of the carried items, and nothing is spent. `None`: nothing has happened, and the
+    /// rope owner decides: another target, a hole, or a tool that can jam.
+    pub(in crate::gameplay_transport) async fn climb_from_memory(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        intent: &UseIntent,
+        (source, target): (Option<ItemKey>, Option<ItemKey>),
+    ) -> Option<UseOutcome> {
+        use crate::gameplay_transport::{composed_admission::current_item_actor, quest_callbacks};
+        let session = command.game_session_id;
+        let map = self.bundle_map()?;
+        let native = self.active_generation?.native_gameplay()?;
+        let map_target = intent.use_with_map_item.as_ref()?;
+        let index = {
+            let runtime = self.runtime.lock().await;
+            let facts = map.facts.pinned();
+            let view = crate::gameplay_transport::world_map::MapViewSource {
+                overlay: &map.overlay,
+                facts: &facts,
+                content_generation: runtime.content_pin().client_artifact_digest(),
+                reset_epoch: self.reset_epoch,
+            };
+            let (spot, placement) = terrain_target(&view, map_target, target).ok()?;
+            if !is_rope_spot(&map.overlay, &facts, spot)
+                || quest_callbacks::claims_use(self, map, spot, placement?)
+            {
+                return None;
+            }
+            pinned_index(&runtime, self.active_generation)?
+        };
+        let (journal, saved) = self.journal_of(&fence)?;
+        // The rope that lies in the bag now, and its item.
+        let rope = |carried: &crate::durability::item_use::ItemUseInventory| {
+            let (definition, tool) = carried_rope(carried, index, intent, source)?;
+            (!secret_agent_rope(&definition.production_key)
+                && native
+                    .item_policy(&definition.production_key, &definition.revision_ref)
+                    .is_some())
+            .then_some(tool)
+        };
+        rope(&*self.carried_copy(journal, saved, fence).await?)?;
+        let permit = Box::pin(self.queued_spell_lane_permit()).await?;
+        if !self.refresh_pvp_locks_for_use(actor, session).await {
+            return None;
+        }
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        if !current_item_actor(&runtime, &states, actor, fence) {
+            return None;
+        }
+        let tool = rope(&*journal.carried(saved)?)?;
+        if !self.states.player_trades.physical(session, Some(tool)) {
+            return Some(UseOutcome::rejected());
+        }
+        let now = self.owner_now();
+        let turn = rope_in_channel(
+            &mut runtime,
+            &mut states,
+            self.movement_cells(),
+            actor,
+            command,
+            intent,
+            target,
+            self.reset_epoch,
+            now,
+            None,
+            Some(&self.states),
+            || false,
+        );
+        let disposition = match turn {
+            RopeTurn::Refused(UseDisposition::NothingToUse)
+            | RopeTurn::Jam
+            | RopeTurn::Hole { .. } => return None,
+            RopeTurn::Refused(disposition) => disposition,
+            RopeTurn::Moved { origin, revision } => {
+                self.climbed(
+                    &permit,
+                    (actor, session),
+                    (states, runtime),
+                    (origin, revision),
+                )
+                .await;
+                drop(permit);
+                let _ = self.settle_step_publications(actor, session).await;
+                UseDisposition::Committed
+            }
+        };
+        Some(UseOutcome {
+            disposition,
+            ..UseOutcome::rejected()
+        })
+    }
+
+    /// The end of a committed climb: the doorway that the actor left closes.
+    async fn climbed(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        (actor, session): (ExactActorRef, crate::foundation::GameSessionId),
+        (states, runtime): (
+            tokio::sync::MutexGuard<'_, ChannelSpellStates>,
+            tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+        ),
+        (origin, revision): (MovementLocalPosition, u64),
+    ) {
+        self.states.chat.close_out_of_range(&runtime, session);
+        let committed = runtime
+            .read_actor_position(actor)
+            .ok()
+            .filter(|at| at.revision() == revision);
+        let doorway = self.departed_doorway(origin);
+        drop((states, runtime));
+        if !matches!(
+            self.close_departed_door(permit, actor, session, doorway, revision)
+                .await,
+            Ok(super::super::paced_movement::special_movement::DoorClose::Done)
+        ) && let Some(committed) = committed
+        {
+            // Keyed by the committed climb; settled after the lane is released.
+            self.defer_departed_door(actor, session, doorway, committed)
+                .await;
+        }
+    }
+
     /// One retry point: a lane-held attempt that met a busy holder committed nothing,
     /// releases the lane and queues the whole command through the holder FIFO.
     pub(in crate::gameplay_transport) async fn use_rope_tool(
@@ -366,31 +492,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             RopeTurn::Moved { origin, revision } => {
-                self.states
-                    .chat
-                    .close_out_of_range(&runtime, command.game_session_id);
-                let committed = runtime
-                    .read_actor_position(actor)
-                    .ok()
-                    .filter(|at| at.revision() == revision);
-                let doorway = self.departed_doorway(origin);
-                drop((states, runtime));
-                if !matches!(
-                    self.close_departed_door(
-                        &permit,
-                        actor,
-                        command.game_session_id,
-                        doorway,
-                        revision
-                    )
-                    .await,
-                    Ok(super::super::paced_movement::special_movement::DoorClose::Done)
-                ) && let Some(committed) = committed
-                {
-                    // Keyed by the committed climb; settled after the lane is released.
-                    self.defer_departed_door(actor, command.game_session_id, doorway, committed)
-                        .await;
-                }
+                self.climbed(
+                    &permit,
+                    (actor, command.game_session_id),
+                    (states, runtime),
+                    (origin, revision),
+                )
+                .await;
                 UseDisposition::Committed
             }
         };

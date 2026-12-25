@@ -377,21 +377,13 @@ async fn an_idle_world_reads_its_raid_firings_once_a_second() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn more_pages_failed_reads_and_source_timers_are_read_on_the_next_round() {
+async fn more_pages_and_failed_reads_are_read_on_the_next_round() {
     let next = RaidFiringCursor {
         fired_at_ms: 1,
         firing_id: id(4),
     };
     assert_eq!(reads(10, |discovery| discovery.read(Some(next))).await, 10);
     assert_eq!(reads(10, |_| {}).await, 10);
-    assert_eq!(
-        reads(10, |discovery| {
-            discovery.read(None);
-            discovery.read_next_round();
-        })
-        .await,
-        10
-    );
 }
 
 #[test]
@@ -417,4 +409,105 @@ fn a_refused_round_comes_back_later_until_one_succeeds() {
     assert_eq!(millis(pause.after(true, true)), 100);
     assert_eq!(millis(pause.after(false, false)), 100);
     assert_eq!(millis(pause.after(true, false)), 100);
+}
+
+fn page(
+    firings: Vec<([u8; 16], ProductionKey)>,
+    fired_at: i64,
+) -> crate::durability::raid_runner::RaidFiringPage {
+    crate::durability::raid_runner::RaidFiringPage {
+        fired_at_ms: firings.iter().map(|(id, _)| (*id, fired_at)).collect(),
+        firings,
+        next: None,
+    }
+}
+
+/// A raid with timers finer than the read of the firings runs every round from
+/// memory, without another read.
+#[test]
+fn a_source_clock_raid_is_driven_between_reads() -> TestResult {
+    let feroxa = ProductionKey::new("raid:edron.feroxa")?;
+    let badger = ProductionKey::new("raid:badger")?;
+    let mut progress = RaidEffectProgress::default();
+    progress.read_firings(
+        true,
+        &page(vec![(id(4), feroxa.clone()), (id(5), badger)], 7),
+    );
+    let mut attempted = BTreeSet::new();
+    assert_eq!(progress.next_clocked(&attempted), Some((id(4), feroxa)));
+    attempted.insert(id(4));
+    assert_eq!(progress.next_clocked(&attempted), None);
+    assert_eq!(progress.fired_at.get(&id(5)), Some(&7));
+    progress.read_firings(true, &page(Vec::new(), 7));
+    assert_eq!(progress.next_clocked(&BTreeSet::new()), None);
+    assert!(progress.fired_at.is_empty());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_refusal_of_one_firing_doubles_its_pause() -> TestResult {
+    let mut progress = RaidEffectProgress::default();
+    let mut pauses = Vec::new();
+    for (firing, key) in [(id(4), "raid:badger"), (id(5), "raid:edron.feroxa")] {
+        progress
+            .begin(firing, &ProductionKey::new(key)?)
+            .map_err(|()| "begin")?;
+        let retry = progress.retries.get_mut(&firing).ok_or("retry")?;
+        assert!(retry.due(), "the first attempt is due at once");
+        for _ in 0..8 {
+            retry.refused(true);
+            assert!(!retry.due());
+            let pause = retry.not_before - tokio::time::Instant::now();
+            pauses.push(pause.as_millis());
+            tokio::time::sleep(pause).await;
+            assert!(retry.due());
+        }
+        // A holder that players keep busy never lengthens the pause.
+        for _ in 0..8 {
+            retry.refused(false);
+            assert!(!retry.due());
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            assert!(retry.due());
+        }
+    }
+    assert_eq!(
+        pauses,
+        [
+            100, 200, 400, 800, 1_600, 3_200, 5_000, 5_000, // an ordinary raid
+            100, 200, 400, 400, 400, 400, 400, 400, // timers finer than one second
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_firing_waits_for_its_next_announcement_wave_or_end() -> TestResult {
+    use oteryn_gameplay_encounter_rules::raid::{Announcement, AnnouncementKind};
+    let catalogue = RaidCatalogue::embedded()?;
+    let selected = catalogue
+        .get(&ProductionKey::new("raid:badger")?)
+        .ok_or("raid")?
+        .select([7; 32], id(4))?;
+    let mut definition = selected.definition;
+    definition.announcements = vec![Announcement {
+        delay_ms: 5,
+        text: "soon".to_owned(),
+        kind: AnnouncementKind::Warning,
+    }];
+    let wave = i64::from(definition.waves.first().ok_or("wave")?.delay_ms);
+    let end = definition.deadline(1_000)?;
+    assert_eq!(
+        next_source_time(&definition, 1_000, 999),
+        Some((1_000 + wave).min(1_005))
+    );
+    let last = end.max(1_005);
+    assert_eq!(next_source_time(&definition, 1_000, last), None);
+    // Every returned time is strictly later, so a wait always ends.
+    let mut now = 999;
+    while let Some(due) = next_source_time(&definition, 1_000, now) {
+        assert!(due > now);
+        now = due;
+    }
+    assert_eq!(now, last);
+    Ok(())
 }

@@ -2,10 +2,14 @@
 //! Child modules compose native replay and current Item revision resolution;
 //! the spell executor, payment and retained-batch cache remain with their owners.
 
+#[path = "rune_use_bridge/from_memory.rs"]
+mod from_memory;
 #[path = "rune_use_bridge/replay.rs"]
 mod replay;
 #[path = "rune_use_bridge/revision.rs"]
 mod revision;
+pub use from_memory::CarriedRuneSource;
+pub(super) use from_memory::dispatch as dispatch_from_memory;
 pub(super) use replay::bind_batch;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "rune_use_bridge/source_positions_tests.rs"]
@@ -17,6 +21,9 @@ use super::capabilities::SelectedCapabilities;
 use super::connection::{EarnedNotice, FreshAdmissionAuthority, UseCommand, UseOutcome};
 use super::item_view::{ItemKey, SessionItemView};
 use super::world_spatial::SessionVisibility;
+use crate::durability::DurabilityError;
+use crate::durability::item_transfer::ItemTransferError;
+use crate::durability::item_use::ItemUseError;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
 use crate::spell::SpellDefinition;
 use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{
@@ -87,7 +94,20 @@ pub(super) mod test_faults {
         static TILE_READS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
     }
 
-    /// Counts a cast's guarded tile read: answered from its prefetch, or read in place.
+    thread_local! {
+        static GUARDED_TILE_SQL: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// Counts a tile a cast read from the database while it held the Channel guards.
+    pub(in crate::gameplay_transport) fn count_guarded_tile_sql() {
+        GUARDED_TILE_SQL.set(GUARDED_TILE_SQL.get() + 1);
+    }
+
+    pub(in crate::gameplay_transport) fn take_guarded_tile_sql() -> u32 {
+        GUARDED_TILE_SQL.replace(0)
+    }
+
+    /// Counts a cast's guarded tile read: answered from its prefetch, or missing from it.
     pub(in crate::gameplay_transport) fn count_tile_read(prefetched: bool) {
         let (served, in_place) = TILE_READS.get();
         TILE_READS.set(if prefetched {
@@ -97,7 +117,7 @@ pub(super) mod test_faults {
         });
     }
 
-    /// The counts since the last call: prefetched, in place.
+    /// The counts since the last call: prefetched, missing.
     pub(in crate::gameplay_transport) fn take_tile_reads() -> (u32, u32) {
         TILE_READS.replace((0, 0))
     }
@@ -272,9 +292,7 @@ pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
         }),
         _ => None,
     };
-    let visible = intent
-        .use_with
-        .is_none_or(|entity| visibility.is_some_and(|v| v.shows(entity)));
+    let visible = shown(&intent, visibility);
     authority
         .use_rune(
             actor,
@@ -285,6 +303,127 @@ pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
             selected.contains(oteryn_protocol_oteryn::world_object::CAPABILITY_FIELD_RUNES_V1),
         )
         .await
+}
+
+/// The player only aims at a creature that it was shown.
+fn shown(intent: &UseIntent, visibility: Option<&SessionVisibility>) -> bool {
+    intent
+        .use_with
+        .is_none_or(|entity| visibility.is_some_and(|v| v.shows(entity)))
+}
+
+/// A USE without any target beside the item itself.
+const fn is_plain(intent: &UseIntent) -> bool {
+    intent.use_with.is_none()
+        && intent.use_with_map_item.is_none()
+        && intent.use_with_position.is_none()
+}
+
+/// Repeats a read of a rune use while the holder is busy, within the deadline of the command.
+/// Each read keeps its own turn, so a busy one does not start the reads before it again. A busy
+/// holder that outlasts the deadline parks the command: nothing was issued, so no refusal of the
+/// rune is true. Any other failure is recorded as a failed read.
+pub(super) async fn read_while_busy<T, E>(
+    root: &crate::durability::DurabilityRoot,
+    failure: impl Fn(E) -> Option<DurabilityError>,
+    mut read: impl AsyncFnMut() -> Result<T, E>,
+) -> Option<T> {
+    let budget = super::AdmissionRetryBudget::for_item_command(root);
+    loop {
+        let busy = match read().await {
+            Ok(value) => return Some(value),
+            Err(error) => failure(error)
+                .as_ref()
+                .and_then(super::repeatable_read_refusal),
+        };
+        let Some(busy) = busy else {
+            super::command_write::record_read_failed();
+            return None;
+        };
+        if !budget
+            .retries_unavailable(super::AdmissionRefusal::Unavailable)
+            .await
+        {
+            super::park_command(busy);
+            return None;
+        }
+    }
+}
+
+fn backpack_failure(error: ItemTransferError) -> Option<DurabilityError> {
+    match error {
+        ItemTransferError::Unavailable(error) => Some(error),
+        _ => None,
+    }
+}
+
+fn inventory_failure(error: ItemUseError) -> Option<DurabilityError> {
+    match error {
+        ItemUseError::Unavailable(error) => Some(error),
+        _ => None,
+    }
+}
+
+/// The rune spell of a carried item that this bridge casts.
+fn rune_of<'a>(
+    spells: &'a crate::spell::SpellBook,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    definition: &crate::durability::item_mint::TypedDefinitionRef,
+    plain_use: bool,
+) -> Option<&'a SpellDefinition> {
+    native
+        .item_policy(&definition.production_key, &definition.revision_ref)
+        .and_then(|p| p.record().production_binding.external_id.parse().ok())
+        .and_then(|id| spells.rune(id))
+        .filter(|s| {
+            (direct_rune(s) && !(plain_use && player_support_rune(s)))
+                || matches!(
+                    s.carrier,
+                    crate::spell::Carrier::Rune {
+                        item: 3155 | 3165 | 3177 | 3178,
+                        ..
+                    }
+                )
+        })
+}
+
+/// A rune that only a client with the field runes capability may use.
+fn needs_field_runes(spell: &SpellDefinition) -> bool {
+    !player_support_rune(spell)
+        && !selects_player_for_damage(spell)
+        && !matches!(
+            spell.carrier,
+            crate::spell::Carrier::Rune {
+                item: 3152 | 3155 | 3165 | 3174 | 3177 | 3178 | 3188 | 3197 | 17512,
+                ..
+            }
+        )
+}
+
+/// What the live state of the caster refuses before a fresh rune looks for its target.
+fn caster_refusal(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    state: &crate::spell::cast::PlayerSpellState,
+    spell: &SpellDefinition,
+    now: oteryn_simulation_determinism::SemanticTimeMicros,
+) -> Option<UseDisposition> {
+    if let Some(gate) =
+        super::actor_spell::cast_condition_gate(runtime, actor, session, state, spell, now)
+    {
+        super::operator_event(&format!(
+            "event=rune_use_condition_gated gate={}",
+            gate.key()
+        ));
+        return Some(UseDisposition::RequirementNotMet);
+    }
+    (spell.aggressive
+        && state
+            .cooldowns
+            .group_ready_at(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY)
+            .is_some_and(|until| now < until))
+    .then_some(UseDisposition::Exhausted)
 }
 
 fn outcome(disposition: UseDisposition) -> UseOutcome {
@@ -540,6 +679,30 @@ pub(super) fn spell_disposition(disposition: SpellCastDisposition) -> UseDisposi
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Source targets retain their wire coordinates for replay and enter the
+    /// physical frame in [`target`]. Other Bundles retain legacy receipt binding.
+    fn with_runtime_floor(&self, mut intent: UseIntent) -> UseIntent {
+        if !self
+            .effective_rooms()
+            .gate_wire_position()
+            .is_some_and(|room| room.pinned_activity_source_room().is_some())
+            && let Some(position) = &mut intent.use_with_position
+        {
+            position.floor = self.runtime_floor(position.floor);
+        }
+        intent
+    }
+
+    /// The number of a rune spell on the wire.
+    fn rune_index(&self, spell: &SpellDefinition) -> Option<NonZeroU32> {
+        self.spells
+            .spells
+            .iter()
+            .position(|s| s.key == spell.key)
+            .and_then(|i| u32::try_from(i).ok()?.checked_add(1))
+            .and_then(NonZeroU32::new)
+    }
+
     fn rune_target(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -610,23 +773,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         visible: bool,
         field_runes: bool,
     ) -> Option<UseOutcome> {
-        let mut intent = intent;
-        // Source targets retain their wire coordinates for replay and enter the
-        // physical frame in target(). Other Bundles retain legacy receipt binding.
-        if !self
-            .effective_rooms()
-            .gate_wire_position()
-            .is_some_and(|room| room.pinned_activity_source_room().is_some())
-            && let Some(position) = &mut intent.use_with_position
-        {
-            position.floor = self.runtime_floor(position.floor);
-        }
-        let Ok((current, _)) =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(command.game_session_id)
-                .await
+        let intent = self.with_runtime_floor(intent);
+        let sessions =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone());
+        let Some((current, _)) = read_while_busy(self.root, Some, async || {
+            sessions.current_session_at(command.game_session_id).await
+        })
+        .await
         else {
-            super::command_write::record_read_failed();
             return Some(UseOutcome::rejected());
         };
         if current.session_state() != crate::foundation::GameSessionState::Active
@@ -667,24 +821,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(native) = self.active_generation.and_then(|a| a.native_gameplay()) else {
                 return Some(UseOutcome::rejected());
             };
-            let plain_use = intent.use_with.is_none()
-                && intent.use_with_map_item.is_none()
-                && intent.use_with_position.is_none();
+            let plain_use = is_plain(&intent);
             let (instance, entry) = if plain_use {
                 let Some(ItemKey::Instance(instance)) = key else {
                     return Some(outcome(UseDisposition::StaleState));
                 };
-                let backpack = self
-                    .root
-                    .read_character_backpack(self.character, fence.character_id)
-                    .await;
-                let backpack = match backpack {
-                    Ok(Some(backpack)) => backpack,
-                    Ok(None) => return Some(UseOutcome::rejected()),
-                    Err(_) => {
-                        super::command_write::record_read_failed();
-                        return Some(UseOutcome::rejected());
-                    }
+                let backpack = read_while_busy(self.root, backpack_failure, async || {
+                    self.root
+                        .read_character_backpack(self.character, fence.character_id)
+                        .await
+                })
+                .await;
+                let Some(Some(backpack)) = backpack else {
+                    return Some(UseOutcome::rejected());
                 };
                 let entry = backpack
                     .entries
@@ -692,16 +841,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .find(|entry| entry.item.item_instance_id == instance);
                 (instance, entry.map(|entry| entry.item.definition.clone()))
             } else {
-                let inventory = self
-                    .root
-                    .read_item_use_inventory(self.character, self.holder, fence)
-                    .await;
-                let inventory = match inventory {
-                    Ok(inventory) => inventory,
-                    Err(_) => {
-                        super::command_write::record_read_failed();
-                        return Some(UseOutcome::rejected());
-                    }
+                let inventory = read_while_busy(self.root, inventory_failure, async || {
+                    self.root
+                        .read_item_use_inventory(self.character, self.holder, fence)
+                        .await
+                })
+                .await;
+                let Some(inventory) = inventory else {
+                    return Some(UseOutcome::rejected());
                 };
                 let instance = match (&intent.target, key) {
                     (UseTarget::Item(_), Some(ItemKey::Instance(instance))) => instance,
@@ -760,20 +907,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(entry) = entry else {
                 return Some(outcome(UseDisposition::StaleState));
             };
-            let policy = native.item_policy(&entry.production_key, &entry.revision_ref);
-            let spell = policy
-                .and_then(|p| p.record().production_binding.external_id.parse().ok())
-                .and_then(|id| self.spells.rune(id));
-            let Some(spell) = spell.filter(|s| {
-                (direct_rune(s) && !(plain_use && player_support_rune(s)))
-                    || matches!(
-                        s.carrier,
-                        crate::spell::Carrier::Rune {
-                            item: 3155 | 3165 | 3177 | 3178,
-                            ..
-                        }
-                    )
-            }) else {
+            let Some(spell) = rune_of(self.spells, native, &entry, plain_use) else {
                 if plain_use {
                     // The rune offer extends USE. A plain non-rune use still
                     // reaches the ordinary fenced item owners.
@@ -791,26 +925,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return Some(outcome(UseDisposition::NothingToUse));
             };
-            if !field_runes
-                && !player_support_rune(spell)
-                && !selects_player_for_damage(spell)
-                && !matches!(
-                    spell.carrier,
-                    crate::spell::Carrier::Rune {
-                        item: 3152 | 3155 | 3165 | 3174 | 3177 | 3178 | 3188 | 3197 | 17512,
-                        ..
-                    }
-                )
-            {
+            if !field_runes && needs_field_runes(spell) {
                 return Some(UseOutcome::rejected());
             }
-            let index = self
-                .spells
-                .spells
-                .iter()
-                .position(|s| s.key == spell.key)
-                .and_then(|i| u32::try_from(i).ok()?.checked_add(1))
-                .and_then(NonZeroU32::new)?;
+            let index = self.rune_index(spell)?;
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
             let Some(state) = states.get(&runtime, actor, command.game_session_id) else {
@@ -819,28 +937,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none() {
                 return Some(UseOutcome::rejected());
             }
-            let now = self.owner_now();
-            if let Some(gate) = super::actor_spell::cast_condition_gate(
+            if let Some(refused) = caster_refusal(
                 &runtime,
                 actor,
                 command.game_session_id,
                 state,
                 spell,
-                now,
+                self.owner_now(),
             ) {
-                super::operator_event(&format!(
-                    "event=rune_use_condition_gated gate={}",
-                    gate.key()
-                ));
-                return Some(outcome(UseDisposition::RequirementNotMet));
-            }
-            if spell.aggressive
-                && state
-                    .cooldowns
-                    .group_ready_at(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY)
-                    .is_some_and(|until| now < until)
-            {
-                return Some(outcome(UseDisposition::Exhausted));
+                return Some(outcome(refused));
             }
             if !visible {
                 return Some(outcome(UseDisposition::TargetIllegal));

@@ -71,6 +71,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 positioned,
             )
         };
+        if self.states.arena_matches.poll_is_quiet(&positioned) {
+            return Some(Vec::new());
+        }
+        let read_at = std::time::Instant::now();
         let cursor = *self.states.arena_matches.relocation_cursor.lock().ok()?;
         let read = self.root.read_arena_projection_leases(
             self.character,
@@ -82,6 +86,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         let read = pause_poll_read(read);
         let (now_ms, leased) = read.await.ok()?;
+        if leased.is_empty()
+            && cursor.is_none()
+            && let Ok(mut quiet) = self.states.arena_matches.quiet.lock()
+        {
+            *quiet = Some((positioned, read_at));
+        }
         // Advance even when a row cannot be projected. An empty page starts
         // a new sweep so temporarily blocked rows still get retried.
         {

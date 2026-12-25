@@ -230,7 +230,7 @@ impl DurabilityRoot {
             content,
         };
         let proof = proof.clone();
-        let Ok(pass) = self.try_issue_semantic_pass() else {
+        let Ok(pass) = self.issue_semantic_pass_in_turn().await else {
             return Decision::Transient;
         };
         let result = pass

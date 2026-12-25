@@ -206,6 +206,21 @@ fn scenario() -> TestResult {
         assert_eq!(observed.len(), 1);
         assert_eq!(observed[0].entity.identity, deps.actor.placement_identity());
         assert_eq!(observed[0].emblem, Emblem::Ally);
+        // Once the owner watch has read the guilds, the same answer takes no root pass.
+        let (scope, generation) = {
+            let runtime = deps.runtime.lock().await;
+            let binding = runtime.binding();
+            (binding.runtime_scope(), binding.scope_generation())
+        };
+        assert!(!owner.prove_owner(scope, generation).await.map_err(debug)?);
+        owner
+            .refresh_timer_facts(scope.world_id())
+            .await
+            .map_err(debug)?;
+        assert_eq!(
+            crate::durability::observe_passes(owner.observe_guild_emblems(admitted)).await,
+            (Some(observed.clone()), 0)
+        );
         deps.runtime
             .lock()
             .await
@@ -233,6 +248,11 @@ fn scenario() -> TestResult {
             .bind(guild_fixture::sid(1, 40).as_slice())
             .execute(&h.pool)
             .await?;
+        // The end of the war is seen by the next round of the watch.
+        owner
+            .refresh_timer_facts(scope.world_id())
+            .await
+            .map_err(debug)?;
         let observed = owner
             .observe_guild_emblems(admitted)
             .await

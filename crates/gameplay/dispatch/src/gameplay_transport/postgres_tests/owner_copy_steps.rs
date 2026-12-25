@@ -187,6 +187,9 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     assert!(moved && unproven > 0);
     assert!(owner.states.owner_copies.worn(session).is_none());
     assert!(!prove(&owner).await.map_err(debug)?);
+    // The first sight of the session comes before its copies are read, or it drops them.
+    let _ = owner.states.owner_copies.note(session);
+    assert!(!prove(&owner).await.map_err(debug)?);
     let (moved, cold) = step(&mut owner, &deps, West).await;
     assert!(moved && cold > 0, "the first proven step fills the copies");
 

@@ -4,6 +4,7 @@ use oteryn_gameplay_economy::player_trade::IDLE_TIMEOUT_MS;
 use oteryn_protocol_oteryn::player_trade::{self as trade, Intent, ResultCode};
 
 use super::*;
+use crate::durability::DurabilityRoot;
 
 pub(super) async fn inspect_expired_offer(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -13,16 +14,18 @@ pub(super) async fn inspect_expired_offer(
 ) -> TestResult {
     let (mut server_a, mut client_a) = tokio::io::duplex(1 << 20);
     let (mut server_b, mut client_b) = tokio::io::duplex(1 << 20);
-    let serve_a = async {
+    // As the listener does: a connection that holds the spell lane keeps no other one, and not
+    // the inspection of this task, from waiting for the holder.
+    let serve_a = DurabilityRoot::with_holder_owner(Box::pin(async {
         let end = serve_admitted(&mut server_a, offerer, owner, IDLE_LIVENESS).await;
         let _ = server_a.shutdown().await;
         end
-    };
-    let serve_b = async {
+    }));
+    let serve_b = DurabilityRoot::with_holder_owner(Box::pin(async {
         let end = serve_admitted(&mut server_b, partner, owner, IDLE_LIVENESS).await;
         let _ = server_b.shutdown().await;
         end
-    };
+    }));
     let open_offer = async move {
         let stack = backpack_entry(&mut client_a)
             .await?

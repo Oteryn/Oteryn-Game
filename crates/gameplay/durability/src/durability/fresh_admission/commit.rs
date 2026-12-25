@@ -303,9 +303,20 @@ impl FreshAdmissionStore {
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
         let store = (*self).clone();
         let request = (*request).clone();
-        let issued = store.guards.backend.try_issue_root()?;
         let backend = store.guards.backend.clone();
-        backend
+        // A request without its commit facts is refused inside the pass.
+        let authorization = &request.operation().authorization;
+        let keys = checked(authorization.initial_commit())
+            .ok()
+            .and_then(|initial| {
+                player_pass::player_keys(
+                    &authorization.account_id,
+                    initial.character_id(),
+                    RuntimeScopeRefV1::channel(initial.world_id(), initial.channel_id()),
+                )
+            });
+        let issued = player_pass::issue_player_pass(&backend, keys).await?;
+        let outcome = backend
             .run_pass(issued, |holder, deadline| Box::pin(async move {
         let operation = request.operation();
         let b = &operation.authorization;
@@ -459,6 +470,7 @@ impl FreshAdmissionStore {
         Ok(FreshAdmissionDurableOutcomeV1::Committed(receipt))
 
             }))
-            .await
+            .await;
+        player_pass::repeat_deadlock(&backend, outcome)
     }
 }

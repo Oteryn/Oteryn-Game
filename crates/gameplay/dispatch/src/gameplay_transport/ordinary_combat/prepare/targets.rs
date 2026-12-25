@@ -26,7 +26,7 @@ pub(super) fn judges_players(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn qualify_targets(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &ChannelRuntimeV1,
@@ -71,6 +71,9 @@ pub(super) async fn qualify_targets(
             if *target == actor || !hit {
                 continue;
             }
+            let Some(tx) = reads.stored() else {
+                return reject();
+            };
             if let Ok(facts) = crate::gameplay_transport::pvp_live::legal_player(
                 tx, owner.root, authority, runtime, states, room, objects, actor, *target, pvp,
             )
@@ -143,6 +146,9 @@ pub(super) async fn qualify_targets(
             use crate::spell::world_execution::qualified_combat_tile_in_transaction;
             use oteryn_gameplay_combat_rules::pvp::{PvpActor, PvpTarget};
 
+            let Some(tx) = reads.stored() else {
+                return reject();
+            };
             let source_tile = qualified_combat_tile_in_transaction(
                 tx,
                 authority,

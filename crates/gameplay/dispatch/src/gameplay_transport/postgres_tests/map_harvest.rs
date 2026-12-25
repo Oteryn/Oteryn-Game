@@ -592,7 +592,7 @@ fn scenario(
             owner.reset_epoch = u64::try_from(epoch)?;
             deps.initialize(&owner).await;
         }
-        let (_, result, actual) = if matches!(source, Some(ThawingSource::Daily { .. })) {
+        let (served, result, actual) = if matches!(source, Some(ThawingSource::Daily { .. })) {
             exchange_daily_flower(&owner, initial_admitted, 1, &payload).await?
         } else {
             exchange(&owner, initial_admitted, 1, &payload, None).await?
@@ -731,7 +731,11 @@ fn scenario(
         deps.initialize(&restored).await;
         restored.refresh_terrain_tools().await;
         assert_eq!(restored_map.facts().pinned().object_revision(key), 1);
-        let (next, replayed, _) = exchange(&restored, initial_admitted, 1, &actual, None).await?;
+        // A GameSession never issues a handle number twice, so its counter outlives the reboot:
+        // the handle of the original bytes names nothing now, never another object of the tile.
+        let mut repeated = initial_admitted;
+        repeated.continuity.item_view = served.continuity.item_view;
+        let (next, replayed, _) = exchange(&restored, repeated, 1, &actual, None).await?;
         assert_eq!(replayed, UseDisposition::Committed);
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_terrain_tool_receipts")

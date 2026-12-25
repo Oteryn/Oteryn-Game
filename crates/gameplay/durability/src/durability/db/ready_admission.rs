@@ -150,12 +150,20 @@ impl DurabilityRoot {
     ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
         let caller = Location::caller();
         async move {
-            if super::holder_queue::is_background() {
-                return self.try_issue_semantic_pass_at(caller);
+            loop {
+                let issued = if super::holder_queue::is_background() {
+                    self.try_issue_semantic_pass_at(caller)
+                } else {
+                    let turn = Instant::now() + OWNER_TURN;
+                    self.issue_ready_semantic_pass_at(caller, None, None, Some(turn))
+                        .await
+                };
+                // A step of a settlement goes on waiting until the time of the settlement.
+                let refused = matches!(&issued, Err(error) if error.is_holder_unavailable());
+                if !refused || !self.wait_step_turn(caller).await {
+                    return issued;
+                }
             }
-            let turn = Instant::now() + OWNER_TURN;
-            self.issue_ready_semantic_pass_at(caller, None, None, Some(turn))
-                .await
         }
     }
 
@@ -167,7 +175,7 @@ impl DurabilityRoot {
         self.issue_ready_semantic_pass_at(Location::caller(), None, Some(started), None)
     }
 
-    async fn issue_ready_semantic_pass_at(
+    pub(super) async fn issue_ready_semantic_pass_at(
         &self,
         caller: Site,
         budget: Option<Instant>,

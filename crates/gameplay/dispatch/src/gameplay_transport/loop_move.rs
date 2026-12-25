@@ -18,6 +18,7 @@ mod capture_pickup;
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
+mod from_memory;
 mod ground_add;
 mod ground_teleport;
 mod house_container;
@@ -30,6 +31,7 @@ mod parchment;
 mod seed_drop;
 
 use super::ComposedFreshAdmission;
+use super::channel_journal::Corpses;
 use super::connection::UseCommand;
 use super::container_view::ContainerObservation;
 use super::equipment_move::native_for_move;
@@ -37,6 +39,7 @@ use super::item_move::{LoopMove, LoopMoveRefusal, LoopMoveReplay, LoopMoveResult
 use super::item_ref_admission::{
     NativeItemWeights, definition_ref, generation_item_facts, pinned_index,
 };
+use super::item_use::from_memory::Remembered;
 use super::item_view::{ItemKey, ViewItem};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::item_loop_move::{
@@ -307,6 +310,8 @@ pub struct LoopGroundOverlay {
     taken_sources: std::collections::BTreeSet<u64>,
     ground_push_definition: Option<NonZeroU32>,
     seal_reset_at: Option<std::time::Instant>,
+    /// How many unsaved drops had gone back before this was read.
+    drops_lost: u64,
 }
 
 impl LoopGroundOverlay {
@@ -537,6 +542,7 @@ impl LoopGroundOverlay {
             taken_sources: Default::default(),
             ground_push_definition,
             seal_reset_at: None,
+            drops_lost: 0,
         }
     }
 
@@ -667,6 +673,8 @@ struct CacheState {
     synchronize_sculpture: bool,
     epoch: u64,
     current: Option<Arc<LoopGroundOverlay>>,
+    /// The last one that was read, also after a change. Only good for a rough look.
+    last: Option<Arc<LoopGroundOverlay>>,
     cask_collision: Option<CaskCollisionPin>,
     pending_origins: std::collections::BTreeMap<u64, CommandRef>,
     uncertain_origins: std::collections::BTreeMap<u64, Arc<map_pickup::UncertainOrigin>>,
@@ -806,11 +814,17 @@ impl LoopGroundCache {
             .unwrap_or((0, None, false))
     }
 
+    /// The Ground as it was read last. Something may have changed since.
+    fn last_read(&self) -> Option<Arc<LoopGroundOverlay>> {
+        self.state.lock().ok()?.last.clone()
+    }
+
     fn store(&self, epoch: u64, built: &Arc<LoopGroundOverlay>) {
         if let Ok(mut state) = self.state.lock()
             && state.epoch == epoch
         {
             state.current = Some(built.clone());
+            state.last = Some(built.clone());
             state.synchronize_sculpture = false;
         }
     }

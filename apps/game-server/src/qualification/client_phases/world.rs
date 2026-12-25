@@ -793,7 +793,8 @@ async fn committed_hunt_death(
             // The Channel death key is the exact byte sequence hashed by
             // ExactActorRef::placement_identity after its domain separator.
             let row: Option<ReceiptRow> = sqlx::query_as(
-                "SELECT r.death_key, m.stamina_minutes, r.shared, uuid_send(m.reward_occurrence_id),
+                "SELECT r.death_key, m.stamina_minutes, r.shared,
+                        uuid_send(coalesce(m.reward_occurrence_id, m.grouped_reward_id)),
                         floor(EXTRACT(EPOCH FROM r.committed_at) * 1000)::bigint
                  FROM game_party_kill_xp_receipts r JOIN game_party_kill_xp_members m
                  ON m.death_key=r.death_key AND m.character_id=r.principal_id

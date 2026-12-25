@@ -137,7 +137,8 @@ impl DurabilityRoot {
             .map_err(|_| rejected("equipment recovery root"))?;
         let node = node.clone();
         let fence = *fence;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx =

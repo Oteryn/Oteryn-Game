@@ -217,7 +217,8 @@ impl DurabilityRoot {
         evidence: &PremiumEvidence,
     ) -> Result<PremiumFenceOutcome, DurabilityError> {
         let evidence = evidence.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -241,7 +242,7 @@ impl DurabilityRoot {
         })).await
     }
     pub async fn load_premium_with_profile_b_hint(&self,account:[u8;16])->Result<(PremiumAccountRecord,u64),DurabilityError>{
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             let record=match account_fence(&mut tx,account,false).await? {
                 Some((high,conflicting))=>PremiumAccountRecord{fence:Some(view(&mut tx,account,high,conflicting).await?),conflicting},
@@ -278,7 +279,8 @@ impl DurabilityRoot {
         &self,
         account_id: [u8; 16],
     ) -> Result<PremiumAccountRecord, DurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

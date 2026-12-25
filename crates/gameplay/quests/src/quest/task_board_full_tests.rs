@@ -192,6 +192,69 @@ fn completion_multiplier_uses_executable_thirteen_task_rule() -> Result<(), Task
     Ok(())
 }
 
+/// Whoever skips the credit of an unwanted kill must lose nothing by it.
+#[test]
+fn a_kill_that_no_task_wants_changes_nothing() -> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let ctx = context(&catalogue);
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    let start = TaskBoardAction::StartWeekly { difficulty: 0 };
+    apply(&mut data, &mut balances, start, &ctx)?;
+    let week = Some(ctx.period);
+    let any = catalogue[0].race.clone();
+    assert!(
+        data.wanted_kills(week).contains(&any),
+        "any creature counts"
+    );
+
+    let board = data.weekly.as_mut().ok_or(TaskBoardRefusal::WrongState)?;
+    board.any_kills = board.any_required;
+    board.kills[0].current = board.kills[0].required;
+    let (done, open) = (board.kills[0].race.clone(), board.kills[1].race.clone());
+    data.bounty.state = BountyStatus::Active;
+    data.bounty.active = Some(BountyTask {
+        content_generation: None,
+        rarity_bonus_raised_grade: None,
+        elite: false,
+        dust: 0,
+        race: "oteryn:creature.taskboard_bounty".to_owned(),
+        required: 2,
+        current: 1,
+        experience: 0,
+        points: 1,
+        grade: 0,
+        difficulty: 0,
+        slot: 0,
+    });
+    let races = catalogue.iter().map(|creature| creature.race.as_str());
+    let mut wanted = 0;
+    for race in races.chain(["oteryn:creature.taskboard_bounty"]) {
+        let credit = TaskBoardAction::CreditKill {
+            race: race.to_owned(),
+        };
+        let (mut after, mut paid) = (data.clone(), balances.clone());
+        let effects = apply(&mut after, &mut paid, credit, &ctx)?;
+        let changed = after != data || paid != balances || effects.weekly_completions != 0;
+        assert_eq!(data.wanted_kills(week).contains(race), changed, "{race}");
+        wanted += u32::from(changed);
+    }
+    assert!(wanted >= 2, "a weekly task and the bounty");
+    assert!(data.wanted_kills(week).contains(&open));
+    assert!(!data.wanted_kills(week).contains(&done));
+
+    for later in [Some(ctx.period + 7), None] {
+        assert!(data.wanted_kills(later).contains(&done), "the week is paid");
+    }
+    data.bounty.state = BountyStatus::Completed;
+    data.weekly
+        .as_mut()
+        .ok_or(TaskBoardRefusal::WrongState)?
+        .finished = true;
+    assert_eq!(data.wanted_kills(week), WantedKills::default());
+    Ok(())
+}
+
 #[test]
 fn all_weekly_tasks_progress_together_and_xp_is_immediate_once() -> Result<(), TaskBoardRefusal> {
     let catalogue = creatures();

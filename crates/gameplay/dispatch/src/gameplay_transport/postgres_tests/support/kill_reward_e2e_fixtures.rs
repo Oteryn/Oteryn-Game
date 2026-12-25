@@ -211,10 +211,19 @@ pub(super) fn scenario_with_client_decay(drive: CorpseClientDriver) -> TestResul
 
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
+    /// The background save is on. The experience and the corpse are in memory first.
+    Listed(listed::End),
     LiveConditionTick,
-    LogoutBlock { loot_corpse: bool },
-    RatTiming { held_at_due: bool },
-    RatTransform { drag: bool, successor: bool },
+    LogoutBlock {
+        loot_corpse: bool,
+    },
+    RatTiming {
+        held_at_due: bool,
+    },
+    RatTransform {
+        drag: bool,
+        successor: bool,
+    },
     Retirement(bool),
     Client(CorpseClientDriver),
 }
@@ -234,6 +243,21 @@ pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
         None,
     )
 }
+
+pub(super) fn scenario_with_listed_kill() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Saved))
+}
+
+pub(super) fn scenario_with_lost_kill() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Crashed))
+}
+
+pub(super) fn scenario_with_kill_before_logout() -> TestResult {
+    scenario_with_rat_check(CorpseDecayCheck::Listed(listed::End::Left))
+}
+
+#[path = "kill_reward_e2e/listed.rs"]
+mod listed;
 
 #[path = "kill_reward_e2e/logout_block.rs"]
 mod logout_block;
@@ -1708,6 +1732,25 @@ fn scenario_with_creature_observed(
         } else {
             None
         };
+        let listed = match decay_check {
+            Some(CorpseDecayCheck::Listed(end)) => Some(end),
+            _ => None,
+        };
+        let mut bodies = Vec::new();
+        if listed.is_some() {
+            let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                harness.root.clone(),
+            )
+            .current_session_at(session)
+            .await?
+            .0;
+            admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+            owner
+                .open_list(true)
+                .await
+                .ok_or("one list for one Channel")?;
+            bodies = listed::bodies(&owner, actor).await?;
+        }
         super::w22a_loot_fixtures::prepare_first_reward_drain(&owner, &harness, session, rat).await?;
         let mut drains = 0;
         while owner.drain_kill_rewards(session).await != DrainOutcome::Drained {
@@ -1737,6 +1780,14 @@ fn scenario_with_creature_observed(
             return harness.cleanup().await;
         }
 
+        if let Some(end) = listed {
+            let body = (actor, bodies);
+            listed::qualify(&owner, &harness, body, expected_xp, admitted, end).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // XP: exactly one committed receipt for the native amount on the fenced Character.
         assert_eq!(xp_receipts(&harness).await?, 1);
         let experience: i64 =
@@ -2020,7 +2071,8 @@ fn scenario_with_creature_observed(
                     .await
                     .map_err(|error| format!("corpse decay qualification: {error}").into())
             }
-            None => Ok(()),
+            // It ended above.
+            Some(CorpseDecayCheck::Listed(_)) | None => Ok(()),
         };
 
         drop(owner);

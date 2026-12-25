@@ -25,7 +25,7 @@ impl DurabilityRoot {
         let source = source.to_owned();
         let operation = intent.operation_id.clone();
         let raw = raw.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let codec = PreyStoreCodec::new(&source);
             let intent = codec.decode_intent(&operation, &raw).map_err(|_| DurabilityError::InvalidStoredState)?;
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -267,7 +267,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let source = source.to_owned();
         let operation = operation.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let codec = PreyStoreCodec::new(&source);
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
@@ -334,7 +334,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let stored = sqlx::query_as::<_, (Vec<u8>, Option<Vec<u8>>)>(
@@ -388,7 +388,7 @@ impl DurabilityRoot {
             PurchaseDecision::Accepted { units: [unit], .. } => Some(unit.delivery_operation_id),
             _ => None,
         };
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let (stored, existing) = sqlx::query_as::<_, (Vec<u8>, Option<Vec<u8>>)>(
@@ -430,7 +430,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = world.to_owned();
         let after = after.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let rows = sqlx::query_as::<_, (String, Vec<u8>, Vec<u8>)>(
@@ -457,7 +457,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let operation = operation.to_owned();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_operation(&mut tx, &operation).await?;
@@ -485,7 +485,8 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let account_id = account_id.to_owned();
         let world_id = world_id.to_owned();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -539,7 +540,7 @@ impl DurabilityRoot {
         let source = source.to_owned();
         let operation = operation.to_owned();
         let receipt = receipt.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_operation(&mut tx, &operation).await?;

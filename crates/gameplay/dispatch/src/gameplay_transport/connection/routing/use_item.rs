@@ -10,6 +10,8 @@ use super::super::{
 use super::Dispatch;
 #[path = "use_item/carried.rs"]
 mod carried;
+#[path = "use_item/from_memory.rs"]
+mod from_memory;
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::imbuement::CAPABILITY_IMBUE_V1;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -33,6 +35,15 @@ fn unresolved_event(
     source: &std::panic::Location<'_>,
 ) -> String {
     format!("event=use_command_unresolved stage={stage} reason={reason} command_id={command_id} source={source}")
+}
+
+/// The time of an owner ended and its future is dropped. Whether it sent a write is not for this
+/// route to say: the state stays unknown. The wait counts as refused, so an attempt whose passes
+/// all ended as reads (`checkout_refusal_ended_attempt`) is parked and tried again, and one that
+/// was cancelled inside a pass or had committed stays unknown.
+fn after_timeout(issued_unknown: WriteState) -> WriteState {
+    crate::durability::note_refused_lane_wait();
+    issued_unknown
 }
 
 
@@ -65,6 +76,22 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         ledger
             .remember_use_wire(reference, command.payload)
             .ok_or(not_issued)?;
+    }
+    if let Some(answer) = Box::pin(from_memory::answer(
+        authority,
+        actor,
+        admitted,
+        command,
+        decoded.as_ref().ok(),
+        (
+            item_view.as_ref(),
+            container_views.as_ref(),
+            visibility.as_ref(),
+        ),
+    ))
+    .await?
+    {
+        return Ok(answer);
     }
     if let Ok(UseIntent {
         target: UseTarget::WorldObject(target),
@@ -157,7 +184,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         )
         .await
         .inspect_err(|_| log_unresolved("event_world_object", "deadline", command.command_id))
-        .map_err(|_| issued_unknown)?
+        .map_err(|_| after_timeout(issued_unknown))?
         .inspect_err(|_| log_unresolved("event_world_object", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
     {
@@ -183,7 +210,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         )
         .await
         .inspect_err(|_| log_unresolved("cult_quest_corpse", "deadline", command.command_id))
-        .map_err(|_| issued_unknown)?
+        .map_err(|_| after_timeout(issued_unknown))?
         .inspect_err(|_| log_unresolved("cult_quest_corpse", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
     {
@@ -228,7 +255,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 authority.use_map_item(actor, *admitted, use_command, key, intent.clone()),
             )
             .await
-            .map_err(|_| issued_unknown)?
+            .map_err(|_| after_timeout(issued_unknown))?
             .map_err(|()| match transport::current_write() {
                 WriteState::NotIssued => read_failed,
                 write => write,
@@ -275,7 +302,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             && let Some(outcome) = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
                 authority.replay_stamina_extension_handle(actor, use_command, handle),
-            ).await.map_err(|_| issued_unknown)?.map_err(|_| issued_unknown)?
+            )
+            .await
+            .map_err(|_| after_timeout(issued_unknown))?
+            .map_err(|_| issued_unknown)?
         {
             return Ok(Dispatch::Use(outcome));
         }
@@ -442,7 +472,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .map_err(|_| issued_unknown)?
+        .map_err(|_| after_timeout(issued_unknown))?
         .map_err(|()| match transport::current_write() {
             WriteState::NotIssued => read_failed,
             write => write,
@@ -472,7 +502,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ),
         )
         .await
-        .map_err(|_| issued_unknown)?
+        .map_err(|_| after_timeout(issued_unknown))?
         .map_err(|()| issued_unknown)?
     {
         return Ok(Dispatch::Use(outcome));
@@ -537,7 +567,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             tokio::time::timeout(std::time::Duration::from_secs(10), event)
                 .await
                 .inspect_err(|_| log_unresolved("event_item", "deadline", command.command_id))
-                .map_err(|_| issued_unknown)?
+                .map_err(|_| after_timeout(issued_unknown))?
         };
         let outcome = outcome.inspect_err(|_| {
             log_unresolved("event_item", "owner_error", command.command_id);
@@ -594,7 +624,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         )
         .await
         .inspect_err(|_| log_unresolved("mount_machine", "deadline", command.command_id))
-        .map_err(|_| issued_unknown)?
+        .map_err(|_| after_timeout(issued_unknown))?
         .inspect_err(|_| log_unresolved("mount_machine", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
         {
@@ -629,7 +659,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         )
         .await
         .inspect_err(|_| log_unresolved("soul_war_source", "deadline", command.command_id))
-        .map_err(|_| issued_unknown)?
+        .map_err(|_| after_timeout(issued_unknown))?
         .inspect_err(|_| log_unresolved("soul_war_source", "owner_error", command.command_id))
         .map_err(|()| issued_unknown)?
         {
@@ -674,7 +704,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             )
             .await
             .inspect_err(|_| log_unresolved("quest_tool", "deadline", command.command_id))
-            .map_err(|_| issued_unknown)?
+            .map_err(|_| after_timeout(issued_unknown))?
             .inspect_err(|_| log_unresolved("quest_tool", "owner_error", command.command_id))
             // The owner records a receipt it could not read before its first write.
             .map_err(|()| match transport::current_write() {
@@ -726,7 +756,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 }
                 Err(_) => {
                     log_unresolved("mount_taming", "deadline", command.command_id);
-                    return Err(issued_unknown);
+                    return Err(after_timeout(issued_unknown));
                 }
             }
         }
@@ -750,7 +780,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     && let Some(outcome)=tokio::time::timeout(std::time::Duration::from_secs(10),
                         authority.use_dispenser_action(actor,UseCommand{game_session_id:admitted.game_session_id,
                             command_id:command.command_id,item_fence:admitted.item_fence},intent.clone(),source,target))
-                        .await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)? {
+                        .await.map_err(|_| after_timeout(issued_unknown))?.map_err(|()| issued_unknown)? {
                     return Ok(Dispatch::Use(outcome));
                 }
                 // Carried targets otherwise enter the pick owner directly. Probe W07
@@ -764,7 +794,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             command_id: command.command_id, item_fence: admitted.item_fence },
                         intent.clone(), source, target,
                     ),
-                ).await.map_err(|_| issued_unknown)?.map_err(|()| issued_unknown)? {
+                ).await.map_err(|_| after_timeout(issued_unknown))?.map_err(|()| issued_unknown)? {
                     return Ok(Dispatch::Use(outcome));
                 }
                 // A projected instance can be House furniture. Give its owner the

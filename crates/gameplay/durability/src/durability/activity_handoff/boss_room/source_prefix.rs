@@ -112,7 +112,7 @@ impl ActivityHandoffOwner {
         let participants = participants.to_vec();
         let node = node.clone();
         let root = self.root.clone();
-        self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        self.root.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             bound_periodic_lock_wait(&mut tx).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;

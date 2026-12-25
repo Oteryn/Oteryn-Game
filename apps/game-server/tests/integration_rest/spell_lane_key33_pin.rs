@@ -712,9 +712,25 @@ fn no_cast_writer_awaits_after_its_window_gives_up_the_attempt() {
         .expect("native installs");
     let record = text
         .find(
-            "owner.record_spell_kills_locked(&attack,&states,&mutruntime,std::iter::once(&batch));",
+            "owner.record_installed_cast((&mut*runtime,&mut*states,&mut*attack),spell,&attempt.prepared,&batch);",
         )
-        .expect("native records its kills under the guard");
+        .expect("native records the installed cast under the guard");
+    // A cast from memory records through the same function, which takes no lock of its own.
+    let shared = fs::read_to_string(root().join(
+        "../../crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast/from_memory.rs",
+    ))
+    .expect("source");
+    let shared = collapse(&shared).replace(' ', "");
+    let at = shared
+        .find("fnrecord_installed_cast(")
+        .expect("the shared record of an installed cast");
+    let kills = shared[at..]
+        .find("self.record_spell_kills_locked(attack,states,runtime,std::iter::once(batch));")
+        .expect("an installed cast records its kills under the caller's guards");
+    assert!(
+        !shared[at..at + kills].contains(".await") && !shared[at..at + kills].contains(".lock("),
+        "recording an installed cast neither waits nor locks"
+    );
     assert!(
         lock < install && install < record,
         "native takes the attack guard before the window gives up the attempt"

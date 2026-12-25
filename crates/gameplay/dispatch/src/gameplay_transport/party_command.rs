@@ -635,6 +635,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match outcome {
             Ok(Ok(None)) if let Some((payload, snapshot)) = hunt_reply => {
                 let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);
+                self.states.kill_copies.forget_all();
                 super::command_write::record_committed();
                 view.hunt_reply = Some(Ok(payload));
                 None
@@ -646,6 +647,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(plan) = &shared_hunt {
                     plan.apply(&self.states.analyser)?;
                 }
+                self.states.kill_copies.forget_all();
                 if runtime
                     .project_world_party(actor, admitted.game_session_id, source.source.clone())
                     .is_err()

@@ -801,6 +801,8 @@ fn inbox_rows_are_immutable_and_no_other_writer_touches_them() -> TestResult {
                 // House reclaim metadata; no Inbox row or delivery changes.
                 "game_house_nested_reclaim_reconcile",
                 "game_house_rent_repair_reattached_warnings",
+                // 5282: SELECT-only search for items with two places, no place or no owner.
+                "game_item_custody_findings",
                 "game_item_location_exclusive",
                 // QUICKLOOT-1: read-only Gold Pouch custody proofs. The pouch stays
                 // in Inbox; only nested coin entries change, never Inbox rows.

@@ -195,19 +195,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(active) = self.active_generation {
             let room = map.room();
-            let (tx, authority) = map.scope_transaction();
-            super::soul_war_callbacks::player_source::publish_condition_sources(
-                tx,
-                self.root,
-                authority,
-                active,
-                room,
-                runtime,
-                states,
-                &source_players,
-                now,
-            )
-            .await?;
+            if let Some(facts) = map.facts() {
+                super::soul_war_callbacks::player_source::publish_condition_sources_from_facts(
+                    facts,
+                    active,
+                    room,
+                    runtime,
+                    states,
+                    &source_players,
+                    now,
+                )?;
+            } else if let Some((tx, authority)) = map.scope_transaction() {
+                super::soul_war_callbacks::player_source::publish_condition_sources(
+                    tx,
+                    self.root,
+                    authority,
+                    active,
+                    room,
+                    runtime,
+                    states,
+                    &source_players,
+                    now,
+                )
+                .await?;
+            }
         }
         if !map.validate_transaction(runtime).await {
             return Err(DurabilityError::Unavailable);

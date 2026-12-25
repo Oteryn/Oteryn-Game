@@ -213,3 +213,14 @@ fn vitals_credit_refuses_foreign_sessions_and_ended_generations() {
         Some((0, 1))
     );
 }
+
+#[test]
+fn one_player_a_second_makes_the_splash_expiry_pass_of_the_channel() {
+    let mut states = ChannelSpellStates::default();
+    assert!(states.claim_splash_expiry_pass(0));
+    // Every other player of the same second leaves it.
+    assert!(!states.claim_splash_expiry_pass(0));
+    assert!(!states.claim_splash_expiry_pass(999_999));
+    assert!(states.claim_splash_expiry_pass(1_000_000));
+    assert!(!states.claim_splash_expiry_pass(1_000_001));
+}

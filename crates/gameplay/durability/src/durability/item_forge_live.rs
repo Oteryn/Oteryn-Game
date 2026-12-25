@@ -127,9 +127,11 @@ async fn after_forge_commit(phase: ForgeCommitPhase) -> NativeResult<()> {
             false
         }
     }) == Ok(true) {
-        if let Ok(Some(committed)) = FORGE_COMMITTED.try_with(std::cell::Cell::take)
-            && let Some(cutoff) = crate::durability::db::holder_deadline()
-        {
+        if let Ok(Some(committed)) = FORGE_COMMITTED.try_with(std::cell::Cell::take) {
+            // A live command waits its turn for the holder and carries no holder deadline.
+            // One second is its whole window, so the acknowledgement is late in either route.
+            let cutoff = crate::durability::db::holder_deadline()
+                .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(1));
             let _ = committed.send(cutoff);
             tokio::time::sleep_until(cutoff).await;
         }
@@ -221,7 +223,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
@@ -252,7 +254,8 @@ impl DurabilityRoot {
         before_forge_receipt_read()?;
         let command = key.command;
         let wire = key.payload.to_vec();
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 let receipt = storage::read_command(&mut tx, fence, command, &wire).await?;
@@ -394,7 +397,8 @@ impl DurabilityRoot {
             .map_err(|_| ForgeDustLimitError::AuthorityRejected)?;
         let mut history_read = None;
         let prepared = self
-            .try_issue_semantic_pass()?
+            .issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut history_read, move |holder, deadline, history_read| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -537,7 +541,8 @@ impl DurabilityRoot {
         };
         let node = node.clone();
         let mut context = (native, content);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (native, content) = *context;

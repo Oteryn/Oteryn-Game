@@ -118,6 +118,21 @@ impl LiveManaTraining {
         self.last_cast_micros = Some(now);
         Ok(())
     }
+    /// Bank the mana of one paid action live. Whoever saves the training takes it along.
+    fn bank_mana(&mut self, paid_mana: u32, now: u64) -> Result<(), TrainingError> {
+        if self.last_cast_micros.is_some_and(|previous| now < previous) {
+            return Err(TrainingError::StaleTime);
+        }
+        self.pending_mana = self
+            .pending_mana
+            .saturating_add(mana_training_gain(paid_mana))
+            .min(MAX_BUILD_PROGRESS);
+        if self.pending_mana > 0 {
+            self.checkpoint_started_micros.get_or_insert(now);
+        }
+        self.last_cast_micros = Some(now);
+        Ok(())
+    }
     pub fn durable(&self) -> &DurableBuildState {
         &self.durable
     }
@@ -373,11 +388,17 @@ impl super::cast::PlayerSpellState {
             return Err(TrainingError::InvalidBuild);
         }
         let current = self.training.as_ref().ok_or(TrainingError::InvalidBuild)?;
-        let (live_after, durable) =
-            match current.prepare_paid_cast(source_training_mana, now, formula, occurrence)? {
-                TrainingStage::Live(live) => (Some(live), None),
-                TrainingStage::Durable(prepared) => (None, Some(prepared)),
-            };
+        let stage = if self.training_listed {
+            let mut live = current.clone();
+            live.bank_mana(source_training_mana, now)?;
+            TrainingStage::Live(live)
+        } else {
+            current.prepare_paid_cast(source_training_mana, now, formula, occurrence)?
+        };
+        let (live_after, durable) = match stage {
+            TrainingStage::Live(live) => (Some(live), None),
+            TrainingStage::Durable(prepared) => (None, Some(prepared)),
+        };
         // Every successor/witness allocation is complete before the committing
         // SQL await. The eventual receipt only qualifies these exact data.
         let after = match (&live_after, &durable) {
@@ -645,6 +666,26 @@ impl super::cast::PlayerSpellState {
     }
 }
 impl super::cast::PlayerSpellState {
+    /// From here on the list of the Channel saves the training. A paid action then banks its mana
+    /// and never writes the build, also when it reaches a level: the stored build that such a
+    /// write starts from is behind memory until the list is saved. The next record of the list
+    /// takes the level. A list that is off leaves it to the checkpoint of the training tick.
+    /// Never while a cast of the actor is prepared: its snapshot must stay the live state.
+    pub fn train_through_the_list(&mut self) {
+        self.training_listed = true;
+    }
+    /// The build that the actor plays with. `stored` is what the database holds, which is behind
+    /// while an entry of the list with training waits.
+    pub fn played_build<'a>(&'a self, stored: &'a DurableBuildState) -> &'a DurableBuildState {
+        match &self.training {
+            Some(training)
+                if self.training_listed && training.durable.vocation() == stored.vocation() =>
+            {
+                &training.durable
+            }
+            _ => stored,
+        }
+    }
     /// Whether a forced checkpoint now has anything to write: a retained checkpoint to replay or
     /// unbanked training mana or skill tries. A read-only in-memory check (OPS-SAVE-2 shutdown
     /// pre-filter).
@@ -667,15 +708,7 @@ impl super::cast::PlayerSpellState {
             && !self.drome_practice
             && let Some(training) = next.training.as_mut()
         {
-            if training.last_cast_micros.is_some_and(|last| now < last) {
-                return None;
-            }
-            training.pending_mana = training
-                .pending_mana
-                .saturating_add(mana_training_gain(mana))
-                .min(MAX_BUILD_PROGRESS);
-            training.checkpoint_started_micros.get_or_insert(now);
-            training.last_cast_micros = Some(now);
+            training.bank_mana(mana, now).ok()?;
         }
         Some(next)
     }

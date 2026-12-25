@@ -13,6 +13,8 @@ use std::time::Duration;
 struct RereadAuthority {
     reads: Cell<usize>,
     levelled: Cell<bool>,
+    /// Reads that still find the holder busy.
+    refused: Cell<usize>,
 }
 
 impl FreshAdmissionAuthority for RereadAuthority {
@@ -132,6 +134,10 @@ impl FreshAdmissionAuthority for RereadAuthority {
 
     async fn observe_inventory_capacity(&self, _: AdmittedSession) -> Option<InventoryCapacity> {
         self.reads.set(self.reads.get() + 1);
+        if let Some(left) = self.refused.get().checked_sub(1) {
+            self.refused.set(left);
+            return None;
+        }
         Some(InventoryCapacity {
             capacity: 40_000,
             free: 39_000,
@@ -156,6 +162,7 @@ fn fresh_admission_sends_inventory_capacity_before_first_tick() -> Result<(), Bo
                 let authority = RereadAuthority {
                     reads: Cell::new(0),
                     levelled: Cell::new(false),
+                    refused: Cell::new(0),
                 };
                 let capabilities = [
                     CAPABILITY_ITEM_VIEW_MOVE_V1,
@@ -270,6 +277,7 @@ fn reread_case(
                 let authority = RereadAuthority {
                     reads: Cell::new(0),
                     levelled: Cell::new(false),
+                    refused: Cell::new(0),
                 };
                 let ids = [4, 6, 12, 14, 62, 179, 508];
                 let offered = ids.map(|id| OfferedCapability { id, requires: &[] });
@@ -328,6 +336,32 @@ fn inventory_capacity_rereads_after_own_item_move() -> Result<(), Box<dyn Error>
         Duration::from_millis(600),
         2,
         "an own committed item move rereads on the next tick",
+    )
+}
+
+#[test]
+fn inventory_capacity_rereads_soon_after_a_refused_read() -> Result<(), Box<dyn Error>> {
+    reread_case(
+        |authority| {
+            authority.refused.set(1);
+            Some(equip_frame(1, 1))
+        },
+        Duration::from_millis(1600),
+        3,
+        "a read refused after an own change is tried again long before the 5 s bound",
+    )
+}
+
+#[test]
+fn inventory_capacity_keeps_bound_while_reads_are_refused() -> Result<(), Box<dyn Error>> {
+    reread_case(
+        |authority| {
+            authority.refused.set(usize::MAX);
+            Some(equip_frame(1, 1))
+        },
+        Duration::from_millis(4000),
+        3,
+        "only the first read after a change comes early",
     )
 }
 

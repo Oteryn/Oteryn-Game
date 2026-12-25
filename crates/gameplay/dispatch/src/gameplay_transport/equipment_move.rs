@@ -257,7 +257,8 @@ async fn require_pinned_equipment(
         .ok_or(())
 }
 
-/// Read equipment under an already resolved active or reconnectable fence.
+/// Read equipment under an already resolved active or reconnectable fence, with the changes of
+/// gear that are not saved yet.
 pub(super) async fn read_equipment_within(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     retry: &super::AdmissionRetryBudget<'_>,
@@ -293,7 +294,8 @@ pub(super) async fn read_equipment_within(
     if read.fence() != fence || read.equipment().content_digest != digest {
         return None;
     }
-    Some(read.equipment().clone())
+    let worn = &admission.states.owner_copies;
+    Some(worn.wears(fence.game_session_id, read.equipment().clone()))
 }
 
 pub(super) async fn read_house_clock_equipment(

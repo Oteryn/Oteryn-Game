@@ -556,6 +556,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let native = self.active_generation?.native_gameplay()?;
         let candidate = self.immutable_cake_candidate(target);
         if !candidate {
+            // The route has looked for the receipt of this command already, cake bites included.
+            if super::connection::probed(reference) {
+                return None;
+            }
             let budget = super::AdmissionRetryBudget::for_command(self.root);
             let has_receipt = match self
                 .root
@@ -801,10 +805,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             }
         }
-        let _writing = self.states.owner_copies.writing(
-            super::owner_copy::Whose::Session(session),
+        let Some(_writing) = self.states.server_item_write(
+            session,
             super::owner_copy::Part::Worn,
-        );
+            super::channel_journal::Unsaved::RefuseAny,
+        ) else {
+            // The step stays at this phase and is tried again after the save.
+            super::flag_busy(super::HolderBusy::deadline());
+            return;
+        };
         if self
             .root
             .record_cake_errand_step(

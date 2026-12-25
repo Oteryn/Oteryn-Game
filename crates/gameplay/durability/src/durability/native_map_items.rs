@@ -226,7 +226,8 @@ impl DurabilityRoot {
         P: NativeMapInitializationProof + Sync,
     {
         let mut context = (self.clone(), recovery, node.clone(), proof, permit);
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run_with_context(&mut context, |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;

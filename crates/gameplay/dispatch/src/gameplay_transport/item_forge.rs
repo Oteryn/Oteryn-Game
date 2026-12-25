@@ -190,7 +190,16 @@ pub(super) async fn execute(
     // prepared, but not applied, finishes on a fresh lane with its own issuance
     // window. The rerun reuses the stored reservation and its charged attempt.
     let attempt = async |remember| {
-        on_lane(owner, &admitted, fence, command, request, &intent, item_view, remember).await
+        // Whoever holds the lane may not queue for the connection. The place is taken before it,
+        // so an owner who waits only delays a step here and does not refuse it.
+        let until = tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW;
+        let _place = owner.root.holder_waiter_by(until);
+        let (reply, _) = crate::durability::DurabilityRoot::with_step_turns(
+            until,
+            on_lane(owner, &admitted, fence, command, request, &intent, item_view, remember),
+        )
+        .await;
+        reply
     };
     match attempt(true).await {
         Ok(reply) => reply,

@@ -79,7 +79,7 @@ impl DurabilityRoot {
             return Ok(Some(Reply::Refused(Refusal::NotInHouse)));
         }
         let node_for_replay = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             // Match the writer's bounded lock so a brief conflict does not make
             // the live probe fail and a recovery miss still fences the writer.
@@ -126,7 +126,7 @@ impl DurabilityRoot {
         }
         let node = node.clone();
         let house = house.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             // Serialize a missing receipt with the House item writer.
             lock_admission_relations(&mut tx).await?;
@@ -212,7 +212,7 @@ impl DurabilityRoot {
             return Ok(Reply::Refused(Refusal::Stale));
         }
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
             if !prove_current_incarnation(&mut tx, &node).await? {

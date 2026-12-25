@@ -88,6 +88,7 @@ pub(in crate::gameplay_transport) use native_combat_cast::{
         current_revision as current_rune_revision, source_context as rune_source_context,
     },
 };
+pub(in crate::gameplay_transport) use world_item_cast::grants_items;
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
 #[path = "training_save.rs"]
@@ -212,6 +213,7 @@ pub struct ChannelSpellStates {
         Option<crate::durability::native_map_items_abi::NativeMapOwnerBinding>,
     pub(in crate::gameplay_transport) next_map_initialization_pass_us: u64,
     pub(in crate::gameplay_transport) next_party_deadline_pass_us: u64,
+    pub(in crate::gameplay_transport) next_splash_expiry_pass_us: u64,
     pub(in crate::gameplay_transport) monster_summons: crate::monster_summon::NativeSummonOwner,
     pub(super) quest_combat_gates: super::quest_callbacks::personal_encounter::CombatGates,
     pub(super) soul_war_callbacks: super::soul_war_callbacks::SoulWarCallbacks,
@@ -405,6 +407,7 @@ impl Default for ChannelSpellStates {
             source_map_initialized: Default::default(),
             next_map_initialization_pass_us: Default::default(),
             next_party_deadline_pass_us: Default::default(),
+            next_splash_expiry_pass_us: Default::default(),
             monster_melee: Default::default(),
             monster_spells: Default::default(),
             monster_chains: None,
@@ -498,6 +501,16 @@ impl ChannelSpellStates {
         });
         self.charm_states.push((actor, session, state));
         true
+    }
+
+    /// One splash expiry pass per second for the whole Channel: the caller that gets `true`
+    /// makes it.
+    pub(in crate::gameplay_transport) fn claim_splash_expiry_pass(&mut self, now_us: u64) -> bool {
+        let due = now_us >= self.next_splash_expiry_pass_us;
+        if due {
+            self.next_splash_expiry_pass_us = now_us.saturating_add(1_000_000);
+        }
+        due
     }
 
     pub(in crate::gameplay_transport) fn charm_state(
@@ -2123,6 +2136,24 @@ pub fn condition_gated_cast(
     let (spell, _) = book.source_indexed(intent.spell)?;
     let state = states.get(runtime, actor, game_session_id)?;
     cast_condition_gate(runtime, actor, game_session_id, state, spell, now)
+}
+
+/// Whether a fresh cast must stop at the Channel owner's gates: a staff mute, a chat mute or a
+/// condition gate. A cast asks before it starts, and again once it holds the guards after its
+/// reads, because each of the three may begin while the guards are free.
+pub(super) fn fresh_cast_stopped(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    (actor, session): (ExactActorRef, GameSessionId),
+    intent: &SpellCastIntent,
+    staff_mute_end: u64,
+    now: SemanticTimeMicros,
+) -> bool {
+    super::staff::staff_mute_end_is_active(staff_mute_end)
+        || owner.states.chat.muted_cast(session, now).is_some()
+        || condition_gated_cast(runtime, states, owner.spells, actor, session, intent, now)
+            .is_some()
 }
 
 pub(super) fn cast_condition_gate(

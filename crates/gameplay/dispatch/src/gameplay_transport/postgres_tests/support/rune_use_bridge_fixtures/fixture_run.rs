@@ -366,6 +366,25 @@ pub(super) async fn run_fixture(
     );
     if case == Case::EngencTraining {
         super::super::engenc_ordinary_hits_fixtures::prepare_rune(&mut owner, session).await?;
+        if hold_reward_checkout {
+            // The reward turn after the reply is refused, and the connection's own cadences only
+            // observe combat: the hit stays queued until a tick runs.
+            let cast = ComposedFreshAdmission::with_fixture_attack_turns(serve_cast(
+                &owner, harness, admitted, victim, case, None,
+            ));
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                owner.with_cast_reward_holder_busy_for_test(cast),
+            )
+            .await???;
+            return super::super::engenc_ordinary_hits_fixtures::assert_rune_on_next_tick(
+                &owner,
+                &harness.pool,
+                actor,
+                session,
+            )
+            .await;
+        }
         tokio::time::timeout(
             std::time::Duration::from_secs(30),
             serve_cast(&owner, harness, admitted, victim, case, None),

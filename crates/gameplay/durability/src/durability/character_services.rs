@@ -79,7 +79,7 @@ impl DurabilityRoot {
         let operation = operation.to_owned();
         let proof = proof.clone();
         let durability = self.clone();
-        let Ok(pass) = self.try_issue_semantic_pass() else {
+        let Ok(pass) = self.issue_semantic_pass_in_turn().await else {
             return Decision::Transient;
         };
         let result = pass
@@ -141,7 +141,7 @@ impl DurabilityRoot {
         }
         let recovery=authority.record_for(self).map_err(|_|DurabilityError::Unavailable)?;
         let proof=proof.clone();let command=command.to_owned();let operation=operation.to_owned();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
+        self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
@@ -172,7 +172,7 @@ impl DurabilityRoot {
         let proof = proof.clone();
         let operation = operation.to_owned();
         let receipt = receipt.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
@@ -192,7 +192,7 @@ impl DurabilityRoot {
     ) -> Result<DeletionFinalizationPage, DurabilityError> {
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let after = after.map(|cursor| (cursor.effective_at, cursor.character_id.clone()));
-        let candidates = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let candidates = self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let (after_time, after_character) = after.as_ref().map_or(
                 (0, "00000000-0000-0000-0000-000000000000"),
@@ -252,7 +252,7 @@ impl DurabilityRoot {
         };
         let recovery = recovery.clone();
         let proof = proof.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             if !prove_current_incarnation(&mut tx, &proof).await? { return Err(DurabilityError::Unavailable); }

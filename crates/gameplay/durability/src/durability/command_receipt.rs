@@ -34,7 +34,7 @@ impl DurabilityRoot {
         receipt: ReplyReceipt,
     ) -> Result<LostCommandReply, DurabilityError> {
         let store = FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn().await?
             .run(move |holder, deadline| Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 lock_admission_relations(&mut tx).await?;

@@ -272,6 +272,7 @@ pub(in crate::gameplay_transport) struct ProfilePassSnapshot {
 #[derive(Debug, Default)]
 pub(in crate::gameplay_transport) struct ProfilePassOwner {
     pending: Option<Arc<PendingProfilePass>>,
+    pub(super) memory: super::memory_turn::MemoryTurnState,
     #[cfg(test)]
     pause_after_physical: Option<(usize, Arc<tokio::sync::Notify>)>,
     #[cfg(test)]

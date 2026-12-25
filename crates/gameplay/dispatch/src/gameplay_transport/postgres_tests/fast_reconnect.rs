@@ -30,6 +30,13 @@ use tokio::time::{Instant, timeout_at};
 
 const FRESH_TRANSPORT: u8 = 91;
 
+/// Admission whose optional proof is not cut off after 200 ms on a slow host.
+async fn patient_proof<F: Future>(admission: F) -> F::Output {
+    crate::gameplay_transport::connection::PATIENT_RECONNECT_PROOF
+        .scope((), admission)
+        .await
+}
+
 struct Identifiers(u8);
 
 impl ConnectionIdentifiers for Identifiers {
@@ -387,10 +394,12 @@ fn scenario(case: Case) -> TestResult {
                 // Exercise the real proof writer without a cancelled title
                 // refresh competing for the single holder at acceptance.
                 crate::gameplay_transport::connection::OMIT_OPTIONAL_JOIN_ENRICHMENT
-                    .scope((), admission)
+                    .scope((), patient_proof(admission))
                     .await
-            } else {
+            } else if case == Case::OptionalIssuance {
                 admission.await
+            } else {
+                patient_proof(admission).await
             }
             .map_err(debug)?;
             let bytes = read_frame(&mut client).await?;

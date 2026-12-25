@@ -184,7 +184,7 @@ impl DurabilityRoot {
             RuntimeScopeRefV1::Channel { channel_id, .. } => (Some(*channel_id.as_bytes()), None),
             RuntimeScopeRefV1::Instance { instance_id, .. } => (None, Some(instance_id)),
         };
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             if settled {
                 super::db::lock_session_writers(&mut tx, fence.game_session_id).await?;

@@ -191,6 +191,131 @@
       "note": "Qualification evidence for a committed physical spell hit."
     },
     {
+      "event": "channel_background_save",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "state"
+      ],
+      "codes": [],
+      "note": "Once when a Channel starts to serve: state is on or off, as [database] background_save says."
+    },
+    {
+      "event": "channel_play_dropped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "characters",
+        "entries",
+        "kinds",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Unsaved play that PostgreSQL refused for good was taken back: counts only, kinds as kind:count, and reason malformed, session_ended, context_changed, values_changed, respawn_pending, item_changed or database. The sessions that depend on it are closed. No player identity."
+    },
+    {
+      "event": "channel_save_blocked",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "unsaved"
+      ],
+      "codes": [],
+      "note": "Nothing was sent: another writer kept one Character's revision slot for a whole attempt. Now and then is one slow writer; again and again is a caller that waits for the list while it holds the slot. Unsaved counts the waiting entries."
+    },
+    {
+      "event": "channel_save_failing",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "unsaved"
+      ],
+      "codes": [],
+      "note": "The first failed save of a row of failures. The same entries are sent again until channel_save_resumed; unsaved counts them."
+    },
+    {
+      "event": "channel_save_incomplete",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "unsaved"
+      ],
+      "codes": [],
+      "note": "The Channel stopped before its list was saved in the stop time; unsaved entries are lost."
+    },
+    {
+      "event": "channel_save_positions_late",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Collecting the positions for a save took too long; the save goes on without the rest and the next one collects them."
+    },
+    {
+      "event": "channel_save_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "unsaved"
+      ],
+      "codes": [],
+      "note": "A save was refused and is tried again in smaller parts to find the refused entry; unsaved counts the waiting entries."
+    },
+    {
+      "event": "channel_save_resumed",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The first save that worked after channel_save_failing."
+    },
+    {
+      "event": "channel_save_right_lost",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Another owner has the Channel's scope: this process may not write its list any more, and its sessions are closed."
+    },
+    {
+      "event": "channel_save_training_late",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "Collecting tries, mana and hunting stamina for a save took too long; the save goes on without the rest and the next one collects them."
+    },
+    {
+      "event": "channel_saves",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "saves",
+        "entries",
+        "slowest_ms"
+      ],
+      "codes": [],
+      "note": "Summary of the ordinary background saves of one Channel since the last line: number of saves, entries in them and the slowest one."
+    },
+    {
+      "event": "channel_session_closed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The Channel's list closes a connection: Over, its unsaved play was taken back and must be loaded again; HeldTooLong, the database was away too long; LostRight, another owner has the scope. No player identity."
+    },
+    {
+      "event": "channel_session_release_deferred",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The release after channel_session_closed did not finish; the end of the session's grace releases it."
+    },
+    {
       "event": "charm_guard_recovered",
       "level": "warn",
       "span": false,
@@ -396,7 +521,7 @@
         "kind"
       ],
       "codes": [],
-      "note": "PR3106: grace-release entry or the first pending observation per stage per call. Stage is entry, activity_publish, activity_return, activity_successor, combat_hold, condition_save, death_save, familiar_save, foreground_demand, gourmet_checkpoint, item_effects, kill_rewards, monk_save, release_commit, release_fence, release_not_applicable, release_not_expired, release_settle, retire, staff_release, terminal_session, training_save or wheel_gift. Kind is absent at entry and pending otherwise. No player identifiers, payloads or raw errors."
+      "note": "PR3106: grace-release entry or the first pending observation per stage per call. Stage is entry, activity_publish, activity_return, activity_successor, combat_hold, condition_save, death_save, familiar_save, foreground_demand, gourmet_checkpoint, item_effects, kill_rewards, list_save, monk_save, release_commit, release_fence, release_not_applicable, release_not_expired, release_settle, retire, staff_release, terminal_session, training_save or wheel_gift. Kind is absent at entry and pending otherwise. No player identifiers, payloads or raw errors."
     },
     {
       "event": "control_loss_publication",
@@ -567,7 +692,7 @@
         "scope"
       ],
       "codes": [],
-      "note": "Serving loop stops with OwnerUnavailable after the named respawn owner exits. Scope identifies the serving Channel."
+      "note": "Serving loop stops with OwnerUnavailable after the named owner exits; channel_list is the background save. Scope identifies the serving Channel."
     },
     {
       "event": "gameplay_respawn_owner_exit",
@@ -601,6 +726,17 @@
       ],
       "codes": [],
       "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
+    },
+    {
+      "event": "guild_stone_move_unfinished",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "An Adventurer's Stone or Guild exit travel left the player in place. stage is start, actor, landing, commit, install, home_landing or exit; cause is a closed token. exit with gave_up ends the bounded repeats. No player identifiers."
     },
     {
       "event": "hireling_food_receipt_failed",
@@ -909,7 +1045,7 @@
         "stage"
       ],
       "codes": [],
-      "note": "Closed logout refusal stage with the connection trace in the log envelope. A release_retry_lifted summary is followed by one detail stage: release_commit_holder, release_condition_save, release_death_save, release_drome_sync, release_familiar_save, release_fence_wait, release_gourmet_checkpoint, release_item_effects, release_kill_rewards, release_offline_training, release_spell_training, release_timed_equipment, or release_wheel_or_monk_save. No account, session or authentication material."
+      "note": "Closed logout refusal stage with the connection trace in the log envelope. A release_retry_lifted summary is followed by one detail stage: release_commit_holder, release_condition_save, release_death_save, release_drome_sync, release_familiar_save, release_fence_wait, release_gourmet_checkpoint, release_item_effects, release_kill_rewards, release_list_save, release_offline_training, release_spell_training, release_timed_equipment, or release_wheel_or_monk_save. No account, session or authentication material."
     },
     {
       "event": "logout_fence_exhausted",
@@ -992,6 +1128,17 @@
       ],
       "codes": [],
       "note": "A Market mutation ended without a receipt, so the connection is closed and the command is replayed after reconnect. Error is a kind token. No offer, item or Character identity."
+    },
+    {
+      "event": "monster_field_casts_dropped",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "count",
+        "limit"
+      ],
+      "codes": [],
+      "note": "Fields that monsters cast found the queue of the Channel full and are not placed. Count is their number since the last line, limit the queue size. At most one line per Channel in 60 seconds. No player identity."
     },
     {
       "event": "monster_target_protection_started",
@@ -1515,7 +1662,7 @@
     },
     {
       "event": "step_parked_pending_spell",
-      "level": "info",
+      "level": "warn",
       "span": false,
       "fields": [
         "kind"

@@ -4,6 +4,7 @@ mod melee_damage;
 
 #[path = "swing_skip.rs"]
 mod swing_skip;
+pub(super) use swing_skip::SwingSkips;
 
 use super::super::pvp_live::StagedPvpEquipment;
 use super::shared_experience::aggressive_monster;
@@ -202,6 +203,32 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static CLEAR_RANGED_TARGET_AFTER_PAYMENT: GameSessionId;
 }
 
+/// Swings the combat tick could not make, reported to the owner of their scope.
+#[derive(Debug, Default)]
+pub(super) struct StarvedSwings {
+    /// The time of the reporting pass, when it had one of its own.
+    now: std::sync::Mutex<Option<SemanticTimeMicros>>,
+    wake: tokio::sync::Notify,
+}
+
+impl StarvedSwings {
+    fn report(&self, now: Option<SemanticTimeMicros>) {
+        *self
+            .now
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = now;
+        self.wake.notify_one();
+    }
+
+    async fn reported(&self) -> Option<SemanticTimeMicros> {
+        self.wake.notified().await;
+        *self
+            .now
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 type AttackOwners<'a> = (
     tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
     tokio::sync::MutexGuard<'a, ChannelSpellStates>,
@@ -251,18 +278,87 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn drain_auto_attacks_at_time(&self, now: Option<SemanticTimeMicros>) {
+        let mut starved = false;
+        Box::pin(self.auto_attack_turn(now, &mut starved)).await;
+        if starved {
+            // The combat tick runs in a player's connection, which answers nothing meanwhile.
+            // The scope's owner waits for the write connection instead of this pass.
+            let swings = Arc::clone(&self.states.attack.lock().await.starved);
+            swings.report(now);
+        }
+    }
+
+    /// Makes the swings that found the write connection busy, now with a place in its queue.
+    /// The combat tick is background work and may take none, so on a busy channel its single
+    /// attempt loses to the waiting owners every time and an arrow never leaves the bow. One
+    /// owner per scope: a pass runs every attacker that is due. Runs until it is dropped.
+    pub(in crate::gameplay_transport) async fn run_starved_swings(&self) {
+        let swings = Arc::clone(&self.states.attack.lock().await.starved);
+        loop {
+            let now = swings.reported().await;
+            self.fire_starved_swings(now).await;
+        }
+    }
+
+    /// The wait holds neither the lane nor a guard and is bounded by the command window. Swings
+    /// that are still due after it are reported by the next combat tick.
+    async fn fire_starved_swings(&self, now: Option<SemanticTimeMicros>) {
+        use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_RETRY_FLOOR};
+        crate::durability::DurabilityRoot::with_holder_owner(Box::pin(async move {
+            let deadline = Instant::now() + COMMAND_HOLDER_WINDOW;
+            let Some(_place) = self.root.holder_waiter_by(deadline) else {
+                return;
+            };
+            loop {
+                let earliest = Instant::now() + HOLDER_RETRY_FLOOR;
+                if !self.root.wait_holder_turn(earliest, deadline).await
+                    || Instant::now() >= deadline
+                {
+                    return;
+                }
+                let mut starved = false;
+                self.auto_attack_turn(now, &mut starved).await;
+                if !starved {
+                    return;
+                }
+            }
+        }))
+        .await;
+    }
+
+    /// One pass. `starved` tells that a due swing was not made because the write connection was
+    /// busy; that swing kept its clock, its ordinal and its ammunition.
+    async fn auto_attack_turn(&self, now: Option<SemanticTimeMicros>, starved: &mut bool) {
+        // In a hold nobody hits. A due swing keeps its clock and is made once after it.
+        if self.stands_still() {
+            return;
+        }
+        let Some(constants) = AttackConstants::checked_in() else {
+            return;
+        };
+        let interval = constants.attack_interval_micros();
+        // An exit before the attackers are visited leaves every due swing. It names its step.
+        let mut pass = {
+            let attack = self.states.attack.lock().await;
+            swing_skip::DueSwing::of_pass(
+                &attack.skips,
+                &attack.entries,
+                now.unwrap_or_else(|| self.owner_now()),
+                interval,
+            )
+        };
+        pass.at("pass_room");
         let Some(room) = self.rooms().gate_auto_attack() else {
             return;
         };
+        pass.at("pass_content");
         let Some(active) = self.active_generation else {
             return;
         };
         let Some(content) = active.native_gameplay() else {
             return;
         };
-        let Some(constants) = AttackConstants::checked_in() else {
-            return;
-        };
+        pass.at("pass_source_map");
         // A genuine Cloak hit has a synchronous source Item callback. Prepare
         // its existing map owner before retaining the physical lane for the hit.
         let cloak_target = {
@@ -394,12 +490,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
-        let Some(mut pvp_permit) = self.optional_spell_lane_permit().await else {
+        pass.at("pass_spell_lane");
+        let (permit, refused) =
+            crate::durability::observe_checkout_refusal(self.optional_spell_lane_permit()).await;
+        let Some(mut pvp_permit) = permit else {
+            // The lane can hold a parked shot whose receipt needs the write connection.
+            *starved |= refused.is_some();
             return;
         };
         // A failed native health callback retains its original occurrence.
         // Resolve it under this same physical lane before spending another
         // attacker's canonical clock or ordinal.
+        pass.at("pass_cloak_blood");
         if !matches!(
             self.drain_cloak_blood_with_permit(&pvp_permit).await,
             Ok(true)
@@ -460,6 +562,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let health_names_data =
             health_names.and_then(|read| self.seal_native_health_names(&runtime, read).ok());
         let digest = runtime.content_pin().server_artifact_digest();
+        pass.at("pass_owner_fence");
         if runtime.owner_fence().is_err()
             || content.source_digest() != digest
             || room.movement_cells().scope().generation_digest != digest
@@ -470,6 +573,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let root = GameplayDecisionRoot::from_bytes(digest);
         let mut trained = TrainingDue::new();
         let mut stalled_pvp = Vec::new();
+        pass.at("pass_queued_hit");
         if !attack.pending_pvp.is_empty() {
             (runtime, states, objects, attack) = self
                 .drain_pvp_impacts(
@@ -520,31 +624,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(SemanticTimeMicros::from_micros(at)),
             );
         }
+        let copies = &self.states.owner_copies;
+        pass.settled();
+        let skips = Arc::clone(&attack.skips);
+        skips.keep(&attackers);
         for (actor, session) in attackers {
+            let Some(index) = attack.index(actor, session) else {
+                continue;
+            };
+            // Names the step of any exit below that holds this swing for a whole interval.
+            let mut due = swing_skip::DueSwing::of(&skips, &attack.entries[index], now, interval);
+            due.at("hit_in_flight");
             if attack.pending_pvp.iter().any(|hit| hit.actor == actor)
                 || attack.shot_in_flight(actor)
             {
                 continue;
             }
-            let Some(index) = attack.index(actor, session) else {
-                continue;
-            };
             let entry = &mut attack.entries[index];
             if runtime
                 .actor_staff_visibility(entry.actor)
                 .is_ok_and(|flags| flags.0)
             {
                 entry.clear_target();
+                due.refused(swing_skip::Reason::Left("hidden_staff_attacker"));
                 continue;
             }
             if entry.state.target().is_some_and(|target| {
                 !runtime.contains_live_creature(target)
                     && states.player_hidden_from(&runtime, entry.actor, target, now)
             }) {
+                // The clear has its own line.
                 entry.clear_target_for(AttackTargetReason::Invisible);
+                due.settled();
                 continue;
             }
             entry.settle_held_target(&runtime, room, now);
+            if entry.state.target().is_none() {
+                due.settled();
+            }
+            due.at("soul_war_source");
             // An unavailable source read defers only its own attacker.
             let source_fact = if let Some(target_lineage) =
                 soul_war_swing_source(entry, &runtime, content, now, constants)
@@ -568,6 +686,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
+            due.at("native_health");
             let Ok(required_health) =
                 native_health_swing_targets(entry, &runtime, &states, room, digest, now, constants)
             else {
@@ -580,6 +699,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // without consuming the actual held attack's timer or ordinal.
                 continue;
             }
+            due.at("soul_war_publish");
             // The source is installed for the held lineage before the swing is
             // selected or paid, so a refused install consumes neither.
             if let Some((fact, lineage)) = source_fact
@@ -598,21 +718,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let state_before = entry.state.clone();
             let ordinal_before = entry.next_ordinal;
-            let mut selected =
-                match select_swing_result(entry, &runtime, &states, room, digest, now, constants) {
-                    Ok(selected) => selected,
-                    Err(reason) => {
-                        if !matches!(reason, swing_skip::Reason::Cooldown)
-                            && let Some((target, command)) = state_before.held_target_lineage()
-                            && state_before
-                                .next_due(constants.attack_interval_micros())
-                                .is_none_or(|due| now >= due)
-                        {
-                            swing_skip::report(entry.actor, target, command, reason);
-                        }
-                        continue;
+            // Without a proof of the scope for too long no weapon is trusted, but none is
+            // forgotten: the next proof lets the swings go on.
+            entry.settle_weapon(copies);
+            let selection = if copies.holds() {
+                Err(swing_skip::Reason::WeaponUnavailable)
+            } else {
+                select_swing_result(entry, &runtime, &states, room, digest, now, constants)
+            };
+            let mut selected = match selection {
+                Ok(selected) => selected,
+                Err(reason) => {
+                    if matches!(reason, swing_skip::Reason::Cooldown) {
+                        due.waits();
+                    } else {
+                        due.refused(reason);
                     }
-                };
+                    continue;
+                }
+            };
             // The selected swing already owns the current weapon. Read its current
             // selections as for spell casts; no reward survives a weapon change.
             if let Some(catalogue) = &self.proficiency_catalogue
@@ -691,6 +815,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     selected.target,
                 ) else {
                     entry.clear_target();
+                    due.refused(swing_skip::Reason::Left("player_target_gone"));
                     continue;
                 };
                 let state_after = std::mem::replace(&mut entry.state, state_before.clone());
@@ -698,12 +823,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let epoch = entry.weapon_epoch;
                 let weapon = entry.weapon.clone();
                 let staged_equipment = equipment.get(&selected.target.placement_identity());
+                due.at("player_target_moved");
                 drop(attack);
                 drop(objects);
                 drop(states);
                 drop(runtime);
-                let legality = self
-                    .read_pvp_target(
+                let (legality, refused) =
+                    crate::durability::observe_checkout_refusal(self.read_pvp_target(
                         &pvp_permit,
                         room,
                         selected.swing.lineage,
@@ -712,14 +838,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         staged_equipment,
                         #[cfg(test)]
                         super::super::pvp_live::faults::EquipmentCheckpoint::PreSwing,
-                    )
+                    ))
                     .await;
+                *starved |= refused.is_some() && legality.is_err();
                 (runtime, states, objects, attack) = self.lock_attack_owners().await;
                 let Some(index) = attack.index(actor, session) else {
                     continue;
                 };
                 let current_modes = attack.expert_modes(actor, session);
                 let entry = &mut attack.entries[index];
+                entry.settle_weapon(copies);
                 if entry.state != state_before
                     || entry.next_ordinal != ordinal_before
                     || entry.weapon_epoch != epoch
@@ -740,9 +868,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     Ok(None) => {
                         entry.clear_target();
+                        due.refused(swing_skip::Reason::Left("player_target_refused"));
                         continue;
                     }
-                    Err(_) => continue,
+                    Err(_) => {
+                        due.at("player_target_read");
+                        continue;
+                    }
                 }
             }
             let Some(index) = attack.index(actor, session) else {
@@ -750,6 +882,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let entry = &mut attack.entries[index];
             let impact = if selected.weapon.ranged.is_some() {
+                due.at("shot_stage");
                 let staged = Self::stage_ranged_shot(
                     &runtime, &states, &objects, room, content, entry, &selected,
                 );
@@ -758,6 +891,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(staged) = staged else {
                     continue;
                 };
+                due.at("shot_players");
                 let Some(mut players) = ranged::ShotPlayers::capture(
                     &runtime,
                     &states,
@@ -777,43 +911,52 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 drop(objects);
                 drop(states);
                 drop(runtime);
-                let prepared = self
-                    .prepare_ranged_shot(
-                        &pvp_permit,
-                        room,
-                        content,
-                        actor,
-                        session,
-                        &selected,
-                        &staged,
-                    )
+                let ((prepared, players_read), refused) =
+                    crate::durability::observe_checkout_refusal(async {
+                        let prepared = self
+                            .prepare_ranged_shot(
+                                &pvp_permit,
+                                room,
+                                content,
+                                actor,
+                                session,
+                                &selected,
+                                &staged,
+                            )
+                            .await;
+                        let players_read = match &prepared {
+                            Some(attempt) => {
+                                self.read_shot_players(
+                                    &pvp_permit,
+                                    room,
+                                    selected.swing.lineage,
+                                    oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+                                        modes: modes.0,
+                                        expert: modes.1,
+                                    },
+                                    attempt,
+                                    &mut players,
+                                    &equipment,
+                                )
+                                .await
+                            }
+                            None => false,
+                        };
+                        (prepared, players_read)
+                    })
                     .await;
-                let players_read = match &prepared {
-                    Some(attempt) => {
-                        self.read_shot_players(
-                            &pvp_permit,
-                            room,
-                            selected.swing.lineage,
-                            oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                                modes: modes.0,
-                                expert: modes.1,
-                            },
-                            attempt,
-                            &mut players,
-                            &equipment,
-                        )
-                        .await
-                    }
-                    None => false,
-                };
+                *starved |= refused.is_some() && !players_read;
+                due.at("shot_read");
                 (runtime, states, objects, attack) = self.lock_attack_owners().await;
                 let Some(mut attempt) = prepared.filter(|_| players_read) else {
                     continue;
                 };
+                due.at("shot_moved");
                 let Some(index) = attack.index(actor, session) else {
                     continue;
                 };
                 let entry = &mut attack.entries[index];
+                entry.settle_weapon(copies);
                 if entry.state != state_before
                     || entry.next_ordinal != ordinal_before
                     || entry.weapon_epoch != epoch
@@ -852,6 +995,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     continue;
                 }
+                due.at("shot_install");
                 let impact = if attempt.is_free() {
                     entry.state = state_after;
                     entry.next_ordinal = ordinal_after;
@@ -869,56 +1013,78 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let entry = &mut attack.entries[index];
                     entry.state = state_after.clone();
                     entry.next_ordinal = ordinal_after;
-                    // The window owns the attempt from here: dropping this turn parks it in the
-                    // lane. Nobody waits for the payment behind a runtime or spell-state guard.
-                    let mut window = ranged::open_shot_window(&mut pvp_permit, attempt, claim);
-                    drop(attack);
-                    drop(objects);
-                    drop(states);
-                    drop(runtime);
-                    let payment = self.commit_ranged_shot(&mut window).await;
-                    (runtime, states, objects, attack) = self.lock_attack_owners().await;
-                    match payment {
-                        ranged::ShotPayment::Paid => {
-                            let attempt = window.install();
-                            let impact = attack.index(actor, session).and_then(|index| {
-                                self.paid_shot_impact(
-                                    &runtime,
-                                    &states,
-                                    room,
-                                    &attack.entries[index],
-                                    &selected,
-                                    &staged,
-                                    &attempt,
-                                    now,
-                                )
-                            });
-                            ranged::settle_shot_cost(
-                                &runtime,
-                                &mut states,
-                                &mut attack,
-                                attempt,
-                                now,
-                            );
-                            let Some(impact) = impact else {
-                                continue;
-                            };
-                            impact
-                        }
-                        ranged::ShotPayment::Refused => {
-                            window.release();
-                            if let Some(index) = attack.index(actor, session) {
-                                attack.entries[index].return_unpaid_swing(
-                                    (&state_before, ordinal_before),
-                                    (&state_after, ordinal_after),
-                                    constants.attack_interval_micros(),
-                                );
-                            }
+                    if self.queue_ranged_shot(&attempt) {
+                        due.at("queued_shot_impact");
+                        drop(claim);
+                        let Some(impact) = ranged::install_queued_shot(
+                            &runtime,
+                            &mut states,
+                            &mut attack,
+                            attempt,
+                        ) else {
                             continue;
-                        }
-                        ranged::ShotPayment::Unknown => {
-                            window.park();
-                            break;
+                        };
+                        impact
+                    } else {
+                        // The window owns the attempt from here: dropping this turn parks it in the
+                        // lane. Nobody waits for the payment behind a runtime or spell-state guard.
+                        let mut window = ranged::open_shot_window(&mut pvp_permit, attempt, claim);
+                        due.at("shot_payment");
+                        drop(attack);
+                        drop(objects);
+                        drop(states);
+                        drop(runtime);
+                        let (payment, refused) = crate::durability::observe_checkout_refusal(
+                            self.commit_ranged_shot(&mut window),
+                        )
+                        .await;
+                        *starved |=
+                            refused.is_some() && matches!(payment, ranged::ShotPayment::Refused);
+                        (runtime, states, objects, attack) = self.lock_attack_owners().await;
+                        match payment {
+                            ranged::ShotPayment::Paid => {
+                                let attempt = window.install();
+                                due.at("paid_shot_impact");
+                                let impact = attack.index(actor, session).and_then(|index| {
+                                    self.paid_shot_impact(
+                                        &runtime,
+                                        &states,
+                                        room,
+                                        &attack.entries[index],
+                                        &selected,
+                                        &staged,
+                                        &attempt,
+                                        now,
+                                    )
+                                });
+                                ranged::settle_shot_cost(
+                                    &runtime,
+                                    &mut states,
+                                    &mut attack,
+                                    attempt,
+                                    now,
+                                );
+                                let Some(impact) = impact else {
+                                    continue;
+                                };
+                                impact
+                            }
+                            ranged::ShotPayment::Refused => {
+                                window.release();
+                                if let Some(index) = attack.index(actor, session) {
+                                    attack.entries[index].return_unpaid_swing(
+                                        (&state_before, ordinal_before),
+                                        (&state_after, ordinal_after),
+                                        constants.attack_interval_micros(),
+                                    );
+                                }
+                                continue;
+                            }
+                            ranged::ShotPayment::Unknown => {
+                                due.at("shot_payment_unknown");
+                                window.park();
+                                break;
+                            }
                         }
                     }
                 };
@@ -967,6 +1133,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     drop(objects);
                     drop(states);
                     drop(runtime);
+                    due.at("cleave_moved");
                     for (target, prepared) in std::mem::take(&mut cleave_players) {
                         // A player that may not be hit or could not be read leaves the cleave.
                         let legality = self
@@ -992,6 +1159,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let current_modes = attack.expert_modes(actor, session);
                     let entry = &mut attack.entries[index];
                     // Nothing is spent yet: a swing that moved meanwhile is selected again.
+                    entry.settle_weapon(copies);
                     if entry.state != state_before
                         || entry.next_ordinal != ordinal_before
                         || entry.weapon_epoch != epoch
@@ -1021,6 +1189,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(index) = attack.index(actor, session) else {
                 continue;
             };
+            due.at("swing_offence");
             let ChannelAttackStates {
                 entries,
                 pending_pvp,
@@ -1071,6 +1240,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let has_area = matches!(impact, ranged::ShotImpact::Area(_));
             let targets = match impact {
                 ranged::ShotImpact::Refused => {
+                    due.settled();
                     ranged::train_distance(
                         &mut states,
                         &runtime,
@@ -1088,6 +1258,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         targets.swap(0, index);
                     }
                     if targets.is_empty() {
+                        due.settled();
                         ranged::train_distance(
                             &mut states,
                             &runtime,
@@ -1172,7 +1343,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             };
             let attack_root = &root;
+            due.at("no_target_left");
             for (index, target) in targets.into_iter().enumerate() {
+                due.at("swing_damage");
                 let extension = target != primary;
                 let charm_target = AutoAttackTarget::classify(extension, has_area);
                 let cleave = extension && !has_area;
@@ -1286,6 +1459,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )) / 100;
                 }
                 if damage < 0 {
+                    due.settled();
                     ranged::train_distance(
                         &mut states,
                         &runtime,
@@ -1371,6 +1545,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     [physical, secondary]
                 };
+                due.at("attacker_state");
                 // Apply outgoing conditions per component before target defence, after
                 // PvP halving when the target is a player.
                 let Ok(conditions) =
@@ -1398,6 +1573,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let Ok((target_session, _)) = runtime.present_player_lease(target) else {
                         continue;
                     };
+                    due.settled();
                     pending_pvp.push_back(PvpSwing {
                         primary,
                         target_session,
@@ -1437,6 +1613,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) else {
                     continue;
                 };
+                due.at("creature_state");
                 let Ok(snapshot) = runtime.companion_snapshot(target) else {
                     continue;
                 };
@@ -1479,6 +1656,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let split_melee = selected.weapon.weapon.has_elemental_attack()
                     || offence.elemental_conversion.is_some();
                 let physical_immune = creature_physically_immune(&snapshot.state.policy);
+                due.at("creature_health");
                 let health_change = match observe_native_attack_health(
                     &runtime,
                     health_names_data.as_ref(),
@@ -1533,11 +1711,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                 };
                 if selected.weapon.ranged.is_none() && !split_melee && physical_immune {
+                    due.settled();
                     continue;
                 }
                 if let Some(ranged) = &selected.weapon.ranged
                     && ranged::immune(ranged, &snapshot.state.policy, &offence)
                 {
+                    due.settled();
                     if train && matches!(ranged.damage, ranged::RangedDamage::Distance { .. }) {
                         ranged::train_distance(
                             &mut states,
@@ -1551,6 +1731,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 }
+                due.at("creature_defence");
                 let mut resolved_element = crate::content::ProjectV2RangedElement::Physical;
                 let mut training_block = (None, HitBlock::Unblocked);
                 let mut ranged_magnitude = if let Some(ranged) = &selected.weapon.ranged {
@@ -1593,6 +1774,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .any(|key| key == ranged::element_key(element))
                 });
                 if physical_immune && secondary_immune {
+                    due.settled();
                     if train {
                         train_swing(
                             &mut states,
@@ -1764,6 +1946,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let landed = final_parts[0].saturating_add(final_parts[1]);
                 if landed <= 0 {
+                    due.settled();
                     if train {
                         train_swing(
                             &mut states,
@@ -1778,6 +1961,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 }
+                due.at("hit_commit");
                 let Some(plan) = swing_plan(
                     entry.actor,
                     swing.lineage,
@@ -1869,6 +2053,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Ok(result) = committed else {
                     continue;
                 };
+                due.settled();
                 if result.committed_health_loss().is_some() {
                     states.apply_received_damage_reflection(
                         &runtime,
@@ -3239,17 +3424,15 @@ fn select_swing_result(
     {
         return Err(Reason::SpellPending);
     }
-    // ATTACK-2: a swing waits for a swing weapon read under this pin within one attack
-    // interval; the attacker's own connection refreshes it (`refresh_attack_weapon`).
+    // ATTACK-2: a swing waits for a swing weapon read under this pin. Its age says nothing:
+    // the caller forgot it when its equipment moved (`ActorAttack::settle_weapon`), and the
+    // attacker's own connection reads the next one (`refresh_attack_weapon`).
     let weapon = entry
         .weapon
         .as_ref()
         .filter(|facts| {
             facts.content_digest == digest
                 && facts.matches_level(Some(player.character_facts().level))
-                && now
-                    .elapsed_since(facts.read_at)
-                    .is_ok_and(|age| age <= constants.attack_interval_micros())
         })
         .cloned()
         .ok_or(Reason::WeaponUnavailable)?;

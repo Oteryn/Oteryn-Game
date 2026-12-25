@@ -5,6 +5,7 @@ use crate::domain::progression::{
     FiniteProgressionPolicy, LevelThreshold, ProgressionRevisionContext,
 };
 use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::DurabilityRoot;
 use crate::durability::admission_authority_guards::GuardPublicationDisposition;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceAwardRequest,
@@ -15,7 +16,6 @@ use crate::durability::runtime_scope_assignment::{
     AssignmentCommand, AssignmentOutcome, AssignmentRequest, BootstrapSecret, ControlActor,
     LaunchBinding, NodeIncarnationProof, OperationKey, RuntimeScopeAssignmentWriter,
 };
-use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
     AdmissionAuthorityOwningPublisherV1, AdmissionAuthorityPublicationChangeV1,
@@ -821,13 +821,9 @@ fn rollback_concurrency_and_ended_node_preserve_single_revision() -> TestResult 
                 (first, second),
                 (
                     Ok(ExperienceCommitOutcome::Committed(_)),
-                    Err(CharacterProgressionError::Unavailable(
-                        DurabilityError::RootNotReady
-                    ))
+                    Ok(ExperienceCommitOutcome::AlreadyCommitted(_))
                 ) | (
-                    Err(CharacterProgressionError::Unavailable(
-                        DurabilityError::RootNotReady
-                    )),
+                    Ok(ExperienceCommitOutcome::AlreadyCommitted(_)),
                     Ok(ExperienceCommitOutcome::Committed(_))
                 )
             ));
@@ -951,10 +947,10 @@ fn distinct_occurrences_with_one_predecessor_cannot_both_commit() -> TestResult 
             let losing_request = match (first, second) {
                 (
                     Ok(ExperienceCommitOutcome::Committed(_)),
-                    Err(CharacterProgressionError::Unavailable(DurabilityError::RootNotReady)),
+                    Err(CharacterProgressionError::CharacterRevisionMismatch),
                 ) => second_request,
                 (
-                    Err(CharacterProgressionError::Unavailable(DurabilityError::RootNotReady)),
+                    Err(CharacterProgressionError::CharacterRevisionMismatch),
                     Ok(ExperienceCommitOutcome::Committed(_)),
                 ) => first_request,
                 outcomes => {

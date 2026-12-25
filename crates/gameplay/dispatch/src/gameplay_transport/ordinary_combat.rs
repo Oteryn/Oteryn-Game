@@ -343,7 +343,7 @@ fn modify_conditions<S: Clone>(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare(
-    tx: &mut Transaction<'_, Postgres>,
+    reads: &mut CastReads<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
@@ -369,7 +369,7 @@ pub(super) async fn prepare(
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     prepare_inner(
-        tx,
+        reads,
         owner,
         authority,
         runtime,
@@ -423,8 +423,7 @@ pub(super) async fn prepare_named(
     draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     proposal
-        .validate_in_transaction(tx, runtime, authority)
-        .await
+        .validate(runtime, authority)
         .map_err(|_| SpellCastDisposition::TargetIllegal)?;
     let named_target = proposal.actor();
     if parameter.intent != *intent
@@ -455,7 +454,7 @@ pub(super) async fn prepare_named(
         ..*intent
     };
     prepare_inner(
-        tx,
+        &mut CastReads::Stored(tx),
         owner,
         authority,
         runtime,

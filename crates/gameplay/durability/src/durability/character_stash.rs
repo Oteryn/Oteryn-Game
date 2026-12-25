@@ -205,7 +205,8 @@ impl DurabilityRoot {
         let payload = key.payload.to_vec();
         let command = key.command;
         let command_type = key.command_type;
-        self.try_issue_semantic_pass()?
+        self.issue_semantic_pass_in_turn()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -234,7 +235,7 @@ impl DurabilityRoot {
         }
         let wire = wire.to_vec();
         let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
             lock_stash_command(&mut tx, command).await?;
@@ -265,7 +266,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let mut context = native;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,native|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,native|Box::pin(async move {
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&record).await?;
             let rows=sqlx::query("SELECT uuid_send(b.last_entry_id) AS handle,b.definition_key,b.definition_revision,b.quantity FROM game_character_stash_balances b JOIN game_character_roots r USING(character_id,world_id) WHERE b.character_id=encode($1,'hex')::uuid AND b.quantity>0 AND r.lifecycle=1 ORDER BY b.definition_key COLLATE \"C\",b.definition_revision COLLATE \"C\" LIMIT 33 OFFSET $2")
@@ -347,7 +348,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = (native, content, permit);
-        let pass = self.try_issue_semantic_pass().map_err(|error| match error {
+        let pass = self.issue_semantic_pass_in_turn().await.map_err(|error| match error {
             DurabilityError::RootTaskFailed => DurabilityError::Unavailable,
             error => error,
         })?;

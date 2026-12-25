@@ -32,7 +32,7 @@ impl DurabilityRoot {
         let node = node.clone();
         let scheduled = crate::durability::db::is_background_holder();
         let mut context = (permit, map);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
             let (permit,map)=*context;
             let mut tx=crate::durability::db::begin_background_sensitive_transaction(holder,deadline).await?;
             if scheduled && let Some(channel) = scope.channel_id() {
@@ -84,7 +84,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut context = permit;
-        self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,permit|Box::pin(async move {
+        self.issue_semantic_pass_in_turn().await?.run_with_context(&mut context,move |holder,deadline,permit|Box::pin(async move {
             let mut tx=crate::durability::db::begin_background_sensitive_transaction(holder,deadline).await?;
             let owner=assert_spell_item_scope_with_recovery(&mut tx,permit,&record,&node,actor.runtime_scope(),actor.scope_generation().get()).await.map_err(owner_error)?;
             let channel=owner.channel_bytes().ok_or(DurabilityError::InvalidStoredState)?;

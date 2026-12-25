@@ -34,6 +34,7 @@ use crate::durability::DurabilityRoot;
 use crate::durability::bestiary_progress::{
     BestiaryKillOccurrence, BestiaryKillOutcome, BestiaryKillRequest, BestiaryProgressError,
 };
+use crate::durability::channel_batch::{ExperiencePoint, ExperienceRules};
 use crate::durability::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority,
 };
@@ -43,6 +44,7 @@ use crate::durability::character_progression::{
     ProgressionInitializationRequest,
 };
 use crate::durability::character_revision_sequencer::RevisionSlot;
+use crate::durability::item_mint::queued::{KillCorpseRoom, NewId, PlannedKillCorpse};
 use crate::durability::item_mint::{
     CORPSE_MATERIALIZATION_PURPOSE_KEY, CommittedItemMint, CorpseContainerPlacement,
     CorpseLootMintRequest, GroundPlacement, ItemMintCause, ItemMintError, ItemMintOutcome,
@@ -51,8 +53,8 @@ use crate::durability::item_mint::{
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use oteryn_gameplay_items::loot_plan::{
-    LootDefinitionRef, LootPlan, LootPlanDeathKey, LootPlanError, LootTableDefinition,
-    plan_creature_loot,
+    LootDefinitionRef, LootPlan, LootPlanDeathKey, LootPlanEntry, LootPlanError,
+    LootTableDefinition, plan_creature_loot,
 };
 use oteryn_simulation_determinism::ExactI64;
 use {
@@ -228,6 +230,32 @@ impl<const N: usize> RewardProgressionBinding<N> {
     }
 }
 
+impl<const N: usize> ExperienceRules for RewardProgressionBinding<N> {
+    fn award(
+        &self,
+        from: ExperiencePoint,
+        amount: i64,
+    ) -> Result<ExperiencePoint, CharacterProgressionError> {
+        self.policy.award(from, amount)
+    }
+
+    fn digest(&self) -> Result<[u8; 32], CharacterProgressionError> {
+        self.policy.digest()
+    }
+
+    fn context(&self) -> &ProgressionRevisionContext<String> {
+        &self.context
+    }
+
+    fn policy_revision(&self) -> &str {
+        &self.policy_revision
+    }
+
+    fn reward_revision(&self) -> &str {
+        &self.reward_revision
+    }
+}
+
 /// Complete semantic input of one death's reward composition.
 #[derive(Debug, Clone)]
 pub struct CreatureDeathRewardInput<const N: usize> {
@@ -246,6 +274,8 @@ pub struct CreatureDeathRewardInput<const N: usize> {
     pub ground: DeathGroundContext,
     pub inflight_loot_mints_before_this_death: usize,
     pub reward_principals: Vec<RewardPrincipal>,
+    /// The corpse waits in the list of the Channel already, so nothing is minted here.
+    pub recorded: Option<RecordedCorpseLoot>,
     pub xp_amount: ExactI64,
     /// §1.5: the seam's progression binding. `None` while no Character
     /// progression owner is composed: the death then settles its corpse and
@@ -366,6 +396,78 @@ pub struct CommittedCorpseLoot {
     pub corpse: CommittedItemMint,
     /// In flattened plan order, including entries inside dropped containers.
     pub entries: Vec<CommittedItemMint>,
+}
+
+/// A corpse and its loot with their final ids, in the list of the Channel and not saved yet.
+#[derive(Debug, Clone)]
+pub struct RecordedCorpseLoot {
+    pub corpse: CommittedCorpseLoot,
+    pub committed_loot: Vec<(CommittedItemMint, LootDefinitionRef, u32)>,
+}
+
+/// What the corpse of an ordinary kill is made of, without its loot table.
+#[derive(Debug, Clone, Copy)]
+pub struct KillCorpse<'a> {
+    pub facts: &'a ProjectedCreatureDeathFacts,
+    pub ground: &'a DeathGroundContext,
+    pub item: &'a LootDefinitionRef,
+    pub bestiary: &'a CreatureDeathBestiaryInput,
+}
+
+impl KillCorpse<'_> {
+    /// The MINT of the corpse, the same one that the settle freezes.
+    pub fn request(&self) -> Result<ItemMintRequest, CombatDeathRewardLootError> {
+        corpse_request(
+            self.facts.death,
+            self.facts.corpse,
+            self.ground,
+            self.item,
+            self.bestiary.corpse_source(),
+        )
+    }
+
+    /// Plan the loot as the settle does and give everything its final id. Nothing is written.
+    pub fn plan(
+        &self,
+        (table_ref, table): (&LootDefinitionRef, &LootTableDefinition),
+        inflight_before_this_death: usize,
+        room: KillCorpseRoom,
+        new_id: NewId,
+    ) -> Result<(PlannedKillCorpse, RecordedCorpseLoot), CombatDeathRewardLootError> {
+        let death = self.facts.death;
+        let plan = plan_creature_loot(loot_plan_seed(death), table_ref, table)
+            .map_err(CombatDeathRewardLootError::Plan)?;
+        check_plan(&plan, inflight_before_this_death)?;
+        let owner =
+            crate::domain::CharacterId::from_bytes(*self.facts.top_damage_character.as_bytes())
+                .map_err(|_| CombatDeathRewardLootError::Corpse(ItemMintError::InvalidInput))?;
+        let mut planned = PlannedKillCorpse::new(self.request()?, owner, room, new_id)
+            .map_err(CombatDeathRewardLootError::Corpse)?;
+        let corpse = planned.corpse();
+        let mut ids = Vec::with_capacity(plan.entries.len());
+        for entry in &plan.entries {
+            let parent = entry
+                .parent
+                .map_or(Some(corpse.item_instance_id), |index| {
+                    ids.get(index).copied()
+                })
+                .ok_or(CombatDeathRewardLootError::Corpse(
+                    ItemMintError::InvalidInput,
+                ))?;
+            let request = loot_request(death, &plan.loot_table, entry, parent, self.ground)?;
+            ids.push(
+                planned
+                    .add(request)
+                    .map_err(CombatDeathRewardLootError::Corpse)?,
+            );
+        }
+        let entries = planned.entries();
+        let recorded = RecordedCorpseLoot {
+            committed_loot: with_definitions(&entries, &plan),
+            corpse: CommittedCorpseLoot { corpse, entries },
+        };
+        Ok((planned, recorded))
+    }
 }
 
 #[derive(Debug)]
@@ -538,25 +640,7 @@ async fn settle_loot(
             entry.placement_ordinal = entry.draw_ordinal + 1;
         }
     }
-    // W22a: a fluid subtype mints with its fluid state; only one beyond the fluid range is refused.
-    if plan
-        .entries
-        .iter()
-        .any(crate::combat::LootPlanEntry::needs_subtype_state)
-    {
-        return Err(CombatDeathRewardLootError::Plan(
-            crate::combat::LootPlanError::UnsupportedItemSubtype,
-        ));
-    }
-    check_inflight_loot_mint_capacity(inflight_before_this_death, plan.entries.len())
-        .map_err(CombatDeathRewardLootError::Capacity)?;
-    check_corpse_container_capacity(
-        plan.entries
-            .iter()
-            .filter(|entry| entry.parent.is_none())
-            .count(),
-    )
-    .map_err(CombatDeathRewardLootError::Capacity)?;
+    check_plan(&plan, inflight_before_this_death)?;
 
     let mut corpse_candidate =
         freeze_corpse(session, death, corpse, ground, corpse_item, corpse_source).await?;
@@ -573,25 +657,7 @@ async fn settle_loot(
         .ok_or(CombatDeathRewardLootError::Corpse(
             ItemMintError::InvalidInput,
         ))?;
-        let request = CorpseLootMintRequest {
-            cause: ItemMintCause::from_creature_death(
-                death,
-                to_typed_definition(&plan.loot_table),
-                entry.purpose_key.clone(),
-                entry.draw_ordinal,
-            )
-            .map_err(CombatDeathRewardLootError::Corpse)?,
-            item: to_typed_definition(&entry.item),
-            quantity: entry.quantity,
-            placement: CorpseContainerPlacement {
-                corpse_item_instance_id: parent,
-                placement_ordinal: entry.placement_ordinal,
-                fluid_subtype: entry.fluid_subtype(),
-            },
-            content_revision: ground.content_revision.clone(),
-            ruleset_revision: ground.ruleset_revision.clone(),
-            sim_revision: ground.sim_revision.clone(),
-        };
+        let request = loot_request(death, &plan.loot_table, entry, parent, ground)?;
         match session
             .root
             .freeze_kill_loot_entry(session.authority, session.node, request)
@@ -641,13 +707,66 @@ async fn settle_loot(
         ItemMintError::InvalidInput,
     ))?;
     let entries: Vec<_> = outcomes.collect();
-    committed_loot.extend(
-        entries
-            .iter()
-            .zip(&plan.entries)
-            .map(|(mint, entry)| (mint.clone(), entry.item.clone(), entry.quantity)),
-    );
+    committed_loot.extend(with_definitions(&entries, &plan));
     Ok(Some(CommittedCorpseLoot { corpse, entries }))
+}
+
+fn with_definitions(
+    mints: &[CommittedItemMint],
+    plan: &LootPlan,
+) -> Vec<(CommittedItemMint, LootDefinitionRef, u32)> {
+    mints
+        .iter()
+        .zip(&plan.entries)
+        .map(|(mint, entry)| (mint.clone(), entry.item.clone(), entry.quantity))
+        .collect()
+}
+
+/// The limits of one corpse, before any of it gets an id.
+fn check_plan(plan: &LootPlan, inflight: usize) -> Result<(), CombatDeathRewardLootError> {
+    // W22a: a fluid subtype mints with its fluid state; only one beyond the fluid range is refused.
+    if plan.entries.iter().any(LootPlanEntry::needs_subtype_state) {
+        return Err(CombatDeathRewardLootError::Plan(
+            crate::combat::LootPlanError::UnsupportedItemSubtype,
+        ));
+    }
+    check_inflight_loot_mint_capacity(inflight, plan.entries.len())
+        .map_err(CombatDeathRewardLootError::Capacity)?;
+    let direct = plan
+        .entries
+        .iter()
+        .filter(|entry| entry.parent.is_none())
+        .count();
+    check_corpse_container_capacity(direct).map_err(CombatDeathRewardLootError::Capacity)
+}
+
+/// The MINT of one planned item into `parent`, the corpse or an item in it.
+fn loot_request(
+    death: CreatureDeathOccurrenceKey,
+    loot_table: &LootDefinitionRef,
+    entry: &LootPlanEntry,
+    parent: [u8; 16],
+    ground: &DeathGroundContext,
+) -> Result<CorpseLootMintRequest, CombatDeathRewardLootError> {
+    Ok(CorpseLootMintRequest {
+        cause: ItemMintCause::from_creature_death(
+            death,
+            to_typed_definition(loot_table),
+            entry.purpose_key.clone(),
+            entry.draw_ordinal,
+        )
+        .map_err(CombatDeathRewardLootError::Corpse)?,
+        item: to_typed_definition(&entry.item),
+        quantity: entry.quantity,
+        placement: CorpseContainerPlacement {
+            corpse_item_instance_id: parent,
+            placement_ordinal: entry.placement_ordinal,
+            fluid_subtype: entry.fluid_subtype(),
+        },
+        content_revision: ground.content_revision.clone(),
+        ruleset_revision: ground.ruleset_revision.clone(),
+        sim_revision: ground.sim_revision.clone(),
+    })
 }
 
 async fn freeze_corpse(
@@ -658,6 +777,21 @@ async fn freeze_corpse(
     corpse_item: &LootDefinitionRef,
     corpse_source: Option<TypedDefinitionRef>,
 ) -> Result<crate::durability::item_mint::ItemMintCandidate, CombatDeathRewardLootError> {
+    let request = corpse_request(death, corpse, ground, corpse_item, corpse_source)?;
+    session
+        .root
+        .freeze_item_mint(session.authority, session.node, request)
+        .await
+        .map_err(CombatDeathRewardLootError::Corpse)
+}
+
+fn corpse_request(
+    death: CreatureDeathOccurrenceKey,
+    corpse: MovementLocalPosition,
+    ground: &DeathGroundContext,
+    corpse_item: &LootDefinitionRef,
+    corpse_source: Option<TypedDefinitionRef>,
+) -> Result<ItemMintRequest, CombatDeathRewardLootError> {
     // The corpse's cause reuses the loot-cause tuple with the reserved
     // sentinel purpose key, draw ordinal 0 and the corpse's own definition in
     // place of a loot table (D3 §4.1).
@@ -674,7 +808,7 @@ async fn freeze_corpse(
             .with_corpse_source(source)
             .map_err(CombatDeathRewardLootError::Corpse)?;
     }
-    let corpse_request = ItemMintRequest {
+    Ok(ItemMintRequest {
         cause: corpse_cause,
         item: corpse_definition,
         quantity: 1,
@@ -682,12 +816,7 @@ async fn freeze_corpse(
         content_revision: ground.content_revision.clone(),
         ruleset_revision: ground.ruleset_revision.clone(),
         sim_revision: ground.sim_revision.clone(),
-    };
-    session
-        .root
-        .freeze_item_mint(session.authority, session.node, corpse_request)
-        .await
-        .map_err(CombatDeathRewardLootError::Corpse)
+    })
 }
 
 /// An altar lease requires the physical corpse even when there is no eligible
@@ -900,25 +1029,30 @@ async fn settle_creature_death_rewards_inner<const N: usize>(
 ) -> Result<CreatureDeathRewardOutcome, CreatureDeathRewardAdmissionError> {
     let principal = admit_principal(&facts, &input)?;
     let mut committed_loot = Vec::new();
-    let loot = settle_loot(
-        permit,
-        session,
-        facts.death,
-        facts.corpse,
-        *facts.top_damage_character.as_bytes(),
-        &input.ground,
-        input.corpse_item.as_ref(),
-        input.loot_table_ref.as_ref(),
-        &input.loot_table,
-        input.inflight_loot_mints_before_this_death,
-        &mut committed_loot,
-        corpse_source,
-        facts.bank_robbery,
-        input.tutorial_corruptor.clone(),
-        input.atomic_source_loot,
-        input.boss_achievement,
-    )
-    .await;
+    let loot = if let Some(recorded) = input.recorded {
+        committed_loot = recorded.committed_loot;
+        Ok(Some(recorded.corpse))
+    } else {
+        settle_loot(
+            permit,
+            session,
+            facts.death,
+            facts.corpse,
+            *facts.top_damage_character.as_bytes(),
+            &input.ground,
+            input.corpse_item.as_ref(),
+            input.loot_table_ref.as_ref(),
+            &input.loot_table,
+            input.inflight_loot_mints_before_this_death,
+            &mut committed_loot,
+            corpse_source,
+            facts.bank_robbery,
+            input.tutorial_corruptor.clone(),
+            input.atomic_source_loot,
+            input.boss_achievement,
+        )
+        .await
+    };
 
     let xp = match &input.progression {
         Some(progression) => {
@@ -975,6 +1109,8 @@ pub struct CreatureDeathBestiaryInput {
     pub boss: Option<crate::domain::bosstiary::BosstiaryBoss>,
     /// Current owner-qualified eligibility, retained with the unresolved death.
     pub talisman: Option<crate::durability::bestiary_progress::CapturedBountyTalismanKill>,
+    /// The background save writes this kill, together with its experience.
+    pub listed: bool,
 }
 
 impl CreatureDeathBestiaryInput {
@@ -1019,6 +1155,8 @@ pub enum CombatBestiaryOutcome {
     /// The principal's last damage is older than the credit window, or no
     /// clocked damage of the principal was recorded. Nothing was written.
     OutsideCreditWindow,
+    /// The background save writes it. Nothing was written here.
+    Listed,
     Recorded(BestiaryKillOutcome),
 }
 
@@ -1193,6 +1331,21 @@ struct BestiaryProgressionBinding {
     reward_revision: String,
 }
 
+/// Whether the principal hurt the creature lately enough. An unclocked principal fails closed: no
+/// evidence, no credit.
+pub fn bestiary_kill_is_credited(
+    facts: &ProjectedCreatureDeathFacts,
+) -> Result<bool, BestiaryError> {
+    let Some(principal_last_damage_at_ms) = facts.principal_last_damage_at_ms else {
+        return Ok(false);
+    };
+    BestiaryKillCredit {
+        principal_last_damage_at_ms,
+        death_at_ms: facts.death_at_ms,
+    }
+    .is_credited()
+}
+
 /// The Bestiary write takes the slot's cursor: the revision the XP award
 /// committed when it did, else the Character's current one. Its binding
 /// excludes the revision, so a replay resolves at either.
@@ -1207,18 +1360,10 @@ async fn settle_bestiary(
     let Some(race) = input.race else {
         return Ok(CombatBestiaryOutcome::NotABestiaryRace);
     };
-    // An unclocked principal fails closed: no evidence, no credit.
-    let Some(principal_last_damage_at_ms) = facts.principal_last_damage_at_ms else {
-        return Ok(CombatBestiaryOutcome::OutsideCreditWindow);
-    };
-    let credit = BestiaryKillCredit {
-        principal_last_damage_at_ms,
-        death_at_ms: facts.death_at_ms,
-    };
-    if !credit
-        .is_credited()
-        .map_err(CombatDeathRewardBestiaryError::Credit)?
-    {
+    if input.listed {
+        return Ok(CombatBestiaryOutcome::Listed);
+    }
+    if !bestiary_kill_is_credited(facts).map_err(CombatDeathRewardBestiaryError::Credit)? {
         return Ok(CombatBestiaryOutcome::OutsideCreditWindow);
     }
     // The same (death, character) occurrence the XP award is keyed by, so a
