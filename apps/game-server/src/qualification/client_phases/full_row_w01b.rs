@@ -473,8 +473,14 @@ async fn spawn_journey(
         .and_then(|entities| entities.get(&corpse_ref))
         .ok_or("the selected Rat's corpse disappeared before its position was read")?
         .position;
-    let committed =
-        tokio::time::timeout_at(deadline, corpse_position(clients, death.actor)).await??;
+    // The game shows a corpse at once and saves it behind the play.
+    let committed = loop {
+        let stored = tokio::time::timeout_at(deadline, corpse_position(clients, death.actor));
+        if let Some(stored) = stored.await?? {
+            break stored;
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     verify_corpse_position(observed, committed)?;
     progress.pass("kill-deltas", (target, corpse_ref, observed));
 
@@ -631,11 +637,11 @@ fn verify_corpse_position(observed: ActorPosition, committed: ActorPosition) -> 
 async fn corpse_position(
     clients: &SeamClients<'_>,
     actor: crate::foundation::ExactActorRef,
-) -> TestResult<ActorPosition> {
+) -> TestResult<Option<ActorPosition>> {
     use sqlx::Connection as _;
 
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let position: Vec<u8> = sqlx::query_scalar(
+    let position: Option<Vec<u8>> = sqlx::query_scalar(
         "SELECT g.spatial_position FROM game_item_mint_receipts m
          JOIN game_item_ground_locations g USING (item_instance_id)
          WHERE m.death_world_id=encode($1,'hex')::uuid AND m.death_channel_id=encode($2,'hex')::uuid
@@ -650,14 +656,17 @@ async fn corpse_position(
     .bind(i64::from(actor.actor_local_id()))
     .bind(actor.actor_local_generation().to_string())
     .bind(clients.characters[1].as_slice())
-    .fetch_one(&mut database)
+    .fetch_optional(&mut database)
     .await?;
+    let Some(position) = position else {
+        return Ok(None);
+    };
     let bytes: [u8; 10] = position.try_into().map_err(|_| "invalid corpse position")?;
-    Ok(ActorPosition {
+    Ok(Some(ActorPosition {
         x: i32::from_be_bytes(bytes[..4].try_into()?),
         y: i32::from_be_bytes(bytes[4..8].try_into()?),
         floor: i16::from_be_bytes(bytes[8..].try_into()?),
-    })
+    }))
 }
 
 #[cfg(test)]
