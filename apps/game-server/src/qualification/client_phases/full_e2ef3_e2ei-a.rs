@@ -548,16 +548,25 @@ async fn inspect_instance(
 ) -> TestResult<inspect::InspectedItem> {
     let payload = inspect::encode_request(inspect::Request::Item(item.handle))
         .map_err(|error| format!("inspection request: {error:?}"))?;
-    let response = client
-        .session_mut()
-        .gated_command(
-            inspect::CAPABILITY_INSPECTION_V1,
-            inspect::COMMAND_TYPE_INSPECTION,
-            &payload,
-        )
-        .await?;
-    let reply = inspect::decode_reply(&response.payload)
-        .map_err(|error| format!("inspection reply: {error:?}"))?;
+    // An inspection only reads. Status 2 (unavailable) is also the answer while the inventory
+    // changes under the read, as right after an imbuement: read again.
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    let (response, reply) = loop {
+        let response = client
+            .session_mut()
+            .gated_command(
+                inspect::CAPABILITY_INSPECTION_V1,
+                inspect::COMMAND_TYPE_INSPECTION,
+                &payload,
+            )
+            .await?;
+        let reply = inspect::decode_reply(&response.payload)
+            .map_err(|error| format!("inspection reply: {error:?}"))?;
+        if reply.status != 2 || tokio::time::Instant::now() >= until {
+            break (response, reply);
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+    };
     if response.status != CommandStatus::Accepted || reply.status != 1 || reply.items.len() != 1 {
         return Err(format!(
             "{which} instance inspection status={:?} reply-status={} observed={reply:?}",

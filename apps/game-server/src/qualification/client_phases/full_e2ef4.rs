@@ -2120,6 +2120,29 @@ fn settled_offer(
         })
 }
 
+/// Browses the stash. Browsing only reads, and a busy server answers Rejected: browse again.
+/// A row handle is good only from a browse that opened.
+async fn browse_stash(
+    client: &mut DevClientSession,
+    panel: &mut oteryn_dev_client::client_ui::stash::StashPanel,
+    step: &str,
+) -> TestResult {
+    use oteryn_dev_client::{client_runtime::stash as runtime, client_ui::stash as ui};
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let command = ui::request(panel, ui::Intent::Refresh).ok_or("stash browse input")?;
+        let reply = runtime::send(client.session_mut(), &command).await?;
+        ui::apply_result(panel, &reply);
+        match reply.reply.outcome {
+            ui::stash::StashOutcome::Opened => return Ok(()),
+            ui::stash::StashOutcome::Rejected if tokio::time::Instant::now() < until => {
+                client.service_liveness(Duration::from_millis(250)).await?;
+            }
+            outcome => return Err(format!("stash browse {step}: {outcome:?}").into()),
+        }
+    }
+}
+
 async fn storage(
     row: &mut Row,
     client: &mut DevClientSession,
@@ -2212,22 +2235,7 @@ async fn storage(
         selected: true,
         ..Default::default()
     };
-    // Opening the stash only reads, and a busy server answers Rejected: open it again.
-    let until = tokio::time::Instant::now() + Duration::from_secs(10);
-    let reply = loop {
-        let command = ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash browse input")?;
-        let reply = runtime::send(client.session_mut(), &command).await?;
-        ui::apply_result(&mut panel, &reply);
-        if reply.reply.outcome != ui::stash::StashOutcome::Rejected
-            || tokio::time::Instant::now() >= until
-        {
-            break reply;
-        }
-        client.service_liveness(Duration::from_millis(250)).await?;
-    };
-    if reply.reply.outcome != ui::stash::StashOutcome::Opened {
-        return Err(format!("stash open: {:?}", reply.reply.outcome).into());
-    }
+    browse_stash(client, &mut panel, "open").await?;
     let ware = provisioning::item_reference(&provisioning::item_index()?, STASH_WARE)?;
     let item = stash_stack(client, ware)
         .ok_or("no carried stack of at least two units for chosen-count withdrawal")?;
@@ -2252,9 +2260,7 @@ async fn storage(
         )
         .into());
     }
-    let command = ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash refresh after stow")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
-    ui::apply_result(&mut panel, &reply);
+    browse_stash(client, &mut panel, "after stow").await?;
     let after: u64 = panel.rows.iter().map(|r| u64::from(r.quantity)).sum();
     if after != before + u64::from(item.count.get()) {
         return Err("stash count delta differs from stowed quantity".into());
@@ -2280,12 +2286,9 @@ async fn storage(
     let reply = runtime::send(client.session_mut(), &command).await?;
     ui::apply_result(&mut panel, &reply);
     if reply.reply.outcome != ui::stash::StashOutcome::Committed {
-        return Err(format!("withdraw refused: {:?}", reply.reply.outcome).into());
+        return Err(format!("withdraw refused: {reply:?}").into());
     }
-    let command =
-        ui::request(&mut panel, ui::Intent::Refresh).ok_or("stash refresh after withdraw")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
-    ui::apply_result(&mut panel, &reply);
+    browse_stash(client, &mut panel, "after withdraw").await?;
     if panel
         .rows
         .iter()
@@ -2322,16 +2325,13 @@ async fn storage(
     if inventory_units(client)? != expected {
         return Err("stash relog inventory changed".into());
     }
-    let command =
-        ui::request(&mut panel, ui::Intent::Refresh).ok_or("fresh-session stash browse")?;
-    let reply = runtime::send(client.session_mut(), &command).await?;
-    ui::apply_result(&mut panel, &reply);
+    browse_stash(client, &mut panel, "in a fresh session").await?;
     let stash_after: BTreeMap<_, _> = panel
         .rows
         .iter()
         .map(|r| (r.definition_key.clone(), r.quantity))
         .collect();
-    if reply.reply.outcome != ui::stash::StashOutcome::Opened || stash_after != stash_before {
+    if stash_after != stash_before {
         return Err("fresh-session stash differs from committed withdrawal".into());
     }
     let custody = super::full_row_e09::depot_search(client, retrieved).await?;
