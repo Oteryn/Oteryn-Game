@@ -71,7 +71,7 @@ pub(super) async fn reconcile(
         "WITH grants AS ( \
            INSERT INTO game_account_appearance_unlock_receipts \
              (grant_occurrence_id,account_id,unlock_key,content_revision,granting_character_id,source_kind,source_event_id) \
-           SELECT gen_random_uuid(),$1,key,$2,$3,'quest',$4 FROM unnest($5::text[]) AS keys(key) \
+           SELECT game_character_uuid_v7(),$1,key,$2,$3,'quest',$4 FROM unnest($5::text[]) AS keys(key) \
            WHERE NOT EXISTS (SELECT 1 FROM game_account_appearance_unlocks WHERE account_id=$1 AND unlock_key=key) \
            RETURNING account_id,unlock_key,grant_occurrence_id \
          ) INSERT INTO game_account_appearance_unlocks(account_id,unlock_key,grant_occurrence_id) \
