@@ -892,6 +892,3702 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-08-32727-32212",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32727,
+            "y": 32212,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-08-32727-32226",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32727,
+            "y": 32226,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-08-32733-32208",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32733,
+            "y": 32208,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-08-32733-32242",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32733,
+            "y": 32242,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-08-32734-32227",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32734,
+            "y": 32227,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-08-32738-32229",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32738,
+            "y": 32229,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-08-32742-32223",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32742,
+            "y": 32223,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32728-32188",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32728,
+            "y": 32188,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32728-32209",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32728,
+            "y": 32209,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32729-32217",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32217,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32733-32208",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32733,
+            "y": 32208,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32737-32201",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32737,
+            "y": 32201,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32739-32182",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32739,
+            "y": 32182,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32742-32207",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32742,
+            "y": 32207,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32748-32174",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32748,
+            "y": 32174,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32753-32178",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 32178,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-09-32754-32172",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32754,
+            "y": 32172,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32725-32137",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32725,
+            "y": 32137,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32727-32121",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32727,
+            "y": 32121,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32729-32189",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32189,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32729-32200",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32200,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32730-32162",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32730,
+            "y": 32162,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32732-32117",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32732,
+            "y": 32117,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32733-32106",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32733,
+            "y": 32106,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32736-32127",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 32127,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32736-32211",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 32211,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32738-32186",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32738,
+            "y": 32186,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32742-32109",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32742,
+            "y": 32109,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32743-32174",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32743,
+            "y": 32174,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32745-32116",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32745,
+            "y": 32116,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32747-32122",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32747,
+            "y": 32122,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32751-32162",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 32162,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/seed-10-32756-32192",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32756,
+            "y": 32192,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:415-425",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23811",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23816,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23814,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "You planted some seeds into the soil.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-08-32727-32212",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32727,
+            "y": 32212,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-08-32727-32226",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32727,
+            "y": 32226,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-08-32733-32208",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32733,
+            "y": 32208,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-08-32733-32242",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32733,
+            "y": 32242,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-08-32734-32227",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32734,
+            "y": 32227,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-08-32738-32229",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32738,
+            "y": 32229,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-08-32742-32223",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32742,
+            "y": 32223,
+            "floor": -8
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32728-32188",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32728,
+            "y": 32188,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32728-32209",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32728,
+            "y": 32209,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32729-32217",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32217,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32733-32208",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32733,
+            "y": 32208,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32737-32201",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32737,
+            "y": 32201,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32739-32182",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32739,
+            "y": 32182,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32742-32207",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32742,
+            "y": 32207,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32748-32174",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32748,
+            "y": 32174,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32753-32178",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32753,
+            "y": 32178,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-09-32754-32172",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32754,
+            "y": 32172,
+            "floor": -9
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32725-32137",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32725,
+            "y": 32137,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32727-32121",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32727,
+            "y": 32121,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32729-32189",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32189,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32729-32200",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32200,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32730-32162",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32730,
+            "y": 32162,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32732-32117",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32732,
+            "y": 32117,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32733-32106",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32733,
+            "y": 32106,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32736-32127",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 32127,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32736-32211",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32736,
+            "y": 32211,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32738-32186",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32738,
+            "y": 32186,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32742-32109",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32742,
+            "y": 32109,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32743-32174",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32743,
+            "y": 32174,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32745-32116",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32745,
+            "y": 32116,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32747-32122",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32747,
+            "y": 32122,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32751-32162",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32751,
+            "y": 32162,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-forgotten-knowledge/water-10-32756-32192",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32756,
+            "y": 32192,
+            "floor": -10
+          },
+          "appearance": 23814,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge:birch",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:426-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:368-373",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_plant.lua:500-501"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i23810",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 23815,
+        "reusable": true,
+        "selected_instance": true
+      },
+      "effects": {
+        "requires_form": 23816,
+        "reset_after_ms": 600000,
+        "reset_to": 23814
+      },
+      "success_message": "The birch grows as you pour the sparkling water from the phial over it.",
+      "track_initials": {
+        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/plant_counter": 0
+      }
+    },
+    {
       "key": "oteryn:quest-callback/authored-machinery-war-plans",
       "quest": "oteryn:quest.machinery_of_war_quest",
       "trigger": "use",

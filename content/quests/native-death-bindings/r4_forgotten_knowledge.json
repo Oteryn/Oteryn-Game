@@ -1,0 +1,166 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.forgotten_knowledge_quest",
+  "tracks": [],
+  "rules": [
+    {
+      "creature": "oteryn:creature.soul_of_dragonking_zyrtarch",
+      "transition": "oteryn:quest-transition/forgotten-knowledge/dragonking",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:86-100",
+        "content/quests/missions/quest-state.json:1#dragonking_killed"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.melting_frozen_horror",
+      "transition": "oteryn:quest-transition/forgotten-knowledge/horror",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/horror_killed",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:86-100",
+        "content/quests/missions/quest-state.json:1#horror_killed"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.lady_tenebris",
+      "transition": "oteryn:quest-transition/forgotten-knowledge/lady-tenebris",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:86-100",
+        "content/quests/missions/quest-state.json:1#lady_tenebris_killed"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_last_lore_keeper",
+      "transition": "oteryn:quest-transition/forgotten-knowledge/last-lore",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/albinius.lua:145-148",
+        "content/quests/missions/quest-state.json:1#last_lore_killed"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.lloyd",
+      "transition": "oteryn:quest-transition/forgotten-knowledge/lloyd",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:86-100",
+        "content/quests/missions/quest-state.json:1#lloyd_killed"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_enraged_thorn_knight",
+      "transition": "oteryn:quest-transition/forgotten-knowledge/thorn-knight",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:86-100",
+        "content/quests/missions/quest-state.json:1#thorn_knight_killed"
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_time_guardian",
+      "transition": "oteryn:quest-transition/forgotten-knowledge/time-guardian",
+      "define_transition": true,
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_killed",
+          "default": 0,
+          "set": 1,
+          "from": {
+            "kind": "eq",
+            "value": 0
+          }
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-35",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:86-100",
+        "content/quests/missions/quest-state.json:1#time_guardian_killed"
+      ],
+      "creature_aliases": [
+        "oteryn:creature.the_blazing_time_guardian",
+        "oteryn:creature.the_freezing_time_guardian"
+      ]
+    }
+  ]
+}
