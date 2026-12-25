@@ -404,9 +404,8 @@ fn validate_sell_bound(
     sell_max: u64,
     bulk: bool,
 ) -> Result<Option<(u64, u32)>> {
-    if request.shopping_bag.is_some()
-        && request.quantity != 1
-        && (request.fluid_subtype.is_some() || request.full_charges.is_some())
+    // The trade record keeps one fluid or charge state, so such an item is traded one by one.
+    if request.quantity != 1 && (request.fluid_subtype.is_some() || request.full_charges.is_some())
     {
         return Err(NpcTradeError::InvalidInput);
     }
@@ -518,7 +517,7 @@ fn validate_sell_bound(
             } else if bulk {
                 let (maximum, stackable) =
                     stack_maximum(request.item.stack).map_err(|_| NpcTradeError::InvalidInput)?;
-                rules::item_units_for(request.quantity, request.offer_count, maximum, stackable)?
+                shop_options::item_units(request, maximum, stackable)?
             } else {
                 item_units(request)?
             };
