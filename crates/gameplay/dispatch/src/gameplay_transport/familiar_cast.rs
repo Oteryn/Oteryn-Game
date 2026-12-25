@@ -1089,16 +1089,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .flatten();
         #[cfg(test)]
         let _ = FAMILIAR_CLEAN_END_WRITES.try_with(|writes| writes.set(writes.get() + 1));
-        let outcome = self
-            .root
-            .commit_character_familiar_clean_end(
-                self.character,
-                self.holder,
-                prepared.fence,
-                prepared.request.clone(),
-                proof,
-            )
-            .await;
+        // A checkout that meets a busy holder wrote nothing, so the same request waits for it here.
+        // Refused at once, it answered the player's logout with `Busy`.
+        let outcome = AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("familiar_logout_save", || async {
+                familiar_read(
+                    self.root
+                        .commit_character_familiar_clean_end(
+                            self.character,
+                            self.holder,
+                            prepared.fence,
+                            prepared.request.clone(),
+                            proof,
+                        )
+                        .await,
+                )
+            })
+            .await
+            .unwrap_or_else(|error| Err(CharacterProgressionError::Unavailable(error)));
         #[cfg(test)]
         if let Some(held) = held_for_test {
             assert!(matches!(
