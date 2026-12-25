@@ -913,6 +913,7 @@ fn a_wild_monster_targets_the_convinced_creature_of_a_player() -> Result<(), Str
                 attack: None,
                 follow: Some(player),
                 exposed: true,
+                protection: None,
             },
         );
         let now = table.due(wild).ok_or("the wild rat stays awake")?;

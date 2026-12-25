@@ -13,6 +13,7 @@ use crate::gameplay_transport::attack::creature_blow::CreatureBlow;
 use crate::gameplay_transport::attack::in_protection_zone_rule;
 use crate::map::boot::BundleMap;
 use crate::map::facts::CreatureVisualCue;
+use crate::movement::monster_map::{ZonePass, house_at};
 use oteryn_gameplay_entities::{CompanionMaster, CompanionSnapshot, OwnerDamageCommand};
 use oteryn_gameplay_progression::hit_training::HitBlock;
 use std::collections::BTreeMap;
@@ -124,7 +125,9 @@ impl CompanionTurn<'_> {
         let floors = at.floor.abs_diff(home.floor);
         let distance = plane_distance(at, home);
         if familiar {
-            if floors > 0 || distance > FAMILIAR_LEASH {
+            // Crystal creature.cpp:407-420: a familiar never arrives on a teleport; it waits
+            // until its master has left it.
+            if (floors > 0 || distance > FAMILIAR_LEASH) && !self.teleports(home) {
                 let moved = runtime.companion_snapshot(actor).is_ok_and(|snapshot| {
                     runtime
                         .follow_companion(master.actor, master.session, &snapshot, home)
@@ -178,11 +181,19 @@ impl CompanionTurn<'_> {
             let at = runtime.read_actor_position(actor).ok()?.position();
             Some((at, self.protected(at)?))
         };
+        let home = place(master.actor);
+        // Crystal tile.cpp:618-628: a familiar enters protection zones while its master attacks
+        // nothing.
+        let protection = home
+            .filter(|_| familiar && attack.held_target(master.actor, master.session).is_none())
+            .map(|(home, _)| ZonePass {
+                house: house_at(self.room.movement_cells(), home),
+            });
         // An unread tile counts as protected.
-        let (Some((at, false)), Some((home, home_protected))) = (place(actor), place(master.actor))
-        else {
+        let (Some((at, false)), Some((home, home_protected))) = (place(actor), home) else {
             return CompanionOrder {
                 follow: Some(master.actor),
+                protection,
                 ..CompanionOrder::default()
             };
         };
@@ -214,7 +225,19 @@ impl CompanionTurn<'_> {
             attack: target,
             follow: follows.then_some(master.actor),
             exposed: true,
+            protection,
         }
+    }
+
+    fn teleports(&self, at: MovementLocalPosition) -> bool {
+        crate::map::floor::is_teleport(
+            self.room.movement_cells(),
+            LogicalCell {
+                x: at.x,
+                y: at.y,
+                z: i32::from(at.floor),
+            },
+        )
     }
 
     fn protected(&self, at: MovementLocalPosition) -> Option<bool> {
@@ -341,6 +364,18 @@ impl CompanionTurn<'_> {
             return;
         };
         if let Some(removed) = result.committed_health_loss() {
+            let familiar = runtime
+                .companion_snapshot(blow.attacker)
+                .is_ok_and(|attacker| attacker.state.policy.is_familiar);
+            if !familiar {
+                // Refused only where nothing was recorded for the master.
+                let _ = runtime.attribute_summon_damage(
+                    target,
+                    master.actor,
+                    master.session,
+                    u64::from(removed),
+                );
+            }
             let number = runtime.issue_owner_work().ok().and_then(|stamp| {
                 CreatureVisualCue::player_swing_damage(
                     runtime,

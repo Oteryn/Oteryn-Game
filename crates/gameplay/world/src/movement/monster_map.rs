@@ -70,9 +70,94 @@ pub struct MonsterMap {
     tiles: BTreeMap<(i32, i32, i16), Option<Tile>>,
     source_steps: source_ground_step::SourceStepTiles,
 }
+/// What one creature may enter beyond the ground that is open to every creature.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MonsterPass {
+    /// It pushes movable items out of its way.
+    pub push_items: bool,
+    /// It may enter protection zones: Crystal tile.cpp:618-628 admits a familiar whose master
+    /// attacks nothing.
+    pub protection: Option<ZonePass>,
+}
+
+/// The one House a creature with the right to enter protection zones may enter as well: the one
+/// its master stands in. Crystal housetile.cpp:81-91 refuses the summon of a player who is not
+/// invited, and only an invited player stands in a House.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ZonePass {
+    pub house: Option<u32>,
+}
+
+impl ZonePass {
+    fn admits(self, cells: &NativeEntryMovementCells, at: MovementLocalPosition) -> bool {
+        match tile_house(cells, at) {
+            TileHouse::None => true,
+            TileHouse::Known(house) => self.house == Some(house),
+            TileHouse::Ambiguous => false,
+        }
+    }
+}
+
+enum TileHouse {
+    None,
+    Known(u32),
+    Ambiguous,
+}
+
+fn tile_house(cells: &NativeEntryMovementCells, at: MovementLocalPosition) -> TileHouse {
+    use crate::map::view::MapFacts as _;
+    let NativeMovementCollisionIndex::Bundle(collision) = cells.index() else {
+        return TileHouse::None;
+    };
+    let facts = &collision.map().facts;
+    let Some(at) = bundle_position(at) else {
+        return TileHouse::Ambiguous;
+    };
+    match facts.house_id(at) {
+        Some(house) => TileHouse::Known(house),
+        None if facts.house_tile(at) => TileHouse::Ambiguous,
+        None => TileHouse::None,
+    }
+}
+
+/// The House `at` belongs to.
+#[must_use]
+pub fn house_at(cells: &NativeEntryMovementCells, at: MovementLocalPosition) -> Option<u32> {
+    match tile_house(cells, at) {
+        TileHouse::Known(house) => Some(house),
+        TileHouse::None | TileHouse::Ambiguous => None,
+    }
+}
+
+fn bundle_position(at: MovementLocalPosition) -> Option<crate::map::overlay::TilePos> {
+    Some(crate::map::overlay::TilePos {
+        x: u16::try_from(at.x).ok()?,
+        y: u16::try_from(at.y).ok()?,
+        floor: i8::try_from(at.floor.checked_neg()?).ok()?,
+    })
+}
 impl Tile {
-    fn admits_monster(&self, push_items: bool) -> bool {
-        self.admits || (push_items && self.admits_after_item_push)
+    fn admits_monster(
+        &self,
+        cells: &NativeEntryMovementCells,
+        at: MovementLocalPosition,
+        pass: MonsterPass,
+    ) -> bool {
+        self.admits
+            || (pass.push_items && self.admits_after_item_push)
+            || pass
+                .protection
+                .is_some_and(|zone| self.open_protection_zone() && zone.admits(cells, at))
+    }
+
+    /// Ground that is closed to creatures only because it is a protection zone.
+    fn open_protection_zone(&self) -> bool {
+        let terrain = &self.source_placement;
+        terrain.protection_zone
+            && terrain.ground
+            && !terrain.floor_change
+            && !terrain.teleport
+            && !self.solid
     }
 
     fn field_path_cost(&self, walks_on: [bool; 3]) -> u32 {
@@ -217,6 +302,25 @@ impl MonsterMap {
         before: MovementPositionSnapshot,
         direction: CardinalStep,
     ) -> Result<MovementPositionSnapshot, MovementError> {
+        self.step_with(
+            runtime,
+            cells,
+            actor,
+            before,
+            direction,
+            MonsterPass::default(),
+        )
+    }
+    /// [`Self::step`] of a creature that may enter more than open ground.
+    pub fn step_with(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        cells: &NativeEntryMovementCells,
+        actor: ExactActorRef,
+        before: MovementPositionSnapshot,
+        direction: CardinalStep,
+        pass: MonsterPass,
+    ) -> Result<MovementPositionSnapshot, MovementError> {
         // Check the independently pinned context before any Map lookup.
         if !self.matches(runtime) || before.context() != runtime.pinned_movement_context() {
             return Err(MovementError::ContextMismatch);
@@ -241,7 +345,12 @@ impl MonsterMap {
             &selection,
             direction,
         )?;
-        if !self.admits(decision.destination) {
+        // The items in the way are gone by now, or they block the step.
+        let pass = MonsterPass {
+            push_items: false,
+            ..pass
+        };
+        if !self.admits_monster(decision.destination, pass) {
             return Err(MovementError::NotQualified);
         }
         decision.attempted = 1;

@@ -373,7 +373,7 @@ impl CreatureAiTable {
                         start,
                         target,
                         exact,
-                        push_items: movement.push_items,
+                        pass: entry.state.pass(),
                         walks_on_fields: [
                             movement.walks_on_fire,
                             movement.walks_on_energy,

@@ -142,6 +142,8 @@ pub struct DamageContributor {
     /// never creates this actual-player identity.
     pub(super) source_player: Option<super::native_source_death::SourcePlayerDamageShare>,
     pub total: u64,
+    /// The part of `total` its creatures dealt for it, familiars left out.
+    pub(super) summon_total: u64,
     /// AI targeting follows Crystal's actor-scoped damage map. Reward totals above survive
     /// reconnection, but this subtotal belongs only to the high-water lease and session.
     pub(super) current_session_total: u64,
@@ -160,6 +162,9 @@ pub struct DamageContributor {
 pub struct RewardDamageShare {
     pub character: CharacterId,
     pub total: u64,
+    /// The part of `total` its creatures dealt for it, familiars left out. Crystal
+    /// creature.cpp:1225-1238 halves the experience of that part.
+    pub summon: u64,
     pub lease_generation: Option<u64>,
     pub session: Option<GameSessionId>,
     /// Last committed damage clock, retained independently of the evictable receipts.
@@ -229,11 +234,23 @@ impl DamageContributors {
             character,
             source_player: None,
             total: damage,
+            summon_total: 0,
             current_session_total: if high_water.is_some() { damage } else { 0 },
             last_update_ordinal: ordinal,
             high_water,
             last_damage_at_ms: at_ms,
         });
+    }
+
+    /// Notes that `damage` of what is recorded for `character` was dealt by one of its creatures.
+    pub(super) fn record_summon(&mut self, character: CharacterId, damage: u64) {
+        if let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|contributor| contributor.character == character)
+        {
+            entry.summon_total = entry.summon_total.saturating_add(damage).min(entry.total);
+        }
     }
 
     /// Add the checked physical Player source to the SAME bounded damage map.
@@ -1915,6 +1932,7 @@ impl CurrentOwnerCombatDeath<'_> {
                 .map(|entry| RewardDamageShare {
                     character: entry.character,
                     total: entry.total,
+                    summon: entry.summon_total,
                     lease_generation: entry.high_water.map(|(lease, _, _, _)| lease),
                     session: entry.high_water.map(|(_, session, _, _)| session),
                     last_damage_at_ms: entry.last_damage_at_ms,
@@ -1943,6 +1961,8 @@ impl CurrentOwnerCombatDeath<'_> {
                     Some(RewardDamageShare {
                         character: entry.character,
                         total: entry.current_session_total,
+                        // Only the choice of a target reads these; it knows no such part.
+                        summon: 0,
                         lease_generation: Some(lease),
                         session: Some(session),
                         last_damage_at_ms: entry.last_damage_at_ms,

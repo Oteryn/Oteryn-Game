@@ -23,6 +23,7 @@ fn order(channel: &mut Channel, creature: ExactActorRef, attack: Option<ExactAct
             attack,
             follow,
             exposed: true,
+            protection: None,
         },
     );
 }

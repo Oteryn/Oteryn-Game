@@ -7,6 +7,7 @@
 use super::targeting::{self, TargetCandidate};
 use super::*;
 use crate::foundation::ChannelRuntimeV1;
+use crate::movement::monster_map::{MonsterPass, ZonePass};
 
 const THINK_US: u64 = CREATURE_THINK_INTERVAL_MILLIS * 1_000;
 
@@ -17,6 +18,8 @@ pub struct CompanionOrder {
     pub follow: Option<ExactActorRef>,
     /// Wild creatures may attack it: it stands outside a protection zone.
     pub exposed: bool,
+    /// The protection zones it may walk into: a familiar's, while its master attacks nothing.
+    pub protection: Option<ZonePass>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -41,6 +44,16 @@ pub(super) struct Companions(BTreeMap<u32, CompanionRow>);
 impl Companions {
     pub(super) fn actors(&self) -> Vec<ExactActorRef> {
         self.0.values().map(|row| row.actor).collect()
+    }
+}
+
+impl CreatureAiState {
+    /// What the creature may walk on beyond open ground.
+    pub(super) fn pass(&self) -> MonsterPass {
+        MonsterPass {
+            push_items: self.profile.behavior().movement.push_items,
+            protection: self.companion.and_then(|walk| walk.order.protection),
+        }
     }
 }
 
