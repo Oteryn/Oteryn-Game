@@ -259,6 +259,23 @@ fn scenario() -> TestResult {
         assert_eq!(bank_seed::financial_snapshot(&h).await?, before_failure);
         sqlx::raw_sql("DROP TRIGGER guild_bank_test_fail ON game_guild_bank_event_outbox; DROP FUNCTION guild_bank_test_fail()")
             .execute(&h.pool).await?;
+        // A look at the same bank is answered while a writer has the only write connection.
+        let expected = query(&owner, &mut leader, g).await?;
+        let reads = h.root.clone().with_test_read_connections(1);
+        let held = h.root.issue_ready_semantic_pass().await?;
+        let leader_fence = leader.item_fence.ok_or("leader fence")?;
+        let look = GuildBankQuery {
+            guild: Some(g),
+            before: None,
+            after_claim: None,
+        };
+        let looked = reads
+            .query_guild_bank(&authority, owner.holder, leader_fence, look, false)
+            .await
+            .map_err(debug)?;
+        drop(held);
+        drop(reads);
+        assert_eq!(looked, expected);
         member = initial;
         let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         let bytes = encode_guild_bank_intent(&deposit).map_err(debug)?;

@@ -2279,7 +2279,8 @@ pub(super) async fn npc_bank_talk(
         else {
             return rejected();
         };
-        match read_npc_backpack(admission, fence.character_id, &read_retry).await {
+        // The confirmed operation proves the backpack again under its own locks.
+        match observe_npc_backpack(admission, fence.character_id, &read_retry).await {
             Ok(Some(current)) => match super::item_ref_admission::generation_item_facts(
                 native,
                 &current.backpack.definition,

@@ -6,13 +6,16 @@
 
 use super::{
     DB_PASS_DEADLINE, DurabilityRoot, HOLDER_IDLE_TIMEOUT, HOLDER_MAX_LIFETIME,
-    ROOT_TOTAL_RESIDENT_BYTES, RootResidentLedger, holder_deadline, holder_wait_forbidden,
-    note_checkout_refusal, note_holder_use, pass_issuance_deadline, slot_fence,
+    ROOT_TOTAL_RESIDENT_BYTES, RootResidentLedger, Site, begin_observation_transaction,
+    commit_semantic_read, holder_deadline, holder_wait_forbidden, note_checkout_refusal,
+    note_holder_use, pass_issuance_deadline, slot_fence,
 };
+use crate::character_recovery_fence::CharacterRecoveryFenceV1;
+use crate::durability::character_authority::observe_recovery_fence;
 use crate::durability::{DurabilityError, HolderBusy};
 use sqlx::pool::PoolConnection;
 use sqlx::postgres::PgPoolOptions;
-use sqlx::{PgPool, Postgres};
+use sqlx::{PgPool, Postgres, Transaction};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
@@ -206,7 +209,28 @@ impl DurabilityRoot {
             + Send
             + 'r,
     {
-        let caller = std::panic::Location::caller();
+        self.run_read_at(std::panic::Location::caller(), pooled, context, operation)
+    }
+
+    fn run_read_at<'r, T, C, F>(
+        &'r self,
+        caller: Site,
+        pooled: bool,
+        context: &'r mut C,
+        operation: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + 'r
+    where
+        T: Send + 'r,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send
+            + 'r,
+    {
         async move {
             let pool = if pooled { self.read_pool()? } else { None };
             let Some(pool) = pool else {
@@ -234,6 +258,84 @@ impl DurabilityRoot {
             }
             result
         }
+    }
+
+    /// Answer a player's look from one snapshot under the caller's recovery fence: on a read
+    /// connection, or in turn on the write holder when the root has none. `look` takes no row
+    /// lock and decides no value; the write that may follow it proves its own facts again.
+    #[track_caller]
+    pub(in crate::durability) fn run_look<T, F>(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(std::panic::Location::caller(), true, recovery, look)
+    }
+
+    /// [`Self::run_look`] for a caller that keeps the Channel waiting or repeats the look
+    /// itself: without read connections it makes one attempt at the write holder.
+    #[track_caller]
+    pub(in crate::durability) fn run_look_once<T, F>(
+        &self,
+        recovery: CharacterRecoveryFenceV1,
+        look: F,
+    ) -> impl Future<Output = Result<T, DurabilityError>> + Send + '_
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        self.run_look_at(std::panic::Location::caller(), false, recovery, look)
+    }
+
+    async fn run_look_at<T, F>(
+        &self,
+        caller: Site,
+        waits: bool,
+        recovery: CharacterRecoveryFenceV1,
+        look: F,
+    ) -> Result<T, DurabilityError>
+    where
+        T: Send + 'static,
+        F: for<'t> FnOnce(
+                &'t mut Transaction<'_, Postgres>,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+            + Send
+            + 'static,
+    {
+        if waits && !self.has_read_connections() {
+            return self
+                .issue_ready_semantic_pass_at(caller, None, None, None)
+                .await?
+                .run(move |connection, deadline| {
+                    Box::pin(answer_look(connection, deadline, recovery, look))
+                })
+                .await;
+        }
+        let mut nothing = ();
+        self.run_read_at(
+            caller,
+            true,
+            &mut nothing,
+            move |connection, deadline, ()| {
+                Box::pin(answer_look(connection, deadline, recovery, look))
+            },
+        )
+        .await
     }
 
     /// A read taken while the outcome of a write is unknown could show the state before a
@@ -273,4 +375,26 @@ impl DurabilityRoot {
             DurabilityError::HolderBusy(HolderBusy(()))
         })
     }
+}
+
+async fn answer_look<T, F>(
+    connection: &mut PoolConnection<Postgres>,
+    deadline: TokioInstant,
+    recovery: CharacterRecoveryFenceV1,
+    look: F,
+) -> Result<T, DurabilityError>
+where
+    T: Send + 'static,
+    F: for<'t> FnOnce(
+            &'t mut Transaction<'_, Postgres>,
+        )
+            -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 't>>
+        + Send
+        + 'static,
+{
+    let mut tx = begin_observation_transaction(connection, deadline).await?;
+    observe_recovery_fence(&mut tx, &recovery).await?;
+    let answer = look(&mut tx).await?;
+    commit_semantic_read(tx, deadline).await?;
+    Ok(answer)
 }
