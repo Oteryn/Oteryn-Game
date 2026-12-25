@@ -1,3 +1,4 @@
+use super::super::serve::busy_attempt;
 use super::super::{AdmittedSession, ExactActorRef, FreshAdmissionAuthority};
 use super::Dispatch;
 use crate::durability::DurabilityError;
@@ -22,6 +23,11 @@ fn route_result(
     request: wire::Request,
     result: Result<wire::Reply, DurabilityError>,
 ) -> Option<Dispatch> {
+    if let Err(error) = &result
+        && let Some(busy) = busy_attempt(error, !matches!(request, wire::Request::Retrieve { .. }))
+    {
+        return Some(busy);
+    }
     let reply = match result {
         Ok(reply) => reply,
         Err(DurabilityError::CommitOutcomeUnknown

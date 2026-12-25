@@ -1132,6 +1132,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     services.items.as_mut(),
                 )?
                 };
+                let dispatch = if expired {
+                    super::command::busy_after_expiry(selected, command, write, dispatch)
+                } else {
+                    dispatch
+                };
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 (None, payload, status)
             } else if command.command_type == COMMAND_TYPE_HOUSE_TRANSFER

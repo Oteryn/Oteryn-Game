@@ -4,7 +4,32 @@ use crate::gameplay_transport::{ReceiptReadFailure, WriteState};
 use crate::gameplay_transport::item_view::{ItemHandleTable, ItemKey};
 use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, house_wrap as wire};
 
+/// The owner turns a refused holder request into `Stale` or into a catalogue it could not read.
+/// Nothing was stored then, so the player is told that the server is busy.
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    handles: Option<&ItemHandleTable>,
+) -> Result<Dispatch, WriteState> {
+    crate::durability::track_holder_use(async {
+        let result = attempt(authority, admitted, command, handles).await;
+        let read_only = wire::decode_catalogue_query(command.payload).is_some();
+        if !matches!(result, Ok(Dispatch::Reply(CommandStatus::Accepted, _)))
+            && !crate::gameplay_transport::current_write().has_issued_write()
+            && crate::durability::checkout_refusal_ended_attempt(read_only).is_some()
+        {
+            return Ok(Dispatch::Reply(
+                CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+            ));
+        }
+        result
+    })
+    .await
+}
+
+async fn attempt<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,

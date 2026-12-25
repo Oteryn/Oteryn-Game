@@ -672,7 +672,14 @@ where
                 && !looks_past_memory(command, &selected)
                 && authority.before_stored_items(session.admitted).await == StoredItems::Behind
             {
-                return Ok(integrity::refusal(&selected, command.command_type));
+                // The save of earlier actions is late: the database is busy, and nothing ran.
+                let refused = integrity::refusal(&selected, command.command_type);
+                return Ok(busy_after_expiry(
+                    selected,
+                    command,
+                    crate::gameplay_transport::current_write(),
+                    refused,
+                ));
             }
             let route = crate::durability::track_holder_use(async {
                 let entered = crate::gameplay_transport::current_write();
@@ -1252,13 +1259,18 @@ where
             RejectionStage::Throttled.log(command.command_id);
         }
         let dispatch = if woken {
-            resolve_input_unavailable(
+            let refused = resolve_input_unavailable(
                 &session.admitted,
                 command,
                 write,
                 park == Some(ParkWake::Expired),
                 session.item_view.as_mut(),
-            )?
+            )?;
+            if park == Some(ParkWake::Expired) {
+                busy_after_expiry(session.selected_capabilities, command, write, refused)
+            } else {
+                refused
+            }
         } else if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
             routing::forge_world_open::refusal(session.admitted, command.payload)
         } else {
@@ -2442,6 +2454,68 @@ pub(super) fn busy_refusal(selected: SelectedCapabilities, command_type: u32) ->
             || result::unavailable_payload(command_type, selected)
                 .is_ok_and(|typed| typed.is_empty())))
     .then(|| oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec())
+}
+
+/// A parked command that ran out of time before it wrote anything only met the busy holder. It
+/// says so in place of the empty or plain refusal of its codec. A command that names its busy
+/// refusal itself, or that has another contract for it (see [`busy_refusal`]), keeps its answer.
+pub(super) fn busy_after_expiry(
+    selected: SelectedCapabilities,
+    command: ClientCommandView<'_>,
+    write: WriteState,
+    refused: Dispatch,
+) -> Dispatch {
+    use oteryn_protocol_oteryn::{
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT, house::COMMAND_TYPE_GUILDHALL_LEADERSHIP,
+        logout::COMMAND_TYPE_LOGOUT_INTENT,
+    };
+    let kind = command.command_type;
+    let names_busy = matches!(
+        kind,
+        COMMAND_TYPE_ATTACK_TARGET_INTENT
+            | COMMAND_TYPE_GUILDHALL_LEADERSHIP
+            | COMMAND_TYPE_LOGOUT_INTENT
+    ) && matches!(&refused, Dispatch::Reply(_, reason) if !reason.is_empty());
+    if !write.is_not_issued()
+        || names_busy
+        || !selected.command_selected(kind)
+        || routing::npc_trade::packed_command(&selected, command)
+    {
+        return refused;
+    }
+    if let Some(payload) = routing::arena_match::guard_busy(command) {
+        return Dispatch::Reply(CommandStatus::Accepted, payload);
+    }
+    match busy_refusal(selected, kind) {
+        Some(payload) => Dispatch::Reply(CommandStatus::Rejected, payload),
+        None => refused,
+    }
+}
+
+/// What a route answers when the busy holder took its result: the attempt repeats if the holder
+/// was refused, and a pass that ran out of time is told as busy. `None` when the error is the
+/// command's own, or when a write may have been sent.
+pub(in crate::gameplay_transport::connection) fn busy_attempt(
+    error: &crate::durability::DurabilityError,
+    read_only: bool,
+) -> Option<Dispatch> {
+    if crate::gameplay_transport::current_write().has_issued_write() {
+        return None;
+    }
+    if let Some(busy) = crate::durability::checkout_refusal_ended_attempt(read_only) {
+        return Some(Dispatch::Retry(busy));
+    }
+    let transient = error.is_holder_unavailable()
+        || matches!(
+            error,
+            crate::durability::DurabilityError::RootPassDeadlineExceeded
+        );
+    (transient && (read_only || crate::durability::attempt_only_read())).then(|| {
+        Dispatch::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        )
+    })
 }
 
 pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
