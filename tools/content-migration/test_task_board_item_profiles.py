@@ -21,6 +21,30 @@ def order(record):
     return number == 40450, number
 
 
+class TaskBoardCatalogue(unittest.TestCase):
+    def test_delivery_order_and_validation_from_json(self):
+        path = "content/quests/task-board-catalogue.json"
+        catalogue = json.loads((tool.ROOT / path).read_bytes())
+        rows = catalogue["delivery_items"]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / path
+            source.parent.mkdir(parents=True)
+            rows.reverse()
+            source.write_bytes(encoded(catalogue))
+            self.assertEqual(tool.delivery_item_ids(root), [r["item_id"] for r in rows])
+
+            rows[0]["quantity"] = [2, 1]
+            source.write_bytes(encoded(catalogue))
+            with self.assertRaisesRegex(ValueError, "TASK_BOARD_DELIVERY_BOUNDS"):
+                tool.delivery_item_ids(root)
+
+            rows[0] = rows[1]
+            source.write_bytes(encoded(catalogue))
+            with self.assertRaisesRegex(ValueError, "TASK_BOARD_DELIVERY_COHORT"):
+                tool.delivery_item_ids(root)
+
+
 class TaskBoardItemProfiles(unittest.TestCase):
     def setUp(self):
         self.overlay = json.loads((tool.ROOT / tool.PATH).read_bytes())

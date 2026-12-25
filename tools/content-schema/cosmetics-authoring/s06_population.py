@@ -20,7 +20,9 @@ STORE = 'rulesets/economy/store/cosmetics.json'
 ITEMS = 'tools/content-schema/native-gameplay/item-cosmetic-actions-native.json'
 REWARDS = 'crates/gameplay/quests/src/quest/reward_callbacks.rs'
 WORLD = 'crates/gameplay/quests/src/quest/world_callbacks.rs'
-TASK_BOARD = 'crates/gameplay/quests/src/quest/task_board_catalogue.rs'
+TASK_BOARD_CATALOGUE = "content/quests/task-board-catalogue.json"
+# The audit identifies the runtime binding, even when its offers come from JSON.
+TASK_BOARD = "crates/gameplay/quests/src/quest/task_board_catalogue.rs"
 CRYSTAL_MOUNTS = ('https://github.com/zimbadev/crystalserver/blob/'
                   '201189f871d23597b82caf88fd611454a2ddefb8/data/XML/mounts.xml')
 CATEGORIES = {
@@ -226,17 +228,15 @@ def acquisition_routes(document):
     add(mounts['oteryn:content.mount.reliable_ram'], 0, 'quest',
         'crates/gameplay/quests/src/quest/targuna_ram.rs', 'Targuna hungry ram use')
 
-    task_board = (ROOT / TASK_BOARD).read_text()
-    for number, kind, look, addon in re.findall(
-        r'id: (\d+),\s*kind: TaskBoardShopKind::(Mount|Outfit),.*?'
-        r'appearance_or_item: (\d+),\s*addon: (\d+),', task_board, re.S
-    ):
-        if kind == 'Mount':
-            add(int(look), 0, 'task_board', TASK_BOARD, number)
-        else:
+    for offer in read(TASK_BOARD_CATALOGUE)["shop_offers"]:
+        number = str(offer["id"])
+        look = offer["appearance_or_item"]
+        if offer["kind"] == "Mount":
+            add(look, 0, "task_board", TASK_BOARD, number)
+        elif offer["kind"] == "Outfit":
             for row in outfits.values():
-                if int(look) in outfit_identity(row):
-                    outfit(row['key'], int(addon), 'task_board', TASK_BOARD, number)
+                if look in outfit_identity(row):
+                    outfit(row["key"], offer["addon"], "task_board", TASK_BOARD, number)
 
     return routes
 
