@@ -132,7 +132,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let quiver = QuiverCopy {
-            entries: Arc::new(read.quiver),
+            entries: Arc::new(copies.after_shots(session, read.quiver.entries)),
             slots: worn
                 .equipment()
                 .items
@@ -140,6 +140,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter(|item| matches!(item.slot, 6 | 10) && weights.is_quiver(&item.definition))
                 .map(|item| item.slot)
                 .collect(),
+            places: Arc::new(read.quiver.places),
         };
         let talisman = read.talisman.map(|read| TalismanCopy {
             snapshot: Arc::new(read.snapshot),

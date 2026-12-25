@@ -1013,64 +1013,78 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let entry = &mut attack.entries[index];
                     entry.state = state_after.clone();
                     entry.next_ordinal = ordinal_after;
-                    // The window owns the attempt from here: dropping this turn parks it in the
-                    // lane. Nobody waits for the payment behind a runtime or spell-state guard.
-                    let mut window = ranged::open_shot_window(&mut pvp_permit, attempt, claim);
-                    due.at("shot_payment");
-                    drop(attack);
-                    drop(objects);
-                    drop(states);
-                    drop(runtime);
-                    let (payment, refused) = crate::durability::observe_checkout_refusal(
-                        self.commit_ranged_shot(&mut window),
-                    )
-                    .await;
-                    *starved |=
-                        refused.is_some() && matches!(payment, ranged::ShotPayment::Refused);
-                    (runtime, states, objects, attack) = self.lock_attack_owners().await;
-                    match payment {
-                        ranged::ShotPayment::Paid => {
-                            let attempt = window.install();
-                            due.at("paid_shot_impact");
-                            let impact = attack.index(actor, session).and_then(|index| {
-                                self.paid_shot_impact(
-                                    &runtime,
-                                    &states,
-                                    room,
-                                    &attack.entries[index],
-                                    &selected,
-                                    &staged,
-                                    &attempt,
-                                    now,
-                                )
-                            });
-                            ranged::settle_shot_cost(
-                                &runtime,
-                                &mut states,
-                                &mut attack,
-                                attempt,
-                                now,
-                            );
-                            let Some(impact) = impact else {
-                                continue;
-                            };
-                            impact
-                        }
-                        ranged::ShotPayment::Refused => {
-                            window.release();
-                            if let Some(index) = attack.index(actor, session) {
-                                attack.entries[index].return_unpaid_swing(
-                                    (&state_before, ordinal_before),
-                                    (&state_after, ordinal_after),
-                                    constants.attack_interval_micros(),
-                                );
-                            }
+                    if self.queue_ranged_shot(&attempt) {
+                        due.at("queued_shot_impact");
+                        drop(claim);
+                        let Some(impact) = ranged::install_queued_shot(
+                            &runtime,
+                            &mut states,
+                            &mut attack,
+                            attempt,
+                        ) else {
                             continue;
-                        }
-                        ranged::ShotPayment::Unknown => {
-                            due.at("shot_payment_unknown");
-                            window.park();
-                            break;
+                        };
+                        impact
+                    } else {
+                        // The window owns the attempt from here: dropping this turn parks it in the
+                        // lane. Nobody waits for the payment behind a runtime or spell-state guard.
+                        let mut window = ranged::open_shot_window(&mut pvp_permit, attempt, claim);
+                        due.at("shot_payment");
+                        drop(attack);
+                        drop(objects);
+                        drop(states);
+                        drop(runtime);
+                        let (payment, refused) = crate::durability::observe_checkout_refusal(
+                            self.commit_ranged_shot(&mut window),
+                        )
+                        .await;
+                        *starved |=
+                            refused.is_some() && matches!(payment, ranged::ShotPayment::Refused);
+                        (runtime, states, objects, attack) = self.lock_attack_owners().await;
+                        match payment {
+                            ranged::ShotPayment::Paid => {
+                                let attempt = window.install();
+                                due.at("paid_shot_impact");
+                                let impact = attack.index(actor, session).and_then(|index| {
+                                    self.paid_shot_impact(
+                                        &runtime,
+                                        &states,
+                                        room,
+                                        &attack.entries[index],
+                                        &selected,
+                                        &staged,
+                                        &attempt,
+                                        now,
+                                    )
+                                });
+                                ranged::settle_shot_cost(
+                                    &runtime,
+                                    &mut states,
+                                    &mut attack,
+                                    attempt,
+                                    now,
+                                );
+                                let Some(impact) = impact else {
+                                    continue;
+                                };
+                                impact
+                            }
+                            ranged::ShotPayment::Refused => {
+                                window.release();
+                                if let Some(index) = attack.index(actor, session) {
+                                    attack.entries[index].return_unpaid_swing(
+                                        (&state_before, ordinal_before),
+                                        (&state_after, ordinal_after),
+                                        constants.attack_interval_micros(),
+                                    );
+                                }
+                                continue;
+                            }
+                            ranged::ShotPayment::Unknown => {
+                                due.at("shot_payment_unknown");
+                                window.park();
+                                break;
+                            }
                         }
                     }
                 };

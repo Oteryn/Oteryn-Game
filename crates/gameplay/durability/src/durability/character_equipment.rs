@@ -185,10 +185,19 @@ impl DurabilityRoot {
             let actual=read_current_equipment_snapshot_in_transaction(&mut tx,&record,&node,&fence,content.loop_content_digest()).await.map_err(|_| DurabilityError::Unavailable)?;
             if actual != expected { return Err(DurabilityError::Unavailable); }
             let world = *fence.runtime_scope.world_id().as_bytes();
-            let entries = read_quiver_entries(&mut tx, &world, &actual, content).await?;
+            let entries = read_quiver_entries(&mut tx, &world, &actual, content).await?.entries;
             super::db::commit_semantic_read(tx,deadline).await?;Ok(entries)
         })).await.map_err(EquipmentError::from)
     }
+}
+
+/// What lies in the worn quivers.
+#[derive(Debug, Clone, Default)]
+pub struct QuiverEntries {
+    /// As [`DurabilityRoot::read_quiver_ammunition`] orders them.
+    pub entries: Vec<EquippedItem>,
+    /// The quiver of each entry and its placement ordinal there.
+    pub places: std::collections::BTreeMap<[u8; 16], ([u8; 16], u64)>,
 }
 
 async fn read_quiver_entries<C: super::item_loop_move::ItemLoopContent>(
@@ -196,8 +205,11 @@ async fn read_quiver_entries<C: super::item_loop_move::ItemLoopContent>(
     world: &[u8; 16],
     equipment: &EquipmentSnapshot,
     content: &C,
-) -> std::result::Result<Vec<EquippedItem>, DurabilityError> {
-    let mut entries = Vec::new();
+) -> std::result::Result<QuiverEntries, DurabilityError> {
+    let QuiverEntries {
+        mut entries,
+        mut places,
+    } = QuiverEntries::default();
     for slot in [10, 6] {
         let Some(quiver) = equipment
             .items
@@ -206,7 +218,7 @@ async fn read_quiver_entries<C: super::item_loop_move::ItemLoopContent>(
         else {
             continue;
         };
-        let rows = sqlx::query("SELECT COALESCE((SELECT t.tier FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id),0)::smallint AS tier,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,i.state_revision::text FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 ORDER BY e.placement_ordinal DESC LIMIT 21 FOR UPDATE OF i")
+        let rows = sqlx::query("SELECT COALESCE((SELECT t.tier FROM game_item_tiers t WHERE t.item_instance_id=i.item_instance_id),0)::smallint AS tier,i.item_instance_id::text,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,i.state_revision::text,e.placement_ordinal::text AS place FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id) WHERE e.parent_item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 ORDER BY e.placement_ordinal DESC LIMIT 21 FOR UPDATE OF i")
             .bind(quiver.item_instance_id.as_slice())
             .bind(world.as_slice())
             .fetch_all(&mut **tx)
@@ -223,6 +235,11 @@ async fn read_quiver_entries<C: super::item_loop_move::ItemLoopContent>(
             if !content.is_ammunition(&definition) {
                 return Err(DurabilityError::InvalidStoredState);
             }
+            let item_instance_id = uuid(row.try_get("item_instance_id")?)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            let place =
+                number(row.try_get("place")?).map_err(|_| DurabilityError::InvalidStoredState)?;
+            places.insert(item_instance_id, (quiver.item_instance_id, place));
             entries.push(EquippedItem {
                 wear: None,
                 slot,
@@ -230,8 +247,7 @@ async fn read_quiver_entries<C: super::item_loop_move::ItemLoopContent>(
                     .ok()
                     .filter(|tier| *tier <= crate::domain::forge::ItemTier::MAX)
                     .ok_or(DurabilityError::InvalidStoredState)?,
-                item_instance_id: uuid(row.try_get("item_instance_id")?)
-                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+                item_instance_id,
                 definition,
                 quantity: u32::try_from(row.try_get::<i64, _>("quantity")?)
                     .map_err(|_| DurabilityError::InvalidStoredState)?,
@@ -240,7 +256,7 @@ async fn read_quiver_entries<C: super::item_loop_move::ItemLoopContent>(
             });
         }
     }
-    Ok(entries)
+    Ok(QuiverEntries { entries, places })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

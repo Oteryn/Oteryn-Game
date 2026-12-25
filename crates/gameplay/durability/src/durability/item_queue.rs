@@ -86,6 +86,9 @@ pub struct QueuedItem {
     pub lane: Option<SpellLane>,
     /// The item that the action puts on the Ground, as everybody sees it from now on.
     pub ground: Option<Arc<LoopGroundItem>>,
+    /// The action changes nothing that the copy of the carried items names, see
+    /// [`QueuedItem::beside_the_carried`].
+    pub beside: bool,
     pub write: Arc<dyn QueuedItemWrite>,
 }
 
@@ -121,8 +124,17 @@ impl QueuedItem {
             touches,
             lane: None,
             ground: None,
+            beside: false,
             write,
         }
+    }
+
+    /// The action changes only items that the copy of the carried items does not name, as what
+    /// lies in a worn quiver. That copy may be read from the store while the action waits.
+    #[must_use]
+    pub const fn beside_the_carried(mut self) -> Self {
+        self.beside = true;
+        self
     }
 
     /// The action moves the equipment revision of its Character as well. The Character stands for

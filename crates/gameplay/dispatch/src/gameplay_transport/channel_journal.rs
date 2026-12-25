@@ -356,6 +356,30 @@ impl ChannelJournal {
             .push_item(item, from, after, Instant::now())
     }
 
+    /// One shot out of the worn quiver, which the copy of the carried items does not name. The
+    /// caller changes its copy of the quiver when this succeeds. [`NotRecorded::Differs`] while a
+    /// command or the server may write the stored items of the session.
+    pub fn record_shot(&self, shot: QueuedItem) -> Result<(), NotRecorded> {
+        self.lock()
+            .ok_or(NotRecorded::Off)?
+            .push_beside(shot, Instant::now())
+    }
+
+    /// A command of `session` is about to read or write stored items. Until
+    /// [`ChannelJournal::end_command`] no shot is recorded, so nothing that this command moves is
+    /// used up under it. Called before the save it waits for.
+    pub fn begin_command(&self, session: GameSessionId) {
+        if let Some(mut list) = self.lock() {
+            list.begin_command(session);
+        }
+    }
+
+    pub fn end_command(&self, session: GameSessionId) {
+        if let Some(mut list) = self.lock() {
+            list.end_command(session);
+        }
+    }
+
     /// One loot that was planned from the carried items and the corpse in `from`, and leaves
     /// `after`. As [`ChannelJournal::record_item`]. [`NotRecorded::Differs`] also when another
     /// player took from the corpse since it was planned.
@@ -555,7 +579,9 @@ impl ChannelJournal {
             });
         };
         let behind = match unsaved {
-            Unsaved::RefuseItems(items) => list.last_touching(&[], items) > 0,
+            Unsaved::RefuseItems(items) | Unsaved::OvertakeAllBut(items) => {
+                list.last_touching(&[], items) > 0
+            }
             Unsaved::RefuseAny => list.has_unsaved_items(session),
             Unsaved::Overtake => false,
         };
@@ -565,7 +591,7 @@ impl ChannelJournal {
             self.wake.notify_one();
             return None;
         }
-        let alone = !matches!(unsaved, Unsaved::Overtake);
+        let alone = !matches!(unsaved, Unsaved::Overtake | Unsaved::OvertakeAllBut(_));
         Some(CarriedWrite {
             journal: self,
             write: Some(list.begin_carried_write(session, alone)),
@@ -777,6 +803,8 @@ pub enum Unsaved<'a> {
     /// Write in any case, while the player goes on from memory. Only for items that no action in
     /// memory touches, or when the unsaved actions were saved just before.
     Overtake,
+    /// As [`Self::Overtake`], but write nothing while an action on one of these items is unsaved.
+    OvertakeAllBut(&'a [[u8; 16]]),
 }
 
 /// A writer of the server changes carried items while this lives. See

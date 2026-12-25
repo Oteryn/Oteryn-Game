@@ -13,6 +13,9 @@ use crate::durability::spell_items_abi::{QualifiedItemDefinition, SpellFieldClas
 use crate::foundation::{ChannelId, CommandId, CommandRef, ConnectionGeneration, WorldId};
 use oteryn_protocol_oteryn::guild_emblem::Emblem;
 
+#[path = "shots_tests.rs"]
+mod shots_tests;
+
 const OCCURRENCE: [u8; 16] = [3; 16];
 const ITEM: [u8; 16] = [4; 16];
 
@@ -634,6 +637,7 @@ fn arm(copies: &OwnerCopies, note: Note, quantity: u32) {
         QuiverCopy {
             entries: Arc::new(vec![arrows(quantity, 5)]),
             slots: vec![QUIVER_SLOT],
+            places: Arc::new([(ARROWS, ([8; 16], 1))].into()),
         },
         Some(TalismanCopy {
             snapshot: Arc::default(),

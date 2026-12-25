@@ -109,12 +109,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let _ = resume.await;
             }
             let spent = spent_ammunition(&request);
-            // No action in memory touches a quiver or a worn weapon.
-            let writing = self.states.server_item_write(
+            let taken: Vec<_> = spent.iter().map(|spent| spent.item_instance_id).collect();
+            // An earlier shot of this stack may not be saved yet. The next swing pays instead.
+            let Some(writing) = self.states.server_item_write(
                 session,
                 super::super::owner_copy::Part::Worn,
-                super::super::channel_journal::Unsaved::Overtake,
-            );
+                super::super::channel_journal::Unsaved::OvertakeAllBut(&taken),
+            ) else {
+                return ShotPayment::Refused;
+            };
             let passes = crate::durability::track_holder_use(async {
                 let result = self
                     .root
@@ -146,7 +149,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }) {
                         return ShotPayment::Unknown;
                     }
-                    if let (Some(spent), Some(writing)) = (&spent, writing) {
+                    if let Some(spent) = &spent {
                         writing.ammunition_spent(spent);
                         // The client's arrow count follows with the live inventory projection.
                         self.states.tutorial_sessions.inventory_changed(session);
@@ -155,9 +158,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(_) if window.commit_called() => ShotPayment::Unknown,
                 Err(_) if refused.is_some() => {
-                    if let Some(writing) = writing {
-                        writing.never_ran();
-                    }
+                    writing.never_ran();
                     ShotPayment::Refused
                 }
                 Err(_) => ShotPayment::Refused,
@@ -320,6 +321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             area,
             candidates,
             projectile,
+            facts: native_combat_cast::ground_in_memory(runtime, states, room),
         })
     }
 
@@ -374,6 +376,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (Vec::new(), ShotImpact::Ordinary),
             );
         }
+        let unit = held.and_then(|fence| self.unit_in_memory(room, content, staged, &fence));
+        if let Some(fence) = held
+            && let Some(decided) = self
+                .decide_shot_from_memory(
+                    room,
+                    content,
+                    (actor, selected),
+                    staged,
+                    &fence,
+                    unit.as_ref(),
+                )
+                .await
+        {
+            return pending_shot(content, (actor, session), selected, staged, fence, decided?);
+        }
         let fence = match held {
             Some(fence) => fence,
             None => {
@@ -387,7 +404,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::gameplay_transport::item_fence_of(current)?
             }
         };
-        let root = GameplayDecisionRoot::from_bytes(content.source_digest());
         let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
@@ -399,17 +415,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None
             }
         })?;
-        let mut context = (self, permit, room, content, staged);
+        let mut context = (self, permit, room, content, staged, selected);
         let equipment = ranged.equipment.clone();
         let command = selected.swing.lineage;
-        let ordinal = selected.ordinal;
         let decided = pass
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     use crate::durability::DurabilityError;
                     use crate::durability::character_equipment as equipment_owner;
                     use crate::durability::native_world_items::QualifiedItemDefinition;
-                    let (owner, permit, room, content, staged) = context;
+                    let (owner, permit, room, content, staged, selected) = context;
                     let mut tx = items::begin_spell_owner_transaction(holder, deadline).await?;
                     let authority = items::assert_spell_item_authority_in_transaction(
                         &mut tx,
@@ -436,113 +451,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if !same_equipment(&actual, &equipment) {
                         return Err(DurabilityError::Unavailable);
                     }
-                    use oteryn_gameplay_durability::durability::native_world_read::source_sight_steps;
-                    for (cell, exempt) in source_sight_steps(from, to)
-                        .map_err(|_| DurabilityError::Unavailable)?
-                    {
-                        if !exempt
-                            && staged.tile(&mut tx, &authority, room, cell).await?
-                                .is_none_or(|(tile, _)| tile.projectile)
-                        {
-                            return Err(DurabilityError::Unavailable);
-                        }
+                    let mut reads = ShotReads::Stored {
+                        tx: &mut tx,
+                        authority: &authority,
+                    };
+                    if !staged.reaches(&mut reads, room).await? {
+                        return Err(DurabilityError::Unavailable);
                     }
-                    let impact = if let Some((arrow, hit)) = staged.area {
-                        if arrow == ScriptedArrow::Burst
-                            && crate::durability::pvp_live::read_expert_pvp_context_in_transaction(
-                                &mut tx, owner.root, &authority,
-                            )
-                            .await
-                            .map_err(|_| DurabilityError::Unavailable)?
-                            .1
-                        {
-                            // weapons.cpp:327,391: a false onUseWeapon still spends one.
-                            ShotImpact::Refused
-                        } else {
-                            let center = if hit
-                                || from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) <= 1
-                            {
-                                to
-                            } else {
-                                let mut landings = Vec::new();
-                                for (dx, dy) in MISS_OFFSETS {
-                                    let (Some(x), Some(y)) =
-                                        (to.x.checked_add(dx), to.y.checked_add(dy))
-                                    else {
-                                        continue;
-                                    };
-                                    let candidate = MovementLocalPosition { x, y, ..to };
-                                    let tile =
-                                        staged.tile(&mut tx, &authority, room, candidate).await?;
-                                    if missile_can_land(tile) {
-                                        landings.push(candidate);
-                                    }
-                                }
-                                if landings.is_empty() {
-                                    to
-                                } else {
-                                    let pick = swing_draw(
-                                        &root,
-                                        actor,
-                                        command,
-                                        ordinal,
-                                        b"miss-tile",
-                                        "attack.miss-tile",
-                                        0,
-                                        landings.len() as i64 - 1,
-                                    )
-                                    .and_then(|index| usize::try_from(index).ok())
-                                    .ok_or(DurabilityError::Unavailable)?;
-                                    landings[pick]
-                                }
-                            };
-                            // Crystal AreaCombat::getList evaluates sight from the cell
-                            // immediately toward the caster from the impact center.
-                            let (dx, dy) = (from.x - center.x, from.y - center.y);
-                            let sight_origin = MovementLocalPosition {
-                                x: center.x + if dx.abs() >= dy.abs() { dx.signum() } else { 0 },
-                                y: center.y + if dy.abs() >= dx.abs() { dy.signum() } else { 0 },
-                                ..center
-                            };
-                            let mut targets = Vec::new();
-                            'targets: for &(actor, at) in &staged.candidates {
-                                if center.x.abs_diff(at.x).max(center.y.abs_diff(at.y))
-                                    > arrow.radius()
-                                    || !arrow.affects(center, at)
-                                {
-                                    continue;
-                                }
-                                let Some((tile, _)) =
-                                    staged.tile(&mut tx, &authority, room, at).await?
-                                else {
-                                    continue;
-                                };
-                                if !tile.present
-                                    || tile.projectile
-                                    || tile.protection
-                                    || tile.floor_change
-                                {
-                                    continue;
-                                }
-                                for (step, exempt) in source_sight_steps(sight_origin, at)
-                                    .map_err(|_| DurabilityError::Unavailable)?
-                                {
-                                    if !exempt
-                                        && staged.tile(&mut tx, &authority, room, step).await?
-                                            .is_none_or(|(tile, _)| tile.projectile)
-                                    {
-                                        continue 'targets;
-                                    }
-                                }
-                                targets.push(actor);
-                            }
-                            ShotImpact::Area(targets)
-                        }
+                    let skulled = matches!(staged.area, Some((ScriptedArrow::Burst, _)))
+                        && crate::durability::pvp_live::read_expert_pvp_context_in_transaction(
+                            &mut tx, owner.root, &authority,
+                        )
+                        .await
+                        .map_err(|_| DurabilityError::Unavailable)?
+                        .1;
+                    let impact = if skulled {
+                        // weapons.cpp:327,391: a false onUseWeapon still spends one.
+                        ShotImpact::Refused
                     } else {
-                        ShotImpact::Ordinary
+                        let mut reads = ShotReads::Stored {
+                            tx: &mut tx,
+                            authority: &authority,
+                        };
+                        staged
+                            .strikes(&mut reads, room, content, actor, selected)
+                            .await?
                     };
                     let mut operations = Vec::new();
-                    if let Some(projectile) = &staged.projectile {
+                    if let Some(unit) = unit {
+                        operations.push(SpellItemOperation::ConsumeInventory(unit));
+                    } else if let Some(projectile) = &staged.projectile {
                         let policy = content
                             .item_policy(
                                 &projectile.definition.production_key,
@@ -741,7 +679,7 @@ fn pending_shot(
     selected: &SelectedSwing,
     staged: &StagedShot,
     fence: CurrentCharacterItemFence,
-    (operations, impact): (Vec<SpellItemOperation>, ShotImpact),
+    (operations, impact): DecidedShot,
 ) -> Option<PendingShot> {
     Some(PendingShot {
         actor,

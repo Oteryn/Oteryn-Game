@@ -229,6 +229,7 @@ fn item(number: u8, actor: u8, touches: &[u8]) -> QueuedItem {
         keys: touches.iter().map(|seed| id(*seed)).collect(),
         lane: None,
         ground: None,
+        beside: false,
         write: Arc::new(NoStatements),
     }
 }
@@ -1534,6 +1535,71 @@ async fn carried_items_are_read_only_when_nothing_is_unsaved() {
         );
     })
     .await;
+}
+
+/// A shot changes nothing that the copy of the carried items names, so the copy stays and is read
+/// again before the shot is saved. The shot is still an unsaved action for every writer.
+#[tokio::test(start_paused = true)]
+async fn a_shot_stands_beside_the_carried_items() {
+    let (journal, store, owner) = (journal(), Store::default(), Owner::default());
+    let own = session(A).game_session;
+    let shot = |number| item(number, A, &[70, 71]).beside_the_carried();
+    load(&journal, A);
+    let before = journal.carried(session(A)).expect("loaded");
+    assert_eq!(
+        journal.record_shot(item(1, A, &[70, 71])),
+        Err(NotRecorded::Differs),
+        "another action needs the copy"
+    );
+    journal.record_shot(shot(1)).expect("first");
+    journal.record_shot(shot(2)).expect("second");
+    let after = journal.carried(session(A)).expect("still known");
+    assert!(Arc::ptr_eq(&before, &after));
+    journal.forget_carried(session(A).character);
+    load(&journal, A);
+
+    assert!(journal.write_carried(own, Unsaved::RefuseAny).is_none());
+    assert!(
+        journal
+            .write_carried(own, Unsaved::OvertakeAllBut(&[id(70)]))
+            .is_none(),
+        "the stack of the shots"
+    );
+    let other = journal.write_carried(own, Unsaved::OvertakeAllBut(&[id(72)]));
+    assert!(other.is_some(), "another stack");
+    assert_eq!(
+        journal.record_shot(shot(3)),
+        Err(NotRecorded::Differs),
+        "the server writes"
+    );
+    drop(other);
+    load(&journal, A);
+    act(&journal, 4, A, &[50]).expect("a potion after it");
+    assert!(
+        journal.begin_carried_read(session(A)).is_none(),
+        "the potion is in the copy alone"
+    );
+    beside(&journal, &store, &owner, async {
+        assert!(journal.items_saved(&[session(A)], &[], soon()).await);
+    })
+    .await;
+    assert_eq!(store.with(|durable| durable.items.len()), 3);
+}
+
+/// Between the save that a stored command waits for and its end no shot is recorded: the command
+/// may move the quiver.
+#[tokio::test(start_paused = true)]
+async fn no_shot_comes_under_a_stored_command() {
+    let journal = journal();
+    let own = session(A).game_session;
+    let shot = |number, actor| item(number, actor, &[70 + actor]).beside_the_carried();
+    journal.begin_command(own);
+    assert_eq!(journal.record_shot(shot(1, A)), Err(NotRecorded::Differs));
+    journal.record_shot(shot(2, B)).expect("B gave no command");
+    journal.end_command(own);
+    journal
+        .record_shot(shot(1, A))
+        .expect("the command is over");
 }
 
 /// A clock of the server writes what the player carries. It never overtakes an action that the

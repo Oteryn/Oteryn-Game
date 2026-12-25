@@ -1895,7 +1895,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return;
             };
-            entries
+            copies.after_shots(session, entries)
         } else {
             Vec::new()
         };

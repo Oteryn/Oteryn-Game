@@ -26,7 +26,7 @@ const WAND: &str = "oteryn:item.tibia.i25760";
 const RAT_HEALTH: i64 = 1_000_000;
 
 #[derive(Clone, Copy)]
-enum Case {
+pub(super) enum Case {
     Melee,
     Quiver,
     Crowded,
@@ -34,11 +34,11 @@ enum Case {
 }
 
 #[derive(Clone, Copy)]
-struct Fight {
-    actor: ExactActorRef,
-    session: GameSessionId,
-    rat: ExactActorRef,
-    fence: CurrentCharacterItemFence,
+pub(super) struct Fight {
+    pub(super) actor: ExactActorRef,
+    pub(super) session: GameSessionId,
+    pub(super) rat: ExactActorRef,
+    pub(super) fence: CurrentCharacterItemFence,
 }
 
 type Owner<'a, 'f, 's> = ComposedFreshAdmission<'a, 'f, 's>;
@@ -147,7 +147,7 @@ fn scenario(case: Case) -> TestResult {
 }
 
 /// Test-only custody: the sword in the backpack, or the ranged weapon worn.
-async fn seed_items(h: &Harness, case: Case) -> TestResult {
+pub(super) async fn seed_items(h: &Harness, case: Case) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -211,7 +211,7 @@ async fn prove(owner: &Owner<'_, '_, '_>) -> TestResult {
 
 /// One swing three seconds after the last one, with full vitals: the root passes of the weapon
 /// refresh and of the swing itself.
-async fn swing(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult<(u64, u64)> {
+pub(super) async fn swing(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult<(u64, u64)> {
     owner.clock_origin -= Duration::from_secs(3);
     {
         let runtime = owner.runtime.lock().await;
@@ -227,7 +227,7 @@ async fn swing(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult<(u64, 
     Ok((read, swung))
 }
 
-async fn health(owner: &Owner<'_, '_, '_>, fight: Fight) -> TestResult<u64> {
+pub(super) async fn health(owner: &Owner<'_, '_, '_>, fight: Fight) -> TestResult<u64> {
     owner
         .runtime
         .lock()
@@ -237,7 +237,7 @@ async fn health(owner: &Owner<'_, '_, '_>, fight: Fight) -> TestResult<u64> {
 }
 
 /// Without a proof every swing reads; the first proven swing fills the copies.
-async fn cold(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
+pub(super) async fn cold(owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestResult {
     let (read, swung) = swing(owner, fight).await?;
     assert!(read + swung > 0, "an unproven swing reads");
     assert!(owner.states.owner_copies.swing(fight.session).is_none());
@@ -514,7 +514,7 @@ async fn wand(h: &Harness, owner: &mut Owner<'_, '_, '_>, fight: Fight) -> TestR
     warm(owner, fight).await
 }
 
-async fn stored_arrows(h: &Harness) -> TestResult<i64> {
+pub(super) async fn stored_arrows(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
     )
@@ -524,7 +524,7 @@ async fn stored_arrows(h: &Harness) -> TestResult<i64> {
 }
 
 /// The stored count and revision of the second stack of the same arrow.
-async fn second_stack(h: &Harness) -> TestResult<(i64, String)> {
+pub(super) async fn second_stack(h: &Harness) -> TestResult<(i64, String)> {
     Ok(sqlx::query_as(
         "SELECT quantity,state_revision::text FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
     )
@@ -534,7 +534,7 @@ async fn second_stack(h: &Harness) -> TestResult<(i64, String)> {
 }
 
 /// The arrows of the first stack in the quiver copy, absent while no usable copy is held.
-fn copied_arrows(owner: &Owner<'_, '_, '_>, session: GameSessionId) -> Option<i64> {
+pub(super) fn copied_arrows(owner: &Owner<'_, '_, '_>, session: GameSessionId) -> Option<i64> {
     let copy = owner.states.owner_copies.swing(session)?;
     let quiver: &[EquippedItem] = &copy.quiver;
     quiver

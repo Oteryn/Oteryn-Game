@@ -47,6 +47,7 @@ mod direct_companion;
 mod kept_reads;
 mod memory_authority;
 mod operator_spawn;
+mod queued;
 mod soul_war_caster;
 pub use direct_companion::{
     CommittedDirectCompanionAcquisition, DirectCompanionAcquisitionSource, DirectCompanionSource,
@@ -59,6 +60,7 @@ pub use kept_reads::{
     MissingReads, keep_soul_war_caster_taints_in_transaction, keep_world_party_in_transaction,
 };
 pub use operator_spawn::empty_operator_spawn_tiles;
+pub use queued::QueuedShot;
 pub use soul_war_caster::read_current_soul_war_caster_taints_in_transaction;
 
 /// Read immutable source attribution only for an exact current live Ground item.

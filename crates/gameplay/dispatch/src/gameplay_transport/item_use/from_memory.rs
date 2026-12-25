@@ -302,9 +302,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then_some(stored)
     }
 
-    /// Before an owner reads or writes stored items of this session: everything the player was
-    /// shown is saved, and the copy goes, because the owner may change what it holds.
+    /// Before a command reads or writes stored items of this session: everything the player was
+    /// shown is saved, and the copy goes, because the owner may change what it holds. From here to
+    /// the end of the command its shots are paid by transaction.
     pub(in crate::gameplay_transport) async fn save_before_stored_items(
+        &self,
+        fence: &CurrentCharacterItemFence,
+    ) -> StoredItems {
+        // First the gate, then the save: no shot comes between the two.
+        if let Some((journal, session)) = self.journal_of(fence) {
+            journal.begin_command(session.game_session);
+        }
+        let stored = self.save_before_a_stored_read(fence).await;
+        if matches!(stored, StoredItems::Saved) {
+            self.states.owner_copies.shots_saved(fence.game_session_id);
+        }
+        stored
+    }
+
+    /// As [`Self::save_before_stored_items`] for an owner that writes nothing.
+    pub(in crate::gameplay_transport) async fn save_before_a_stored_read(
         &self,
         fence: &CurrentCharacterItemFence,
     ) -> StoredItems {
@@ -810,9 +827,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((journal, session)) = self.journal_of(fence) else {
             return Remembered::Stored;
         };
+        // The copy of the carried items names nothing in a worn quiver.
+        let quiver = || {
+            self.states
+                .owner_copies
+                .worn_quiver(session.game_session, container)
+        };
         if let Some(found) = journal
             .carried(session)
             .and_then(|copy| container_of(&copy, container))
+            .or_else(quiver)
         {
             return Remembered::Known(found);
         }

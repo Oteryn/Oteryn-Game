@@ -151,6 +151,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn drop_owner_copies(&self, session: GameSessionId) {
+        if let Some(journal) = self.states.journal.get() {
+            journal.end_command(session);
+        }
         self.states.owner_copies.after_command(session);
     }
 
@@ -1292,7 +1295,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         view: &item_view::SessionItemView,
     ) -> Option<item_view::InventoryItems> {
         // A resumed session may have actions that are not saved yet.
-        if self.before_stored_items(admitted).await == item_use::from_memory::StoredItems::Behind {
+        if !self.save_drops_near(admitted.game_session_id).await {
+            return None;
+        }
+        if let Some(fence) = admitted.item_fence
+            && self.save_before_a_stored_read(&fence).await
+                == item_use::from_memory::StoredItems::Behind
+        {
             return None;
         }
         item_ref_admission::observe_join_inventory(self, actor, admitted, view).await

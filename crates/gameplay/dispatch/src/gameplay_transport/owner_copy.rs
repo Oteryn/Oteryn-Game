@@ -125,6 +125,8 @@ pub(super) struct QuiverCopy {
     pub(super) entries: Arc<Vec<EquippedItem>>,
     /// The slots that hold a quiver. Another container there is not read.
     pub(super) slots: Vec<u8>,
+    /// The quiver of each entry and its placement ordinal there. May name entries that are gone.
+    pub(super) places: Arc<std::collections::BTreeMap<[u8; 16], ([u8; 16], u64)>>,
 }
 
 impl QuiverCopy {
@@ -157,6 +159,7 @@ impl QuiverCopy {
         Some(Self {
             entries: Arc::new(entries),
             slots: self.slots.clone(),
+            places: Arc::clone(&self.places),
         })
     }
 }
@@ -239,6 +242,8 @@ struct Entry {
     gear: Option<Gear>,
     worn: Option<Worn>,
     quiver: Option<QuiverCopy>,
+    /// Shots whose use is not saved yet. A dropped copy leaves them.
+    shots: shots::UnsavedShots,
     /// The stamp of the stored tracks; `states.proficiencies` holds their live values.
     proficiency: Option<String>,
     talisman: Option<TalismanCopy>,
@@ -262,6 +267,7 @@ impl Entry {
             gear: None,
             worn: None,
             quiver: None,
+            shots: shots::UnsavedShots::default(),
             proficiency: None,
             talisman: None,
             discovery: None,
@@ -466,7 +472,8 @@ impl Drop for Writing<'_> {
     }
 }
 
-/// A leaf lock, never held across an await.
+/// A leaf lock, never held across an await. Only the list of the Channel is locked under it, by
+/// [`OwnerCopies::shoot`].
 #[derive(Default)]
 pub(super) struct OwnerCopies(Mutex<Copies>);
 
@@ -921,6 +928,11 @@ fn compare(
     } else {
         0
     };
+    // Memory is ahead of the store by the shots that are not saved.
+    let quiver = entry.shots.settled_stamps(&found.quiver);
+    if found.identity == entry.identity {
+        entry.shots.forget_saved(&found.quiver, started);
+    }
     // The stamps of the last swing read are older than this snapshot, so another value is a
     // change, also while commands keep dropping the copies themselves.
     let changed = entry
@@ -931,7 +943,7 @@ fn compare(
             if found.worn.as_deref() != Some(gear.worn.as_str()) {
                 Some(Part::Worn)
             } else {
-                (!gear.quiver.matches(&found.quiver)).then_some(Part::Quiver)
+                (!gear.quiver.matches(&quiver)).then_some(Part::Quiver)
             }
         });
     if let Some(part) = changed {
@@ -975,7 +987,7 @@ fn compare(
             entry
                 .quiver
                 .as_ref()
-                .is_some_and(|copy| !copy.matches(&found.quiver)),
+                .is_some_and(|copy| !copy.matches(&quiver)),
             Part::Quiver,
         ),
         (
@@ -1095,6 +1107,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+#[path = "owner_copy/shots.rs"]
+mod shots;
 #[path = "owner_copy/timer_facts.rs"]
 mod timer_facts;
 

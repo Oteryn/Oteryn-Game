@@ -20,6 +20,7 @@ use super::super::super::ComposedFreshAdmission;
 use super::super::{SpellCastOutcome, observe_vitals};
 use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::monster_turn_facts::MonsterTurnFacts;
 use crate::durability::spell_items_abi::{InventoryCustody, SpellItemOperation};
 use crate::gameplay_transport::attack::ChannelAttackStates;
 use crate::gameplay_transport::composed_admission::current_item_actor;
@@ -30,10 +31,27 @@ use crate::gameplay_transport::spell_access_facts::{
     CurrentSpellAccessOwner, qualify_owned_cast_read,
 };
 use crate::gameplay_transport::task_board::bounty_talisman;
+use std::sync::Arc;
 
 /// A cast is not decided from a copy of the Ground older than this. The copy is read again at
 /// least once per second while players are here.
 const GROUND_FOR: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The copy of the Ground, the parties and the taints that a cast or a shot may decide from.
+pub(in crate::gameplay_transport) fn ground_in_memory(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+) -> Option<Arc<MonsterTurnFacts>> {
+    if !reads_memory(states, room) {
+        return None;
+    }
+    states
+        .native_profile_pass
+        .turn_facts()
+        .filter(|facts| facts.matches(runtime) && !facts.database_required())
+        .filter(|facts| facts.age() <= GROUND_FOR)
+}
 
 /// The guards of a cast, in lock order.
 pub(in crate::gameplay_transport) type CastGuards<'a> = (
@@ -402,14 +420,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let active = self.active_generation?;
         let content = active.native_gameplay()?;
         let room = self.rooms().gate_native_combat_cast()?;
-        if !reads_memory(states, room) {
-            return None;
-        }
-        let facts = states
-            .native_profile_pass
-            .turn_facts()
-            .filter(|facts| facts.matches(runtime) && !facts.database_required())
-            .filter(|facts| facts.age() <= GROUND_FOR)?;
+        let facts = ground_in_memory(runtime, states, room)?;
         let map = PreparedProjectileMap::new(room, runtime, objects).ok()?;
         let mut reads = CastReads::kept(&facts, map);
         // A hit that counts for a raid quest is prepared with the database cast.

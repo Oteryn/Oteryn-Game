@@ -86,7 +86,9 @@ pub(in crate::gameplay_transport) use cast_reads::CastReads;
 use cast_reads::{cast_tile, projectile_tile};
 #[path = "native_combat_cast/from_memory.rs"]
 mod from_memory;
-pub(in crate::gameplay_transport) use from_memory::{CarriedRune, casts_from_the_bag};
+pub(in crate::gameplay_transport) use from_memory::{
+    CarriedRune, casts_from_the_bag, ground_in_memory,
+};
 use oteryn_gameplay_spell_rules::dispatch_plans::geometry as cast_plans;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Transaction};
@@ -2135,7 +2137,7 @@ pub(in crate::gameplay_transport) async fn read_tile(
 }
 
 /// A position the map does not hold.
-const OUTSIDE_MAP: TileFlags = TileFlags {
+pub(in crate::gameplay_transport) const OUTSIDE_MAP: TileFlags = TileFlags {
     projectile: false,
     solid: false,
     floor_change: false,
@@ -2215,7 +2217,7 @@ pub(in crate::gameplay_transport) async fn read_projectile_tile(
 }
 
 /// The flags of a tile, and whether its static map fact alone blocks.
-fn tile_flags(facts: CombatTileFacts) -> (TileFlags, bool) {
+pub(in crate::gameplay_transport) fn tile_flags(facts: CombatTileFacts) -> (TileFlags, bool) {
     (
         TileFlags {
             projectile: facts.blocks_projectile,
