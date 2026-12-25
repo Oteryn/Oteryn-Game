@@ -258,32 +258,57 @@ async fn serve_until(client: &mut DevClientSession, until: Instant) -> TestResul
     Ok(())
 }
 
-/// Cast one strike of the pair and require an accepted cast that debits its 60 mana. Regeneration
-/// between the two readings can only make the debit look smaller.
+/// Cast one strike of the pair and require an accepted cast that debits its exact mana cost. The
+/// debit is read against the last vitals frame before the cast, because natural regeneration
+/// raises the same pool while the command is in flight.
 async fn paid_strike(
     client: &mut DevClientSession,
     spell: NonZeroU32,
-    words: &str,
+    cost: u32,
 ) -> TestResult<CastOutcome> {
-    let before = mana(client)?;
+    client.take_events();
+    let start = mana(client)?;
     let outcome = cast(client, spell).await?;
-    let after = mana(client)?;
-    if outcome.status != CommandStatus::Accepted
-        || outcome.disposition != SpellCastDisposition::Cast
-        || outcome.actor_vitals_delta.is_none()
-        || !before
-            .checked_sub(after)
-            .is_some_and(|spent| (1..=60).contains(&spent))
-    {
-        return Err(format!("secondary-group: {words} expected Cast and a 60 mana debit, reply={outcome:?} mana={before}->{after}").into());
+    let events = client.take_events();
+    let update = outcome
+        .actor_vitals_delta
+        .as_ref()
+        .filter(|_| {
+            outcome.status == CommandStatus::Accepted
+                && outcome.disposition == SpellCastDisposition::Cast
+        })
+        .ok_or_else(|| {
+            format!("secondary-group: strike {spell} expected Cast, reply={outcome:?}")
+        })?;
+    let mut before = start;
+    for event in &events {
+        if let oteryn_dev_client::SessionEvent::ActorVitals(frame) = event
+            && frame.server_sequence < update.server_sequence
+        {
+            if frame.value.mana < before {
+                return Err(
+                    format!("secondary-group: mana fell before the strike {frame:?}").into(),
+                );
+            }
+            before = frame.value.mana;
+        }
+    }
+    if before.checked_sub(cost) != Some(update.value.mana) {
+        return Err(format!(
+            "secondary-group: strike {spell} expected a {cost} mana debit, mana={start}->{before}->{}",
+            update.value.mana
+        )
+        .into());
     }
     Ok(outcome)
 }
 
 /// Release the prepared Character for the next row. A combat lock names its remaining time, at
-/// most 60 s; the caller bounds the whole leg.
+/// most 60 s.
 async fn release_sorcerer(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::logout::LogoutResult;
+    let deadline = Instant::now() + Duration::from_secs(65);
+    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     loop {
         let wait = match client.session_mut().logout().await?.result {
             Some(LogoutResult::Accepted) => return Ok(()),
@@ -291,7 +316,11 @@ async fn release_sorcerer(client: &mut DevClientSession) -> TestResult {
             Some(LogoutResult::Busy) => 250,
             None => return Err("secondary-group: LOGOUT refused after the strikes".into()),
         };
-        serve_until(client, Instant::now() + Duration::from_millis(wait)).await?;
+        let retry = Instant::now() + Duration::from_millis(wait);
+        if retry >= deadline {
+            return Err("secondary-group: LOGOUT refused for longer than a combat lock".into());
+        }
+        serve_until(client, retry).await?;
     }
 }
 
@@ -328,17 +357,21 @@ async fn secondary_group(
         .ok_or("secondary-group: no served actor spell catalogue")?;
     let catalogue = wire::decode_catalog(&snapshot.payload)
         .map_err(|error| format!("secondary-group: malformed actor spell catalogue {error:?}"))?;
-    for spell in [trigger, peer] {
-        if !catalogue
+    let cost = |spell: NonZeroU32| {
+        catalogue
             .iter()
-            .any(|entry| entry.cast_index == spell.get() && entry.available)
-        {
-            return Err(format!(
-                "secondary-group: the premium level-100 Sorcerer is not offered spell {spell}"
-            )
-            .into());
-        }
-    }
+            .find(|entry| {
+                entry.cast_index == spell.get()
+                    && entry.available
+                    && !entry.mana_percent
+                    && entry.mana > 0
+            })
+            .map(|entry| entry.mana)
+            .ok_or_else(|| {
+                format!("secondary-group: the premium level-100 Sorcerer is not offered {spell}")
+            })
+    };
+    let (trigger_cost, peer_cost) = (cost(trigger)?, cost(peer)?);
 
     // Both strikes are aggressive, so they need a tile outside the protection zone.
     let from = tile(client.world_spatial().actor_position)?;
@@ -362,11 +395,14 @@ async fn secondary_group(
     serve_until(&mut client, Instant::now() + zone_exit).await?;
 
     let sent = Instant::now();
-    paid_strike(&mut client, trigger, SECONDARY_TRIGGER).await?;
+    paid_strike(&mut client, trigger, trigger_cost).await?;
     let received = Instant::now();
     // The server cast between send and receipt: use the latest end of the attack group and the
     // earliest end of the special group. The peer's own cooldown has not started.
     serve_until(&mut client, received + attack).await?;
+    if Instant::now() < received + attack {
+        return Err("secondary-group: the attack group may still refuse the peer".into());
+    }
     let before = mana(&client)?;
     let refused = cast(&mut client, peer)
         .await
@@ -375,11 +411,12 @@ async fn secondary_group(
         return Err("secondary-group: the refusal came after the special group could end".into());
     }
     let after = mana(&client)?;
+    // Regeneration may raise the pool during the refusal; only a debit lowers it.
     if after < before {
         return Err(format!("secondary-group: refused cast spent mana {before}->{after}").into());
     }
     serve_until(&mut client, received + special).await?;
-    let cast_again = paid_strike(&mut client, peer, SECONDARY_PEER).await?;
+    let cast_again = paid_strike(&mut client, peer, peer_cost).await?;
     release_sorcerer(&mut client).await?;
     Ok((refused, cast_again))
 }
