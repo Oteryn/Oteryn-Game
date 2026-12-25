@@ -982,12 +982,16 @@ def apply_trade_source(package_root, rows, reference, counts):
 
 def apply_admissions(item_records, root, *, rows=None):
     """Replay verified client semantics during legacy-to-tree generation."""
+    import mortal_mace_admission
+
+    correction = mortal_mace_admission.load(root)
     rows = load_capture(root) if rows is None else rows
     weights = capture_weights(rows)
     for definition in item_records:
         apply_weight(definition, weights)
         if row := rows.get(item_id(definition["identity"])):
             apply_stats(definition, row["basic"], Counter())
+            mortal_mace_admission.apply(definition, row, correction)
 
 
 def materialize_trades(root, records):
