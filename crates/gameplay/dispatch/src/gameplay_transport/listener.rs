@@ -1,8 +1,23 @@
 use super::*;
 use tokio::io::AsyncWriteExt;
 
-async fn shutdown_tls(stream: &mut tokio_rustls::server::TlsStream<TcpStream>) {
-    let _ = tokio::time::timeout(Duration::from_millis(250), stream.shutdown()).await;
+/// Sends what is queued and then the end of the TLS session. False when the peer did not take
+/// it in time.
+async fn shutdown_tls(stream: &mut IoStream) -> bool {
+    tokio::time::timeout(Duration::from_millis(250), stream.shutdown())
+        .await
+        .is_ok()
+}
+
+/// Ends the socket of a connection before its place in the listener is free, and with it the
+/// task that owns the socket.
+async fn end_socket(stream: IoStream, socket: Option<IoTask>, in_time: bool) {
+    drop(stream);
+    match socket {
+        Some(socket) if in_time => socket.closed().await,
+        Some(socket) => socket.abandon().await,
+        None => {}
+    }
 }
 use oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1;
 use std::{
@@ -12,7 +27,9 @@ use std::{
 };
 use tokio::sync::watch;
 
+mod io_task;
 mod wakes;
+use io_task::{IoStream, IoTask};
 use wakes::{Tracked, Wakes};
 
 type LossKey = (GameSessionId, u64);
@@ -523,16 +540,23 @@ where
     let entry_started = tokio::time::Instant::now();
     let entry_step = std::sync::atomic::AtomicU8::new(0);
     let handshake_expired = std::sync::atomic::AtomicBool::new(false);
+    let mut socket = None;
     let entry = async {
         let unit = units.acquire().await.ok()?;
         entry_step.store(1, std::sync::atomic::Ordering::Relaxed);
+        // From here the socket and its TLS session belong to a task on the workers. This future
+        // reads and writes only the bounded memory between them.
+        let (mut stream, task) = io_task::spawn(
+            tcp_tls::accept_tls(stream, tls.clone()),
+            trace.map(format_connection_trace),
+        );
+        socket = Some(task);
         // A silent peer must not keep the unit from others for the whole entry deadline.
-        let handshake = tcp_tls::accept_tls(stream, tls.clone());
-        let Ok(accepted) = tokio::time::timeout(handshake_deadline, handshake).await else {
+        let Ok(accepted) = tokio::time::timeout(handshake_deadline, stream.opened()).await else {
             handshake_expired.store(true, std::sync::atomic::Ordering::Relaxed);
             return None;
         };
-        let mut stream = accepted.ok()?;
+        accepted.ok()?;
         entry_step.store(2, std::sync::atomic::Ordering::Relaxed);
         // A peer may connect ahead and speak later. It waits without a unit until the entry
         // deadline; only a large frame takes one again, before its buffer is allocated.
@@ -592,6 +616,9 @@ where
             ),
             trace,
         );
+        if let Some(socket) = socket {
+            socket.closed().await;
+        }
         observer.ended(ConnectionEnd::TransportFailed);
         return None;
     };
@@ -599,13 +626,20 @@ where
         operator_event_with_trace(&format!("event=connection_entry_slow ms={entry_ms}"), trace);
     }
     if super::world_login_info::route(&mut stream, &frame, authority).await {
-        shutdown_tls(&mut stream).await;
+        let in_time = shutdown_tls(&mut stream).await;
+        end_socket(stream, socket, in_time).await;
         return None;
     }
     // The owning authority's decision is never cancelled midway.
     if cast_observer::ingress(&frame) {
         if let Some(node) = authority.cast_node() {
+            stream.flush_when_queued();
             let _ = cast_observer::serve(stream, &frame, node, shutdown, unit).await;
+        } else {
+            drop(stream);
+        }
+        if let Some(socket) = socket {
+            socket.closed().await;
         }
         observer.ended(ConnectionEnd::AdmissionRefused(
             connection::AdmissionRefusal::Unavailable,
@@ -764,7 +798,7 @@ where
     } = failure;
     let definite_failure = failure.is_some();
     // An unserved disconnect here is a listener shutdown without a retiring reset.
-    if matches!(
+    let in_time = if matches!(
         (&end, served),
         (
             ConnectionEnd::AdmittedThenLoggedOut(_)
@@ -773,9 +807,11 @@ where
             _
         ) | (ConnectionEnd::AdmittedThenDisconnected(_), false)
     ) {
-        shutdown_tls(&mut stream).await;
-    }
-    drop(stream);
+        shutdown_tls(&mut stream).await
+    } else {
+        true
+    };
+    end_socket(stream, socket, in_time).await;
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if published && let Some(failure) = failure {
         operator_event_with_trace(

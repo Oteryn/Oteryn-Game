@@ -382,6 +382,10 @@ where
                 ));
             }
         }
+        // Everything below follows the socket write of the line, not its place in the queue.
+        delivered(stream).await.map_err(|error| {
+            command::disconnected("refresh.chat.flush", format_args!("{:?}", error.kind()))
+        })?;
         if session.selected_capabilities.contains(290) {
             authority.cast_heard(session.admitted, &line).await;
         }
