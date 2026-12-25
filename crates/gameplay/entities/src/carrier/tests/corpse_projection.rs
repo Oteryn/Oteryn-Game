@@ -415,7 +415,7 @@ fn corpses_near_a_place_are_the_visible_ones_there_in_their_order() {
     for corpse in &all {
         assert_eq!(runtime.bound_corpse(corpse.identity).as_ref(), Some(corpse));
     }
-    for projection in &runtime.carrier.corpse_projections {
+    for projection in runtime.carrier.corpse_projections.iter() {
         let identity = projection.occurrence.actor.corpse_identity();
         assert_eq!(
             runtime.bound_corpse(identity).as_ref(),

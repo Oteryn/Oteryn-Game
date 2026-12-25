@@ -31,7 +31,8 @@ async fn scenario(admin: String) -> TestResult {
             .fetch_one(&h.pool)
             .await?;
     let world_id = WorldId::decode(&world).map_err(debug)?;
-    let character = CharacterId::decode(&character).map_err(debug)?;
+    let character = <[u8; 16]>::try_from(character.as_slice()).map_err(debug)?;
+    let character = CharacterId::from_bytes(character).map_err(debug)?;
     let names = vec![CharacterName::parse(&name).map_err(debug)?];
 
     // Another session writes an admission relation, so the World lock has to wait for it.
