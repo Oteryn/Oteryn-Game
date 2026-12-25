@@ -107,7 +107,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// What is carried and the most that it may weigh. The first loot reads both, and with
     /// nothing unsaved: what weighs but is not in the copy is known to the stored rows only.
-    async fn carried_up_to(
+    pub(super) async fn carried_up_to(
         &self,
         journal: &ChannelJournal,
         saved: crate::durability::channel_batch::SaveSession,

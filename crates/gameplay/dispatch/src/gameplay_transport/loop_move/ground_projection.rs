@@ -395,10 +395,14 @@ async fn loop_ground_with_policy(
         |error| retry_busy(refusal(error)),
     )
     .await?;
+    // Taken after both: an item that was picked up at any time before now is in neither. The
+    // pickup ends the validity of this picture, so a later one is seen by the next.
+    let lifted = journal.map_or_else(Default::default, |journal| journal.unsaved_pickups());
+    items.retain(|item| !lifted.contains(&item.item.item_instance_id));
     let mut top = items.iter().map(|item| item.stack_ordinal).max();
     for drop in unsaved {
         let id = drop.item.item_instance_id;
-        if items.iter().any(|item| item.item.item_instance_id == id) {
+        if lifted.contains(&id) || items.iter().any(|item| item.item.item_instance_id == id) {
             continue;
         }
         let stack_ordinal = top.map_or(0, |top| top.saturating_add(1));

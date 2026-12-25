@@ -6,8 +6,9 @@
 //! later runs the ordinary transaction. It locks and plans again from the stored rows, as it
 //! always did, and refuses when that plan is not the one the player saw.
 //!
-//! Only the backpack tree is planned here, and a drop of a plain item from it. The caller proves
-//! that the tile is a plain one with room. A pickup, a depot, a corpse, an Inbox, a House and
+//! Only the backpack tree is planned here, a drop of a plain item from it, and the pickup of a
+//! drop that is not saved yet ([`plan_dropped_pickup`]). The caller proves that the tile of a drop
+//! is a plain one with room. Every other pickup, a depot, a corpse, an Inbox, a House and
 //! equipment have owners, limits or derived values that only their transaction decides.
 use super::*;
 use crate::durability::item_mint_audit::{Type2Transaction, check_uuid_v7};
@@ -57,6 +58,8 @@ pub struct PlannedMove {
     touches: Vec<[u8; 16]>,
     /// What lies on the Ground afterwards, for a drop.
     dropped: Option<InventoryItem>,
+    /// The unsaved drop that a pickup takes from the Ground.
+    lifted: Option<Arc<LoopGroundItem>>,
 }
 
 impl PlannedMove {
@@ -66,8 +69,8 @@ impl PlannedMove {
         self.touches.clone()
     }
 
-    /// This move as an entry of the list, and the carried tree after it. A drop is saved alone
-    /// under `lane`, as every writer of the Ground is.
+    /// This move as an entry of the list, and the carried tree after it. A drop and a pickup are
+    /// saved alone under `lane`, as every writer of the Ground is.
     #[must_use]
     pub fn into_queued<C>(
         self,
@@ -106,9 +109,10 @@ impl PlannedMove {
         } else {
             item.changing_only(changed)
         };
-        let item = match shown {
-            Some(shown) => item.dropping(shown).alone_under(lane.clone()),
-            None => item,
+        let item = match (shown, self.lifted) {
+            (Some(shown), _) => item.dropping(shown).alone_under(lane.clone()),
+            (None, Some(lifted)) => item.lifting(lifted).alone_under(lane.clone()),
+            (None, None) => item,
         };
         (item, self.after)
     }
@@ -228,22 +232,103 @@ pub fn plan_carried_move<C: ItemLoopContent>(
     (request, slot): (&LoopMoveRequest, Option<u32>),
     ids: MoveIds,
 ) -> CarriedMove {
-    match plan(inventory, content, ordinary, (request, slot), ids) {
+    if request.pickup_cell.is_some() {
+        return CarriedMove::NotFromMemory;
+    }
+    match plan(inventory, content, ordinary, (request, slot), ids, None) {
         Ok(Some(planned)) => CarriedMove::Planned(Box::new(planned)),
         Ok(None) => CarriedMove::NotFromMemory,
         Err(refusal) => CarriedMove::Refused(refusal),
     }
 }
 
+/// Decide the pickup of `drop` into the main backpack or a carried container.
+///
+/// The caller read `drop` from the unsaved entries of the list. The stored rows do not have it
+/// yet, so no writer beside the list can have taken it, and the pickup is saved behind the drop.
+/// `limit` is the most that everything carried may weigh, see `item_transfer::queued::carried_limit`.
+/// Whatever is not plainly fine is left to the transaction, which refuses in its own words.
+pub fn plan_dropped_pickup<C: ItemLoopContent>(
+    (inventory, limit): (&ItemUseInventory, u64),
+    drop: &Arc<LoopGroundItem>,
+    content: &C,
+    ordinary: impl Fn(&TypedDefinitionRef) -> bool,
+    (request, slot): (&LoopMoveRequest, Option<u32>),
+    ids: MoveIds,
+) -> CarriedMove {
+    let lying = &drop.item;
+    let source = InventoryItem {
+        item_instance_id: lying.item_instance_id,
+        definition: lying.definition.clone(),
+        quantity: lying.quantity,
+    };
+    // Their pickup starts a timer, or is undone by the server, and only the transaction knows it.
+    let special = [
+        first_move_decay::MIMAR_CRYSTAL_KEY,
+        crate::durability::world_event::bank_robbery::BAG,
+    ]
+    .contains(&source.definition.production_key.as_str());
+    let into_the_pouch = match request.destination {
+        LoopDestination::MainBackpack => false,
+        LoopDestination::Container(parent) => inventory
+            .nested
+            .iter()
+            .map(|(_, entry)| &entry.item)
+            .chain(
+                inventory
+                    .backpack
+                    .iter()
+                    .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
+            )
+            .any(|item| {
+                item.item_instance_id == parent && item.definition.production_key == GOLD_POUCH
+            }),
+        LoopDestination::Ground(_) => true,
+    };
+    let weight = content.weight_of(&source.definition).ok().and_then(|unit| {
+        crate::durability::item_transfer::queued::carried_weight(inventory, content)?
+            .checked_add(u64::from(unit) * u64::from(source.quantity))
+    });
+    if special
+        || into_the_pouch
+        || request.item != source.item_instance_id
+        || request.pickup_cell.as_ref() != Some(&lying.ground.spatial_position)
+        || request.count.is_some_and(|count| count != source.quantity)
+        || weight.is_none_or(|weight| weight > limit)
+    {
+        return CarriedMove::NotFromMemory;
+    }
+    let whole = LoopMoveRequest {
+        count: None,
+        ..request.clone()
+    };
+    match plan(
+        inventory,
+        content,
+        ordinary,
+        (&whole, slot),
+        ids,
+        Some(&source),
+    ) {
+        Ok(Some(mut planned)) => {
+            planned.lifted = Some(Arc::clone(drop));
+            CarriedMove::Planned(Box::new(planned))
+        }
+        Ok(None) | Err(_) => CarriedMove::NotFromMemory,
+    }
+}
+
+/// `lifted` lies on the Ground: the source is not in the tree then.
 fn plan<C: ItemLoopContent>(
     inventory: &ItemUseInventory,
     content: &C,
     ordinary: impl Fn(&TypedDefinitionRef) -> bool,
     (request, slot): (&LoopMoveRequest, Option<u32>),
     ids: MoveIds,
+    lifted: Option<&InventoryItem>,
 ) -> Result<Option<PlannedMove>, LoopMoveRefusal> {
     use LoopMoveRefusal::{NoRoom, NotSupported, Rejected};
-    if request.pickup_cell.is_some()
+    if lifted.is_some() != request.pickup_cell.is_some()
         || [ids.transaction, ids.event, ids.fresh]
             .iter()
             .any(|id| check_uuid_v7(id).is_err())
@@ -261,11 +346,21 @@ fn plan<C: ItemLoopContent>(
         }
         LoopDestination::Ground(_) => return Ok(None),
     };
-    let (Some((from, source)), Some(from_path), Some(above)) = (
-        tree.items.get(&request.item),
-        tree.ancestors(request.item),
-        tree.ancestors(parent),
-    ) else {
+    let place = match lifted {
+        Some(source) if !tree.items.contains_key(&request.item) => {
+            Some((None, source, Vec::new(), Some(0)))
+        }
+        Some(_) => None,
+        None => tree
+            .items
+            .get(&request.item)
+            .zip(tree.ancestors(request.item))
+            .map(|((from, source), path)| {
+                (Some(*from), &source.item, path, tree.height(request.item))
+            }),
+    };
+    let (Some((from, source, from_path, height)), Some(above)) = (place, tree.ancestors(parent))
+    else {
         return Ok(None);
     };
     let holder = if parent == tree.root {
@@ -276,10 +371,9 @@ fn plan<C: ItemLoopContent>(
     let Some(holder) = holder.filter(|holder| ordinary(&holder.definition)) else {
         return Ok(None);
     };
-    let definition = &source.item.definition;
-    let quantity = source.item.quantity;
-    let (Some(facts), Some(height)) = (content.loop_facts(definition), tree.height(request.item))
-    else {
+    let definition = &source.definition;
+    let quantity = source.quantity;
+    let (Some(facts), Some(height)) = (content.loop_facts(definition), height) else {
         return Ok(None);
     };
     let count = request.count.unwrap_or(quantity);
@@ -312,7 +406,7 @@ fn plan<C: ItemLoopContent>(
     }
 
     let entries = tree.entries(parent);
-    let here = *from == parent;
+    let here = from == Some(parent);
     let receiver = entries
         .iter()
         .find(|entry| {
@@ -329,7 +423,7 @@ fn plan<C: ItemLoopContent>(
         return Err(NoRoom);
     }
     if rest > 0
-        && partial
+        && (partial || lifted.is_some())
         && !pouch
         && i64::try_from(tree.items.len()).unwrap_or(i64::MAX) >= ITEM_LOOP_TREE_ITEMS_MAX
     {
@@ -384,6 +478,7 @@ fn plan<C: ItemLoopContent>(
         },
         touches,
         dropped: None,
+        lifted: None,
     }))
 }
 
@@ -465,6 +560,7 @@ fn plan_drop<C: ItemLoopContent>(
             definition: definition.clone(),
             quantity: count,
         }),
+        lifted: None,
     }))
 }
 
@@ -616,11 +712,11 @@ impl<C: ItemLoopContent + Send + Sync + 'static> QueuedMove<C> {
                 _ => refuse(LoopMoveRefusal::Rejected),
             };
         }
-        // Only the Ground needs the lane, and the saver holds it for a drop.
-        let permit = context
-            .lane
-            .as_deref()
-            .filter(|_| matches!(self.request.destination, LoopDestination::Ground(_)));
+        // Only the Ground needs the lane, and the saver holds it for a drop and a pickup.
+        let permit = context.lane.as_deref().filter(|_| {
+            self.request.pickup_cell.is_some()
+                || matches!(self.request.destination, LoopDestination::Ground(_))
+        });
         let receipt = apply_loop_move_with_source_policy(
             tx,
             permit,

@@ -6,8 +6,9 @@
 //!
 //! A move between the main backpack and carried containers is answered, and a drop of a plain
 //! carried item on a plain tile. A drop is shown to everybody by [`loop_ground`] while it waits.
-//! A pickup is not: a monster, a raid, a sweep or another player may take the stored item between
-//! the answer and the save. It waits until the item is saved, and commits by itself. Worn
+//! While it does, a player beside it may pick it up from memory too: the pickup is saved right
+//! behind the drop. A pickup of a stored item is not answered: a monster, a raid, a sweep or
+//! another player may take it between the answer and the save, so it commits by itself. Worn
 //! equipment, a depot, a House, an Inbox and corpses stay with their owners, and so does every
 //! move of a Character whose items could complete a collect quest: the transaction decides that.
 use super::super::channel_journal::{ChannelJournal, NotRecorded};
@@ -16,8 +17,10 @@ use super::super::quest_collections;
 use super::*;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT;
-use crate::durability::item_loop_move::ITEM_LOOP_CHANNEL_DROPS_MAX;
-use crate::durability::item_loop_move::queued::{CarriedMove, MoveIds, plan_carried_move};
+use crate::durability::item_loop_move::queued::{
+    CarriedMove, MoveIds, plan_carried_move, plan_dropped_pickup,
+};
+use crate::durability::item_loop_move::{ITEM_LOOP_CHANNEL_DROPS_MAX, LoopGroundItem};
 use crate::durability::item_transfer::{ItemWeightLookup, ItemWeightRefused};
 use crate::durability::item_use::ItemUseInventory;
 use tokio::time::Instant;
@@ -181,12 +184,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 result = LoopMoveResult::Committed;
                 break;
             }
-            let copy = self.carried_copy(journal, saved, fence).await?;
+            let lying = journal
+                .unsaved_drops()
+                .into_iter()
+                .find(|drop| drop.item.item_instance_id == item);
+            let (copy, lifted) = match lying {
+                Some(drop) => {
+                    let (copy, limit) = self.carried_up_to(journal, saved, fence).await?;
+                    (copy, Some((drop, limit)))
+                }
+                // What was put down is often taken up again, and that needs the weight limit. It
+                // is read with the copy while nothing is unsaved.
+                None if matches!(request.target, LoopTarget::Ground(_))
+                    && journal.carried_with_limit(saved).is_none()
+                    && !journal.owes_items(saved.game_session) =>
+                {
+                    let (copy, _) = self.carried_up_to(journal, saved, fence).await?;
+                    (copy, None)
+                }
+                None => (self.carried_copy(journal, saved, fence).await?, None),
+            };
             if quest_collections::carries_a_collection(self, &copy) {
                 return None;
             }
             match self
-                .carried_move_turn(actor, (fence, reference), (item, request), (journal, &copy))
+                .carried_move_turn(
+                    actor,
+                    (fence, reference),
+                    (item, request),
+                    journal,
+                    (&copy, lifted),
+                )
                 .await
             {
                 Turn::Answered(known) => {
@@ -222,7 +250,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         (fence, command): (CurrentCharacterItemFence, CommandRef),
         (item, wanted): ([u8; 16], LoopMove),
-        (journal, carried): (&ChannelJournal, &Arc<ItemUseInventory>),
+        journal: &ChannelJournal,
+        (carried, lifted): (&Arc<ItemUseInventory>, Option<(Arc<LoopGroundItem>, u64)>),
     ) -> Turn {
         let session = fence.game_session_id;
         let Some(content) = self
@@ -265,6 +294,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 LoopDestination::Container(container)
             }
             LoopTarget::Container(_) => return Turn::NotFromMemory,
+            LoopTarget::Ground(_) if lifted.is_some() => return Turn::NotFromMemory,
             LoopTarget::Ground(to) => {
                 let decays = definition_of(carried, item)
                     .is_none_or(|definition| content.changes_with_time(definition));
@@ -280,7 +310,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let request = LoopMoveRequest {
             item,
             destination,
-            pickup_cell: None,
+            pickup_cell: lifted
+                .as_ref()
+                .map(|(drop, _)| drop.item.ground.spatial_position.clone()),
             count: wanted.count,
         };
         let ids = || {
@@ -293,25 +325,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(ids) = ids() else {
             return Turn::NotFromMemory;
         };
-        let planned = match plan_carried_move(
-            carried,
-            &*content,
-            |definition| content.is_plain_container(definition),
-            (&request, wanted.slot),
-            ids,
-        ) {
+        let ordinary = |definition: &TypedDefinitionRef| content.is_plain_container(definition);
+        let planned = match &lifted {
+            // Too far is said by the owner, which also walks there.
+            Some((drop, _)) if !self.reaches_drop(&mut runtime, actor, drop) => {
+                return Turn::NotFromMemory;
+            }
+            Some((drop, limit)) => plan_dropped_pickup(
+                (carried, *limit),
+                drop,
+                &*content,
+                ordinary,
+                (&request, wanted.slot),
+                ids,
+            ),
+            None => plan_carried_move(carried, &*content, ordinary, (&request, wanted.slot), ids),
+        };
+        let planned = match planned {
             CarriedMove::Planned(planned) => planned,
             CarriedMove::Refused(refusal) => {
                 return Turn::Answered(LoopMoveResult::Refused(refusal));
             }
             CarriedMove::NotFromMemory => return Turn::NotFromMemory,
         };
-        if !states.item_uses.admit_move(
-            &runtime,
-            (actor, session),
-            &planned.touches(),
-            self.owner_ms(),
-        ) {
+        if (lifted.is_some() && quest_collections::carries_a_collection(self, &planned.after))
+            || !states.item_uses.admit_move(
+                &runtime,
+                (actor, session),
+                &planned.touches(),
+                self.owner_ms(),
+            )
+        {
             return Turn::NotFromMemory;
         }
         let (entry, after) = planned.into_queued(&fence, command, content, &self.spell_lane);
@@ -320,11 +364,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states
                     .item_uses
                     .moved(actor, session, command.command_id().get());
-                if let LoopTarget::Ground(to) = wanted.target {
-                    self.states
-                        .browse_fields
-                        .committed_move(wanted.item, Some(to));
+                let to = match wanted.target {
+                    LoopTarget::Ground(to) => Some(to),
+                    LoopTarget::MainBackpack | LoopTarget::Container(_) => None,
+                };
+                if to.is_some() || lifted.is_some() {
+                    self.states.browse_fields.committed_move(wanted.item, to);
                     self.states.loop_ground.invalidate();
+                }
+                if lifted.is_some() {
+                    // Between the save of the drop and that of the pickup the stored Ground has
+                    // the item, so that time is kept short.
+                    journal.save_early();
                 }
                 Turn::Answered(LoopMoveResult::Committed)
             }
@@ -339,6 +390,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | NotRecorded::Closed,
             ) => rejected(),
         }
+    }
+
+    /// Whether `actor` stands beside an item that was dropped here.
+    fn reaches_drop(
+        &self,
+        runtime: &mut crate::foundation::ChannelRuntimeV1,
+        actor: ExactActorRef,
+        drop: &LoopGroundItem,
+    ) -> bool {
+        let at = super::super::bundle_map_position(runtime, self.movement_cells(), actor)
+            .map(|at| (at.at.x, at.at.y, at.at.floor));
+        let cell = crate::durability::spell_items_abi::decode_ground_cell(
+            &drop.item.ground.spatial_position,
+        )
+        .ok()
+        .and_then(|cell| Some((cell.x, cell.y, i16::try_from(cell.z).ok()?)));
+        at.zip(cell).is_some_and(|(at, cell)| in_reach(at, cell))
     }
 
     /// The Ground cell of a drop on `to`, if the tile has no rule of its own and surely has room.
@@ -402,8 +470,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
     }
 
-    /// Before an owner reads or writes the stored Ground for `session`: what anybody dropped near
-    /// the player is saved. `false` when it is not saved in time. The caller holds no lane.
+    /// Before an owner reads or writes the stored Ground for `session`: what anybody dropped or
+    /// picked up near the player is saved. `false` when it is not saved in time. The caller holds no lane.
     pub(in crate::gameplay_transport) async fn save_drops_near(
         &self,
         session: crate::foundation::GameSessionId,
@@ -411,7 +479,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(journal) = self.states.journal.get() else {
             return true;
         };
-        if journal.unsaved_drops().is_empty() {
+        if journal.unsaved_drops().is_empty() && journal.unsaved_pickups().is_empty() {
             return true;
         }
         let at = {

@@ -326,3 +326,121 @@ fn a_drop_with_a_rule_of_its_own_is_left_to_the_transaction() {
     let split = planned(&bound, &into(4, Some(5), 2), None);
     left(&split.after, 202, None);
 }
+
+/// `item` as another player just left it on the cell of [`onto_the_ground`].
+fn lying(item: InventoryItem) -> Arc<LoopGroundItem> {
+    let world = crate::foundation::WorldId::decode(&id(240)).expect("world");
+    let scope = crate::foundation::RuntimeScopeRefV1::channel(
+        world,
+        crate::foundation::ChannelId::decode(&id(241)).expect("channel"),
+    );
+    Arc::new(LoopGroundItem {
+        native_corpse: false,
+        player_corpse: false,
+        source_native_ground: false,
+        source_plain_corpse: false,
+        field_collision: None,
+        stack_ordinal: u64::MAX,
+        item: GroundItemInstance {
+            item_instance_id: item.item_instance_id,
+            world_id: world,
+            runtime_scope: scope,
+            definition: item.definition,
+            quantity: item.quantity,
+            runtime_scope_ownership_generation: 1,
+            ground: GroundPlacement {
+                spatial_position: vec![0; 10],
+                corpse_ref: Vec::new(),
+                map_revision: "m".into(),
+                content_revision: "c".into(),
+                native_room_placement_context: vec![1],
+            },
+            minted_transaction_id: id(9),
+        },
+    })
+}
+
+fn pick_up(
+    from: &ItemUseInventory,
+    limit: u64,
+    item: InventoryItem,
+    change: impl FnOnce(&mut LoopMoveRequest),
+) -> CarriedMove {
+    let mut request = into(item.item_instance_id[15], None, 2);
+    request.pickup_cell = Some(vec![0; 10]);
+    change(&mut request);
+    plan_dropped_pickup(
+        (from, limit),
+        &lying(item),
+        &Content,
+        |_| true,
+        (&request, None),
+        ids(),
+    )
+}
+
+#[test]
+fn an_unsaved_drop_is_picked_up_whole() {
+    let before = carried();
+    let CarriedMove::Planned(taken) = pick_up(&before, 1_000, item(30, "rune", 7), |_| {}) else {
+        panic!("a plain stack");
+    };
+    assert_eq!(taken.prepared.lines, vec![(id(30), 7, 7)]);
+    assert_eq!(taken.prepared.parent, Some(id(2)));
+    assert!(taken.lifted.is_some() && taken.dropped.is_none());
+    assert_eq!(total(&before) + 7, total(&taken.after));
+    for touched in [1, 2, 30] {
+        assert!(taken.touches.contains(&id(touched)));
+    }
+
+    // It fills the stack that is there, and the rest gets a place of its own.
+    let CarriedMove::Planned(merged) = pick_up(&before, 1_000, item(30, "arrow", 50), |_| {})
+    else {
+        panic!("a plain stack");
+    };
+    assert_eq!(
+        merged.prepared.lines,
+        vec![(id(5), 70, 100), (id(30), 50, 20)]
+    );
+    assert_eq!(total(&before) + 50, total(&merged.after));
+}
+
+/// The weight is exact, and what is not plainly fine is said by the transaction.
+#[test]
+fn a_pickup_with_a_doubt_is_left_to_the_transaction() {
+    let before = carried();
+    let weighs = crate::durability::item_transfer::queued::carried_weight(&before, &Content)
+        .expect("every weight is known");
+    let rune = || item(30, "rune", 7);
+    assert!(matches!(
+        pick_up(&before, weighs + 7, rune(), |_| {}),
+        CarriedMove::Planned(_)
+    ));
+    let left = |limit, item, change: fn(&mut LoopMoveRequest)| {
+        assert!(matches!(
+            pick_up(&before, limit, item, change),
+            CarriedMove::NotFromMemory
+        ));
+    };
+    left(weighs + 6, rune(), |_| {});
+    left(1_000, rune(), |request| request.count = Some(3));
+    left(1_000, rune(), |request| request.pickup_cell = None);
+    left(1_000, rune(), |request| {
+        request.pickup_cell = Some(vec![1; 10]);
+    });
+    left(1_000, rune(), |request| request.item = id(31));
+    left(1_000, rune(), |request| {
+        request.destination = onto_the_ground(30, None).destination;
+    });
+    // The main backpack has its three entries.
+    left(1_000, item(30, "stone", 7), |request| {
+        request.destination = LoopDestination::MainBackpack;
+    });
+    left(
+        1_000,
+        item(30, first_move_decay::MIMAR_CRYSTAL_KEY, 1),
+        |_| {},
+    );
+    // It is carried already: the copy and the Ground cannot both be right.
+    left(1_000, item(5, "arrow", 70), |_| {});
+}

@@ -68,6 +68,14 @@ impl Entry {
         }
     }
 
+    /// The unsaved drop that this entry takes from the Ground again.
+    fn lifted(&self) -> Option<&Arc<LoopGroundItem>> {
+        match &self.change {
+            Change::Item(item) => item.lifted.as_ref(),
+            _ => None,
+        }
+    }
+
     fn touches(&self, touched: &Touched) -> bool {
         self.sessions
             .iter()
@@ -511,6 +519,17 @@ impl List {
             && self
                 .entries()
                 .any(|entry| matches!(&entry.change, Change::Item(known) if known.id == next.id))
+        {
+            return Err(NotRecorded::Differs);
+        }
+        // Who picks up a drop here relies on its entry. Once that one is saved, a writer beside
+        // this list may take the item too, and the pickup is planned again from the stored rows.
+        if let Change::Item(next) = change
+            && let Some(lifted) = &next.lifted
+            && !self
+                .unsaved_drops()
+                .iter()
+                .any(|drop| drop.item == lifted.item)
         {
             return Err(NotRecorded::Differs);
         }
@@ -1051,7 +1070,7 @@ impl List {
                 .entries()
                 .filter(|entry| {
                     matches!(&entry.change, Change::Item(item)
-                        if item.lane.is_some() && item.ground.is_none())
+                        if item.lane.is_some() && item.ground.is_none() && item.lifted.is_none())
                 })
                 .map(|entry| entry.number)
                 .max()
@@ -1065,16 +1084,45 @@ impl List {
             .entries()
             .filter_map(|entry| Some((entry.number, Arc::clone(entry.dropped()?))))
             .collect();
+        let lifted: Vec<_> = self
+            .entries()
+            .filter_map(|entry| Some((entry.number, entry.lifted()?.item.item_instance_id)))
+            .collect();
+        drops.retain(|(number, drop)| {
+            !lifted
+                .iter()
+                .any(|(later, item)| later > number && *item == drop.item.item_instance_id)
+        });
         drops.sort_unstable_by_key(|(number, _)| *number);
         drops.into_iter().map(|(_, item)| item).collect()
     }
 
-    /// The last unsaved drop on a cell that `near` accepts, or 0.
+    /// The items that a player picked up and that the stored Ground may still have.
+    pub(super) fn lifted(&self) -> BTreeSet<[u8; 16]> {
+        let mut last: BTreeMap<[u8; 16], (u64, bool)> = BTreeMap::new();
+        for entry in self.entries() {
+            for (item, lifted) in [(entry.dropped(), false), (entry.lifted(), true)] {
+                if let Some(item) = item {
+                    let known = last.entry(item.item.item_instance_id).or_default();
+                    if entry.number >= known.0 {
+                        *known = (entry.number, lifted);
+                    }
+                }
+            }
+        }
+        last.into_iter()
+            .filter(|(_, (_, lifted))| *lifted)
+            .map(|(item, _)| item)
+            .collect()
+    }
+
+    /// The last unsaved drop or pickup on a cell that `near` accepts, or 0.
     pub(super) fn last_drop(&self, near: &dyn Fn(&[u8]) -> bool) -> u64 {
         self.entries()
             .filter(|entry| {
                 entry
                     .dropped()
+                    .or_else(|| entry.lifted())
                     .is_some_and(|drop| near(&drop.item.ground.spatial_position))
             })
             .map(|entry| entry.number)
@@ -1429,7 +1477,7 @@ impl List {
             if entry.touches(&touched) {
                 dropped += 1;
                 kinds.count(&entry.change);
-                self.drops_lost += u64::from(entry.dropped().is_some());
+                self.drops_lost += u64::from(entry.dropped().is_some() || entry.lifted().is_some());
                 touched.items.extend(entry.items());
                 for session in entry.sessions {
                     touched.characters.insert(session.character);

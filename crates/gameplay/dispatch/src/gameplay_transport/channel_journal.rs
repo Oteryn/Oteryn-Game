@@ -476,14 +476,22 @@ impl ChannelJournal {
             .map_or_else(Vec::new, |list| list.unsaved_drops())
     }
 
-    /// Grows when a drop that was shown went back. A picture of the Ground with an older number
-    /// may show an item that is not there.
+    /// The items that players picked up from the Ground and whose pickup is not saved. The stored
+    /// rows may still have them there, so whoever shows the Ground leaves them out.
+    #[must_use]
+    pub fn unsaved_pickups(&self) -> std::collections::BTreeSet<[u8; 16]> {
+        self.lock()
+            .map_or_else(Default::default, |list| list.lifted())
+    }
+
+    /// Grows when a drop or a pickup that was shown went back. A picture of the Ground with an
+    /// older number may show an item that is not there, or miss one.
     #[must_use]
     pub fn drops_lost(&self) -> u64 {
         self.lock().map_or(0, |list| list.drops_lost())
     }
 
-    /// Wait until every drop is saved that lies unsaved now on a cell that `near` accepts.
+    /// Wait until every drop and pickup on a cell that `near` accepts is saved.
     /// `false` when it is not by `deadline`. The caller holds no lane: the save of a drop needs
     /// it.
     pub async fn drops_saved(&self, near: impl Fn(&[u8]) -> bool, deadline: Instant) -> bool {

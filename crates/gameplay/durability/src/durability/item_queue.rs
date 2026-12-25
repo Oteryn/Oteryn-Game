@@ -86,6 +86,8 @@ pub struct QueuedItem {
     pub lane: Option<SpellLane>,
     /// The item that the action puts on the Ground, as everybody sees it from now on.
     pub ground: Option<Arc<LoopGroundItem>>,
+    /// The unsaved drop that the action takes from the Ground, as it was shown until now.
+    pub lifted: Option<Arc<LoopGroundItem>>,
     /// The action changes nothing that the copy of the carried items names, see
     /// [`QueuedItem::beside_the_carried`].
     pub beside: bool,
@@ -124,6 +126,7 @@ impl QueuedItem {
             touches,
             lane: None,
             ground: None,
+            lifted: None,
             beside: false,
             write,
         }
@@ -177,6 +180,14 @@ impl QueuedItem {
     #[must_use]
     pub fn dropping(mut self, item: LoopGroundItem) -> Self {
         self.ground = Some(Arc::new(item));
+        self
+    }
+
+    /// The action takes `drop` from the Ground. An entry before this one put it there, and both
+    /// name the item, so the pickup is never saved without the drop.
+    #[must_use]
+    pub fn lifting(mut self, drop: Arc<LoopGroundItem>) -> Self {
+        self.lifted = Some(drop);
         self
     }
 }

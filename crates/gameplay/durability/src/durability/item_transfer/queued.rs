@@ -132,7 +132,10 @@ pub fn carried_limit(
     capacity.checked_sub(hidden)
 }
 
-fn carried_weight(copy: &ItemUseInventory, weights: &dyn ItemWeightLookup) -> Option<u64> {
+pub(in crate::durability) fn carried_weight(
+    copy: &ItemUseInventory,
+    weights: &dyn ItemWeightLookup,
+) -> Option<u64> {
     copy.equipment
         .iter()
         .chain(copy.backpack.iter().flat_map(|bag| {
