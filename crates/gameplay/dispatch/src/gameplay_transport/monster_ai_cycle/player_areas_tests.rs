@@ -165,7 +165,7 @@ fn area_centres_reach_every_creature_that_sees_a_player() {
         let centres = PlayerAreas::new(players.iter().copied())
             .centres()
             .collect::<Vec<_>>();
-        for _ in 0..100 {
+        for _ in 0..200 {
             let creature = dice.position(110);
             if !players
                 .iter()

@@ -33,8 +33,9 @@ sql-read-29 C1-STATIC crates/gameplay/durability/src/durability/platform_streams
 sql-read-18 C1-STATIC crates/gameplay/durability/src/durability/platform_streams/enforcement_transport.rs:73 game_platform_enforcement_configuration | Enforcement uses the configured platform policy.
 sql-read-19 C1-STATIC crates/gameplay/durability/src/durability/prey/command.rs:505 game_prey_decision_root | Prey decisions use the configured decision root.
 sql-read-24 C1-STATIC crates/gameplay/durability/src/durability/quest_state/npc_program/postman_olrik.rs:61 game_type2_audit_activation | Audit producers use the configured activation.
-sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:40 game_quest_timer_rules | Quest timers follow admitted rules.
-sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:69 game_quest_timer_rules | Quest timers follow admitted rules.
+sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:25 game_quest_timer_rules | Quest timers follow admitted rules.
+sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:51 game_quest_timer_rules | Quest timers follow admitted rules.
+sql-read-21 C1-STATIC crates/gameplay/durability/src/durability/quest_state/server_timer.rs:81 game_quest_timer_rules | Quest timers follow admitted rules.
 sql-read-05 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/carried_step.rs:136 game_carried_step_recipes | Carried step actions use admitted recipes.
 sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_count.rs:150 game_shared_switch_recipes | Shared switches use admitted recipes.
 sql-read-22 C1-STATIC crates/gameplay/durability/src/durability/quest_world_callback/shared_switch.rs:115 game_shared_switch_recipes | Shared switches use admitted recipes.

@@ -105,7 +105,7 @@ impl super::super::DurabilityRoot {
                     // restore loses issuance history. Prove retained identity use
                     // before the independent participant/root/runtime checks.
                     if !admissions
-                        .committed_session_use(tx, character_id, fence.game_session_id)
+                        .observed_session_use(tx, character_id, fence.game_session_id)
                         .await?
                     {
                         return Ok(None);
@@ -289,7 +289,7 @@ impl super::super::DurabilityRoot {
         self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
             let character_id = crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
-            if !admissions.committed_session_use(tx, character_id, fence.game_session_id).await? {
+            if !admissions.observed_session_use(tx, character_id, fence.game_session_id).await? {
                 return Ok(None);
             }
             let character = match guards.load_locked(tx, &AdmissionAuthorityGuardKeyV1::Character(character_id)).await {

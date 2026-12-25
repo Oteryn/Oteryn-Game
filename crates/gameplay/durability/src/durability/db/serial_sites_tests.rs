@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-const RELATION_LOCKS: usize = 410;
+const RELATION_LOCKS: usize = 411;
 const RELATION_LOCKS_NOWAIT: usize = 14;
 const ITEM_WRITES_WITHOUT_COMPARE: usize = 40;
 
