@@ -47,6 +47,14 @@ async fn lock_combat_observation<'a, R, S>(
     }
 }
 
+/// A page that raced another owner is not refused: its command parks and repeats, as it does
+/// after a busy holder. A periodic refresh is skipped; the next one shows the same state.
+fn raced(requested: bool) {
+    if requested {
+        crate::gameplay_transport::flag_busy(crate::gameplay_transport::HolderBusy::deadline());
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn refresh_cyclopedia_combat(
         &self,
@@ -158,7 +166,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if expected_fence.is_none() && self.states.spell_states.try_lock().is_err() {
             return Err(());
         }
-        let _permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let _permit = self
+            .optional_spell_lane_permit()
+            .await
+            .ok_or_else(|| raced(expected_fence.is_some()))?;
         let augments;
         {
             // Periodic refresh is best-effort. A requested page can await a busy lock
@@ -168,7 +179,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &self.states.spell_states,
                 expected_fence.is_some(),
             )
-            .await?;
+            .await
+            .map_err(|()| raced(expected_fence.is_some()))?;
             let lease = runtime
                 .bound_attacker_lease(actor, session)
                 .map_err(|_| ())?;
@@ -186,6 +198,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || state.equipped_armor() != armor
                 || state.equipped_defence() != defence
             {
+                raced(expected_fence.is_some());
                 return Err(());
             }
             let mode = FightMode::Offensive;
@@ -273,6 +286,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if state.equipped_element_protection(kind)
                     != effects.protections.get(&kind).copied()
                 {
+                    raced(expected_fence.is_some());
                     return Err(());
                 }
                 let ppm = match state.equipped_element_protection(kind) {
@@ -295,7 +309,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 augments,
             )
             .await
-            .map_err(|_| ())
+            .map_err(|error| {
+                // A save between the read and this record changed the equipment row.
+                if matches!(
+                    error,
+                    crate::durability::character_authority::CharacterAuthorityError::Conflict
+                ) {
+                    raced(expected_fence.is_some());
+                }
+            })
     }
 }
 

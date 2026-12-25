@@ -202,6 +202,8 @@ impl DurabilityRoot {
                 return Err(DurabilityError::RootNotReady);
             }
             if cutoff.is_some_and(|cutoff| Instant::now() >= cutoff) {
+                // The turn ended before an attempt: a refused request like any other.
+                super::note_holder_use(None);
                 self.request_ready();
                 return Err(DurabilityError::RootNotReady);
             }

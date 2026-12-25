@@ -398,6 +398,9 @@ pub(super) fn encode(
                     == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
                     && payload.as_slice()
                         == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
+                // Post-result backpack publication reads whether an imbuement was placed or cleared.
+                || (*status == CommandStatus::Accepted
+                    && forge::imbuement_committed(command, payload))
                 || routing::store::is_committed_claim(command.command_type, *status, payload)
                 || routing::store::committed_character_service(command, *status, payload)
                     .is_some()

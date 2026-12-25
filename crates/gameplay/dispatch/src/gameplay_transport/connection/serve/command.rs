@@ -817,6 +817,17 @@ fn park_refused_route(
             }
             Ok(Dispatch::Retry(busy))
         }
+        // The legacy USE owners report every failure as a write that may have been issued. An
+        // attempt that only read has issued none, so it is refused and the player stays connected.
+        None if item_use
+            && matches!(
+                dispatch,
+                Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_)))
+            )
+            && crate::durability::attempt_only_read() =>
+        {
+            Ok(Dispatch::Use(UseOutcome::rejected()))
+        }
         None => dispatch,
     }
 }
@@ -2790,6 +2801,49 @@ mod refused_route_tests {
             })
             .await,
             Ok(Dispatch::Reply(CommandStatus::Rejected, _))
+        ));
+    }
+
+    /// A legacy USE owner that failed after nothing but reads, with no busy holder, is refused. A
+    /// write that was sent keeps its unknown outcome.
+    #[tokio::test]
+    async fn a_use_that_only_read_is_refused_and_keeps_the_connection() {
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+            payload: &[],
+        };
+        let attempt = |read: bool| {
+            crate::durability::track_holder_use(async move {
+                if read {
+                    crate::durability::note_read_pass_for_test();
+                }
+                park_refused_route(
+                    command,
+                    &SelectedCapabilities::NONE,
+                    crate::gameplay_transport::current_write(),
+                    perhaps_issued(),
+                )
+            })
+        };
+        assert!(matches!(
+            attempt(true).await,
+            Ok(Dispatch::Use(outcome)) if outcome == UseOutcome::rejected()
+        ));
+        // Without a single pass nothing is proven, so the outcome stays unknown.
+        assert!(matches!(
+            attempt(false).await,
+            Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_)))
+        ));
+        let sent = match perhaps_issued() {
+            Ok(Dispatch::Interrupted(state)) => state,
+            _ => WriteState::not_issued(),
+        };
+        assert!(matches!(
+            crate::gameplay_transport::with_command_write(sent, attempt(true))
+                .await
+                .0,
+            Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(_)))
         ));
     }
 

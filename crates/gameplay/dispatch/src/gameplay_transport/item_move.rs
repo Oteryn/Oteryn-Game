@@ -910,7 +910,17 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
     }
     match outcome_of(&result) {
         ItemMoveOutcome::Moved => committed(authority, actor, command, view).await,
-        outcome => refused(outcome, detail_of(&result)),
+        outcome => {
+            let detail = detail_of(&result);
+            // As in `refused_loop_move`: the client gets no cause here, so the log keeps it.
+            if outcome == ItemMoveOutcome::Rejected
+                && detail.is_none()
+                && let Err(error) = &result
+            {
+                super::operator_event(&format!("event=item_move_refused cause={error:?}"));
+            }
+            refused(outcome, detail)
+        }
     }
 }
 

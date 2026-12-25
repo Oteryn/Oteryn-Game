@@ -13,6 +13,7 @@
 //! - A reader takes a [`Note`] before it reads. A copy that was dropped while the read ran
 //!   refuses the value; the reader repeats.
 //! - A new value without a read is taken only from its exact predecessor.
+//! - What a cast asks about its caster is read in the background, see [`caster_reads`].
 //! - The held swing weapon outlives a dropped copy. [`OwnerCopies::gear_state`] says whether the
 //!   worn equipment and the quiver it was taken from have moved.
 //! - What a Character wears has one owner here, [`unsaved_worn`]. An equip that memory answered
@@ -20,7 +21,6 @@
 //!   Character settles its read there first.
 use super::ComposedFreshAdmission;
 use super::spell_access_facts::OwnedCastRead;
-use crate::durability::DurabilityError;
 use crate::durability::character_cyclopedia::CyclopediaDiscovery;
 use crate::durability::character_equipment::{
     EquippedItem, MovementEquipmentSnapshot, RawLifecycleDurableFacts, WearFacts,
@@ -31,6 +31,7 @@ use crate::durability::imbuement::ImbuementElapsed;
 use crate::durability::owner_watch::{OwnerIdentity, OwnerStanding, OwnerWatch, WatchedSession};
 use crate::durability::spell_items_abi::{DurableInventoryConsumption, InventoryCustody};
 use crate::durability::task_board::BountyTalismanSnapshot;
+use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::{GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::collections::{BTreeMap, HashMap};
@@ -90,7 +91,7 @@ pub(super) struct AccessCopy {
     pub(super) promoted: bool,
 }
 
-/// What the last stored cast of a session read about its caster.
+/// What the last stored cast of a session, or a background read since, found about its caster.
 pub(super) struct CastCopy {
     pub(super) read: OwnedCastRead,
     pub(super) promoted: bool,
@@ -101,7 +102,7 @@ pub(super) struct CastCopy {
 /// The copies a cast is decided from.
 pub(super) struct KeptCaster {
     pub(super) copy: Arc<CastCopy>,
-    /// A stored cast found no black skull, and no PvP state was written since.
+    /// The last read that asked found no black skull, and no PvP state was written since.
     pub(super) unskulled: bool,
     /// The entries of the worn quivers after the shots since. Absent when none was read.
     pub(super) quiver: Option<Arc<Vec<EquippedItem>>>,
@@ -263,6 +264,7 @@ struct Entry {
     access: Option<Arc<AccessCopy>>,
     cast: Option<Arc<CastCopy>>,
     unskulled: bool,
+    caster_reads: caster_reads::CasterReads,
     /// The Quick Loot settings. Only commands of the player that need everything saved write
     /// them, so they go before each of those.
     loot_settings: Option<Arc<DurableQuickLootSettings>>,
@@ -291,6 +293,7 @@ impl Entry {
             access: None,
             cast: None,
             unskulled: false,
+            caster_reads: caster_reads::CasterReads::default(),
             loot_settings: None,
         }
     }
@@ -298,6 +301,18 @@ impl Entry {
     fn move_gear(&mut self, moves: u64) {
         self.gear_moves = moves;
         self.gear = None;
+    }
+
+    /// The kept caster while it may decide a cast.
+    fn caster(&self) -> Option<&Arc<CastCopy>> {
+        self.cast
+            .as_ref()
+            .filter(|cast| cast.read_at.elapsed() < CAST_FOR)
+            .filter(|cast| {
+                self.worn
+                    .as_ref()
+                    .is_none_or(|worn| cast.read.wears(worn.read.equipment()))
+            })
     }
 
     fn clear(&mut self, part: Part) {
@@ -331,6 +346,7 @@ impl Entry {
             Part::Pvp => {
                 self.pvp = None;
                 self.unskulled = false;
+                self.caster_reads.forget_skull();
             }
             Part::Access => self.access = None,
         }
@@ -726,8 +742,8 @@ impl OwnerCopies {
         self.proven()?.sessions.get(&session)?.access.clone()
     }
 
-    /// Keeps what a stored cast read about its caster. `note` was taken before its first read;
-    /// `unskulled` is absent when the cast did not ask for a black skull.
+    /// Keeps what a stored cast or a background read found about its caster. `note` was taken
+    /// before its first read; `unskulled` is absent when it did not ask for a black skull.
     pub(super) fn install_cast(
         &self,
         note: Note,
@@ -744,26 +760,17 @@ impl OwnerCopies {
                 read_at: Instant::now(),
             }));
             entry.unskulled = unskulled.unwrap_or(entry.unskulled);
+            entry.caster_reads.kept(unskulled.is_some());
         });
     }
 
-    /// The caster of the last stored cast. `None` once the worn equipment differs, and after
+    /// The caster of the next cast. `None` once the worn equipment differs, and after
     /// [`CAST_FOR`]: the learned spells and the Wheel are read again then.
     pub(super) fn caster(&self, session: GameSessionId) -> Option<KeptCaster> {
         let copies = self.proven()?;
         let entry = copies.sessions.get(&session)?;
-        let copy = entry
-            .cast
-            .as_ref()
-            .filter(|cast| cast.read_at.elapsed() < CAST_FOR)
-            .filter(|cast| {
-                entry
-                    .worn
-                    .as_ref()
-                    .is_none_or(|worn| cast.read.wears(worn.read.equipment()))
-            })?;
         Some(KeptCaster {
-            copy: Arc::clone(copy),
+            copy: Arc::clone(entry.caster()?),
             unskulled: entry.unskulled,
             quiver: entry
                 .quiver
@@ -1102,10 +1109,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(copies.settle(&round, &watch))
     }
 
-    /// Proves the Channel's ownership once per second. Ends only when another owner holds the
-    /// scope; the Channel then takes no further step and must stop. A failed read changes
-    /// nothing but the age of the last proof.
+    /// Proves the Channel's ownership, and beside it keeps the casters read that the proof
+    /// allows. Ends only when another owner holds the scope; the Channel then takes no further
+    /// step and must stop.
     pub(super) async fn run_owner_watch(&self) {
+        tokio::select! {
+            biased;
+            () = self.keep_owner_proven() => {}
+            () = DurabilityRoot::with_background_holder(self.keep_casters_read()) => {}
+        }
+    }
+
+    /// Makes one proof read per second. A failed read changes nothing but the age of the last
+    /// proof.
+    async fn keep_owner_proven(&self) {
         let (scope, generation) = {
             let runtime = self.runtime.lock().await;
             let binding = runtime.binding();
@@ -1157,6 +1174,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+#[path = "owner_copy/caster_reads.rs"]
+mod caster_reads;
 #[path = "owner_copy/shots.rs"]
 mod shots;
 #[path = "owner_copy/timer_facts.rs"]
