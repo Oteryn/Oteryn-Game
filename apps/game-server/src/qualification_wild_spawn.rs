@@ -148,11 +148,12 @@ pub(crate) enum Placement {
     #[cfg_attr(not(test), allow(dead_code))]
     Fixed(MovementLocalPosition),
     Adjacent(GameSessionId),
+    /// One exact tile; `None` places the creature without a Forge class.
     #[cfg(feature = "qualification-spawn")]
     Forge {
         session: GameSessionId,
         position: MovementLocalPosition,
-        classification: ForgeCreature,
+        classification: Option<ForgeCreature>,
     },
 }
 
@@ -226,7 +227,7 @@ pub(crate) fn snapshot_spawn(
     require_policy(runtime, key)?;
     #[cfg(feature = "qualification-spawn")]
     let forge = match placement {
-        Placement::Forge { classification, .. } => Some(classification),
+        Placement::Forge { classification, .. } => classification,
         _ => None,
     };
     let (candidates, player) = match placement {
@@ -554,6 +555,44 @@ mod tests {
             first.actor.placement_identity(),
             second.actor.placement_identity()
         );
+    }
+
+    #[cfg(feature = "qualification-spawn")]
+    #[test]
+    fn one_exact_tile_answers_each_refusal_with_its_own_token() {
+        let (mut runtime, pin, _) = runtime_with_player();
+        let at = adjacent_cells(PLAYER_AT)[0];
+        let mut place = |source, forge, eligible: &[MovementLocalPosition]| {
+            let plan = SpawnPlan {
+                pin: pin.clone(),
+                scope: runtime.binding().runtime_scope(),
+                scope_generation: runtime.binding().scope_generation().get(),
+                player: None,
+                targets: vec![],
+                forge,
+            };
+            publish_spawn(&mut runtime, plan, source, SPIDER, eligible)
+                .map(|placed| (placed.position, placed.forge))
+                .map_err(|refusal| refusal.token())
+        };
+        let influenced = ForgeCreature::new_influenced(1);
+        assert!(influenced.is_some());
+        // SPIDER has no Forge difficulty. A refusal leaves the tile free, so the next one still
+        // names the creature and an ordinary placement then takes the tile.
+        for source in [40_000, 40_001] {
+            assert_eq!(
+                place(source, influenced, &[at]),
+                Err("ineligible_forge_creature")
+            );
+        }
+        for forge in [None, influenced] {
+            assert_eq!(place(40_002, forge, &[]), Err("no_free_tile"));
+        }
+        assert_eq!(place(40_003, None, &[at]), Ok((at, None)));
+        // The tile is taken now, which comes before the creature's class.
+        for forge in [None, influenced] {
+            assert_eq!(place(40_004, forge, &[at]), Err("no_free_tile"));
+        }
     }
 
     #[test]
