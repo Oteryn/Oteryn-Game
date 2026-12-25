@@ -1613,6 +1613,15 @@ pub(super) async fn qualify_round(
     tx.commit().await?;
     // The corpses first change to their last stage, as in `retire_hunted_corpses`.
     let items: Vec<_> = hunted.iter().copied().map(Uuid::from_bytes).collect();
+    // On this slow database all the stages together never fit into the time of one pass.
+    sqlx::raw_sql(
+        "CREATE FUNCTION fixture_slow_stage() RETURNS trigger
+         LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.04); RETURN NEW; END; $$;
+         CREATE TRIGGER fixture_slow_stage BEFORE INSERT ON game_spell_field_temporal_receipts
+         FOR EACH ROW EXECUTE FUNCTION fixture_slow_stage();",
+    )
+    .execute(&h.pool)
+    .await?;
     for _ in 0..CORPSES {
         owner
             .states
@@ -1631,6 +1640,12 @@ pub(super) async fn qualify_round(
             break;
         }
     }
+    sqlx::raw_sql(
+        "DROP TRIGGER fixture_slow_stage ON game_spell_field_temporal_receipts;
+         DROP FUNCTION fixture_slow_stage();",
+    )
+    .execute(&h.pool)
+    .await?;
     let refused = hunted.remove(1);
     let contents: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_item_corpse_container_entries WHERE parent_item_instance_id=$1",

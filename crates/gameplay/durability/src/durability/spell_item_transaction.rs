@@ -226,7 +226,7 @@ impl DurabilityRoot {
                         Ok((authority, field_changes + chained, next_ms))
                     }
                     .await;
-                    let (mut authority, mut changed, next_ms) = match field_outcome {
+                    let (mut authority, mut changed, mut next_ms) = match field_outcome {
                         Ok(outcome) => outcome,
                         Err(error) => return Ok(Err(error)),
                     };
@@ -253,6 +253,9 @@ impl DurabilityRoot {
                         };
                         changed += items.changed;
                         carried = items.carried > 0;
+                        if items.rest {
+                            next_ms = Some(0);
+                        }
                     }
                     super::db::commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(ItemDeadlinePass {
